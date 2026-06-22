@@ -166,7 +166,7 @@ instruct zStoreP(memory mem, iRegP src, iRegPNoSp tmp, rFlagsReg cr)
   match(Set mem (StoreP mem src));
   effect(TEMP tmp, KILL cr);
 
-  ins_cost(125); // XXX
+  ins_cost(2 * INSN_COST);  // Ensure more expensive than zStorePNull.
   format %{ "str    $src, $mem\t# ptr" %}
   ins_encode %{
     const Address ref_addr = mem2address($mem->opcode(), as_Register($mem$$base), $mem$$index, $mem$$scale, $mem$$disp);
@@ -183,7 +183,7 @@ instruct zStorePNull(memory mem, immP0 zero, iRegPNoSp tmp, rFlagsReg cr)
   match(Set mem (StoreP mem zero));
   effect(TEMP tmp, KILL cr);
 
-  ins_cost(125); // TODO: check if this needs to be adjusted.
+  ins_cost(INSN_COST);
   format %{ "mov    $tmp, #0\n\t"
             "str    $tmp, $mem\t# ptr" %}
   ins_encode %{
@@ -201,7 +201,7 @@ instruct zStorePVolatile(indirect mem, iRegP src, iRegPNoSp tmp, rFlagsReg cr)
   match(Set mem (StoreP mem src));
   effect(TEMP tmp, KILL cr);
 
-  ins_cost(125); // XXX
+  ins_cost(VOLATILE_REF_COST + INSN_COST);  // Ensure more expensive than zStorePVolatileNull.
   format %{ "stlr    $src, $mem\t# ptr" %}
   ins_encode %{
     const Address ref_addr = Address($mem$$Register);
@@ -218,7 +218,7 @@ instruct zStorePVolatileNull(indirect mem, immP0 zero, iRegPNoSp tmp, rFlagsReg 
   match(Set mem (StoreP mem zero));
   effect(TEMP tmp, KILL cr);
 
-  ins_cost(125); // TODO: check if this needs to be adjusted.
+  ins_cost(VOLATILE_REF_COST);
   format %{ "mov    $tmp, #0\n\t"
             "stlr   $tmp, $mem\t# ptr" %}
   ins_encode %{
