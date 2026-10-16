@@ -178,6 +178,11 @@ void MemSummaryReporter::report() {
                   current_scale(), _malloc_snapshot->total_peak_count());
     out->print("mmap:   ");
     print_total(total_mmap_reserved_bytes, total_mmap_committed_bytes);
+    if (_rss_snapshot.is_valid()) {
+      out->cr();
+      out->print("process-wide RSS:   ");
+      out->print("%zu%s", amount_in_current_scale(_rss_snapshot.total_rss()), current_scale());
+    }
   )
   out->cr();
   out->cr();
@@ -267,6 +272,26 @@ void MemSummaryReporter::report_summary_of_tag(MemTag mem_tag,
   if (amount_in_current_scale(MAX2(malloc_memory->arena_size(), pk_arena)) > 0) {
     print_arena(malloc_memory->arena_counter());
     out->cr();
+  }
+
+  if (_rss_snapshot.is_valid()) {
+    size_t rss = _rss_snapshot.rss(mem_tag);
+
+    // Treat malloc memory as fully resident.
+    rss += malloc_memory->malloc_size() + malloc_memory->arena_size();
+
+    if (mem_tag == mtThread) {
+      // The report combines mtThreadStack with mtThread above, we need to combine them here too.
+      rss += _rss_snapshot.rss(mtThreadStack);
+    } else if (mem_tag == mtNMT) {
+      // Just like in the committed size printed above, the headers count toward rss
+      rss += _malloc_snapshot->malloc_overhead();
+    }
+
+    if (amount_in_current_scale(rss) > 0) {
+      out->print("(rss=%zu%s)", amount_in_current_scale(rss), current_scale());
+      out->cr();
+    }
   }
 
   if (mem_tag == mtNMT &&
