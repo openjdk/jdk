@@ -1340,6 +1340,13 @@ bool IdealLoopTree::policy_unroll(PhaseIdealLoop *phase) {
         const TypeVect* vt = n->bottom_type()->as_vect();
         body_size += Matcher::vector_op_pre_select_sz_estimate(n->Opcode(), vt->element_basic_type(), vt->length());
       } break;
+      case Op_RotateLeftV:
+      case Op_RotateRightV: {
+        // Vector rotates will be expanded to vector shift+shift+or sequence after loop optimisation.
+        if (VectorNode::should_degenerate_vector_rotate(n->as_Vector())) {
+          body_size += 2;
+        }
+      } break;
       case Op_StrComp:
       case Op_StrEquals:
       case Op_StrIndexOf:
