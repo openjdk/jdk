@@ -42,10 +42,13 @@
  *     4366625 (P4/S4) multiple stack overflow causes HS crash
  *
  * @requires (vm.opt.DeoptimizeALot != true & vm.compMode != "Xcomp" & vm.pageSize == 4096)
+ * @library /test/lib
  * @run main/othervm/timeout=900 -Xss220K StackOverflowInfiniteThreads
  */
 
-public class StackOverflowInfiniteThreads extends Thread {
+import jdk.test.lib.thread.TestThreadFactory;
+
+public class StackOverflowInfiniteThreads implements Runnable {
     private final static int THREADS = 10;
     private final static int CYCLES = 10;
     private final static int PROBES = 100;
@@ -71,10 +74,11 @@ public class StackOverflowInfiniteThreads extends Thread {
         //
         // Run the tested threads:
         //
-        StackOverflowInfiniteThreads threads[] = new StackOverflowInfiniteThreads[THREADS];
+        StackOverflowInfiniteThreads workers[] = new StackOverflowInfiniteThreads[THREADS];
+        Thread threads[] = new Thread[THREADS];
         for (int i = 0; i < threads.length; i++) {
-            threads[i] = new StackOverflowInfiniteThreads();
-            threads[i].setName("Thread: " + (i + 1) + "/" + THREADS);
+            workers[i] = new StackOverflowInfiniteThreads();
+            threads[i] = TestThreadFactory.newThread(workers[i], "Thread: " + (i + 1) + "/" + THREADS);
             threads[i].start();
         }
         for (int i = 0; i < threads.length; i++) {
@@ -90,9 +94,9 @@ public class StackOverflowInfiniteThreads extends Thread {
         // Check if unexpected exceptions were thrown:
         //
         for (int i = 0; i < threads.length; i++) {
-            if (threads[i].thrown != null) {
-                threads[i].thrown.printStackTrace();
-                throw new RuntimeException("Exception in the thread " + threads[i], threads[i].thrown);
+            if (workers[i].thrown != null) {
+                workers[i].thrown.printStackTrace();
+                throw new RuntimeException("Exception in the thread " + threads[i], workers[i].thrown);
             }
         }
     }

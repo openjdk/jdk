@@ -47,13 +47,16 @@
  *     4366625 (P4/S4) multiple stack overflow causes HS crash
  *
  * @requires (vm.opt.DeoptimizeALot != true & vm.compMode != "Xcomp" & vm.pageSize == 4096)
+ * @library /test/lib
  * @run main/othervm/timeout=900 -Xss220K StackOverflowReflectionThreads
  */
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
-public class StackOverflowReflectionThreads extends Thread {
+import jdk.test.lib.thread.TestThreadFactory;
+
+public class StackOverflowReflectionThreads implements Runnable {
     private final static int THREADS = 10;
     private final static int CYCLES = 10;
     private final static int STEP = 100;
@@ -92,11 +95,12 @@ public class StackOverflowReflectionThreads extends Thread {
         //
         // Run the tested threads:
         //
-        StackOverflowReflectionThreads threads[] = new StackOverflowReflectionThreads[THREADS];
+        StackOverflowReflectionThreads workers[] = new StackOverflowReflectionThreads[THREADS];
+        Thread threads[] = new Thread[THREADS];
         for (int i = 0; i < threads.length; i++) {
-            threads[i] = new StackOverflowReflectionThreads();
-            threads[i].setName("Thread: " + (i + 1) + "/" + THREADS);
-            threads[i].depthToTry = RESERVE * maxDepth;
+            workers[i] = new StackOverflowReflectionThreads();
+            workers[i].depthToTry = RESERVE * maxDepth;
+            threads[i] = TestThreadFactory.newThread(workers[i], "Thread: " + (i + 1) + "/" + THREADS);
             threads[i].start();
         }
         for (int i = 0; i < threads.length; i++) {
@@ -113,10 +117,10 @@ public class StackOverflowReflectionThreads extends Thread {
         //
         int exitCode = 0;
         for (int i = 0; i < threads.length; i++) {
-            if (threads[i].thrown != null) {
+            if (workers[i].thrown != null) {
                 System.out.println("# " + threads[i].getName()
-                        + ": " + threads[i].thrown);
-                throw new RuntimeException("Exception in the thread " + threads[i], threads[i].thrown);
+                        + ": " + workers[i].thrown);
+                throw new RuntimeException("Exception in the thread " + threads[i], workers[i].thrown);
             }
         }
     }

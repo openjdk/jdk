@@ -49,10 +49,13 @@
  *     4366625 (P4/S4) multiple stack overflow causes HS crash
  *
  * @requires vm.opt.DeoptimizeALot != true
+ * @library /test/lib
  * @run main/othervm/timeout=900 -Xss448K StackOverflowNestedRecovery
  */
 
-public class StackOverflowNestedRecovery extends Thread {
+import jdk.test.lib.thread.TestThreadFactory;
+
+public class StackOverflowNestedRecovery implements Runnable {
     private final static int THREADS = 10;
     private final static int CYCLES = 10;
     private final static int STEP = 10;
@@ -82,11 +85,12 @@ public class StackOverflowNestedRecovery extends Thread {
         //
         // Run the tested threads:
         //
-        StackOverflowNestedRecovery threads[] = new StackOverflowNestedRecovery[THREADS];
+        StackOverflowNestedRecovery workers[] = new StackOverflowNestedRecovery[THREADS];
+        Thread threads[] = new Thread[THREADS];
         for (int i = 0; i < threads.length; i++) {
-            threads[i] = new StackOverflowNestedRecovery();
-            threads[i].setName("Thread: " + (i + 1) + "/" + THREADS);
-            threads[i].depthToTry = RESERVE * maxDepth * 10;
+            workers[i] = new StackOverflowNestedRecovery();
+            workers[i].depthToTry = RESERVE * maxDepth * 10;
+            threads[i] = TestThreadFactory.newThread(workers[i], "Thread: " + (i + 1) + "/" + THREADS);
             threads[i].start();
         }
         for (int i = 0; i < threads.length; i++) {
@@ -103,9 +107,9 @@ public class StackOverflowNestedRecovery extends Thread {
         // Check if unexpected exceptions were thrown:
         //
         for (int i = 0; i < threads.length; i++) {
-            if (threads[i].thrown != null) {
-                threads[i].thrown.printStackTrace();
-                throw new RuntimeException("Exception in the thread " + threads[i], threads[i].thrown);
+            if (workers[i].thrown != null) {
+                workers[i].thrown.printStackTrace();
+                throw new RuntimeException("Exception in the thread " + threads[i], workers[i].thrown);
             }
         }
     }

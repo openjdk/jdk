@@ -53,8 +53,11 @@
  *     4302288 the second stack overflow causes Classic VM to exit on win32
  *
  * @requires vm.opt.DeoptimizeALot != true
+ * @library /test/lib
  * @run main/othervm/timeout=900 StackOverflowTimedRepeat
  */
+
+import jdk.test.lib.thread.TestThreadFactory;
 
 public class StackOverflowTimedRepeat {
     static final long timeout = 10000; // 10 seconds
@@ -62,8 +65,10 @@ public class StackOverflowTimedRepeat {
     public static void main(String[] args) {
         Tester tester = new Tester();
         Timer timer = new Timer(tester);
+        // Only the tester comes from the factory, a virtual timer may get no carrier while the tester recurses.
+        Thread testerThread = TestThreadFactory.newThread(tester);
         timer.start();
-        tester.start();
+        testerThread.start();
         while (timer.isAlive()) {
             try {
                 timer.join();
@@ -72,10 +77,17 @@ public class StackOverflowTimedRepeat {
                 throw new RuntimeException(e);
             }
         }
+        // The tester returns once the timer has stopped it, let it unwind before the test ends.
+        try {
+            testerThread.join();
+        } catch (InterruptedException e) {
+            e.printStackTrace();
+            throw new RuntimeException(e);
+        }
         System.out.println("Maximal depth: " + tester.maxdepth);
     }
 
-    private static class Tester extends Thread {
+    private static class Tester implements Runnable {
         int maxdepth;
         public volatile boolean stop;
 
