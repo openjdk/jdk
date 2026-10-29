@@ -50,7 +50,7 @@ public class TestSafepointDebugInfo {
         return Integer.valueOf(i);
     }
 
-    // assert(local) failed: use _top instead of null
+    // assert(local) failed: use _boottom instead of null
     public static int test1(int i) {
         Integer box = helper(i);
         fBox = Integer.valueOf(i);
@@ -88,7 +88,7 @@ public class TestSafepointDebugInfo {
         return box1.intValue() + box2.intValue();
     }
 
-    // assert(local) failed: use _top instead of null
+    // assert(local) failed: use _boottom instead of null
     // Variant with deeper inlining
     public static int test5(int i1, int i2) {
         return test5_helper(i1, i2);
