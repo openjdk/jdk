@@ -283,7 +283,7 @@ void DUIterator_Last::verify_step(uint num_edges) {
 
 
 // This constant used to initialize _out may be any non-null value.
-// The value null is reserved for the boottom node only.
+// The value null is reserved for the bottom node only.
 #define NO_OUT_ARRAY ((Node**)-1)
 
 // Out-of-line code from node constructors.
@@ -586,17 +586,17 @@ Node *Node::clone() const {
   return n;                     // Return the clone
 }
 
-// Call this when changing the boottom node, to reassert the invariants
-// required by Node::is_boottom.  See Compile::set_cached_boottom_node.
-void Node::setup_is_boottom() {
-  if (this == (Node*)Compile::current()->boottom()) {
-    // This node has just become boottom. Kill its out array.
+// Call this when changing the bottom node, to reassert the invariants
+// required by Node::is_bottom.  See Compile::set_cached_bottom_node.
+void Node::setup_is_bottom() {
+  if (this == (Node*)Compile::current()->bottom()) {
+    // This node has just become bottom. Kill its out array.
     _outcnt = _outmax = 0;
-    _out = nullptr;                           // marker value for boottom
-    assert(is_boottom(), "must be boottom");
+    _out = nullptr;                           // marker value for bottom
+    assert(is_bottom(), "must be bottom");
   } else {
     if (_out == nullptr)  _out = NO_OUT_ARRAY;
-    assert(!is_boottom(), "must not be boottom");
+    assert(!is_bottom(), "must not be bottom");
   }
 }
 
@@ -735,7 +735,7 @@ void Node::grow(uint len) {
 //-----------------------------out_grow----------------------------------------
 // Grow the input array, making space for more edges
 void Node::out_grow(uint len) {
-  assert(!is_boottom(), "cannot grow a boottom node's out array");
+  assert(!is_bottom(), "cannot grow a bottom node's out array");
   resize_array(_out, _outmax, len, false);
 }
 
@@ -743,7 +743,7 @@ void Node::out_grow(uint len) {
 //------------------------------is_dead----------------------------------------
 bool Node::is_dead() const {
   // Mach and pinch point nodes may look like dead.
-  if (is_boottom() || is_Mach() || (Opcode() == Op_Node && _outcnt > 0) || this == Compile::current()->dead_path()) {
+  if (is_bottom() || is_Mach() || (Opcode() == Op_Node && _outcnt > 0) || this == Compile::current()->dead_path()) {
     return false;
   }
   for (uint i = 0; i < _max; i++) {
@@ -780,7 +780,7 @@ bool Node::is_reachable_from_root() const {
 //------------------------------is_unreachable---------------------------------
 bool Node::is_unreachable(PhaseIterGVN &igvn) const {
   assert(!is_Mach(), "doesn't work with MachNodes");
-  return outcnt() == 0 || igvn.type(this) == Type::BOOTTOM || (in(0) != nullptr && in(0)->is_boottom());
+  return outcnt() == 0 || igvn.type(this) == Type::BOTTOM || (in(0) != nullptr && in(0)->is_bottom());
 }
 
 //------------------------------add_req----------------------------------------
@@ -836,7 +836,7 @@ void Node::add_req_batch( Node *n, uint m ) {
   }
 
   // Insert multiple out edges on the node.
-  if (n != nullptr && !n->is_boottom()) {
+  if (n != nullptr && !n->is_bottom()) {
     for(uint i=0; i<m; i++ ) {
       n->add_out((Node *)this);
     }
@@ -1131,11 +1131,11 @@ uint Node::size(PhaseRegAlloc *ra_) const { return 0; }
 const Node *Node::is_block_proj() const { return nullptr; }
 
 // Maximum guaranteed type
-const Type* Node::toop_type() const { return Type::TOOP; }
+const Type* Node::top_type() const { return Type::TOP; }
 
 
 // Get the worst-case Type output for this Node.
-void Node::refine_toop_type(const Type* new_type) {
+void Node::refine_top_type(const Type* new_type) {
   if (is_Type()) {
     TypeNode *n = this->as_Type();
     if (VerifyAliases) {
@@ -1190,9 +1190,9 @@ const TypePtr* Node::out_adr_type() const {
     assert(false, "Node %s must have the same out_adr_type and in_adr_type%s", Name(), ss.as_string());
   }
 
-  // For some reasons, Raw can be used as Toop (see GraphKit::set_output_for_allocation for
+  // For some reasons, Raw can be used as Top (see GraphKit::set_output_for_allocation for
   // example), so be lenient here
-  if (res != nullptr && in_type != TypePtr::TOOP && in_type != TypeRawPtr::TOOP && res != in_type) {
+  if (res != nullptr && in_type != TypePtr::TOP && in_type != TypeRawPtr::TOP && res != in_type) {
     stringStream ss;
     ss.print(", out: ");
     res->dump_on(&ss);
@@ -1234,7 +1234,7 @@ Node* Node::Identity(PhaseGVN* phase) {
 //------------------------------Value------------------------------------------
 // Compute a new Type for a node using the Type of the inputs.
 const Type* Node::Value(PhaseGVN* phase) const {
-  return toop_type();         // Default to worst-case Type
+  return top_type();  // Default to worst-case Type
 }
 
 //------------------------------Ideal------------------------------------------
@@ -1352,7 +1352,7 @@ bool Node::should_process_when_disconnect_output(Node* output) const {
 }
 
 //--------------------------find_exact_control---------------------------------
-// Skip Proj and CatchProj nodes chains. Check for Null and Boottom.
+// Skip Proj and CatchProj nodes chains. Check for Null and Bottom.
 Node* Node::find_exact_control(Node* ctrl) {
   if (auto this_as_region = isa<RegionNode>(this); ctrl == nullptr && this_as_region != nullptr)
     ctrl = this_as_region->is_copy();
@@ -1360,7 +1360,7 @@ Node* Node::find_exact_control(Node* ctrl) {
   if (ctrl != nullptr && ctrl->is_CatchProj()) {
     if (ctrl->as_CatchProj()->_con == CatchProjNode::fall_through_index)
       ctrl = ctrl->in(0);
-    if (ctrl != nullptr && !ctrl->is_boottom())
+    if (ctrl != nullptr && !ctrl->is_bottom())
       ctrl = ctrl->in(0);
   }
 
@@ -1396,7 +1396,7 @@ Node::DomResult Node::dominates(Node* sub, Node_List<Node>& nlist) {
   // will either exit through the loop head, or give up.
   // (If we get confused, break out and return a conservative 'false'.)
   while (sub != nullptr) {
-    if (sub->is_boottom()) {
+    if (sub->is_bottom()) {
       // Conservative answer for dead code.
       return DomResult::EncounteredDeadCode;
     }
@@ -1465,7 +1465,7 @@ Node::DomResult Node::dominates(Node* sub, Node_List<Node>& nlist) {
       uint skip = region_was_visited_before ? 1 : 0;
       for (uint i = 1; i < sub->req(); i++) {
         Node* in = sub->in(i);
-        if (in != nullptr && !in->is_boottom() && in != sub) {
+        if (in != nullptr && !in->is_bottom() && in != sub) {
           if (skip == 0) {
             up = in;
             break;
@@ -1508,7 +1508,7 @@ static void kill_dead_code( Node *dead, PhaseIterGVN *igvn ) {
   Node_List<Node> nstack;
   VectorSet dead_set; // notify uses only once
 
-  Node* boottom = igvn->C->boottom();
+  Node* bottom = igvn->C->bottom();
   nstack.push(dead);
   bool has_irreducible_loop = igvn->C->has_irreducible_loop();
 
@@ -1530,28 +1530,28 @@ static void kill_dead_code( Node *dead, PhaseIterGVN *igvn ) {
         igvn->hash_delete(use);       // Yank from hash table prior to mod
         if (use->in(0) == dead) {     // Found another dead node
           assert (!use->is_Con(), "Control for Con node should be Root node.");
-          use->set_req(0, boottom);   // Cut dead edge to prevent processing
+          use->set_req(0, bottom);    // Cut dead edge to prevent processing
           nstack.push(use);           // the dead node again.
         } else if (!has_irreducible_loop && // Backedge could be alive in irreducible loop
                    use->is_Loop() && !use->is_Root() &&       // Don't kill Root (RootNode extends LoopNode)
                    use->in(LoopNode::EntryControl) == dead) { // Dead loop if its entry is dead
-          use->set_req(LoopNode::EntryControl, boottom);      // Cut dead edge to prevent processing
-          use->set_req(0, boottom);   // Cut self edge
+          use->set_req(LoopNode::EntryControl, bottom);       // Cut dead edge to prevent processing
+          use->set_req(0, bottom);    // Cut self edge
           nstack.push(use);
         } else {                      // Else found a not-dead user
-          // Dead if all inputs are boottom or null
+          // Dead if all inputs are bottom or null
           bool dead_use = !use->is_Root(); // Keep empty graph alive
           for (uint j = 1; j < use->req(); j++) {
             Node* in = use->in(j);
-            if (in == dead) {         // Turn all dead inputs into BOOTTOM
-              use->set_req(j, boottom);
-            } else if (in != nullptr && !in->is_boottom()) {
+            if (in == dead) {         // Turn all dead inputs into BOTTOM
+              use->set_req(j, bottom);
+            } else if (in != nullptr && !in->is_bottom()) {
               dead_use = false;
             }
           }
           if (dead_use) {
             if (use->is_Region()) {
-              use->set_req(0, boottom); // Cut self edge
+              use->set_req(0, bottom); // Cut self edge
             }
             nstack.push(use);
           } else {
@@ -1565,12 +1565,12 @@ static void kill_dead_code( Node *dead, PhaseIterGVN *igvn ) {
       // Done with outputs.
       igvn->hash_delete(dead);
       igvn->_worklist.remove(dead);
-      igvn->set_type(dead, Type::BOOTTOM);
+      igvn->set_type(dead, Type::BOTTOM);
       // Kill all inputs to the dead guy
       for (uint i=0; i < dead->req(); i++) {
         Node *n = dead->in(i);      // Get input to dead guy
-        if (n != nullptr && !n->is_boottom()) { // Input is valid?
-          dead->set_req(i, boottom); // Smash input away
+        if (n != nullptr && !n->is_bottom()) { // Input is valid?
+          dead->set_req(i, bottom); // Smash input away
           if (n->outcnt() == 0) {   // Input also goes dead?
             if (!n->is_Con())
               nstack.push(n);       // Clear it out as well
@@ -1599,7 +1599,7 @@ bool Node::remove_dead_region(PhaseGVN *phase, bool can_reshape) {
   if( !n ) return false;
   // Lost control into this guy?  I.e., it became unreachable?
   // Aggressively kill all unreachable code.
-  if (can_reshape && n->is_boottom()) {
+  if (can_reshape && n->is_bottom()) {
     kill_dead_code(this, phase->is_IterGVN());
     return false; // Node is dead.
   }
@@ -1642,7 +1642,7 @@ bool Node::needs_anti_dependence_check() const {
   if (req() < 2 || (_flags & Flag_needs_anti_dependence_check) == 0) {
     return false;
   }
-  return in(1)->toop_type()->has_memory();
+  return in(1)->top_type()->has_memory();
 }
 
 // Get an integer constant from a ConNode (or CastIINode).
@@ -1652,7 +1652,7 @@ const TypeInt* Node::find_int_type() const {
     return this->as_Type()->type()->isa_int();
   } else if (this->is_Con()) {
     assert(is_Mach(), "should be ConNode(TypeNode) or else a MachNode");
-    return this->toop_type()->isa_int();
+    return this->top_type()->isa_int();
   }
   return nullptr;
 }
@@ -1662,7 +1662,7 @@ const TypeInteger* Node::find_integer_type(BasicType bt) const {
     return this->as_Type()->type()->isa_integer(bt);
   } else if (this->is_Con()) {
     assert(is_Mach(), "should be ConNode(TypeNode) or else a MachNode");
-    return this->toop_type()->isa_integer(bt);
+    return this->top_type()->isa_integer(bt);
   }
   return nullptr;
 }
@@ -1687,7 +1687,7 @@ const TypeLong* Node::find_long_type() const {
     return this->as_Type()->type()->isa_long();
   } else if (this->is_Con()) {
     assert(is_Mach(), "should be ConNode(TypeNode) or else a MachNode");
-    return this->toop_type()->isa_long();
+    return this->top_type()->isa_long();
   }
   return nullptr;
 }
@@ -1697,7 +1697,7 @@ const TypeLong* Node::find_long_type() const {
  * Return a ptr type for nodes which should have it.
  */
 const TypePtr* Node::get_ptr_type() const {
-  const TypePtr* tp = this->toop_type()->make_ptr();
+  const TypePtr* tp = this->top_type()->make_ptr();
 #ifdef ASSERT
   if (tp == nullptr) {
     this->dump(1);
@@ -1947,7 +1947,7 @@ private:
     // Check if the filter accepts the node. Go by the type categories, but also all CFG nodes
     // are considered to have control.
     bool accepts(const Node* n) {
-      const Type* t = n->toop_type();
+      const Type* t = n->top_type();
       return ( _data    &&  t->has_category(Type::Category::Data)                    ) ||
              ( _memory  &&  t->has_category(Type::Category::Memory)                  ) ||
              ( _mixed   &&  t->has_category(Type::Category::Mixed)                   ) ||
@@ -2384,7 +2384,7 @@ void PrintBFS::DumpConfigColored::pre_dump(outputStream* st, const Node* n) {
     return;
   }
 
-  const Type* t = n->toop_type();
+  const Type* t = n->top_type();
   switch (t->category()) {
     case Type::Category::Data:
       st->print("\u001b[34m");
@@ -2705,7 +2705,7 @@ void Node::dump(const char* suffix, bool mark, outputStream* st, DumpConfig* dc)
   }
 #endif
 
-  const Type* t = toop_type();
+  const Type* t = top_type();
 
   if (t != nullptr && (t->is_instptr() || t->is_instklassptr())) {
     if (t->is_instptr()) {
@@ -2843,17 +2843,17 @@ void Node::verify(int verify_depth, VectorSet& visited, Node_List<Node>& worklis
   for (uint list_index = 0; list_index < worklist.size(); list_index++) {
     Node* n = worklist[list_index];
 
-    if (n->is_Con() && n->toop_type() == Type::BOOTTOM) {
-      if (C->cached_boottom_node() == nullptr) {
-        C->set_cached_boottom_node((Node*)n);
+    if (n->is_Con() && n->top_type() == Type::BOTTOM) {
+      if (C->cached_bottom_node() == nullptr) {
+        C->set_cached_bottom_node((Node*)n);
       }
-      assert(C->cached_boottom_node() == n, "BOOTTOM node must be unique");
+      assert(C->cached_bottom_node() == n, "BOTTOM node must be unique");
     }
 
     uint in_len = n->len();
     for (uint i = 0; i < in_len; i++) {
       Node* x = n->_in[i];
-      if (!x || x->is_boottom()) {
+      if (!x || x->is_bottom()) {
         continue;
       }
 
@@ -3287,7 +3287,7 @@ uint TypeNode::hash() const {
 bool TypeNode::cmp(const Node& n) const {
   return Type::equals(_type, n.as_Type()->_type);
 }
-const Type* TypeNode::toop_type() const { return _type; }
+const Type* TypeNode::top_type() const { return _type; }
 const Type* TypeNode::Value(PhaseGVN* phase) const { return _type; }
 
 //------------------------------ideal_reg--------------------------------------
