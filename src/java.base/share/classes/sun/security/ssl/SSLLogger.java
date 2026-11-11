@@ -38,6 +38,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.function.Supplier;
 
 import jdk.internal.vm.annotation.ForceInline;
 import sun.security.util.HexDumpEncoder;
@@ -508,6 +509,8 @@ public final class SSLLogger implements System.Logger {
                     Map.Entry<String, ?> mapParameter =
                         (Map.Entry<String, ?>)parameter;
                     builder.append(formatMapEntry(mapParameter));
+                } else if (parameter instanceof Supplier<?> supplier) {
+                    builder.append(supplier.get());
                 } else {
                     builder.append(formatObject(parameter));
                 }
