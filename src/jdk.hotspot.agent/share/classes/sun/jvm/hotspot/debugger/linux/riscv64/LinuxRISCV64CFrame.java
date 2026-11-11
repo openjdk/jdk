@@ -62,7 +62,16 @@ public final class LinuxRISCV64CFrame extends DwarfCFrame {
       }
 
       Address cfa = null;
-      DwarfParser dwarf = createDwarfParser(linuxDbg, pc);
+      DwarfParser dwarf;
+      try {
+        dwarf = createDwarfParser(linuxDbg, pc);
+      } catch (DebuggerException e) {
+        if (linuxDbg.findLibPtrByAddress(pc) != null) {
+          // Return the frame when the PC is within a known native library.
+          return new LinuxRISCV64CFrame(linuxDbg, sp, fp, null /* no CFA */, pc, null /* no DWARF */);
+        }
+        throw e;
+      }
 
       if (dwarf != null) { // Native frame
         int cfaReg = dwarf.getCFARegister();

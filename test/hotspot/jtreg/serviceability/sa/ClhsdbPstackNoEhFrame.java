@@ -39,7 +39,8 @@ import jtreg.SkippedException;
  * @requires vm.hasSA
  * @requires vm.gc != "Z"
  * @requires (os.family == "linux")
- * @requires (os.arch == "amd64") | (os.arch == "aarch64")
+ * @requires (os.arch == "amd64") | (os.arch == "aarch64") | (os.arch == "riscv64")
+ * @requires (os.arch != "riscv64" | !(vm.cpu.features ~= ".*qemu.*"))
  * @requires !vm.musl
  * @library /test/lib
  * @run main/othervm ClhsdbPstackNoEhFrame NoEhFrame
@@ -53,7 +54,8 @@ import jtreg.SkippedException;
  * @requires vm.hasSA
  * @requires vm.gc != "Z"
  * @requires (os.family == "linux")
- * @requires (os.arch == "amd64") | (os.arch == "aarch64")
+ * @requires (os.arch == "amd64") | (os.arch == "aarch64") | (os.arch == "riscv64")
+ * @requires (os.arch != "riscv64" | !(vm.cpu.features ~= ".*qemu.*"))
  * @requires !vm.musl
  * @library /test/lib
  * @run main/othervm ClhsdbPstackNoEhFrame MixedEhFrame
@@ -66,7 +68,8 @@ import jtreg.SkippedException;
  * @requires vm.hasSA
  * @requires vm.gc != "Z"
  * @requires (os.family == "linux")
- * @requires (os.arch == "amd64") | (os.arch == "aarch64")
+ * @requires (os.arch == "amd64") | (os.arch == "aarch64") | (os.arch == "riscv64")
+ * @requires (os.arch != "riscv64" | !(vm.cpu.features ~= ".*qemu.*"))
  * @requires !vm.musl
  * @library /test/lib
  * @run main/othervm ClhsdbPstackNoEhFrame NoUnwindInfo
