@@ -8088,10 +8088,10 @@ void MacroAssembler::fast_unlock(Register obj, Register t1, Register t2, Registe
 }
 
 // Rotate using USHR and SLI instructions (or copy, if rotate count is zero)
-void MacroAssembler::neon_vector_rotate(FloatRegister dst, SIMD_Arrangement T,
-                                        FloatRegister src, int shift_amount) {
+void MacroAssembler::neon_vector_rotate(FloatRegister dst, SIMD_Arrangement T, FloatRegister src,
+                                        int shift_amount, bool is_left_rotate) {
   assert(src != dst, "did not expect src and dst to be the same register");
-
+  shift_amount = is_left_rotate ? shift_amount : -shift_amount;
   int esize = BitsPerByte << (T / 2);
   int lshift = shift_amount & (esize - 1);
 
@@ -8101,6 +8101,21 @@ void MacroAssembler::neon_vector_rotate(FloatRegister dst, SIMD_Arrangement T,
   } else {
     ushr(dst, T, src, esize - lshift);
     sli(dst, T, src, lshift);
+  }
+}
+
+// Rotate using DUP and XAR instructions (or copy, if rotate count is zero)
+void MacroAssembler::sve_vector_rotate(FloatRegister dst, SIMD_RegVariant T, FloatRegister src,
+                                       int shift_amount, bool is_left_rotate) {
+  assert(src != dst, "did not expect src and dst to be the same register");
+  shift_amount = is_left_rotate ? -shift_amount : shift_amount;
+  int esize = BitsPerByte << T;
+  int rshift = shift_amount & (esize - 1);
+  if (rshift == 0) {
+    sve_orr(dst, src, src);
+  } else {
+    sve_dup(dst, T, 0);
+    sve_xar(dst, T, src, rshift);
   }
 }
 

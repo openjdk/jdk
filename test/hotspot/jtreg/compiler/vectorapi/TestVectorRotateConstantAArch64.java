@@ -37,30 +37,30 @@ import jdk.test.lib.Asserts;
 
 /*
  * @test
- * @summary Test that constant-count vector rotates on AArch64 NEON emit
+ * @summary Test that constant-count vector rotates on AArch64 emit
  *          RotateLeftV / RotateRightV IR nodes instead of decomposing them.
  * @requires vm.compiler2.enabled
- * @requires os.arch == "aarch64" & vm.cpu.features ~= ".*simd.*"
+ * @requires os.arch == "aarch64"
  * @modules jdk.incubator.vector
  * @library /test/lib /
  * @run driver compiler.vectorapi.TestVectorRotateConstantAArch64
  */
 public class TestVectorRotateConstantAArch64 {
 
-    static final VectorSpecies<Long> L_SPECIES_128 = LongVector.SPECIES_128;
-    static final VectorSpecies<Integer> I_SPECIES_128 = IntVector.SPECIES_128;
-    static final VectorSpecies<Short> S_SPECIES_128 = ShortVector.SPECIES_128;
-    static final VectorSpecies<Byte> B_SPECIES_128 = ByteVector.SPECIES_128;
+    static final VectorSpecies<Long> L_SPECIES = LongVector.SPECIES_PREFERRED;
+    static final VectorSpecies<Integer> I_SPECIES = IntVector.SPECIES_PREFERRED;
+    static final VectorSpecies<Short> S_SPECIES = ShortVector.SPECIES_PREFERRED;
+    static final VectorSpecies<Byte> B_SPECIES = ByteVector.SPECIES_PREFERRED;
 
-    static final int SIZE = 256;
-    static final int INT_INCR = I_SPECIES_128.length();
-    static final int BYTE_INCR = B_SPECIES_128.length();
-    static final int LONG_INCR = L_SPECIES_128.length();
-    static final int SHORT_INCR = S_SPECIES_128.length();
-    static final int INT_BOUND = I_SPECIES_128.loopBound(SIZE);
-    static final int BYTE_BOUND = B_SPECIES_128.loopBound(SIZE);
-    static final int LONG_BOUND = L_SPECIES_128.loopBound(SIZE);
-    static final int SHORT_BOUND = S_SPECIES_128.loopBound(SIZE);
+    static final int SIZE = 1024;
+    static final int INT_INCR = I_SPECIES.length();
+    static final int BYTE_INCR = B_SPECIES.length();
+    static final int LONG_INCR = L_SPECIES.length();
+    static final int SHORT_INCR = S_SPECIES.length();
+    static final int INT_BOUND = I_SPECIES.loopBound(SIZE);
+    static final int BYTE_BOUND = B_SPECIES.loopBound(SIZE);
+    static final int LONG_BOUND = L_SPECIES.loopBound(SIZE);
+    static final int SHORT_BOUND = S_SPECIES.loopBound(SIZE);
 
     static int[] iinp = new int[SIZE];
     static int[] iout = new int[SIZE];
@@ -86,220 +86,330 @@ public class TestVectorRotateConstantAArch64 {
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftInt_shift0() {
         for (int i = 0; i < INT_BOUND; i += INT_INCR) {
-            IntVector.fromArray(I_SPECIES_128, iinp, i)
+            IntVector.fromArray(I_SPECIES, iinp, i)
                      .lanewise(VectorOperators.ROL, 0)
                      .intoArray(iout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftInt_shift31() {
         for (int i = 0; i < INT_BOUND; i += INT_INCR) {
-            IntVector.fromArray(I_SPECIES_128, iinp, i)
+            IntVector.fromArray(I_SPECIES, iinp, i)
                      .lanewise(VectorOperators.ROL, 31)
                      .intoArray(iout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftInt_shift37() {
         for (int i = 0; i < INT_BOUND; i += INT_INCR) {
-            IntVector.fromArray(I_SPECIES_128, iinp, i)
+            IntVector.fromArray(I_SPECIES, iinp, i)
                      .lanewise(VectorOperators.ROL, 37)
                      .intoArray(iout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_RIGHT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_RIGHT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_RIGHT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateRightInt_shift13() {
         for (int i = 0; i < INT_BOUND; i += INT_INCR) {
-            IntVector.fromArray(I_SPECIES_128, iinp, i)
+            IntVector.fromArray(I_SPECIES, iinp, i)
                      .lanewise(VectorOperators.ROR, 13)
                      .intoArray(iout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_RIGHT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_RIGHT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_RIGHT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateRightInt_shift31() {
         for (int i = 0; i < INT_BOUND; i += INT_INCR) {
-            IntVector.fromArray(I_SPECIES_128, iinp, i)
+            IntVector.fromArray(I_SPECIES, iinp, i)
                      .lanewise(VectorOperators.ROR, 31)
                      .intoArray(iout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftLong_shift0() {
         for (int i = 0; i < LONG_BOUND; i += LONG_INCR) {
-            LongVector.fromArray(L_SPECIES_128, linp, i)
+            LongVector.fromArray(L_SPECIES, linp, i)
                       .lanewise(VectorOperators.ROL, 0)
                       .intoArray(lout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftLong_shift63() {
         for (int i = 0; i < LONG_BOUND; i += LONG_INCR) {
-            LongVector.fromArray(L_SPECIES_128, linp, i)
+            LongVector.fromArray(L_SPECIES, linp, i)
                       .lanewise(VectorOperators.ROL, 63)
                       .intoArray(lout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftLong_shift67() {
         for (int i = 0; i < LONG_BOUND; i += LONG_INCR) {
-            LongVector.fromArray(L_SPECIES_128, linp, i)
+            LongVector.fromArray(L_SPECIES, linp, i)
                       .lanewise(VectorOperators.ROL, 67)
                       .intoArray(lout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_RIGHT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_RIGHT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_RIGHT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateRightLong_shift13() {
         for (int i = 0; i < LONG_BOUND; i += LONG_INCR) {
-            LongVector.fromArray(L_SPECIES_128, linp, i)
+            LongVector.fromArray(L_SPECIES, linp, i)
                       .lanewise(VectorOperators.ROR, 13)
                       .intoArray(lout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_RIGHT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_RIGHT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_RIGHT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateRightLong_shift63() {
         for (int i = 0; i < LONG_BOUND; i += LONG_INCR) {
-            LongVector.fromArray(L_SPECIES_128, linp, i)
+            LongVector.fromArray(L_SPECIES, linp, i)
                       .lanewise(VectorOperators.ROR, 63)
                       .intoArray(lout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftShort_shift0() {
         for (int i = 0; i < SHORT_BOUND; i += SHORT_INCR) {
-            ShortVector.fromArray(S_SPECIES_128, sinp, i)
+            ShortVector.fromArray(S_SPECIES, sinp, i)
                        .lanewise(VectorOperators.ROL, 0)
                        .intoArray(sout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftShort_shift7() {
         for (int i = 0; i < SHORT_BOUND; i += SHORT_INCR) {
-            ShortVector.fromArray(S_SPECIES_128, sinp, i)
+            ShortVector.fromArray(S_SPECIES, sinp, i)
                        .lanewise(VectorOperators.ROL, 7)
                        .intoArray(sout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftShort_shift15() {
         for (int i = 0; i < SHORT_BOUND; i += SHORT_INCR) {
-            ShortVector.fromArray(S_SPECIES_128, sinp, i)
+            ShortVector.fromArray(S_SPECIES, sinp, i)
                        .lanewise(VectorOperators.ROL, 15)
                        .intoArray(sout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftShort_shift16() {
         for (int i = 0; i < SHORT_BOUND; i += SHORT_INCR) {
-            ShortVector.fromArray(S_SPECIES_128, sinp, i)
+            ShortVector.fromArray(S_SPECIES, sinp, i)
                        .lanewise(VectorOperators.ROL, 16)
                        .intoArray(sout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftShort_shift19() {
         for (int i = 0; i < SHORT_BOUND; i += SHORT_INCR) {
-            ShortVector.fromArray(S_SPECIES_128, sinp, i)
+            ShortVector.fromArray(S_SPECIES, sinp, i)
                        .lanewise(VectorOperators.ROL, 19)
                        .intoArray(sout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_RIGHT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_RIGHT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_RIGHT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateRightShort_shift5() {
         for (int i = 0; i < SHORT_BOUND; i += SHORT_INCR) {
-            ShortVector.fromArray(S_SPECIES_128, sinp, i)
+            ShortVector.fromArray(S_SPECIES, sinp, i)
                        .lanewise(VectorOperators.ROR, 5)
                        .intoArray(sout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftByte_shift0() {
         for (int i = 0; i < BYTE_BOUND; i += BYTE_INCR) {
-            ByteVector.fromArray(B_SPECIES_128, binp, i)
+            ByteVector.fromArray(B_SPECIES, binp, i)
                       .lanewise(VectorOperators.ROL, 0)
                       .intoArray(bout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftByte_shift4() {
         for (int i = 0; i < BYTE_BOUND; i += BYTE_INCR) {
-            ByteVector.fromArray(B_SPECIES_128, binp, i)
+            ByteVector.fromArray(B_SPECIES, binp, i)
                       .lanewise(VectorOperators.ROL, 4)
                       .intoArray(bout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftByte_shift7() {
         for (int i = 0; i < BYTE_BOUND; i += BYTE_INCR) {
-            ByteVector.fromArray(B_SPECIES_128, binp, i)
+            ByteVector.fromArray(B_SPECIES, binp, i)
                       .lanewise(VectorOperators.ROL, 7)
                       .intoArray(bout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftByte_shift8() {
         for (int i = 0; i < BYTE_BOUND; i += BYTE_INCR) {
-            ByteVector.fromArray(B_SPECIES_128, binp, i)
+            ByteVector.fromArray(B_SPECIES, binp, i)
                       .lanewise(VectorOperators.ROL, 8)
                       .intoArray(bout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_LEFT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateLeftByte_shift11() {
         for (int i = 0; i < BYTE_BOUND; i += BYTE_INCR) {
-            ByteVector.fromArray(B_SPECIES_128, binp, i)
+            ByteVector.fromArray(B_SPECIES, binp, i)
                       .lanewise(VectorOperators.ROL, 11)
                       .intoArray(bout, i);
         }
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_RIGHT_V, "> 0"})
+    @IR(counts = {IRNode.ROTATE_RIGHT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIf = {"MaxVectorSize", "<=16"})
+    @IR(counts = {IRNode.ROTATE_RIGHT_V, ">0",
+                  IRNode.AARCH64_VROTATECONSTANT, ">0"},
+        applyIfCPUFeature = { "sve2", "true" })
     public static void testRotateRightByte_shift3() {
         for (int i = 0; i < BYTE_BOUND; i += BYTE_INCR) {
-            ByteVector.fromArray(B_SPECIES_128, binp, i)
+            ByteVector.fromArray(B_SPECIES, binp, i)
                       .lanewise(VectorOperators.ROR, 3)
                       .intoArray(bout, i);
         }
@@ -395,7 +505,7 @@ public class TestVectorRotateConstantAArch64 {
     }
 
     static void verifyInt(int[] dst, int[] src, int shift, boolean left) {
-        int bound = I_SPECIES_128.loopBound(src.length);
+        int bound = I_SPECIES.loopBound(src.length);
         for (int i = 0; i < bound; i++) {
             int expected = left ? Integer.rotateLeft(src[i], shift)
                                 : Integer.rotateRight(src[i], shift);
@@ -406,7 +516,7 @@ public class TestVectorRotateConstantAArch64 {
     }
 
     static void verifyLong(long[] dst, long[] src, int shift, boolean left) {
-        int bound = L_SPECIES_128.loopBound(src.length);
+        int bound = L_SPECIES.loopBound(src.length);
         for (int i = 0; i < bound; i++) {
             long expected = left ? Long.rotateLeft(src[i], shift)
                                  : Long.rotateRight(src[i], shift);
@@ -423,7 +533,7 @@ public class TestVectorRotateConstantAArch64 {
     }
 
     static void verifyShort(short[] dst, short[] src, int shift, boolean left) {
-        int bound = S_SPECIES_128.loopBound(src.length);
+        int bound = S_SPECIES.loopBound(src.length);
         for (int i = 0; i < bound; i++) {
             short expected = rotateShort(src[i], shift, left);
             Asserts.assertEquals(dst[i], expected,
@@ -439,7 +549,7 @@ public class TestVectorRotateConstantAArch64 {
     }
 
     static void verifyByte(byte[] dst, byte[] src, int shift, boolean left) {
-        int bound = B_SPECIES_128.loopBound(src.length);
+        int bound = B_SPECIES.loopBound(src.length);
         for (int i = 0; i < bound; i++) {
             byte expected = rotateByte(src[i], shift, left);
             Asserts.assertEquals(dst[i], expected,
