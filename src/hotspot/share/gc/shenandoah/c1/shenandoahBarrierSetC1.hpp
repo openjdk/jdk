@@ -35,7 +35,6 @@
 #include "utilities/debug.hpp"
 #include "utilities/globalDefinitions.hpp"
 
-enum BasicType : u1;
 class BufferBlob;
 class CodeBlob;
 

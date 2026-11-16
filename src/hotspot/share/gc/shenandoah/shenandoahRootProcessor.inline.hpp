@@ -48,8 +48,6 @@
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/macros.hpp"
 
-class ShenandoahMarkingContext;
-
 template <bool CONCURRENT>
 ShenandoahVMWeakRoots<CONCURRENT>::ShenandoahVMWeakRoots(ShenandoahPhaseTimings::Phase phase) :
   _phase(phase) {

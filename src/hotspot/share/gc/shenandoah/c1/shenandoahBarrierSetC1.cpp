@@ -43,8 +43,6 @@
 #include "utilities/sizes.hpp"
 
 class LIR_Assembler;
-class OopMapSet;
-class StubAssembler;
 
 #ifdef ASSERT
 #define __ gen->lir(__FILE__, __LINE__)->

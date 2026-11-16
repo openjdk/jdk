@@ -31,8 +31,6 @@
 #include "utilities/debug.hpp"
 #include "utilities/globalDefinitions.hpp"
 
-class ShenandoahObjToScanQueueSet;
-
 class ShenandoahWorkerScope : public StackObj {
 private:
   uint      _n_workers;

@@ -37,8 +37,6 @@
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/quickSort.hpp"
 
-class ShenandoahCollectionSet;
-
 bool ShenandoahEvacuationBudget::try_reserve(size_t bytes) {
   size_t new_consumption = _consumed + bytes;
   if (new_consumption <= _reserve) {

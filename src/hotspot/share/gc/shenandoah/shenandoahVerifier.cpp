@@ -72,7 +72,6 @@
 #include "utilities/ostream.hpp"
 
 class ShenandoahPLAB;
-enum class VerifyOption : uint;
 
 // Avoid name collision on verify_oop (defined in macroAssembler_arm.hpp)
 #ifdef verify_oop

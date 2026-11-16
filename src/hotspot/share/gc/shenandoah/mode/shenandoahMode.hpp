@@ -32,8 +32,8 @@
 #include "runtime/java.hpp"
 #include "utilities/formatBuffer.hpp"
 
-class ShenandoahSpaceInfo;
 class ShenandoahHeuristics;
+class ShenandoahSpaceInfo;
 
 #define SHENANDOAH_CHECK_FLAG_SET(name)                                     \
   do {                                                                      \

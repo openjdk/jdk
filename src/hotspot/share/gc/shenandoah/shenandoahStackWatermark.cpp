@@ -38,7 +38,6 @@
 
 enum class DerivedPointerIterationMode;
 class nmethod;
-class RegisterMap;
 enum class StackWatermarkKind;
 
 uint32_t ShenandoahStackWatermark::_epoch_id = MIN_EPOCH_ID;

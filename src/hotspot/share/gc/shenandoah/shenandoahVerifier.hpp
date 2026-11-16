@@ -27,6 +27,7 @@
 #define SHARE_GC_SHENANDOAH_SHENANDOAHVERIFIER_HPP
 
 #include "gc/shared/markBitMap.hpp"
+#include "gc/shared/verifyOption.hpp"
 #include "gc/shenandoah/shenandoahRootVerifier.hpp"
 #include "memory/allocation.hpp"
 #include "nmt/memTag.hpp"
@@ -39,7 +40,6 @@ class ShenandoahGeneration;
 class ShenandoahHeap;
 class ShenandoahHeapRegion;
 class ShenandoahMarkingContext;
-enum class VerifyOption : uint;
 
 #ifdef _WINDOWS
 #pragma warning( disable : 4522 )

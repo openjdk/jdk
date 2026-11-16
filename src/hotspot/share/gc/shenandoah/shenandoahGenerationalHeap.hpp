@@ -30,12 +30,12 @@
 #include "gc/shenandoah/shenandoahHeap.hpp"
 #include "memory/universe.hpp"
 #include "oops/oopsHierarchy.hpp"
-#include "services/memoryPool.hpp"
 #include "utilities/checkedCast.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/growableArray.hpp"
 
+class MemoryPool;
 class PLAB;
 class ShenandoahAgeCensus;
 class ShenandoahGenerationalControlThread;

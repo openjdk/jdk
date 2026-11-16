@@ -161,10 +161,8 @@
 #include "utilities/macros.hpp"
 #include "utilities/powerOfTwo.hpp"
 
-class CardTable;
 class ShenandoahConcurrentMark;
 class ShenandoahHeap;
-class ShenandoahHeapRegion;
 class ShenandoahMarkingContext;
 class ShenandoahReferenceProcessor;
 class ShenandoahRegionIterator;

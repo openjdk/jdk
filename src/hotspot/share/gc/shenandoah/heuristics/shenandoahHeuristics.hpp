@@ -66,7 +66,6 @@
 
 class ShenandoahCollectionSet;
 class ShenandoahHeap;
-
 class ShenandoahHeapRegion;
 
 /*

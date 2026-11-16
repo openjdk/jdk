@@ -202,10 +202,7 @@ private:
   // Rebuild table and replace current one
   void rebuild(int size);
 
-  bool is_full() const {
-    assert(_index <= _list->size(), "Sanity");
-    return _index == _list->size();
-  }
+  inline bool is_full() const;
 
   ShenandoahNMethod* at(int index) const;
   int  index_of(nmethod* nm) const;

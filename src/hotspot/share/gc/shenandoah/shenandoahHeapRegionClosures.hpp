@@ -27,7 +27,7 @@
 
 #include "gc/shenandoah/shenandoahAffiliation.hpp"
 #include "gc/shenandoah/shenandoahHeap.hpp"
-#include "gc/shenandoah/shenandoahHeapRegion.inline.hpp"
+#include "gc/shenandoah/shenandoahHeapRegion.hpp"
 #include "utilities/globalDefinitions.hpp"
 
 // Applies the given closure to all regions with the given affiliation
@@ -39,11 +39,7 @@ private:
 public:
   explicit ShenandoahIncludeRegionClosure(ShenandoahHeapRegionClosure* closure): _closure(closure) {}
 
-  void heap_region_do(ShenandoahHeapRegion* r) override {
-    if (r->affiliation() == AFFILIATION) {
-      _closure->heap_region_do(r);
-    }
-  }
+  void heap_region_do(ShenandoahHeapRegion* r) override;
 
   size_t parallel_region_stride() override {
     return _closure->parallel_region_stride();
@@ -63,11 +59,7 @@ private:
 public:
   explicit ShenandoahExcludeRegionClosure(ShenandoahHeapRegionClosure* closure): _closure(closure) {}
 
-  void heap_region_do(ShenandoahHeapRegion* r) override {
-    if (r->affiliation() != AFFILIATION) {
-      _closure->heap_region_do(r);
-    }
-  }
+  void heap_region_do(ShenandoahHeapRegion* r) override;
 
   size_t parallel_region_stride() override {
     return _closure->parallel_region_stride();

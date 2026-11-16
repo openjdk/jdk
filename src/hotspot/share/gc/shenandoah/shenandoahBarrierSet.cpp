@@ -57,8 +57,6 @@
 #include "utilities/debug.hpp"
 #include "utilities/ostream.hpp"
 
-class BarrierSetAssembler;
-enum class StackWatermarkKind;
 #ifdef COMPILER1
 #include "gc/shenandoah/c1/shenandoahBarrierSetC1.hpp"
 #endif

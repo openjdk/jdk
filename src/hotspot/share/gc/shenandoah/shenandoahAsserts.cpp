@@ -22,6 +22,7 @@
  *
  */
 
+#include "classfile/javaClasses.hpp"
 #include "classfile/vmClasses.hpp"
 #include "gc/shenandoah/shenandoahAsserts.hpp"
 #include "gc/shenandoah/shenandoahForwarding.inline.hpp"
@@ -45,8 +46,6 @@
 #include "runtime/thread.hpp"
 #include "utilities/ostream.hpp"
 #include "utilities/vmError.hpp"
-
-class Metadata;
 
 void print_raw_memory(ShenandoahMessageBuffer &msg, void* loc) {
   // Be extra safe. Only access data that is guaranteed to be safe:

@@ -40,8 +40,6 @@
 
 class LogStream;
 class ShenandoahHeapRegion;
-class ShenandoahHeapRegionClosure;
-class ShenandoahOldHeuristics;
 class ShenandoahScanRemembered;
 class Thread;
 
