@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -134,11 +134,33 @@ public final class XmlUtils {
         }
     }
 
+    /**
+     * Constructs a non-validating, non-namespace-aware DOM builder factory.
+     * <p>
+     * The returned factory allows embedded DTD and entity definitions.
+     * It will not follow external DTD.
+     * It will expand external entities as empty strings.
+     *
+     * @return the DOM builder factory
+     */
     public static DocumentBuilderFactory initDocumentBuilderFactory() {
-        DocumentBuilderFactory dbf = DocumentBuilderFactory.newDefaultInstance();
+        var dbf = DocumentBuilderFactory.newDefaultInstance();
         try {
-            dbf.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd",
-                    false);
+
+            dbf.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+
+            //
+            // Resolve external entities to empty strings.
+            // It seems to be equivalent to setting an EntityResolver that resolves an external entity to an empty string:
+            //
+            // var db = dbf.newDocumentBuilder();
+            // db.setEntityResolver((publicId, systemId) -> {
+            //     return new InputSource(new StringReader(""));
+            // });
+            //
+            dbf.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            dbf.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+
         } catch (ParserConfigurationException ex) {
             throw new IllegalStateException(ex);
         }
