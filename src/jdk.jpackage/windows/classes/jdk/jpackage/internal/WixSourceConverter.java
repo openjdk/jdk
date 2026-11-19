@@ -103,7 +103,7 @@ final class WixSourceConverter {
         try {
             var dfb = XmlUtils.initDocumentBuilderFactory();
             dfb.setNamespaceAware(true);
-            inputXmlDom = dfb.newDocumentBuilder().parse(new ByteArrayInputStream(buf));
+            inputXmlDom = XmlUtils.configure(dfb.newDocumentBuilder()).parse(new ByteArrayInputStream(buf));
         } catch (SAXException ex) {
             // Malformed XML, don't run converter, save as is.
             resource.saveToFile(resourceSaveAsFile);

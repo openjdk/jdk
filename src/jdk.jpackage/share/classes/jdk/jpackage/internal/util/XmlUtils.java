@@ -54,6 +54,9 @@ import javax.xml.xpath.XPathExpressionException;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import org.xml.sax.ErrorHandler;
+import org.xml.sax.SAXException;
+import org.xml.sax.SAXParseException;
 
 
 public final class XmlUtils {
@@ -129,7 +132,7 @@ public final class XmlUtils {
 
     public static DocumentBuilder initDocumentBuilder() {
         try {
-            return initDocumentBuilderFactory().newDocumentBuilder();
+            return configure(initDocumentBuilderFactory().newDocumentBuilder());
         } catch (ParserConfigurationException ex) {
             throw new IllegalStateException(ex);
         }
@@ -175,6 +178,13 @@ public final class XmlUtils {
         return dbf;
     }
 
+    public static DocumentBuilder configure(DocumentBuilder db) {
+        // Default error handler of Xerces parser echoes errors to stderr.
+        // Custom error handler doesn't.
+        db.setErrorHandler(DEFAULT_ERROR_HANDLER);
+        return db;
+    }
+
     public static Stream<Node> queryNodes(Node xml, XPath xPath, String xpathExpr) throws XPathExpressionException {
         return toStream((NodeList) xPath.evaluate(xpathExpr, xml, XPathConstants.NODESET));
     }
@@ -190,4 +200,25 @@ public final class XmlUtils {
             return IntStream.range(0, v.getLength()).mapToObj(v::item);
         }).orElseGet(Stream::of);
     }
+
+    // Silent alternative to com.sun.org.apache.xerces.internal.util.DefaultErrorHandler
+    // DefaultErrorHandler logs exceptions to stderr. We don't need it.
+    private final static ErrorHandler DEFAULT_ERROR_HANDLER = new ErrorHandler() {
+
+        @Override
+        public void warning(SAXParseException exception) throws SAXException {
+            // Ignore
+        }
+
+        @Override
+        public void error(SAXParseException exception) throws SAXException {
+            // Ignore
+        }
+
+        @Override
+        public void fatalError(SAXParseException exception) throws SAXException {
+            throw exception;
+        }
+
+    };
 }

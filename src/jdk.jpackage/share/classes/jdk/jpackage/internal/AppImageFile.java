@@ -173,7 +173,8 @@ final class AppImageFile {
             // doesn't depend on how XML parser reports filesystem I/O errors because
             // it reads data from memory, not from the filesystem.
             //
-            final Document doc = dbf.newDocumentBuilder().parse(new ByteArrayInputStream(Files.readAllBytes(appImageFilePath)));
+            final Document doc = XmlUtils.configure(dbf.newDocumentBuilder()).parse(
+                    new ByteArrayInputStream(Files.readAllBytes(appImageFilePath)));
 
             final XPath xPath = XPathFactory.newInstance().newXPath();
 

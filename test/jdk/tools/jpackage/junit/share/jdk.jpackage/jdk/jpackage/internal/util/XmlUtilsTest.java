@@ -25,10 +25,16 @@ package jdk.jpackage.internal.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertThrowsExactly;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
+import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -37,17 +43,25 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.xpath.XPathExpressionException;
 import javax.xml.xpath.XPathFactory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.w3c.dom.DOMImplementation;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
+import org.xml.sax.EntityResolver;
+import org.xml.sax.ErrorHandler;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.SAXParseException;
@@ -65,11 +79,11 @@ class XmlUtilsTest {
 
     @ParameterizedTest
     @EnumSource(StandardXmlSpec.class)
-    void test_initDocumentBuilderFactory_dtd(StandardXmlSpec xmlSpec, @TempDir Path workdir)
+    void test_initDocumentBuilder_dtd(StandardXmlSpec xmlSpec, @TempDir Path workdir)
             throws SAXException, IOException, XPathExpressionException, ParserConfigurationException {
 
         final var xml = xmlSpec.value.resolve(workdir);
-        final var db = XmlUtils.initDocumentBuilderFactory().newDocumentBuilder();
+        final var db = XmlUtils.initDocumentBuilder();
 
         Document doc;
 
@@ -129,6 +143,113 @@ class XmlUtilsTest {
             default -> doc.getDocumentElement().getTextContent();
         };
         assertEquals("Hello, Duke!", actual);
+    }
+
+    @ParameterizedTest
+    @EnumSource(ErrorHandlerMethod.class)
+    @ResourceLock(Resources.SYSTEM_ERR)
+    @ResourceLock(Resources.SYSTEM_OUT)
+    void test_configure(ErrorHandlerMethod m) throws Throwable {
+
+        assertSilent(() -> {
+            final var db = new RecordingDocumentBuilder();
+            assertSame(db, XmlUtils.configure(db));
+            assertNotNull(db.errorHandler);
+
+            final var ex = new SAXParseException("Foo", null, null, 34, 75);
+            switch (m) {
+                case WARNING -> db.errorHandler.warning(ex);
+                case ERROR -> db.errorHandler.error(ex);
+                case FATAL_ERROR -> {
+                    assertSame(ex, assertThrowsExactly(ex.getClass(), () -> {
+                        db.errorHandler.fatalError(ex);
+                    }));
+                }
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "<foo>",
+            "<foo>&bar;</foo>",
+    })
+    @ResourceLock(Resources.SYSTEM_ERR)
+    @ResourceLock(Resources.SYSTEM_OUT)
+    void test_initDocumentBuilder_silent(String xml) throws Throwable {
+
+        assertSilent(() -> {
+            var db = XmlUtils.initDocumentBuilder();
+            assertThrowsExactly(SAXParseException.class,
+                    () -> db.parse(new InputSource(new StringReader(xml))));
+        });
+    }
+
+    enum ErrorHandlerMethod {
+        WARNING,
+        ERROR,
+        FATAL_ERROR,
+        ;
+    }
+
+    private static void assertSilent(Executable action) throws Throwable {
+        var originalErr = System.err;
+        var originalOut = System.out;
+        var output = new ByteArrayOutputStream();
+        try (var stream = new PrintStream(output, true, StandardCharsets.UTF_8)) {
+            System.setErr(stream);
+            try {
+                System.setOut(stream);
+                try {
+                    action.execute();
+                } finally {
+                    System.setOut(originalOut);
+                }
+            } finally {
+                System.setErr(originalErr);
+            }
+        }
+        assertEquals("", output.toString(StandardCharsets.UTF_8));
+    }
+
+    private static final class RecordingDocumentBuilder extends DocumentBuilder {
+
+        @Override
+        public Document parse(InputSource is) throws SAXException, IOException {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean isNamespaceAware() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean isValidating() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void setEntityResolver(EntityResolver er) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public void setErrorHandler(ErrorHandler eh) {
+            errorHandler = eh;
+        }
+
+        @Override
+        public Document newDocument() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public DOMImplementation getDOMImplementation() {
+            throw new UnsupportedOperationException();
+        }
+
+        ErrorHandler errorHandler;
     }
 
     record ExternalEntity(String systemId, String content) {
