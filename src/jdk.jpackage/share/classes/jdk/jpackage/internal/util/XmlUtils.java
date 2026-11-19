@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
@@ -115,7 +116,7 @@ public final class XmlUtils {
                 new Class<?>[]{XMLStreamWriter.class},
                 new SkipDocumentHandler(xml));
         try {
-            TransformerFactory tf = TransformerFactory.newInstance();
+            TransformerFactory tf = initTransformerFactory();
             Result result = new StAXResult(xml);
             for (Source src : sources) {
                 tf.newTransformer().transform(src, result);
@@ -132,6 +133,13 @@ public final class XmlUtils {
         } catch (ParserConfigurationException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    public static TransformerFactory initTransformerFactory() {
+        var tf = TransformerFactory.newInstance();
+        tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+        return tf;
     }
 
     /**
