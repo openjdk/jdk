@@ -57,11 +57,13 @@ public class Main {
      *
      * @param args command line arguments
      * @param out output stream
+     * @param err error stream
      * @return an exit code. 0 means success, non-zero means an error occurred.
      */
-    public static int run(String[] args, PrintWriter out) {
+    public static int run(String[] args, PrintWriter out, PrintWriter err) {
         JdepsTask t = new JdepsTask();
-        t.setLog(out);
+        t.setOut(out);
+        t.setErr(err);
         return t.run(args);
     }
 
@@ -75,7 +77,7 @@ public class Main {
         }
 
         public int run(PrintWriter out, PrintWriter err, String... args) {
-            return Main.run(args, out);
+            return Main.run(args, out, err);
         }
     }
 }

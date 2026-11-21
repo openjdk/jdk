@@ -33,7 +33,6 @@
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.spi.ToolProvider;
@@ -44,6 +43,7 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import static org.testng.Assert.assertTrue;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertEquals;
 
 
@@ -97,7 +97,7 @@ public class MissingDepsTest {
         test.options(List.of("--generate-module-info", ".", "--multi-release", VERSION, "mr.jar"));
         test.checkMissingDeps();
         Path file = Paths.get("mr", "versions", VERSION, "module-info.java");
-        test.ignoreMissingDeps(file.toString());
+        test.ignoreMissingDeps(false, file.toString(), "--ignore-missing-deps specified");
         assertTrue(Files.exists(file));
     }
 
@@ -123,16 +123,24 @@ public class MissingDepsTest {
             int rc = jdepsRunner.run(DEBUG);
             assertTrue(rc != 0);
             String regex = "\\s+" + VERSION + "/p.internal.X\\s+->\\s+q.T\\s+not found";
-            assertTrue(Arrays.stream(jdepsRunner.output()).anyMatch(l -> l.matches(regex)));
+            assertTrue(jdepsRunner.err().lines().anyMatch(l -> l.matches(regex)));
+            assertFalse(jdepsRunner.out().lines().anyMatch(l -> l.matches(regex)));
         }
 
         public void ignoreMissingDeps(String expected) {
+            ignoreMissingDeps(true, expected);
+        }
+
+        public void ignoreMissingDeps(boolean out, String... expected) {
             JdepsRunner jdepsRunner = new JdepsRunner(Stream.concat(Stream.of("--ignore-missing-deps"), options.stream())
                                                             .toArray(String[]::new));
             int rc = jdepsRunner.run(DEBUG);
             assertTrue(rc == 0);
-            System.out.println("Expected: " + expected);
-            assertTrue(Arrays.stream(jdepsRunner.output()).anyMatch(l -> l.contains(expected)));
+            for (var e : expected) {
+                System.out.println("Expected: " + e);
+                assertTrue((out ? jdepsRunner.out() : jdepsRunner.err()).lines().anyMatch(l -> l.contains(e)));
+                assertFalse((out ? jdepsRunner.err() : jdepsRunner.out()).lines().anyMatch(l -> l.contains(e)));
+            }
         }
     }
 }

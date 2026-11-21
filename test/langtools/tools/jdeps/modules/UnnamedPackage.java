@@ -52,8 +52,8 @@ public class UnnamedPackage {
         if (exitValue == 0) {
             throw new RuntimeException("expected non-zero exitValue");
         }
-        if (!jdeps.outputContains("foo.jar contains an unnamed package")) {
-            jdeps.printStdout(System.out);
+        if (!jdeps.errContains("foo.jar contains an unnamed package")) {
+            jdeps.printStderr(System.out);
             throw new RuntimeException("expected error message not found");
         }
     }

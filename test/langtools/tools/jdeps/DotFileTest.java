@@ -152,7 +152,7 @@ public class DotFileTest {
         StringWriter sw = new StringWriter();
         PrintWriter pw = new PrintWriter(sw);
         System.err.println("jdeps " + args.stream().collect(Collectors.joining(" ")));
-        int rc = com.sun.tools.jdeps.Main.run(args.toArray(new String[0]), pw);
+        int rc = com.sun.tools.jdeps.Main.run(args.toArray(new String[0]), pw, null);
         pw.close();
         String out = sw.toString();
         if (!out.isEmpty())

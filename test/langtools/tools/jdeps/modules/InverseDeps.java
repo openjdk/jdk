@@ -33,6 +33,8 @@
  */
 
 import java.io.File;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -115,9 +117,9 @@ public class InverseDeps {
         JdepsRunner jdeps = JdepsRunner.run(
             "--inverse", "--require", moduleName
         );
-        List<String> output = Arrays.stream(jdeps.output())
+        List<String> output = jdeps.out().lines()
             .map(s -> s.trim())
-            .collect(Collectors.toList());
+            .toList();
 
         // verify the dependences
         assertTrue(Arrays.stream(expected)
@@ -159,24 +161,28 @@ public class InverseDeps {
         String cmd1 = String.format("jdeps --inverse --module-path %s --require %s --add-modules %s%n",
                 MODS_DIR, name, modules.stream().collect(Collectors.joining(",")));
 
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd1)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd1, combinedOutput, combinedOutput)) {
             jdeps.appModulePath(MODS_DIR.toString())
                 .addmods(modules)
                 .requires(Set.of(name));
 
-            runJdeps(jdeps, expected);
+            runJdeps(jdeps, expected, w);
         }
 
         String cmd2 = String.format("jdeps --inverse --module-path %s --require %s" +
             " --add-modules ALL-MODULE-PATH%n", LIBS_DIR, name);
 
             // automatic module
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd2)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd2, combinedOutput, combinedOutput)) {
             jdeps.appModulePath(MODS_DIR.toString())
                 .addmods(Set.of("ALL-MODULE-PATH"))
                 .requires(Set.of(name));
 
-            runJdeps(jdeps, expected);
+            runJdeps(jdeps, expected, w);
         }
     }
 
@@ -205,12 +211,14 @@ public class InverseDeps {
     public void testpackage(String name, String[][] expected) throws Exception {
         String cmd = String.format("jdeps --inverse --module-path %s -package %s --add-modules %s%n",
             MODS_DIR, name, modules.stream().collect(Collectors.joining(",")));
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd, combinedOutput, combinedOutput)) {
             jdeps.appModulePath(MODS_DIR.toString())
                 .addmods(modules)
                 .matchPackages(Set.of(name));
 
-            runJdeps(jdeps, expected);
+            runJdeps(jdeps, expected, w);
         }
     }
 
@@ -237,12 +245,14 @@ public class InverseDeps {
         String cmd = String.format("jdeps --inverse --module-path %s -regex %s --add-modules %s%n",
                 MODS_DIR, name, modules.stream().collect(Collectors.joining(",")));
 
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd, combinedOutput, combinedOutput)) {
             jdeps.appModulePath(MODS_DIR.toString())
                 .addmods(modules)
                 .regex(name);
 
-            runJdeps(jdeps, expected);
+            runJdeps(jdeps, expected, w);
         }
     }
 
@@ -281,11 +291,13 @@ public class InverseDeps {
 
         String cmd1 = String.format("jdeps --inverse -classpath %s -regex %s %s%n",
             cpath, name, jarfile);
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd1)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd1, combinedOutput, combinedOutput)) {
             jdeps.verbose("-verbose:class")
                 .addClassPath(cpath)
                 .regex(name).addRoot(jarfile);
-            runJdeps(jdeps, expected);
+            runJdeps(jdeps, expected, w);
         }
 
         // all JAR files on the command-line arguments
@@ -293,14 +305,16 @@ public class InverseDeps {
                                  .map(mn -> LIBS_DIR.resolve(mn + ".jar"))
                                  .collect(Collectors.toSet());
         String cmd2 = String.format("jdeps --inverse -regex %s %s%n", name, paths);
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd2)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd2, combinedOutput, combinedOutput)) {
             jdeps.verbose("-verbose:class").regex(name);
             paths.forEach(jdeps::addRoot);
-            runJdeps(jdeps, expected);
+            runJdeps(jdeps, expected, w);
         }
     }
 
-    private void runJdeps(JdepsUtil.Command jdeps, String[][] expected)  throws Exception {
+    private void runJdeps(JdepsUtil.Command jdeps, String[][] expected, StringWriter w)  throws Exception {
         InverseDepsAnalyzer analyzer = jdeps.getInverseDepsAnalyzer();
 
         assertTrue(analyzer.run());
@@ -312,7 +326,7 @@ public class InverseDeps {
                                .collect(Collectors.toList()).toArray(new String[0]))
             .collect(Collectors.toList());
 
-        jdeps.dumpOutput(System.err);
+        System.err.println(w);
         paths.forEach(path -> System.err.println(Arrays.stream(path)
                 .collect(Collectors.joining(" <- "))));
 

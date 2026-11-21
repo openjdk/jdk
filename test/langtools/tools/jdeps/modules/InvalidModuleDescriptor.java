@@ -76,10 +76,10 @@ public class InvalidModuleDescriptor {
         try (PrintWriter pwout = new PrintWriter(output);
              PrintWriter pwerr = new PrintWriter(error)) {
             int rc = JDEPS.run(pwout, pwerr, args);
-            if (!output.toString().contains(expected)) {
+            if (!error.toString().contains(expected)) {
                 System.out.println(output);
                 System.out.println(error);
-                throw new RuntimeException("Mismatched output");
+                throw new RuntimeException("Mismatched error output");
             }
             return rc;
         }
