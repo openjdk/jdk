@@ -45,10 +45,7 @@ import com.sun.tools.javac.code.Attribute.RetentionPolicy;
 import com.sun.tools.javac.code.Lint.LintCategory;
 import com.sun.tools.javac.code.Type.UndetVar.InferenceBound;
 import com.sun.tools.javac.code.TypeMetadata.Annotations;
-import com.sun.tools.javac.comp.AttrContext;
-import com.sun.tools.javac.comp.Check;
-import com.sun.tools.javac.comp.Enter;
-import com.sun.tools.javac.comp.Env;
+import com.sun.tools.javac.comp.*;
 import com.sun.tools.javac.jvm.ClassFile;
 import com.sun.tools.javac.util.*;
 
@@ -95,6 +92,7 @@ public class Types {
     final Names names;
     final Check chk;
     final Enter enter;
+    final Infer infer;
     JCDiagnostic.Factory diags;
     List<Warner> warnStack = List.nil();
     final Name capturedName;
@@ -118,6 +116,7 @@ public class Types {
         Source source = Source.instance(context);
         chk = Check.instance(context);
         enter = Enter.instance(context);
+        infer = Infer.instance(context);
         capturedName = names.fromString("<captured wildcard>");
         messages = JavacMessages.instance(context);
         diags = JCDiagnostic.Factory.instance(context);
@@ -542,61 +541,9 @@ public class Types {
      * type t, the type `sym' itself is returned.  Otherwise, null is
      * returned.
      */
-    public Type asSub(Type t, Symbol sym) {
-        return asSub.visit(t, sym);
+    public Type asSub(Type t, TypeSymbol sym) {
+        return infer.instantiatePatternType(t, sym);
     }
-    // where
-        private final SimpleVisitor<Type,Symbol> asSub = new SimpleVisitor<Type,Symbol>() {
-
-            public Type visitType(Type t, Symbol sym) {
-                return null;
-            }
-
-            @Override
-            public Type visitClassType(ClassType t, Symbol sym) {
-                if (t.tsym == sym)
-                    return t;
-                Type base = asSuper(sym.type, t.tsym);
-                if (base == null)
-                    return null;
-                ListBuffer<Type> from = new ListBuffer<>();
-                ListBuffer<Type> to = new ListBuffer<>();
-                try {
-                    adapt(base, t, from, to);
-                } catch (AdaptFailure ex) {
-                    return null;
-                }
-                Type res = subst(sym.type, from.toList(), to.toList());
-                if (!isSubtype(res, t))
-                    return null;
-                ListBuffer<Type> openVars = new ListBuffer<>();
-                for (List<Type> l = sym.type.allparams();
-                     l.nonEmpty(); l = l.tail)
-                    if (res.contains(l.head) && !t.contains(l.head))
-                        openVars.append(l.head);
-                if (openVars.nonEmpty()) {
-                    if (t.isRaw()) {
-                        // The subtype of a raw type is raw
-                        res = erasure(res);
-                    } else {
-                        // Unbound type arguments default to ?
-                        List<Type> opens = openVars.toList();
-                        ListBuffer<Type> qs = new ListBuffer<>();
-                        for (List<Type> iter = opens; iter.nonEmpty(); iter = iter.tail) {
-                            qs.append(new WildcardType(syms.objectType, BoundKind.UNBOUND,
-                                                       syms.boundClass, (TypeVar) iter.head));
-                        }
-                        res = subst(res, opens, qs.toList());
-                    }
-                }
-                return res;
-            }
-
-            @Override
-            public Type visitErrorType(ErrorType t, Symbol sym) {
-                return t;
-            }
-        };
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="isConvertible">
