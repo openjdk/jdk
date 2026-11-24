@@ -979,7 +979,7 @@ static const Node* get_base_and_offset(const MachNode* mach, intptr_t& offset) {
     return nullptr;
   }
 
-  if (base->is_Mach() && base->as_Mach()->ideal_Opcode() == Op_AddP) {
+  if (is_concrete(offset) && base->is_Mach() && base->as_Mach()->ideal_Opcode() == Op_AddP) {
     // The memory address is computed by 'base' and fed to 'mach'.
     // If memory operands have no index register, the full address is
     // pre-computed by an AddP node. The ultimate base and offset can
