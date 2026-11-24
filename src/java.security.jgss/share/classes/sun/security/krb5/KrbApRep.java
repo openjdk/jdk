@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2013, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -117,7 +117,8 @@ public class KrbApRep {
             KRBError err = new KRBError(encoding);
             String errStr = err.getErrorString();
             String eText;
-            if (errStr.charAt(errStr.length() - 1) == 0)
+            if (errStr != null && !errStr.isEmpty()
+                    && errStr.charAt(errStr.length() - 1) == 0)
                 eText = errStr.substring(0, errStr.length() - 1);
             else
                 eText = errStr;
