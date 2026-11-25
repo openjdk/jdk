@@ -758,8 +758,6 @@ class ClassLoaderLoadedClassesCounter : public KlassClosure {
       _cnt++;
     }
   }
-
-  uintx classes_count() { return _cnt; }
 };
 
 class ClassLoaderLoadedClassesDumper : public KlassClosure {
@@ -997,7 +995,6 @@ public:
         }
       }
 
-      // FIXME: Handle ClassLoader <classes>
       if (java_lang_ClassLoader::is_subclass(ik)) {
         entry->_instance_size += sizeof(address);
       }
@@ -1234,7 +1231,7 @@ u4 DumperSupport::instance_size(InstanceKlass* ik) {
     }
   }
   if (java_lang_ClassLoader::is_subclass(ik)) {
-      size += sizeof(address);
+    size += sizeof(address);
   }
   return size;
 }
@@ -1449,18 +1446,18 @@ void DumperSupport::dump_classloader_classes_array(AbstractDumpWriter* writer,
                                                    uintptr_t array_id,
                                                    u4 array_length,
                                                    size_t classes_count) {
-    writer->start_sub_record(HPROF_GC_OBJ_ARRAY_DUMP, array_length);
-    writer->write_objectID(array_id);
-    writer->write_u4(STACK_TRACE_ID);
-    writer->write_u4(checked_cast<u4>(classes_count));
+  writer->start_sub_record(HPROF_GC_OBJ_ARRAY_DUMP, array_length);
+  writer->write_objectID(array_id);
+  writer->write_u4(STACK_TRACE_ID);
+  writer->write_u4(checked_cast<u4>(classes_count));
 
-    // array class ID
-    writer->write_classID(Universe::objectArrayKlass());
+  // array class ID
+  writer->write_classID(Universe::objectArrayKlass());
 
-    ClassLoaderLoadedClassesDumper classes_dumper(writer);
-    cld->classes_do(&classes_dumper);
+  ClassLoaderLoadedClassesDumper classes_dumper(writer);
+  cld->classes_do(&classes_dumper);
 
-    writer->end_sub_record();
+  writer->end_sub_record();
 }
 
 // creates HPROF_GC_CLASS_DUMP record for the given instance class

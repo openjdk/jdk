@@ -22,16 +22,14 @@
  */
 
 import static jdk.test.lib.Asserts.assertTrue;
-import static jdk.test.lib.Asserts.fail;
 
 import java.io.File;
-import java.lang.management.*;
+import java.lang.management.ManagementFactory;
 import java.util.Enumeration;
 import java.util.List;
 
 import jdk.test.lib.hprof.model.JavaClass;
 import jdk.test.lib.hprof.model.JavaHeapObject;
-import jdk.test.lib.hprof.model.Root;
 import jdk.test.lib.hprof.model.Snapshot;
 import jdk.test.lib.hprof.parser.Reader;
 import jdk.test.lib.process.ProcessTools;
@@ -40,12 +38,13 @@ import com.sun.management.HotSpotDiagnosticMXBean;
 
 /*
  * @test
- * @bug 8391308
+ * @bug 8391308 8398305
  * @summary Test GC root path to loaded class with no live instance.
  * @library /test/lib
  * @build jdk.test.lib.hprof.*
  * @build jdk.test.lib.hprof.model.*
  * @build jdk.test.lib.hprof.parser.*
+ * @modules jdk.management
  * @run main/othervm ClassStaticFieldReachabilityTest
  */
 
