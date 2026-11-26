@@ -5966,7 +5966,7 @@ void MacroAssembler::load_byte_map_base(Register reg) {
 void MacroAssembler::load_aotrc_address(Register reg, address a) {
 #if INCLUDE_CDS
   assert(AOTRuntimeConstants::contains(a), "address out of range for data area");
-  if (AOTCodeCache::is_on_for_dump()) {
+  if (ciEnv::current()->is_aot_compile()) {
     // all aotrc field addresses should be registered in the AOTCodeCache address table
     lea(reg, ExternalAddress(a));
   } else {
@@ -7104,6 +7104,7 @@ void MacroAssembler::verified_entry(Compile* C, int sp_inc, bool do_stack_bang) 
 
 int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_interpreter) {
   assert(ValueTypeReturnedAsFields, "Value types should never be returned as fields");
+  assert(vk == nullptr || !from_interpreter, "Interpreter passes only nullptr for vk");
   // A value type might be returned. If fields are in registers we
   // need to allocate a value type instance and initialize it with
   // the value of the fields.
@@ -7126,11 +7127,7 @@ int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_i
 
   if (vk != nullptr) {
     // Called from C1, where the return type is statically known.
-    if (AOTCodeCache::is_on_for_dump()) {
-      mov_metadata(klass, vk->constant_encoding());
-    } else {
-      movptr(klass, (intptr_t)vk->get_ValueKlass());
-    }
+    mov_metadata(klass, vk->get_ValueKlass()); // get_ValueKlass asserts that vk is ValueKlass
     jint lh = vk->layout_helper();
     assert(lh != Klass::_lh_neutral_value, "value class in return type must have been resolved");
     if (UseTLAB && !Klass::layout_helper_needs_slow_path(lh)) {
@@ -7169,7 +7166,7 @@ int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_i
     }
     // 3. Initialize its fields with a value class specific handler
     if (vk != nullptr) {
-      if (AOTCodeCache::is_on_for_dump()) {
+      if (ciEnv::current()->is_aot_compile()) {
         // in AOT compiled code call the pack handler indirectly via
         // the klass. The handler's blob does not currently get saved
         // to the archive. So, a direct call to the handler address
