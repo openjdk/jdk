@@ -1399,14 +1399,14 @@ const int ObjectAlignmentInBytes = 8;
           /* Metaspace::ergo_initialize() will silently lower a */          \
           /* default MetaspaceSize value that is higher than a */           \
           /* specified MaxMetaspaceSize. */                                 \
-          constraint(MetaspaceSizeConstraintFunc,AtParse)                   \
+          constraint(MetaspaceSizeConstraintFunc,AfterErgo)                 \
                                                                             \
   product(size_t, MaxMetaspaceSize, max_uintx,                              \
           "Maximum size of Metaspaces (in bytes)")                          \
-          /* 0 is unreasonable; 128K appears to be minimum needed */        \
+          /* 0 is unreasonable; 128K is the current minimum needed */       \
           /* to run just "java -version" */                                 \
           range(128 * K, max_uintx)                                         \
-          constraint(MaxMetaspaceSizeConstraintFunc,AtParse)                \
+          constraint(MaxMetaspaceSizeConstraintFunc,AfterErgo)              \
                                                                             \
   product(size_t, CompressedClassSpaceSize, 1*G,                            \
           "Maximum size of class area in Metaspace when compressed "        \
