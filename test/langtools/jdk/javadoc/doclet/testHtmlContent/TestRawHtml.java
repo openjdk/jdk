@@ -95,9 +95,9 @@ public class TestRawHtml extends JavadocTester {
                 &unknown; &#x110000; &#xD800;
                 """);
         testPlainText("consecutive ampersands", """
-                &&amp;
+                &&amp;\
                 """, """
-                &&
+                &&\
                 """);
         testPlainText("comments", """
                 <!---->before <!-- comment --><!-- 2 > 1 &amp; <p> -->after
@@ -107,7 +107,7 @@ public class TestRawHtml extends JavadocTester {
         testPlainText("whitespace", """
                 <pre>    void foo()
                     throws\tException;
-                """, """
+                </pre>""", """
                     void foo()
                     throws\tException;
                 """);
@@ -122,9 +122,9 @@ public class TestRawHtml extends JavadocTester {
                 before <!-- comment
                 """);
         testPlainText("unclosed reference", """
-                before &amp
+                before &amp\
                 """, """
-                before &amp
+                before &amp\
                 """);
         testPlainText("long unquoted attribute", """
                 before <span title=%s>inside</span> after
