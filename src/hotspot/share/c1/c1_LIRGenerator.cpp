@@ -1712,7 +1712,7 @@ void LIRGenerator::do_StoreField(StoreField* x) {
       // reserved argument area.
       frame_map()->update_reserved_argument_area_size(3 * BytesPerWord);
       CodeStub* stub = new StoreFlatNonAtomicFieldStub(object.result(), value.result(), field_entry,
-                                                     state_for(x, state));
+                                                       state_for(x, state));
       __ jump(stub);
       __ branch_destination(stub->continuation());
     } else {
@@ -1724,29 +1724,24 @@ void LIRGenerator::do_StoreField(StoreField* x) {
       LIR_Opr zero = (bt == T_LONG) ? LIR_OprFact::longConst(0) : LIR_OprFact::intConst(0);
       __ move(zero, payload);
 
-    // Zero the payload
-    BasicType bt = vk->atomic_size_to_basic_type(field->is_null_free());
-    LIR_Opr payload = new_register((bt == T_LONG) ? bt : T_INT);
-    LIR_Opr zero = (bt == T_LONG) ? LIR_OprFact::longConst(0) : LIR_OprFact::intConst(0);
-    __ move(zero, payload);
-
-    bool is_constant_null = value.is_constant() && value.value()->is_null_obj();
-    if (!is_constant_null) {
-      LabelObj* L_isNull = new LabelObj();
-      bool needs_null_check = !value.is_constant();
-      if (needs_null_check) {
-        __ cmp(lir_cond_equal, value.result(), LIR_OprFact::oopConst(nullptr));
-        __ branch(lir_cond_equal, L_isNull->label());
-      }
-      // Load payload (if not empty) and set null marker (if not null-free)
-      if (!vk->is_empty()) {
-        access_load_at(decorators, bt, value, LIR_OprFact::intConst(vk->payload_offset()), payload, nullptr, nullptr, vk);
-      }
-      if (!field->is_null_free()) {
-        __ logical_or(payload, null_marker_mask(bt, field), payload);
-      }
-      if (needs_null_check) {
-        __ branch_destination(L_isNull->label());
+      bool is_constant_null = value.is_constant() && value.value()->is_null_obj();
+      if (!is_constant_null) {
+        LabelObj* L_isNull = new LabelObj();
+        bool needs_null_check = !value.is_constant();
+        if (needs_null_check) {
+          __ cmp(lir_cond_equal, value.result(), LIR_OprFact::oopConst(nullptr));
+          __ branch(lir_cond_equal, L_isNull->label());
+        }
+        // Load payload (if not empty) and set null marker (if not null-free)
+        if (!vk->is_empty()) {
+          access_load_at(decorators, bt, value, LIR_OprFact::intConst(vk->payload_offset()), payload, nullptr, nullptr, vk);
+        }
+        if (!field->is_null_free()) {
+          __ logical_or(payload, null_marker_mask(bt, field), payload);
+        }
+        if (needs_null_check) {
+          __ branch_destination(L_isNull->label());
+        }
       }
       access_store_at(decorators, bt, object, LIR_OprFact::intConst(x->offset()), payload,
                       // Make sure to emit an implicit null check and pass the information
@@ -1755,7 +1750,6 @@ void LIRGenerator::do_StoreField(StoreField* x) {
     }
     return;
   }
-
   access_store_at(decorators, field_type, object, LIR_OprFact::intConst(x->offset()),
                   value.result(), info != nullptr ? new CodeEmitInfo(info) : nullptr, info);
 }
