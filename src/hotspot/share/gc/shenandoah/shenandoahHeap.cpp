@@ -855,19 +855,25 @@ void ShenandoahHeap::handle_force_counters_update() {
   monitoring_support()->handle_force_counters_update();
 }
 
+bool ShenandoahHeap::worker_gclab_starts_at_max(size_t young_evac_bytes, uint max_workers) {
+  const double waste = (double)young_evac_bytes * (ShenandoahEvacWaste - 1.0);
+  const double budget = waste / 2.0;
+  const double worst = (double)max_workers * (double)PLAB::max_size() * HeapWordSize;
+  return worst <= budget;
+}
+
 HeapWord* ShenandoahHeap::allocate_from_gclab_slow(Thread* thread, size_t size) {
   // New object should fit the GCLAB size
   size_t min_size = MAX2(size, PLAB::min_size());
 
+  size_t prev_size = ShenandoahThreadLocalData::gclab_size(thread);
   size_t new_size;
-  if (thread->is_Worker_thread()) {
-    new_size = clamp((_free_set->get_young_evac_reserve() / workers()->active_workers()) >> LogHeapWordSize,
-                     PLAB::min_size(), PLAB::max_size());
+  if (thread->is_Worker_thread() && prev_size == 0 &&
+      worker_gclab_starts_at_max(collection_set()->get_live_bytes_in_untenurable_regions(), max_workers())) {
+    new_size = PLAB::max_size();
   } else {
-    assert(thread->is_Java_thread(), "Must be java thread");
     // Figure out size of new GCLAB, looking back at heuristics. Expand aggressively.
-    new_size = clamp(ShenandoahThreadLocalData::gclab_size(thread) * 2,
-                     PLAB::min_size(), PLAB::max_size());
+    new_size = clamp(prev_size * 2, PLAB::min_size(), PLAB::max_size());
   }
 
   // Record new heuristic value even if we take any shortcut. This captures
