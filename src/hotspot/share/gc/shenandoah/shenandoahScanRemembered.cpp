@@ -134,6 +134,9 @@ void ShenandoahDirectCardMarkRememberedSet::mark_range_as_clean(HeapWord* p, siz
 }
 
 void ShenandoahDirectCardMarkRememberedSet::mark_read_table_as_clean() {
+  if (_is_read_table_clean) {
+    return;
+  }
   CardValue* read_table = _card_table->read_byte_map();
   CardValue* bp = &(read_table)[0];
   CardValue* end_bp = &(read_table)[_card_table->last_valid_index()];
@@ -141,6 +144,8 @@ void ShenandoahDirectCardMarkRememberedSet::mark_read_table_as_clean() {
   while (bp <= end_bp) {
     *bp++ = CardTable::clean_card_val();
   }
+
+  _is_read_table_clean = true;
 
   log_develop_debug(gc, barrier)("Cleaned read_table from " PTR_FORMAT " to " PTR_FORMAT, p2i(&(read_table[0])), p2i(end_bp));
 }
@@ -646,8 +651,8 @@ void ShenandoahScanRemembered::roots_do(OopIterateClosure* cl) {
 
       // Remembered set scanner
       if (region->is_humongous()) {
-        process_humongous_clusters(region->humongous_start_region(), start_cluster_no, num_clusters, end_of_range, cl,
-                                   false /* use_write_table */);
+        process_humongous_clusters(heap->get_region(region->humongous_start_region()),
+                                   start_cluster_no, num_clusters, end_of_range, cl, false /* use_write_table */);
       } else {
         process_clusters(start_cluster_no, num_clusters, end_of_range, cl,
                          false /* use_write_table */, 0 /* fake worker id */);
@@ -714,6 +719,7 @@ ShenandoahDirectCardMarkRememberedSet::ShenandoahDirectCardMarkRememberedSet(She
 
   _heap = ShenandoahHeap::heap();
   _card_table = card_table;
+  _is_read_table_clean = false;
   _total_card_count = total_card_count;
   _card_shift = CardTable::card_shift();
 
@@ -726,34 +732,9 @@ ShenandoahDirectCardMarkRememberedSet::ShenandoahDirectCardMarkRememberedSet(She
   assert(total_card_count > 0, "Card count cannot be zero.");
 }
 
-// Merge any dirty values from write table into the read table, while leaving
-// the write table unchanged.
-void ShenandoahDirectCardMarkRememberedSet::merge_write_table(HeapWord* start, size_t word_count) {
-  size_t start_index = card_index_for_addr(start);
-#ifdef ASSERT
-  // avoid querying card_index_for_addr() for an address past end of heap
-  size_t end_index = card_index_for_addr(start + word_count - 1) + 1;
-#endif
-  assert(start_index % ((size_t)1 << LogCardValsPerIntPtr) == 0, "Expected a multiple of CardValsPerIntPtr");
-  assert(end_index % ((size_t)1 << LogCardValsPerIntPtr) == 0, "Expected a multiple of CardValsPerIntPtr");
-
-  // We'll access in groups of intptr_t worth of card entries
-  intptr_t* const read_table  = (intptr_t*) &(_card_table->read_byte_map())[start_index];
-  intptr_t* const write_table = (intptr_t*) &(_card_table->write_byte_map())[start_index];
-
-  // Avoid division, use shift instead
-  assert(word_count % ((size_t)1 << (LogCardSizeInWords + LogCardValsPerIntPtr)) == 0, "Expected a multiple of CardSizeInWords*CardValsPerIntPtr");
-  size_t const num = word_count >> (LogCardSizeInWords + LogCardValsPerIntPtr);
-
-  for (size_t i = 0; i < num; i++) {
-    read_table[i] &= write_table[i];
-  }
-
-  log_develop_debug(gc, remset)("Finished merging write_table into read_table.");
-}
-
 void ShenandoahDirectCardMarkRememberedSet::swap_card_tables() {
   CardTable::CardValue* new_ptr = _card_table->swap_read_and_write_tables();
+  _is_read_table_clean = false;
 
 #ifdef ASSERT
   CardValue* start_bp = &(_card_table->write_byte_map())[0];
@@ -780,11 +761,10 @@ void ShenandoahDirectCardMarkRememberedSet::swap_card_tables() {
 }
 
 ShenandoahScanRememberedTask::ShenandoahScanRememberedTask(ShenandoahObjToScanQueueSet* queue_set,
-                                                           ShenandoahObjToScanQueueSet* old_queue_set,
                                                            ShenandoahReferenceProcessor* rp,
                                                            ShenandoahRegionChunkIterator* work_list, bool is_concurrent) :
   WorkerTask("Scan Remembered Set"),
-  _queue_set(queue_set), _old_queue_set(old_queue_set), _rp(rp), _work_list(work_list), _is_concurrent(is_concurrent) {
+  _queue_set(queue_set), _rp(rp), _work_list(work_list), _is_concurrent(is_concurrent) {
   bool old_bitmap_stable = ShenandoahHeap::heap()->old_generation()->is_mark_complete();
   log_debug(gc, remset)("Scan remembered set using bitmap: %s", BOOL_TO_STR(old_bitmap_stable));
 }
@@ -806,8 +786,7 @@ void ShenandoahScanRememberedTask::do_work(uint worker_id) {
   ShenandoahWorkerTimingsTracker x(ShenandoahPhaseTimings::init_scan_rset, ShenandoahPhaseTimings::Work, worker_id);
 
   ShenandoahObjToScanQueue* q = _queue_set->queue(worker_id);
-  ShenandoahObjToScanQueue* old = _old_queue_set == nullptr ? nullptr : _old_queue_set->queue(worker_id);
-  ShenandoahRedirtyCardsMarkClosure cl(q, _rp, old);
+  ShenandoahRedirtyCardsMarkClosure cl(q, _rp);
   ShenandoahGenerationalHeap* heap = ShenandoahGenerationalHeap::heap();
   ShenandoahScanRemembered* scanner = heap->old_generation()->card_scan();
 
@@ -832,16 +811,6 @@ void ShenandoahScanRememberedTask::do_work(uint worker_id) {
       }
       scanner->process_region_slice(region, assignment._chunk_offset, clusters, end_of_range, &cl, false, worker_id);
     }
-#ifdef ENABLE_REMEMBERED_SET_CANCELLATION
-    // This check is currently disabled to avoid crashes that occur
-    // when we try to cancel remembered set scanning; it should be re-enabled
-    // after the issues are fixed, as it would allow more prompt cancellation and
-    // transition to degenerated / full GCs. Note that work that has been assigned/
-    // claimed above must be completed before we return here upon cancellation.
-    if (heap->check_cancelled_gc_and_yield(_is_concurrent)) {
-      return;
-    }
-#endif
   }
 }
 

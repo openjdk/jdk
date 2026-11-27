@@ -165,8 +165,7 @@ void C2_MacroAssembler::fast_lock(Register obj, Register box,
     srli(tmp2_hash, tmp2_hash, markWord::hash_shift);
 
     // Get the table and calculate the bucket's address.
-    la(tmp3_t, ExternalAddress(ObjectMonitorTable::current_table_address()));
-    ld(tmp3_t, Address(tmp3_t));
+    ld(tmp3_t, ExternalAddress(ObjectMonitorTable::current_table_address()));
     ld(tmp1, Address(tmp3_t, ObjectMonitorTable::table_capacity_mask_offset()));
     andr(tmp2_hash, tmp2_hash, tmp1);
     ld(tmp3_t, Address(tmp3_t, ObjectMonitorTable::table_buckets_offset()));
@@ -657,6 +656,8 @@ void C2_MacroAssembler::string_indexof(Register haystack, Register needle,
                                        Register result, int ae)
 {
   assert(ae != StrIntrinsicNode::LU, "Invalid encoding");
+  assert_different_registers(haystack, needle, haystack_len, needle_len, result,
+                             tmp1, tmp2, tmp3, tmp4, tmp5, tmp6, t0, t1);
 
   Label LINEARSEARCH, LINEARSTUB, DONE, NOMATCH;
 
@@ -886,11 +887,8 @@ void C2_MacroAssembler::string_indexof(Register haystack, Register needle,
     // affect performance on in-order systems with 2 or more ld/st pipelines
     srli(tmp3, tmp6, BitsPerByte * (wordSize - needle_chr_size)); // UU/LL: pattern[m-1]
   }
-  if (!isLL) { // UU/UL case
-    slli(ch2, nlen_tmp, 1); // offsets in bytes
-  }
   bne(tmp3, skipch, BMSKIP); // if not equal, skipch is bad char
-  add(result, haystack, isLL ? nlen_tmp : ch2);
+  shift_left_add(result, nlen_tmp, haystack, haystack_chr_shift);
   // load 8 bytes from source string
   // if isLL is false then read granularity can be 2
   load_long_misaligned(ch2, Address(result), ch1, isLL ? 1 : 2); // can use ch1 as temp register here as it will be trashed by next mv anyway
@@ -2883,11 +2881,8 @@ void C2_MacroAssembler::element_compare(Register a1, Register a2, Register resul
   vfirst_m(tmp2, vrs);
   bgez(tmp2, DONE);
   sub(cnt, cnt, tmp1);
-  if (!islatin) {
-    slli(tmp1, tmp1, 1); // get byte counts
-  }
-  add(a1, a1, tmp1);
-  add(a2, a2, tmp1);
+  shift_left_add(a1, tmp1, a1, islatin ? 0 : 1, tmp2);
+  shift_left_add(a2, tmp1, a2, islatin ? 0 : 1, tmp2);
   bnez(cnt, loop);
 
   mv(result, true);
@@ -3156,6 +3151,7 @@ void C2_MacroAssembler::string_indexof_char_v(Register str1, Register cnt1,
                                               Register ch, Register result,
                                               Register tmp1, Register tmp2,
                                               bool isL) {
+  assert_different_registers(str1, cnt1, ch, result, tmp1, tmp2);
   mv(result, zr);
 
   Label loop, MATCH, DONE;
@@ -3169,8 +3165,7 @@ void C2_MacroAssembler::string_indexof_char_v(Register str1, Register cnt1,
 
   add(result, result, tmp1);
   sub(cnt1, cnt1, tmp1);
-  if (!isL) slli(tmp1, tmp1, 1);
-  add(str1, str1, tmp1);
+  shift_left_add(str1, tmp1, str1, isL ? 0 : 1, tmp1);
   bnez(cnt1, loop);
 
   mv(result, -1);
@@ -3616,5 +3611,17 @@ void C2_MacroAssembler::slidedown_v(VectorRegister dst, VectorRegister src,
   } else {
     mv(tmp, offset);
     vslidedown_vx(dst, src, tmp);
+  }
+}
+
+// Move elements up a vector register group.
+// Offset is the start index (offset) for the destination.
+void C2_MacroAssembler::slideup_v(VectorRegister dst, VectorRegister src,
+                                  uint32_t offset, Register tmp) {
+  if (is_uimm5(offset)) {
+    vslideup_vi(dst, src, offset);
+  } else {
+    mv(tmp, offset);
+    vslideup_vx(dst, src, tmp);
   }
 }
