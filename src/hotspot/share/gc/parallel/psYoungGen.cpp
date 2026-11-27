@@ -296,11 +296,15 @@ bool PSYoungGen::try_expand_to_hold(size_t word_size) {
   assert(new_eden_end > eden_space()->end(), "inv");
   MemRegion edenMR = MemRegion(eden_space()->bottom(), new_eden_end);
 
+  WorkerThreads* workers = Thread::current()->is_VM_thread()
+                         ? &ParallelScavengeHeap::heap()->workers()
+                         : nullptr;
+
   eden_space()->initialize(edenMR,
                            eden_space()->is_empty(),
                            SpaceDecorator::DontMangle,
                            MutableSpace::SetupPages,
-                           &ParallelScavengeHeap::heap()->workers());
+                           workers);
 
   if (ZapUnusedHeapArea) {
     eden_space()->mangle_unused_area();
