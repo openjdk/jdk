@@ -542,7 +542,10 @@ public class Types {
      * returned.
      */
     public Type asSub(Type t, TypeSymbol sym) {
-        return infer.instantiatePatternType(t, sym);
+        // if types are unrelated, fail fast
+        return isSubtype(erasure(sym.type), erasure(t)) ?
+                infer.instantiatePatternType(t, sym) :
+                null;
     }
     // </editor-fold>
 
