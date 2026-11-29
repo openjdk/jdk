@@ -272,7 +272,7 @@ public class ForkJoinPool extends AbstractExecutorService
      * The main differences ultimately stem from GC requirements that
      * we null out taken slots as soon as we can, to maintain as small
      * a footprint as possible even in programs generating huge
-     * numbers of tasks, requiring atomic operationson queue
+     * numbers of tasks, requiring atomic operations on queue
      * slots. These provide the primary required memory ordering --
      * see "Correct and Efficient Work-Stealing for Weak Memory
      * Models" by Le, Pop, Cohen, and Nardelli, PPoPP 2013
@@ -525,7 +525,7 @@ public class ForkJoinPool extends AbstractExecutorService
      *  * If computations are purely tree structured, it suffices for
      *    every worker to activate another when it pushes a task into
      *    an empty queue, resulting in O(log(#threads)) steps to full
-     *    activation. Emptiness must be conservatively (and somwhat
+     *    activation. Emptiness must be conservatively (and somewhat
      *    expensively) approximated using a Dekker-like construction
      *    checking emptiness of previous slot, which may result in
      *    unnecessary signals.  Also, to reduce resource usages in
@@ -552,7 +552,7 @@ public class ForkJoinPool extends AbstractExecutorService
      *    than alternatives). In most cases, additional workers aren't
      *    needed, but must be signalled in case stolen tasks don't
      *    complete in a timely manner (or ever). This accentuates the
-     *    need for contention reduction when too may workers look for
+     *    need for contention reduction when too many workers look for
      *    too few tasks.
      *
      * Scanning. Method scan() performs top-level scanning for (and
@@ -641,7 +641,7 @@ public class ForkJoinPool extends AbstractExecutorService
      *    there was an intervening signal.
      *  * Unnecessary reactivation is avoided in many cases in which
      *    other workers will take available tasks, by relying on retries
-     *    that are evoided when there aren't any such tasks.
+     *    that are avoided when there aren't any such tasks.
      *  * To reduce park/unpark impact, workers may spin and/or yield
      *    before parking.
      *  * Because idle workers are often not yet blocked (parked), we
@@ -957,7 +957,7 @@ public class ForkJoinPool extends AbstractExecutorService
      * multiple @Contended regions, which tends to slow down
      * less-contended applications. To help arrange this, some
      * non-reference fields are declared as "long" even when ints or
-     * shorts would suffice.  For class WorkQueue, thw base field is
+     * shorts would suffice.  For class WorkQueue, the base field is
      * given its own @Contended region and another segregates fields
      * most heavily updated by owners from those most commonly read by
      * stealers or other management.
@@ -1442,7 +1442,7 @@ public class ForkJoinPool extends AbstractExecutorService
         }
 
         /**
-         * Updates state after one more more task executions
+         * Updates state after one or more task executions
          * @param stolen number of stolen tasks
          * @return last known source queue id;
          */
@@ -2148,40 +2148,43 @@ public class ForkJoinPool extends AbstractExecutorService
         if (w == null)                        // currently impossible
             return 0;
         w.phase = phase | IDLE;
-        long ap = (phase + (IDLE << 1)) & LMASK, qc, e;
+        long ap = (phase + (IDLE << 1)) & LMASK, qc;
         for (long pc = ctl, ac = pc & RC_MASK;;) { // try to enqueue
             qc = ((pc - RC_UNIT) & UMASK) | ap;
             w.stackPred = (int)pc;            // set ctl stack link
             if (pc == (pc = compareAndExchangeCtl(pc, qc)))
                 break;
-            if (ac <= (ac = pc & RC_MASK) || (runState & STOP) != 0L)
+            if (ac <= (ac = pc & RC_MASK))
                 return w.phase = phase;       // back out on possible signal
         }
-        if (((e = runState) & STOP) != 0L ||
-            ((e & SHUTDOWN) != 0L && (qc & RC_MASK) == 0L && quiescent() > 0))
-            return 0;                         // quiescent termination
+        long checkSum = 0L;
         for (int i = phase;;) {               // missed signal check
             WorkQueue[] qs; int n;
-            if ((qs = queues) == null || (n = qs.length) <= 0)
+            if ((runState & STOP) != 0L || (qs = queues) == null ||
+                (n = qs.length) <= 0)
                 return 0;
             r ^= r << 6; r ^= r >>> 21; r ^= r << 7;
+            long sum = 0L;
             for (int stride = r | 1, polls = n;;) {
-                WorkQueue q; ForkJoinTask<?>[] a; int m; long b, bp;
+                WorkQueue q; ForkJoinTask<?>[] a; int qid, m; long b, bp;
                 if ((polls & 0x7) == 0 && ((phase = w.phase) & IDLE) == 0)
                     return phase;             // poll while scanning
-                if ((q = qs[(i += stride) & (n - 1)]) != null &&
-                    (b = q.base) >= 0 &&
-                    (a = q.array) != null && (m = a.length - 1) >= 0) {
+                if ((q = qs[qid = (i += stride) & (n - 1)]) != null){
+                    if ((b = q.base) < 0 ||   // revisit if busy
+                        (a = q.array) == null || (m = a.length - 1) < 0)
+                        break;
                     if (U.getReferenceVolatile(a, bp = slotOffset(m & b)) != null) {
                         int sp; long c; WorkQueue v;
                         if ((sp = (int)(c = ctl)) == 0 ||
                             (v = qs[sp & (n - 1)]) == null || queues != qs)
                             break;            // stale
                         long nc = (v.stackPred & LMASK) | ((c + RC_UNIT) & UMASK);
-                        if (q.base != b || U.getReferenceVolatile(a, bp) == null)
+                        if (q.base != b)
                             break;            // stale
                         if (((phase = w.phase) & IDLE) == 0)
                             return phase;
+                        if (U.getReferenceVolatile(a, bp) == null)
+                            break;            // stale
                         if (!U.compareAndSetLong(this, CTL, c, nc))
                             break;            // lost to another signal
                         v.phase = sp;
@@ -2193,13 +2196,23 @@ public class ForkJoinPool extends AbstractExecutorService
                     }
                     if (U.getReferenceVolatile(a, slotOffset(m & (b + 1))) != null)
                         break;
+                    sum += b * (qid + 1) + m; // for stability check
                 }
                 if (--polls == 0) {
-                    int spins = SPIN_WAITS | ((r >>> 16) & (SPIN_WAITS - 1));
-                    while (((phase = w.phase) & IDLE) != 0 && --spins != 0)
-                        Thread.onSpinWait();
-                    if ((phase & IDLE) == 0)
-                        return phase;
+                    long e;
+                    if (((e = runState) & STOP) != 0L ||
+                        ((e & SHUTDOWN) != 0L && (ctl & RC_MASK) == 0L &&
+                         quiescent() > 0))
+                        return 0;             // quiescent termination
+                    if (checkSum != 0L) {     // reduce unproductive rescanning
+                        int spins = SPIN_WAITS | ((r >>> 16) & (SPIN_WAITS - 1));
+                        while (((phase = w.phase) & IDLE) != 0 && --spins != 0)
+                            Thread.onSpinWait();
+                        if ((phase & IDLE) == 0)
+                            return phase;
+                    }
+                    if (checkSum != (checkSum = sum))
+                        break;                // unstable
                     return awaitWork(w, phase);
                 }
             }
@@ -2787,8 +2800,7 @@ public class ForkJoinPool extends AbstractExecutorService
                 else
                     w.phase = id;
                 long stop = lockRunState() & STOP;
-                if (stop == 0L && (qs = queues) != null && i < qs.length &&
-                    qs[i] == null)
+                if (stop == 0L && queues == qs && qs[i] == null)
                     q = qs[i] = w;                   // else lost race to install
                 unlockRunState();
                 if (q != null)
@@ -2877,8 +2889,7 @@ public class ForkJoinPool extends AbstractExecutorService
                     else
                         w.phase = id;
                     long stop = lockRunState() & STOP;
-                    if (stop == 0L && (qs = queues) != null && i < qs.length &&
-                        qs[i] == null)
+                    if (stop == 0L && queues == qs && qs[i] == null)
                         q = qs[i] = w;
                     unlockRunState();
                     if (q != null) {
@@ -3019,7 +3030,7 @@ public class ForkJoinPool extends AbstractExecutorService
         if (now) {
             WorkQueue[] qs; int n; long ps;
             if ((e & STOP) == 0L &&     // trigger stop
-                ((ps = getAndBitwiseOrRunState(SHUTDOWN|STOP) & STOP)) == 0L) {
+                ((ps = getAndBitwiseOrRunState(SHUTDOWN|STOP)) & STOP) == 0L) {
                 if ((ps & RS_LOCK) != 0L) {
                     spinLockRunState(); // ensure queues array stable after stop
                     unlockRunState();
