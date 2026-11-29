@@ -228,13 +228,8 @@ tier1_compiler_3 = \
   -compiler/runtime/Test6826736.java \
   -compiler/valhalla/valuetypes/TestVirtualThreads.java
 
-tier1_compiler_3_no_valhalla = \
-  :tier1_compiler_3 \
-  -compiler/valhalla
-
 tier1_compiler_3_valhalla = \
-  :tier1_compiler_3 \
-  -:tier1_compiler_3_no_valhalla
+  :tier1_compiler_3 
 
 tier2_compiler = \
   compiler/allocation/ \
@@ -266,11 +261,6 @@ tier3_compiler = \
   :hotspot_compiler \
   -:tier1_compiler \
   -:tier2_compiler
-
-tier1_compiler_no_valhalla = \
-  :tier1_compiler_1 \
-  :tier1_compiler_2 \
-  :tier1_compiler_3_no_valhalla
 
 ctw_1 = \
   applications/ctw/modules/ \
@@ -428,10 +418,6 @@ tier1_runtime = \
  -:tier1_runtime_appcds_exclude \
  -runtime/signal \
  -runtime/stack
-
-tier1_runtime_no_valhalla = \
-  :tier1_runtime \
-  -runtime/valhalla
 
 hotspot_cds = \
   runtime/cds/ \
@@ -598,10 +584,6 @@ tier1_serviceability = \
   -serviceability/sa/ClhsdbJstackXcompStress.java \
   -serviceability/sa/TestJmapCore.java \
   -serviceability/sa/TestJmapCoreMetaspace.java
-
-tier1_serviceability_no_valhalla = \
-  :tier1_serviceability \
-  -serviceability/jvmti/valhalla
 
 tier1 = \
   :tier1_common \
