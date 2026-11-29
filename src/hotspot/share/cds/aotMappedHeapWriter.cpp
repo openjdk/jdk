@@ -299,7 +299,7 @@ void AOTMappedHeapWriter::root_segment_at_put(objArrayOop segment, int index, oo
   }
 }
 
-void AOTMappedHeapWriter::copy_roots_to_buffer(GrowableArrayCHeap<oop, mtClassShared>* roots) {
+HeapRootSegments AOTMappedHeapWriter::init_root_segments(GrowableArrayCHeap<oop, mtClassShared>* roots) {
   // Depending on the number of classes we are archiving, a single roots array may be
   // larger than MIN_GC_REGION_ALIGNMENT. Roots are allocated first in the buffer, which
   // allows us to chop the large array into a series of "segments". Current layout
@@ -316,10 +316,44 @@ void AOTMappedHeapWriter::copy_roots_to_buffer(GrowableArrayCHeap<oop, mtClassSh
   assert(refArrayOopDesc::object_size(max_elem_count)*HeapWordSize == MIN_GC_REGION_ALIGNMENT,
          "Should match exactly");
 
-  HeapRootSegments segments(_buffer_used,
-                            roots->length(),
-                            MIN_GC_REGION_ALIGNMENT,
-                            max_elem_count);
+  while (true) {
+    HeapRootSegments segments(_buffer_used,
+                              roots->length(),
+                              MIN_GC_REGION_ALIGNMENT,
+                              max_elem_count);
+
+    assert(segments.count() > 0, "must have at least one segment");
+    size_t last_seg_idx = segments.count() - 1;
+    size_t last_seg_size_bytes = segments.size_in_bytes(last_seg_idx);
+
+    assert(MIN_GC_REGION_ALIGNMENT >= last_seg_size_bytes, "sanity");
+    size_t remainder = MIN_GC_REGION_ALIGNMENT - last_seg_size_bytes;
+    size_t min_filler_byte_size = filler_array_byte_size(0);
+
+    if (remainder > 0 && remainder < min_filler_byte_size) {
+      // We can't leave a gap at the end of a GC region that's too small for
+      // maybe_fill_gc_region_gap() to fill. Let's add a couple of dummy roots
+      // to make the gap go away.
+      log_info(aot)("remainder = %zu bytes, appending one dummy root @ [%d] for alignment", remainder, roots->length());
+      roots->append(nullptr);
+      continue;
+    }
+
+    if (AOTHeapRootSegmentEdgeTest && remainder >= min_filler_byte_size) {
+      // It's not easy to write a Java-only test case to force the condition
+      // for the previous "if" block, so we do it with a debug-only VM flag.
+      log_info(aot)("Test edge case: remainder = %zu bytes, appending one dummy root @ [%d]", remainder, roots->length());
+      roots->append(nullptr);
+      continue;
+    }
+
+    assert(remainder >= min_filler_byte_size, "must be");
+    return segments;
+  }
+}
+
+void AOTMappedHeapWriter::copy_roots_to_buffer(GrowableArrayCHeap<oop, mtClassShared>* roots) {
+  HeapRootSegments segments = init_root_segments(roots);
 
   int root_index = 0;
   for (size_t seg_idx = 0; seg_idx < segments.count(); seg_idx++) {
@@ -447,6 +481,10 @@ int AOTMappedHeapWriter::filler_array_length(size_t fill_bytes) {
     }
   }
 
+  // We should never come here:
+  // - init_root_segments() will pad the roots array to avoid gaps that are too small.
+  // - All other allocations from will go through maybe_fill_gc_region_gap() which
+  //   ensures gaps are never too small.
   ShouldNotReachHere();
   return -1;
 }

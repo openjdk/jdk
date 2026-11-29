@@ -104,6 +104,9 @@
            "the preferred address, unmap it, and then map at alternative "  \
            "address")                                                       \
                                                                             \
+  develop(bool, AOTHeapRootSegmentEdgeTest, false,                          \
+          "Test edge conditions in AOT HeapRootSegment initialization")     \
+                                                                            \
   /*========== New "AOT" flags =========================================*/  \
   /* The following 3 flags are aliases of -Xshare:dump,                 */  \
   /* -XX:SharedArchiveFile=..., etc. See CDSConfig::check_flag_aliases()*/  \
