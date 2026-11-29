@@ -347,7 +347,7 @@ HeapRootSegments AOTMappedHeapWriter::init_root_segments(GrowableArrayCHeap<oop,
       continue;
     }
 
-    assert(remainder >= min_filler_byte_size, "must be");
+    assert(remainder == 0 || remainder >= min_filler_byte_size, "must be");
     return segments;
   }
 }
