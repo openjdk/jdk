@@ -4414,8 +4414,14 @@ public class ForkJoinPool extends AbstractExecutorService
                 public long beginCompensatedBlock(ForkJoinPool pool) {
                     return pool.beginCompensatedBlock();
                 }
+                @Override
                 public void endCompensatedBlock(ForkJoinPool pool, long post) {
                     pool.endCompensatedBlock(post);
+                }
+                @Override
+                public void randomSubmit(ForkJoinPool pool, ForkJoinTask<?> task, boolean lazy) {
+                    // replace with randomSubmit when FJP updated
+                    pool.externalSubmit(task);
                 }
             });
         defaultForkJoinWorkerThreadFactory =
