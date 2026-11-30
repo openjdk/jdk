@@ -320,7 +320,31 @@ public class BindingsTest2 {
             System.err.println(result2);
         }
         {
+            for (; !(o instanceof R(String s)) || s.isEmpty(); o = new R("x")) {
+            }
+
+            int result1; //intentionally uninitialized variable
+            int result2; //intentionally uninitialized variable
+
+            s.length();
+
+            System.err.println(result1);
+            System.err.println(result2);
+        }
+        {
             for (int temp = 0; !(o instanceof String s) || s.isEmpty(); o = "x") {
+            }
+
+            int result1; //intentionally uninitialized variable
+            int result2; //intentionally uninitialized variable
+
+            s.length();
+
+            System.err.println(result1);
+            System.err.println(result2);
+        }
+        {
+            for (int temp = 0; !(o instanceof R(String s)) || s.isEmpty(); o = new R("x")) {
             }
 
             int result1; //intentionally uninitialized variable
@@ -372,4 +396,5 @@ public class BindingsTest2 {
             }
         }
     }
+    record R(String s) {}
 }

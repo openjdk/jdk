@@ -308,10 +308,15 @@ public class BindingsTest1 {
         }
 
         testAddressReuse1(1);
+        testAddressReuse1r(1);
         testAddressReuse2(1);
+        testAddressReuse2r(1);
         testAddressReuse3(1);
+        testAddressReuse3r(1);
         testAddressReuse4(1);
+        testAddressReuse4r(1);
         testAddressReuse5(1);
+        testAddressReuse5r(1);
 
         deeplyNestedLoopTestPerformance();
 
@@ -320,6 +325,16 @@ public class BindingsTest1 {
 
     private static void testAddressReuse1(Object o) {
         for (; !(o instanceof String s) || s.isEmpty(); o = "x") {
+        }
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAddressReuse1r(Object o) {
+        for (; !(o instanceof R(String s)) || s.isEmpty(); o = new R("x")) {
         }
 
         int result1; //intentionally uninitialized variable
@@ -338,9 +353,31 @@ public class BindingsTest1 {
         s.length();
     }
 
+    private static void testAddressReuse2r(Object o) {
+        for (int temp = 0; !(o instanceof R(String s)) || s.isEmpty(); o = new R("x")) {
+        }
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
     private static void testAddressReuse3(Object o) {
         int x;
         for (int temp = 0; !(o instanceof String s) || s.isEmpty(); o = "x") {
+            x = 0;
+        }
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAddressReuse3r(Object o) {
+        int x;
+        for (int temp = 0; !(o instanceof R(String s)) || s.isEmpty(); o = new R("x")) {
             x = 0;
         }
 
@@ -363,12 +400,38 @@ public class BindingsTest1 {
         s.length();
     }
 
+    private static void testAddressReuse4r(Object o) {
+        int x;
+        while (!(o instanceof R(String s)) || s.isEmpty()) {
+            x = 0;
+            o = new R("x");
+        }
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
     private static void testAddressReuse5(Object o) {
         int x;
         do {
             x = 0;
             o = "x";
         } while (!(o instanceof String s) || s.isEmpty());
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAddressReuse5r(Object o) {
+        int x;
+        do {
+            x = 0;
+            o = new R("x");
+        } while (!(o instanceof R(String s)) || s.isEmpty());
 
         int result1; //intentionally uninitialized variable
         int result2; //intentionally uninitialized variable
@@ -434,6 +497,7 @@ public class BindingsTest1 {
     interface VoidPredicate {
         public boolean get();
     }
+    record R(String s) {}
     static boolean id(boolean b) {
         return b;
     }
