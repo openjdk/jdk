@@ -37,6 +37,7 @@ import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.SegmentAllocator;
 import java.lang.foreign.StructLayout;
 import java.lang.invoke.MethodHandle;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 // Mac AArch64 ABI tightly packs arguments on the stack
@@ -49,19 +50,30 @@ public class TestMacStack extends NativeTestHelper {
 
     @ParameterizedTest
     @MethodSource("cases")
-    public void test(String funcName, FunctionDescriptor fd, int checkIdx) throws Throwable {
+    public void test(String funcName, FunctionDescriptor baseFD, int checkIdx) throws Throwable {
+        FunctionDescriptor upcallFD = baseFD.dropReturnLayout();
+        FunctionDescriptor downcallFD = baseFD.appendArgumentLayouts(C_POINTER); // cb
         try (Arena arena = Arena.ofConfined()) {
-            TestValue[] testValues = genTestArgs(fd, arena);
-            MethodHandle mh = downcallHandle(funcName, fd);
+            TestValue[] testValues = genTestArgs(baseFD, arena);
+            MethodHandle mh = downcallHandle(funcName, downcallFD);
             if (mh.type().parameterType(0) == SegmentAllocator.class) {
                 mh = mh.bindTo(arena); // for struct returns
             }
 
-            Object[] args = Stream.of(testValues).map(TestValue::value).toArray();
+            AtomicReference<Object[]> capturedArgs = new AtomicReference<>();
+            Object[] args = Stream.concat(
+                Stream.of(testValues).map(TestValue::value),
+                Stream.of(makeArgSaverCB(upcallFD, arena, capturedArgs, -1))
+            ).toArray();
             Object result = mh.invokeWithArguments(args);
 
             TestValue checkValue = testValues[checkIdx];
             checkValue.check(result);
+
+            Object[] captured = capturedArgs.get();
+            for (int i = 0; i < testValues.length; i++) {
+                testValues[i].check(captured[i]);
+            }
         }
     }
 

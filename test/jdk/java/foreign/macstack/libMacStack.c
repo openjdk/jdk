@@ -35,40 +35,60 @@ struct S2 {
 // a8 and a10 are packed on the stack, a9 is passed in registers,
 // make sure it doesn't affect stack position of a10.
 EXPORT float stack_struct1(
+    void(*cb)(double, double, double, double,
+              double, double, double, double,
+              float, struct S1, float),
     double a0, double a1, double a2, double a3,
     double a4, double a5, double a6, double a7,
     float a8, struct S1 a9, float a10) {
+    cb(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
     return a10;
 }
 
 // stack padding before struct affects a9
 EXPORT struct S1 stack_struct2(
+    void(*cb)(long long, long long, long long, long long,
+              long long, long long, long long, long long,
+              int, struct S1),
     long long a0, long long a1, long long a2, long long a3,
     long long a4, long long a5, long long a6, long long a7,
     int a8, struct S1 a9) {
+    cb(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
     return a9;
 }
 
 // stack padding after struct affects a10
 EXPORT long long stack_struct3(
+    void(*cb)(long long, long long, long long, long long,
+              long long, long long, long long, long long,
+              int, struct S1, long long),
     long long a0, long long a1, long long a2, long long a3,
     long long a4, long long a5, long long a6, long long a7,
     int a8, struct S1 a9, long long a10) {
+    cb(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
     return a10;
 }
 
 // no prefix stack padding for field-wise structs
 EXPORT struct S2 stack_struct4(
+    void(*cb)(double, double, double, double,
+              double, double, double, double,
+              float, struct S2),
     double a0, double a1, double a2, double a3,
     double a4, double a5, double a6, double a7,
     float a8, struct S2 a9) {
+    cb(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
     return a9;
 }
 
 // no suffix stack padding for field-wise structs
 EXPORT float stack_struct5(
+    void(*cb)(double, double, double, double,
+              double, double, double, double,
+              float, struct S2, float),
     double a0, double a1, double a2, double a3,
     double a4, double a5, double a6, double a7,
     float a8, struct S2 a9, float a10) {
+    cb(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
     return a10;
 }
