@@ -34,6 +34,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.MemoryLayout;
+import java.lang.foreign.SegmentAllocator;
 import java.lang.foreign.StructLayout;
 import java.lang.invoke.MethodHandle;
 import java.util.stream.Stream;
@@ -52,6 +53,9 @@ public class TestMacStack extends NativeTestHelper {
         try (Arena arena = Arena.ofConfined()) {
             TestValue[] testValues = genTestArgs(fd, arena);
             MethodHandle mh = downcallHandle(funcName, fd);
+            if (mh.type().parameterType(0) == SegmentAllocator.class) {
+                mh = mh.bindTo(arena); // for struct returns
+            }
 
             Object[] args = Stream.of(testValues).map(TestValue::value).toArray();
             Object result = mh.invokeWithArguments(args);
@@ -64,18 +68,53 @@ public class TestMacStack extends NativeTestHelper {
     private static final StructLayout S1 = MemoryLayout.structLayout(
         C_INT
     );
+    private static final StructLayout S2 = MemoryLayout.structLayout(
+        C_FLOAT
+    );
 
-    public static Stream<Object[]> cases() {
-        return Stream.<Object[]>of(
-            new Object[] {
-                "spaced_struct",
+    public static Object[][] cases() {
+        return new Object[][]{
+            {
+                "stack_struct1",
+                FunctionDescriptor.of(C_FLOAT,
+                    C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
+                    C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
+                    C_FLOAT, S1, C_FLOAT),
+                10
+            },
+            {
+                "stack_struct2",
+                FunctionDescriptor.of(S1,
+                    C_LONG_LONG, C_LONG_LONG, C_LONG_LONG, C_LONG_LONG,
+                    C_LONG_LONG, C_LONG_LONG, C_LONG_LONG, C_LONG_LONG,
+                    C_INT, S1),
+                9
+            },
+            {
+                "stack_struct3",
+                FunctionDescriptor.of(C_LONG_LONG,
+                    C_LONG_LONG, C_LONG_LONG, C_LONG_LONG, C_LONG_LONG,
+                    C_LONG_LONG, C_LONG_LONG, C_LONG_LONG, C_LONG_LONG,
+                    C_INT, S1, C_LONG_LONG),
+                10
+            },
+            {
+                "stack_struct4",
+                FunctionDescriptor.of(S2,
+                        C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
+                        C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
+                        C_FLOAT, S2),
+                9
+            },
+            {
+                "stack_struct5",
                 FunctionDescriptor.of(C_FLOAT,
                         C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
                         C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
-                        C_FLOAT, S1, C_FLOAT),
+                        C_FLOAT, S2, C_FLOAT),
                 10
-            }
-        );
+            },
+        };
     }
 }
 
