@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.ServerSocketFactory;
 import javax.net.ssl.SSLContext;
@@ -47,9 +48,9 @@ import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 
-/**
+/*
  * @test
- * @bug 8238990 8258951
+ * @bug 8238990 8258951 8397147
  * @run main/othervm -Djdk.internal.httpclient.debug=true ${test.main.class} TLSv1.2
  * @run main/othervm -Djdk.internal.httpclient.debug=true ${test.main.class} TLSv1.3
  * @summary Verify SSLHandshakeException is received when the handshake fails,
@@ -89,6 +90,8 @@ public class HandshakeFailureTest {
         WSAECONNABORTED
     }
 
+    private AbstractServer server;
+
     // The exception checker is used to record how many WSAECONNABORTED
     // have reached the test code. There should be none:
     // (usually max should be 0)
@@ -124,6 +127,7 @@ public class HandshakeFailureTest {
             try (server) {
                 out.format("%n%n------ Testing with server:%s ------%n", server);
                 URI uri = new URI("https://" + server.getAuthority() + "/");
+                test.server = server;
 
                 test.testSyncSameClient(uri, Version.HTTP_1_1);
                 test.testSyncSameClient(uri, Version.HTTP_2);
@@ -156,6 +160,7 @@ public class HandshakeFailureTest {
             HttpRequest request = HttpRequest.newBuilder(uri)
                                              .version(version)
                                              .build();
+            int acceptedConnectionCount = acceptedConnectionCount();
             try {
                 HttpResponse<Void> response = client.send(request, discarding());
                 String msg = String.format("UNEXPECTED response=%s%n", response);
@@ -164,6 +169,7 @@ public class HandshakeFailureTest {
                 out.printf("Client: caught expected exception: %s%n", expected);
                 exceptionChecker.check(expected);
             }
+            verifyAcceptedConnectionCount(acceptedConnectionCount);
         }
         exceptionChecker.check(maxWsaeConnAborted);
     }
@@ -178,6 +184,7 @@ public class HandshakeFailureTest {
             HttpRequest request = HttpRequest.newBuilder(uri)
                                              .version(version)
                                              .build();
+            int acceptedConnectionCount = acceptedConnectionCount();
             try {
                 HttpResponse<Void> response = client.send(request, discarding());
                 String msg = String.format("UNEXPECTED response=%s%n", response);
@@ -186,6 +193,7 @@ public class HandshakeFailureTest {
                 out.printf("Client: caught expected exception: %s%n", expected);
                 exceptionChecker.check(expected);
             }
+            verifyAcceptedConnectionCount(acceptedConnectionCount);
         }
         exceptionChecker.check(maxWsaeConnAborted);
     }
@@ -199,6 +207,7 @@ public class HandshakeFailureTest {
             HttpRequest request = HttpRequest.newBuilder(uri)
                                              .version(version)
                                              .build();
+            int acceptedConnectionCount = acceptedConnectionCount();
             CompletableFuture<HttpResponse<Void>> response =
                         client.sendAsync(request, discarding());
             try {
@@ -210,6 +219,7 @@ public class HandshakeFailureTest {
                 out.printf("Client: caught expected exception: %s%n", expected);
                 exceptionChecker.check(expected);
             }
+            verifyAcceptedConnectionCount(acceptedConnectionCount);
         }
         exceptionChecker.check(maxWsaeConnAborted);
     }
@@ -224,6 +234,7 @@ public class HandshakeFailureTest {
             HttpRequest request = HttpRequest.newBuilder(uri)
                                              .version(version)
                                              .build();
+            int acceptedConnectionCount = acceptedConnectionCount();
             CompletableFuture<HttpResponse<Void>> response =
                     client.sendAsync(request, discarding());
             try {
@@ -236,8 +247,27 @@ public class HandshakeFailureTest {
                 out.printf("Client: caught expected exception: %s%n", expected);
                 exceptionChecker.check(expected);
             }
+            verifyAcceptedConnectionCount(acceptedConnectionCount);
         }
         exceptionChecker.check(maxWsaeConnAborted);
+    }
+
+    private int acceptedConnectionCount() {
+        return server instanceof PlainServer plainServer ?
+                plainServer.acceptedConnectionCounter.get()
+                : -1;
+    }
+
+    private void verifyAcceptedConnectionCount(int oldAcceptedConnectionCount) {
+        if (server instanceof PlainServer plainServer) {
+            int newAcceptedConnectionCount = plainServer.acceptedConnectionCounter.get();
+            if (newAcceptedConnectionCount - oldAcceptedConnectionCount != 1) {
+                String message = String.format(
+                        "Accepted connection count has unexpectedly jumped from %s to %s!",
+                        oldAcceptedConnectionCount, newAcceptedConnectionCount);
+                throw new AssertionError(message);
+            }
+        }
     }
 
     // Tells whether this exception was raised from a WSAECONNABORTED
@@ -307,7 +337,8 @@ public class HandshakeFailureTest {
     /** Emulates a server-side, using plain cleartext Sockets, that just closes
      * the connection, after a small variable delay. */
     static class PlainServer extends AbstractServer {
-        private volatile int count;
+
+        private final AtomicInteger acceptedConnectionCounter = new AtomicInteger();
 
         PlainServer() throws IOException {
             super("PlainServer", new ServerSocket());
@@ -317,7 +348,7 @@ public class HandshakeFailureTest {
         public void run() {
             while (!closed) {
                 try (Socket s = ss.accept()) {
-                    count++;
+                    acceptedConnectionCounter.incrementAndGet();
 
                     /*   SSL record layer - contains the client hello
                     struct {
@@ -348,7 +379,7 @@ public class HandshakeFailureTest {
                     din.readFully(ba);
 
                     // simulate various delays in response
-                    Thread.sleep(10 * (count % 10));
+                    Thread.sleep(10 * (acceptedConnectionCounter.get() % 10));
                     s.close(); // close without giving any reply
                 } catch (IOException e) {
                     if (!closed) {
