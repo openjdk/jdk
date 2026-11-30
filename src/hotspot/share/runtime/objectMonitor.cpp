@@ -1048,6 +1048,24 @@ void ObjectMonitor::enter_internal(JavaThread* current, ObjectWaiter* current_no
   return;
 }
 
+#if INCLUDE_JFR
+static void jfr_vthread_monitor_enter_event(JavaThread* current, ObjectWaiter* node, EventJavaMonitorEnter& event) {
+  event.set_starttime(node->start_time());
+  if (event.should_commit()) {
+    // Set the anchor so that JFR can retrieve the vthread stack.
+    assert(current->last_continuation() != nullptr, "");
+    JavaFrameAnchor* anchor = current->frame_anchor();
+    anchor->set_last_Java_sp(current->last_continuation()->entry_sp());
+    anchor->set_last_Java_pc(current->last_continuation()->entry_pc());
+
+    ObjectMonitor* mon = node->monitor();
+    assert(mon != nullptr, "invariant");
+    event.commit(mon->object()->klass(), mon->previous_owner_tid(), (uintptr_t)mon);
+    current->frame_anchor()->clear();
+  }
+}
+#endif
+
 // This method is called from two places:
 // - On monitorenter contention with a null waiter.
 // - After Object.wait() times out or the target is interrupted to reenter the
@@ -1171,6 +1189,13 @@ void ObjectMonitor::vthread_epilog(JavaThread* current, ObjectWaiter* node) {
       current->set_pending_interrupted_exception(true);
     }
   }
+
+#if INCLUDE_JFR
+  EventJavaMonitorEnter enter_event;
+  if (enter_event.is_enabled()) {
+    jfr_vthread_monitor_enter_event(current, node, enter_event);
+  }
+#endif
 
   unlink_after_acquire(current, node);
   delete node;
@@ -1624,28 +1649,33 @@ static void post_monitor_wait_event(EventJavaMonitorWait* event,
 }
 
 static void vthread_monitor_waited_event(JavaThread* current, ObjectWaiter* node, ContinuationWrapper& cont, EventJavaMonitorWait* event, jboolean timed_out) {
-  // Since we might safepoint set the anchor so that the stack can we walked.
+  // Set the anchor so that the stack is walkable in case of a safepoint,
+  // and also to allow JFR/JVMTI to retrieve the vthread stack.
   assert(current->last_continuation() != nullptr, "");
   JavaFrameAnchor* anchor = current->frame_anchor();
   anchor->set_last_Java_sp(current->last_continuation()->entry_sp());
   anchor->set_last_Java_pc(current->last_continuation()->entry_pc());
 
-  ContinuationWrapper::SafepointOp so(current, cont);
+#if INCLUDE_JFR
+  event->set_starttime(node->start_time());
+  if (event->should_commit()) {
+    jlong timeout = java_lang_VirtualThread::timeout(current->vthread());
+    post_monitor_wait_event(event, node->_monitor, node->_notifier_tid, timeout, timed_out);
+  }
+#endif
 
-  JRT_BLOCK
-    if (event->should_commit()) {
-      long timeout = java_lang_VirtualThread::timeout(current->vthread());
-      post_monitor_wait_event(event, node->_monitor, node->_notifier_tid, timeout, timed_out);
-    }
-    if (JvmtiExport::should_post_monitor_waited()) {
+  if (JvmtiExport::should_post_monitor_waited() && node->_interruptible) {
+    ContinuationWrapper::SafepointOp so(current, cont);
+    JRT_BLOCK
       // We mark this call in case of an upcall to Java while posting the event.
       // If somebody walks the stack in that case, processing the enterSpecial
       // frame should not include processing callee arguments since there is no
       // actual callee (see nmethod::preserve_callee_argument_oops()).
       ThreadOnMonitorWaitedEvent tmwe(current);
       JvmtiExport::vthread_post_monitor_waited(current, node->_monitor, timed_out);
-    }
-  JRT_BLOCK_END
+    JRT_BLOCK_END
+  }
+
   current->frame_anchor()->clear();
 }
 
@@ -1839,7 +1869,7 @@ void ObjectMonitor::wait(jlong millis, bool interruptible, TRAPS) {
     }
 
     if (wait_event.should_commit()) {
-      post_monitor_wait_event(&wait_event, this, node._notifier_tid, millis, ret == OS_TIMEOUT);
+      JFR_ONLY(post_monitor_wait_event(&wait_event, this, node._notifier_tid, millis, ret == OS_TIMEOUT);)
     }
 
     OrderAccess::fence();
@@ -1931,7 +1961,7 @@ bool ObjectMonitor::notify_internal(JavaThread* current) {
   ObjectWaiter* iterator = dequeue_waiter();
   if (iterator != nullptr) {
     guarantee(iterator->TState == ObjectWaiter::TS_WAIT, "invariant");
-    iterator->_notifier_tid = JFR_THREAD_ID(current);
+    JFR_ONLY(iterator->_notifier_tid = JFR_THREAD_ID(current);)
     did_notify = true;
 
     if (iterator->is_vthread()) {
@@ -2141,10 +2171,9 @@ bool ObjectMonitor::vthread_wait_reenter(JavaThread* current, ObjectWaiter* node
          node->getTStateName(state));
   node->_interrupted = node->_interruptible && !was_notified && current->is_interrupted(false);
 
-  // Post JFR and JVMTI events. If non-interruptible we are in
-  // ObjectLocker case so we don't post anything.
+  // Post JFR and JVMTI events. If non-interruptible we are in ObjectLocker case so no JVMTI events.
   EventJavaMonitorWait wait_event;
-  if (node->_interruptible && (wait_event.should_commit() || JvmtiExport::should_post_monitor_waited())) {
+  if (wait_event.is_enabled() || (node->_interruptible && JvmtiExport::should_post_monitor_waited())) {
     vthread_monitor_waited_event(current, node, cont, &wait_event, !was_notified && !node->_interrupted);
   }
 
@@ -2175,6 +2204,7 @@ bool ObjectMonitor::vthread_wait_reenter(JavaThread* current, ObjectWaiter* node
     // Already moved to _entry_list by notifier, so just add to contentions.
     add_to_contentions(1);
   }
+  JFR_ONLY(node->set_start_time()); // reset time for enter event
   return false;
 }
 
@@ -2439,7 +2469,7 @@ ObjectWaiter::ObjectWaiter(JavaThread* current)
     _prev(nullptr),
     _thread(current),
     _monitor(nullptr),
-    _notifier_tid(0),
+    JFR_ONLY(_notifier_tid(0) COMMA)
     _recursions(0),
     TState(TS_RUN),
     _is_wait(false),
@@ -2470,6 +2500,7 @@ ObjectWaiter::ObjectWaiter(oop vthread, ObjectMonitor* mon) : ObjectWaiter(nullp
   assert(oopDesc::is_oop(vthread), "");
   _vthread = OopHandle(JavaThread::thread_oop_storage(), vthread);
   _monitor = mon;
+  JFR_ONLY(this->set_start_time());
 }
 
 ObjectWaiter::~ObjectWaiter() {
