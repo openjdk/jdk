@@ -271,6 +271,8 @@ public:
     return _class_locations->length();
   }
 
+  static void init_boot_classpath() NOT_CDS_RETURN;
+
   const AOTClassLocation* class_location_at(int index) const;
   const AOTClassLocation* class_location_not_null(const InstanceKlass* ik) const;
   AOTClassLocationID get_module_location_id(Symbol* location) const;
