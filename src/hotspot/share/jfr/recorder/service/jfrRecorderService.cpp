@@ -710,7 +710,7 @@ static JfrLeakProfilerEmitRequest dequeue() {
   assert(JfrRotationLock::is_owner(), "invariant");
   assert(_queue != nullptr, "invariant");
   assert(_queue->is_nonempty(), "invariant");
-  const JfrLeakProfilerEmitRequest& request = _queue->first();
+  const JfrLeakProfilerEmitRequest request = _queue->first();
   _queue->remove_at(0);
   return request;
 }
