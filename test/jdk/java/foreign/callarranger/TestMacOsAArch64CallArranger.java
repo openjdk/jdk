@@ -25,6 +25,7 @@
 /*
  * @test
  * @requires sun.arch.data.model == "64"
+ * @compile platform/PlatformLayouts.java
  * @modules java.base/jdk.internal.foreign
  *          java.base/jdk.internal.foreign.abi
  *          java.base/jdk.internal.foreign.abi.aarch64
@@ -50,7 +51,6 @@ import static java.lang.foreign.ValueLayout.ADDRESS;
 import static jdk.internal.foreign.abi.Binding.*;
 import static jdk.internal.foreign.abi.aarch64.AArch64Architecture.*;
 import static jdk.internal.foreign.abi.aarch64.AArch64Architecture.Regs.*;
-import static jdk.internal.foreign.abi.aarch64.AArch64Architecture.stackStorage;
 import static platform.PlatformLayouts.AArch64.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
