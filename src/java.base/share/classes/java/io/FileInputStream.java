@@ -527,6 +527,16 @@ public class FileInputStream extends InputStream
     }
 
     /**
+     * {@return a string identifying this {@code FileInputStream}}
+     */
+    @Override
+    public String toString() {
+        return path != null ? File.fileName(path)
+                + "@" + Integer.toHexString(System.identityHashCode(this))
+                : super.toString();
+    }
+
+    /**
      * Returns the unique {@link java.nio.channels.FileChannel FileChannel}
      * object associated with this file input stream.
      *

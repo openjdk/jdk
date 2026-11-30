@@ -419,6 +419,16 @@ public class FileOutputStream extends OutputStream
      }
 
     /**
+     * {@return a string identifying this {@code FileOutputStream}}
+     */
+    @Override
+    public String toString() {
+        return path != null ? File.fileName(path)
+                + "@" + Integer.toHexString(System.identityHashCode(this))
+                : super.toString();
+    }
+
+    /**
      * Returns the unique {@link java.nio.channels.FileChannel FileChannel}
      * object associated with this file output stream.
      *
