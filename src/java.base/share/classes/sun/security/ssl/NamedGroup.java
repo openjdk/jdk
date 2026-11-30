@@ -298,9 +298,9 @@ enum NamedGroup {
         if (mediator) {
             try {
                 // Skip AlgorithmParameters for KEMs (not supported).
-                // A KEM must provide both KeyPairGenerator and KEM.
-                // Hybrid KEM does not require a KeyFactory because TLS
-                // passes a RAW key_share directly to the KEM encapsulator.
+                // A TLS KEM named group must provide both KeyPairGenerator
+                // and KEM. Hybrid KEM does not require a KeyFactory because
+                // TLS passes a RAW key_share directly to the KEM encapsulator.
                 if (namedGroupSpec == NamedGroupSpec.NAMED_GROUP_KEM) {
                     if (keAlgParamSpec instanceof NamedParameterSpec nps) {
                         KeyPairGenerator.getInstance(nps.getName());

@@ -130,10 +130,10 @@ public class DisabledCurve extends SSLSocketTemplate {
         SecurityUtils.removeFromDisabledTlsAlgs("TLSv1", "TLSv1.1");
 
         String namedGroups = System.getProperty("jdk.tls.namedGroups", "");
-        boolean hybridGroup = namedGroups.contains("MLKEM");
+        boolean pqcGroup = namedGroups.contains("MLKEM");
 
         for (index = 0; index < protocols.length; index++) {
-            if (hybridGroup) {
+            if (pqcGroup) {
                 String[] clientProtos = protocols[index][0];
                 String[] serverProtos = protocols[index][1];
 
