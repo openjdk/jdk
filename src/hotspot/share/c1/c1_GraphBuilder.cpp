@@ -2189,7 +2189,6 @@ void GraphBuilder::access_field(Bytecodes::Code code) {
           assert(!null_checks.needs_src && !null_checks.needs_dst, "null checks should have been emitted");
         } else {
           CopyNullChecks null_checks = { false, true };
-          Value object_null = append(new Constant(objectNull));
 
           if (value_klass->is_empty()) {
             // The content copy emits no access that can implicitly null-check the holder.
@@ -2206,6 +2205,7 @@ void GraphBuilder::access_field(Bytecodes::Code code) {
             append(new StoreField(obj, offset, field, val, false, state_before, needs_patching));
             return;
           } else {
+            Value object_null = append(new Constant(objectNull));
             // Store the subfields when a null-reset value is available
             Value null_reset_value = load_null_reset_value(value_klass);
             Value src = append(new IfOp(val, Instruction::neq, object_null, val, null_reset_value, state_before, false));
