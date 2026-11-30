@@ -26,6 +26,7 @@ import jdk.internal.net.http.frame.GoAwayFrame;
 import jdk.internal.net.http.frame.HeadersFrame;
 import jdk.internal.net.http.frame.Http2Frame;
 import jdk.internal.net.http.frame.PushPromiseFrame;
+import jdk.internal.net.http.frame.ResetFrame;
 import jdk.internal.net.http.frame.SettingsFrame;
 import jdk.internal.net.http.frame.WindowUpdateFrame;
 import jdk.test.lib.net.SimpleSSLContext;
@@ -155,10 +156,6 @@ class ProtocolErrorTest {
                                 (byte) 0x87 // :scheme:https
                         }, "Received PUSH_PROMISE for stream 3",
                         ErrorFrame.PROTOCOL_ERROR),
-
-                // the following test assumes that the HttpClient won't validate the authority.
-                // If it does, the test needs to be updated to expect an additional
-                // RESET_STREAM frame before GOAWAY.
                 Arguments.of(new byte[]{0, 0, 10, //length
                                 PushPromiseFrame.TYPE, //type
                                 HeadersFrame.END_HEADERS, //flags
@@ -441,6 +438,10 @@ class ProtocolErrorTest {
                 final byte[] frame = readHTTP2Frame(in);
                 final int frameType = frameType(frame);
                 if (frameType == WindowUpdateFrame.TYPE && expectedFrameType == HeadersFrame.TYPE) {
+                    // skip this frame
+                    continue;
+                }
+                if (frameType == ResetFrame.TYPE && expectedFrameType == GoAwayFrame.TYPE) {
                     // skip this frame
                     continue;
                 }
