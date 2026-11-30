@@ -856,6 +856,11 @@ void ShenandoahHeap::handle_force_counters_update() {
 }
 
 bool ShenandoahHeap::worker_gclab_starts_at_max(size_t young_evac_bytes, uint max_workers) {
+  // Calculate how much reserve is left for waste. Given the waste, set aside a budget
+  // for how much waste the workers are allowed to use. Workers may use half of it, the
+  // other half is left for other evacuation waste. In the worst case, every worker
+  // ends evacuation holding an almost unused max size GCLAB. If worst case <= budget, then
+  // workers start this cycle at the max GCLAB size, since we know the extra leftovers can fit.
   const double waste = (double)young_evac_bytes * (ShenandoahEvacWaste - 1.0);
   const double budget = waste / 2.0;
   const double worst = (double)max_workers * (double)PLAB::max_size() * HeapWordSize;
