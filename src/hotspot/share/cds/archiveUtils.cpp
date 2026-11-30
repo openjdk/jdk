@@ -597,7 +597,7 @@ HeapRootSegments::HeapRootSegments(int roots_count, size_t max_size_in_bytes,
   memset(this, 0, sizeof(*this));
 
   _max_size_in_bytes = max_size_in_bytes;
-  _max_size_in_elems = ((max_size_in_bytes - arrayOopDesc::header_size_in_bytes()) / heapOopSize);
+  _max_size_in_elems = checked_cast<int>(((_max_size_in_bytes - arrayOopDesc::header_size_in_bytes()) / heapOopSize));
   assert(refArrayOopDesc::object_size(_max_size_in_elems) * HeapWordSize == _max_size_in_bytes,
          "Should match exactly");
 
@@ -615,7 +615,7 @@ HeapRootSegments::HeapRootSegments(int roots_count, size_t max_size_in_bytes,
     if (is_aligned(_max_size_in_bytes - last_seg_bytes, array_size_alignment)) {
       return;
     } else {
-      _roots_count ++; // append unused root and try again
+      _roots_count++; // append unused root and try again
     }
   }
 }
@@ -631,7 +631,12 @@ int HeapRootSegments::size_in_elems(size_t seg_idx) {
     return _max_size_in_elems;
   } else {
     // Last slice, leftover
-    return _roots_count % _max_size_in_elems;
+    int n = _roots_count % _max_size_in_elems;
+    if (n == 0) {
+      return _max_size_in_elems;
+    } else {
+      return n;
+    }
   }
 }
 
