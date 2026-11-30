@@ -54,11 +54,43 @@ public enum SortingHelper {
         @Override
         public void sort(Object a, int low, int high) {
             switch(a) {
-                case int[] ai -> DualPivotQuicksort.mixedInsertionSort(ai, low, high);
-                case long[] al -> DualPivotQuicksort.mixedInsertionSort(al, low, high);
-                case float[] af -> DualPivotQuicksort.mixedInsertionSort(af, low, high);
-                case double[] ad -> DualPivotQuicksort.mixedInsertionSort(ad, low, high);
+                case int[] ai -> { setMin(ai, low, high); DualPivotQuicksort.mixedInsertionSort(ai, low, high); }
+                case long[] al -> { setMin(al, low, high); DualPivotQuicksort.mixedInsertionSort(al, low, high); }
+                case float[] af -> { setMin(af, low, high); DualPivotQuicksort.mixedInsertionSort(af, low, high); }
+                case double[] ad -> { setMin(ad, low, high); DualPivotQuicksort.mixedInsertionSort(ad, low, high); }
                 default -> fail(a);
+            }
+        }
+
+        private void setMin(int[] a, int low, int high) {
+            for (int i = low + 1; i < high; ++i) {
+                if (a[i] < a[low]) {
+                    int t = a[i]; a[i] = a[low]; a[low] = t;
+                }
+            }
+        }
+
+        private void setMin(long[] a, int low, int high) {
+            for (int i = low + 1; i < high; ++i) {
+                if (a[i] < a[low]) {
+                    long t = a[i]; a[i] = a[low]; a[low] = t;
+                }
+            }
+        }
+
+        private void setMin(float[] a, int low, int high) {
+            for (int i = low + 1; i < high; ++i) {
+                if (a[i] < a[low]) {
+                    float t = a[i]; a[i] = a[low]; a[low] = t;
+                }
+            }
+        }
+
+        private void setMin(double[] a, int low, int high) {
+            for (int i = low + 1; i < high; ++i) {
+                if (a[i] < a[low]) {
+                    double t = a[i]; a[i] = a[low]; a[low] = t;
+                }
             }
         }
     },
@@ -67,15 +99,15 @@ public enum SortingHelper {
         @Override
         public void sort(Object a, int low, int high) {
             switch(a) {
-                case int[] ai -> check("Merging", DualPivotQuicksort.tryMergingSort(null, ai, low, high - low));
-                case long[] al -> check("Merging", DualPivotQuicksort.tryMergingSort(null, al, low, high - low));
-                case float[] af -> check("Merging", DualPivotQuicksort.tryMergingSort(null, af, low, high - low));
-                case double[] ad -> check("Merging", DualPivotQuicksort.tryMergingSort(null, ad, low, high - low));
+                case int[] ai -> check("Merging", DualPivotQuicksort.tryMergingSort(null, ai, low, high));
+                case long[] al -> check("Merging", DualPivotQuicksort.tryMergingSort(null, al, low, high));
+                case float[] af -> check("Merging", DualPivotQuicksort.tryMergingSort(null, af, low, high));
+                case double[] ad -> check("Merging", DualPivotQuicksort.tryMergingSort(null, ad, low, high));
                 default -> fail(a);
             }
         }
     },
-/*
+
     RADIX_SORT("Radix sort") {
         @Override
         public void sort(Object a, int low, int high) {
@@ -87,8 +119,19 @@ public enum SortingHelper {
                 default -> fail(a);
             }
         }
+
+        @Override
+        public boolean trySort(Object a, int low, int high) {
+            return switch(a) {
+                case int[] ai -> DualPivotQuicksort.tryRadixSort(null, ai, low, high);
+                case long[] al -> DualPivotQuicksort.tryRadixSort(null, al, low, high);
+                case float[] af -> DualPivotQuicksort.tryRadixSort(null, af, low, high);
+                case double[] ad -> DualPivotQuicksort.tryRadixSort(null, ad, low, high);
+                default -> true;
+            };
+        }
     },
-*/
+
     COUNTING_SORT("Counting sort") {
         @Override
         public void sort(Object a, int low, int high) {
@@ -109,6 +152,19 @@ public enum SortingHelper {
                 case long[] al -> DualPivotQuicksort.heapSort(al, low, high);
                 case float[] af -> DualPivotQuicksort.heapSort(af, low, high);
                 case double[] ad -> DualPivotQuicksort.heapSort(ad, low, high);
+                default -> fail(a);
+            }
+        }
+    },
+
+    GUARD_SORT("Guard sort") {
+        @Override
+        public void sort(Object a, int low, int high) {
+            switch(a) {
+                case int[] ai -> DualPivotQuicksort.sort(null, ai, 128, low, high);
+                case long[] al -> DualPivotQuicksort.sort(null, al, 128, low, high);
+                case float[] af -> DualPivotQuicksort.sort(null, af, 128, low, high);
+                case double[] ad -> DualPivotQuicksort.sort(null, ad, 128, low, high);
                 default -> fail(a);
             }
         }
@@ -154,6 +210,7 @@ public enum SortingHelper {
                 case short[] as -> Arrays.sort(as, low, high);
                 case float[] af -> Arrays.sort(af, low, high);
                 case double[] ad -> Arrays.sort(ad, low, high);
+                case Object[] ao -> Arrays.sort(ao, low, high);
                 default -> fail(a);
             }
         }
@@ -161,6 +218,7 @@ public enum SortingHelper {
 
     ARRAYS_PARALLEL_SORT("Arrays.parallelSort") {
         @Override
+        @SuppressWarnings({"unchecked", "rawtypes"})
         public void sort(Object a, int low, int high) {
             switch(a) {
                 case int[] ai -> Arrays.parallelSort(ai, low, high);
@@ -170,6 +228,7 @@ public enum SortingHelper {
                 case short[] as -> Arrays.parallelSort(as, low, high);
                 case float[] af -> Arrays.parallelSort(af, low, high);
                 case double[] ad -> Arrays.parallelSort(ad, low, high);
+                case Comparable[] ao -> Arrays.parallelSort(ao, low, high);
                 default -> fail(a);
             }
         }
@@ -180,6 +239,10 @@ public enum SortingHelper {
     }
 
     public abstract void sort(Object a, int low, int high);
+
+    public boolean trySort(Object a, int low, int high) {
+        return true;
+    }
 
     @Override
     public String toString() {

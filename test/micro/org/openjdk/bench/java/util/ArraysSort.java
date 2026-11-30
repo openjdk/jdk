@@ -97,10 +97,10 @@ public class ArraysSort {
         SHUFFLE {
             @Override
             void build(int[] a) {
-                Random random = new Random(8888);
+                Random random = new Random(777);
 
                 for (int i = 0, j = 0, k = 1; i < a.length; ++i) {
-                    a[i] = random.nextInt(2) > 0 ? (j += 2) : (k += 2);
+                    a[i] = random.nextBoolean() ? (j += 3) : (k += 16);
                 }
             }
         },
@@ -108,7 +108,7 @@ public class ArraysSort {
         RANDOM {
             @Override
             void build(int[] a) {
-                Random random = new Random(8888);
+                Random random = new Random(444);
 
                 for (int i = 0; i < a.length; ++i) {
                     a[i] = random.nextInt();

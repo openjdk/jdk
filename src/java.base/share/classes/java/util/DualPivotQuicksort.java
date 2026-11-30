@@ -41,7 +41,7 @@ import jdk.internal.vm.annotation.IntrinsicCandidate;
  *
  * There are also additional algorithms, invoked from the Dual-Pivot
  * Quicksort such as merging sort, sorting network, heap sort, mixed
- * insertion sort, counting sort and parallel merge sort.
+ * insertion sort, counting sort, Radix sort and parallel merge sort.
  *
  * @author Vladimir Yaroslavskiy
  * @author Jon Bentley
@@ -89,14 +89,14 @@ final class DualPivotQuicksort {
      */
     private DualPivotQuicksort() {}
 
-    /* ----------------------- Insertion sort ----------------------- */
+    /* ------------------------- Insertion sort ------------------------- */
 
     /**
      * Max size of array to use insertion sort (the best on shuffle data).
      */
     private static final int MAX_INSERTION_SORT_SIZE = 37;
 
-    /* ------------------------ Merging sort ------------------------ */
+    /* -------------------------- Merging sort -------------------------- */
 
     /**
      * Min size of array to use merging sort (the best on stagger data).
@@ -113,21 +113,31 @@ final class DualPivotQuicksort {
      */
     private static final int MAX_RUN_CAPACITY = 10 << 10;
 
-    /* ------------------------ Digital sort ------------------------ */
+    /* -------------------------- Digital sort -------------------------- */
+
+    /**
+     * Defines if Radix sort is used or not.
+     */
+    private static final boolean USE_RADIX_SORT = false;
+
+    /**
+     * Min size of array to use Radix sort.
+     */
+    private static final int MIN_RADIX_SORT_SIZE = 640;
 
     /**
      * Min size of array to use counting sort (the best on random data).
      */
     private static final int MIN_COUNTING_SORT_SIZE = 9 << 10;
 
-    /* ----------------------- Parallel sort ------------------------ */
+    /* ------------------------- Parallel sort -------------------------- */
 
     /**
-     * Min size of array to perform sorting in parallel (the best on repeated data).
+     * Min size of array to perform parallel sorting (the best on random data).
      */
     private static final int MIN_PARALLEL_SORT_SIZE = 4 << 10;
 
-    /* ----------------------- Infrastructure ----------------------- */
+    /* ------------------------- Infrastructure ------------------------- */
 
     /**
      * Max recursive depth before switching to heap sort.
@@ -135,11 +145,16 @@ final class DualPivotQuicksort {
     private static final int MAX_RECURSION_DEPTH = 64 << 1;
 
     /**
-     * Max size of additional buffer in bytes,
-     *      limited by max_heap / 16 or 2 GB max.
+     * Max size of int/float buffer (limited by max_heap / 16 or 2 GB max).
      */
-    private static final int MAX_BUFFER_SIZE =
-        Math.clamp(Runtime.getRuntime().maxMemory() >> 4, 0, Integer.MAX_VALUE);
+    private static final int MAX_32_BUFFER_SIZE =
+        Math.clamp(Runtime.getRuntime().maxMemory() >> 4, 0, Integer.MAX_VALUE) >> 2;
+
+    /**
+     * Max size of long/double buffer (limited by max_heap / 16 or 2 GB max).
+     */
+    private static final int MAX_64_BUFFER_SIZE =
+        Math.clamp(Runtime.getRuntime().maxMemory() >> 4, 0, Integer.MAX_VALUE) >> 3;
 
     /**
      * Represents a function that accepts the array and sorts
@@ -250,7 +265,7 @@ final class DualPivotQuicksort {
      */
     static void sort(int[] a, int parallelism, int low, int high) {
         if (parallelism > 1 && high - low > MIN_PARALLEL_SORT_SIZE) {
-            new Sorter<>(a, parallelism, low, high).invoke();
+            new IntSorter(a, parallelism, low, high).invoke();
         } else {
             sort(null, a, 0, low, high);
         }
@@ -266,7 +281,7 @@ final class DualPivotQuicksort {
      * @param low the index of the first element, inclusive, to be sorted
      * @param high the index of the last element, exclusive, to be sorted
      */
-    static void sort(Sorter<int[]> sorter, int[] a, int bits, int low, int high) {
+    static void sort(IntSorter sorter, int[] a, int bits, int low, int high) {
         while (true) {
             int size = high - low;
 
@@ -327,16 +342,24 @@ final class DualPivotQuicksort {
             int e4 = (e3 + e5) >>> 1;
 
             /*
+             * Check if part is large and contains random
+             * data, taking into account parallel context.
+             */
+            boolean isLargeRandom = USE_RADIX_SORT &&
+                size > MIN_RADIX_SORT_SIZE && (sorter == null || bits > 0) &&
+                (a[e1] > a[e2] || a[e2] > a[e3] || a[e3] > a[e4] || a[e4] > a[e5]);
+
+            /*
              * Sort these elements in-place by the combination
              * of 4-element sorting network and insertion sort.
              *
-             *   1 ---------o---------------o-----------------
+             *  1  ---------o---------------o-----------------
              *              |               |
-             *   2 ---------|-------o-------o-------o---------
+             *  2  ---------|-------o-------o-------o---------
              *              |       |               |
-             *   4 ---------o-------|-------o-------o---------
+             *  4  ---------o-------|-------o-------o---------
              *                      |       |
-             *   5 -----------------o-------o-----------------
+             *  5  -----------------o-------o-----------------
              */
             if (a[e1] > a[e4]) { int t = a[e1]; a[e1] = a[e4]; a[e4] = t; }
             if (a[e2] > a[e5]) { int t = a[e2]; a[e2] = a[e5]; a[e5] = t; }
@@ -363,6 +386,15 @@ final class DualPivotQuicksort {
                 } else {
                     a[e4] = ae3;
                 }
+            }
+
+            /*
+             * Try Radix sort on large fully random data.
+             */
+            if (isLargeRandom
+                    && a[e1] < a[e2] && a[e2] < a[e4] && a[e4] < a[e5]
+                    && tryRadixSort(sorter, a, low, high)) {
+                return;
             }
 
             /*
@@ -671,7 +703,7 @@ final class DualPivotQuicksort {
      * @param high the index of the last element, exclusive, to be sorted
      * @return {@code true} if the array is finally sorted, otherwise {@code false}
      */
-    static boolean tryMergingSort(Sorter<int[]> sorter, int[] a, int low, int high) {
+    static boolean tryMergingSort(IntSorter sorter, int[] a, int low, int high) {
         /*
          * The element run[i] holds the start index
          * of i-th sequence in non-descending order.
@@ -770,7 +802,7 @@ final class DualPivotQuicksort {
 
             if (sorter != null && (b = sorter.b) != null) {
                 offset = sorter.offset;
-            } else if ((b = tryAllocate(int[].class, high - low)) == null) {
+            } else if ((b = tryAllocateInt(high - low)) == null) {
                 return false;
             }
             mergeRuns(sorter, a, b, offset, true, run, 0, count);
@@ -785,12 +817,12 @@ final class DualPivotQuicksort {
      * @param a the source array
      * @param b the buffer for merging
      * @param offset the start index in the source, inclusive
-     * @param aim whether the original array is used for merging
+     * @param aim whether destination of merging is source array
      * @param run the start indexes of the runs, inclusive
      * @param lo the start index of the first run, inclusive
      * @param hi the start index of the last run, inclusive
      */
-    private static void mergeRuns(Sorter<int[]> sorter, int[] a, int[] b, int offset,
+    private static void mergeRuns(IntSorter sorter, int[] a, int[] b, int offset,
             boolean aim, int[] run, int lo, int hi) {
 
         if (hi - lo == 1) {
@@ -825,7 +857,7 @@ final class DualPivotQuicksort {
          * Merge the left and right parts.
          */
         if (hi2 - lo1 > MIN_PARALLEL_SORT_SIZE && sorter != null) {
-            new Merger<>(null, dst, k, src, lo1, hi1, lo2, hi2).invoke();
+            new IntMerger(null, dst, k, src, lo1, hi1, lo2, hi2).invoke();
         } else {
             mergeParts(dst, k, src, lo1, hi1, lo2, hi2);
         }
@@ -843,7 +875,7 @@ final class DualPivotQuicksort {
      * @param lo2 the start index of the second part, inclusive
      * @param hi2 the end index of the second part, exclusive
      */
-    private static void mergeParts(Merger<int[]> merger, int[] dst, int k,
+    private static void mergeParts(IntMerger merger, int[] dst, int k,
             int[] src, int lo1, int hi1, int lo2, int hi2) {
 
         while (hi2 - lo2 + hi1 - lo1 > MIN_PARALLEL_SORT_SIZE) {
@@ -867,7 +899,7 @@ final class DualPivotQuicksort {
                 for (int mi0 = lo1; mi0 < mi1; ) {
                     int mid = (mi0 + mi1) >>> 1;
 
-                    if (key > src[mid]) {
+                    if (key >= src[mid]) {
                         mi0 = mid + 1;
                     } else {
                         mi1 = mid;
@@ -898,20 +930,15 @@ final class DualPivotQuicksort {
             }
 
             /*
-             * Merge the first parts in parallel.
+             * Merge the second parts in parallel.
              */
-            merger.fork(k, lo1, mi1, lo2, mi2);
+            merger.fork(k + mi2 - lo2 + mi1 - lo1, mi1, hi1, mi2, hi2);
 
             /*
-             * Skip the first parts.
+             * Iterate along the first parts.
              */
-            k += mi2 - lo2 + mi1 - lo1;
-
-            /*
-             * Iterate along the second parts.
-             */
-            lo1 = mi1;
-            lo2 = mi2;
+            hi1 = mi1;
+            hi2 = mi2;
         }
 
         /*
@@ -936,7 +963,7 @@ final class DualPivotQuicksort {
 
         if (lo1 < hi1 && lo2 < hi2 && src[hi1 - 1] > src[lo2]) {
             if (src[hi1 - 1] < src[hi2 - 1]) {
-                while (lo1 < hi1) {
+                do {
                     int next = src[lo1];
 
                     if (next <= src[lo2]) {
@@ -945,9 +972,9 @@ final class DualPivotQuicksort {
                     if (next >= src[lo2]) {
                         dst[k++] = src[lo2++];
                     }
-                }
+                } while (lo1 < hi1);
             } else if (src[hi1 - 1] > src[hi2 - 1]) {
-                while (lo2 < hi2) {
+                do {
                     int next = src[lo1];
 
                     if (next <= src[lo2]) {
@@ -956,9 +983,9 @@ final class DualPivotQuicksort {
                     if (next >= src[lo2]) {
                         dst[k++] = src[lo2++];
                     }
-                }
+                } while (lo2 < hi2);
             } else {
-                while (lo1 < hi1 && lo2 < hi2) {
+                do {
                     int next = src[lo1];
 
                     if (next <= src[lo2]) {
@@ -967,7 +994,7 @@ final class DualPivotQuicksort {
                     if (next >= src[lo2]) {
                         dst[k++] = src[lo2++];
                     }
-                }
+                } while (lo1 < hi1 && lo2 < hi2);
             }
         }
 
@@ -976,6 +1003,121 @@ final class DualPivotQuicksort {
          */
         System.arraycopy(src, lo1, dst, k, hi1 - lo1);
         System.arraycopy(src, lo2, dst, k + hi1 - lo1, hi2 - lo2);
+    }
+
+    /**
+     * Tries to sort the specified range of the array
+     * using LSD (The Least Significant Digit) Radix sort.
+     *
+     * @param sorter the parallel context
+     * @param a the array to be sorted
+     * @param low the index of the first element, inclusive, to be sorted
+     * @param high the index of the last element, exclusive, to be sorted
+     * @return {@code true} if the array is finally sorted, otherwise {@code false}
+     */
+    static boolean tryRadixSort(IntSorter sorter, int[] a, int low, int high) {
+        int[] b; int offset = low, size = high - low;
+
+        /*
+         * Allocate additional buffer.
+         */
+        if (sorter != null && (b = sorter.b) != null) {
+            offset = sorter.offset;
+        } else if ((b = tryAllocateInt(size)) == null) {
+            return false;
+        }
+        int start = low - offset;
+        int last = high - offset;
+
+        /*
+         * Count the number of all digits.
+         */
+        int[] count1 = new int[1 << 11];
+        int[] count2 = new int[1 << 11];
+        int[] count3 = new int[1 << 10];
+
+        for (int i = low; i < high; ++i) {
+            ++count1[digit(a[i],  0)];
+            ++count2[digit(a[i], 11)];
+            ++count3[digit(a[i])];
+        }
+        boolean back;
+
+        /*
+         * Process the 1-st digit.
+         */
+        if (back = scanDigit(count1, size, low)) {
+            for (int i = high; i > low; ) {
+                b[--count1[digit(a[--i], 0)] - offset] = a[i];
+            }
+        }
+
+        /*
+         * Process the 2-nd digit.
+         */
+        if (scanDigit(count2, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count2[digit(a[--i], 11)] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count2[digit(b[--i], 11)]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Process the 3-rd digit.
+         */
+        if (scanDigit(count3, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count3[digit(a[--i])] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count3[digit(b[--i])]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Copy the buffer to original array,
+         * if we process ood number of digits.
+         */
+        if (back) {
+            System.arraycopy(b, start, a, low, size);
+        }
+        return true;
+    }
+
+    /**
+     * Extracts the digit from the given value:
+     * shifts the value to the right, then sets
+     * the bitmask.
+     *
+     * @param x the given value to extract the digit from
+     * @param shift the number of bits to the right shift
+     * @return the extracted digit
+     */
+    @ForceInline
+    private static int digit(int x, int shift) {
+        return (x >> shift) & 0x7FF;
+    }
+
+    private static final int SIGN_32_BIT = 1 << 31;
+
+    /**
+     * Extracts the most left digit from the given value,
+     * flips the sign bit.
+     *
+     * @param x the given value to extract the digit from
+     * @return the extracted digit
+     */
+    @ForceInline
+    private static int digit(int x) {
+        return (x ^ SIGN_32_BIT) >>> 22;
     }
 
     /**
@@ -1009,7 +1151,7 @@ final class DualPivotQuicksort {
         for (int k ;; a[p] = a[p = k]) {
             k = (p << 1) - low + 2; // Index of the right child
 
-            if (k > high) {
+            if (k > high || k < 0) {
                 break;
             }
             if (k == high || a[k] < a[k - 1]) {
@@ -1020,6 +1162,131 @@ final class DualPivotQuicksort {
             }
         }
         a[p] = value;
+    }
+
+    /**
+     * Implementation of parallel sorting.
+     */
+    private static final class IntSorter extends CountedCompleter<Void> {
+
+        @java.io.Serial
+        private static final long serialVersionUID = 123456789L;
+
+        @SuppressWarnings("serial")
+        private final int[] a, b;
+        private final int low, high, offset, depth;
+
+        private IntSorter(int[] a, int parallelism, int low, int high) {
+            this.a = a;
+            this.low = low;
+            this.high = high;
+            this.offset = low;
+            this.b = tryAllocateInt(high - low);
+            this.depth = b == null ? 0 : ((parallelism >> 6) + 2) * (-2);
+        }
+
+        private IntSorter(IntSorter parent,
+                int[] a, int[] b, int low, int high, int offset, int depth) {
+            super(parent);
+            this.a = a;
+            this.b = b;
+            this.low = low;
+            this.high = high;
+            this.offset = offset;
+            this.depth = depth;
+        }
+
+        @Override
+        public void compute() {
+            if (depth < 0) {
+                setPendingCount(2);
+                int mid = (low + high) >>> 1;
+                new IntSorter(this, b, a, low, mid, offset, depth + 1).fork();
+                new IntSorter(this, b, a, mid, high, offset, depth + 1).compute();
+            } else {
+                sort(this, a, depth, low, high);
+            }
+            tryComplete();
+        }
+
+        @Override
+        public void onCompletion(CountedCompleter<?> caller) {
+            if (depth < 0) {
+                int mid = (low + high) >>> 1;
+                boolean src = (depth & 1) == 0;
+
+                new IntMerger(null,
+                    a,
+                    src ? low : low - offset,
+                    b,
+                    src ? low - offset : low,
+                    src ? mid - offset : mid,
+                    src ? mid - offset : mid,
+                    src ? high - offset : high
+                ).invoke();
+            }
+        }
+
+        private void fork(int depth, int low, int high) {
+            if (high - low < MIN_PARALLEL_SORT_SIZE) {
+                sort(null, a, depth, low, high);
+            } else {
+                addToPendingCount(1);
+                new IntSorter(this, a, b, low, high, offset, depth).fork();
+            }
+        }
+    }
+
+    /**
+     * Implementation of parallel merging.
+     */
+    private static final class IntMerger extends CountedCompleter<Void> {
+
+        @java.io.Serial
+        private static final long serialVersionUID = 123456789L;
+
+        @SuppressWarnings("serial")
+        private final int[] dst, src;
+        private final int k, lo1, hi1, lo2, hi2;
+
+        private IntMerger(IntMerger parent, int[] dst, int k,
+                int[] src, int lo1, int hi1, int lo2, int hi2) {
+            super(parent);
+            this.dst = dst;
+            this.k = k;
+            this.src = src;
+            this.lo1 = lo1;
+            this.hi1 = hi1;
+            this.lo2 = lo2;
+            this.hi2 = hi2;
+        }
+
+        @Override
+        public void compute() {
+            mergeParts(this, dst, k, src, lo1, hi1, lo2, hi2);
+            propagateCompletion();
+        }
+
+        private void fork(int k, int lo1, int hi1, int lo2, int hi2) {
+            addToPendingCount(1);
+            new IntMerger(this, dst, k, src, lo1, hi1, lo2, hi2).fork();
+        }
+    }
+
+    /**
+     * Tries to allocate additional int buffer.
+     *
+     * @param size the size of requested buffer
+     * @return {@code null} if requested buffer is too big or
+     *         there is no enough memory, otherwise created buffer
+     */
+    private static int[] tryAllocateInt(int size) {
+        try {
+            return size > MAX_32_BUFFER_SIZE ? null :
+                (int[]) U.allocateUninitializedArray(int.class, size);
+        } catch (OutOfMemoryError e) {
+            return null;
+        }
     }
 
 // #[long]
@@ -1041,7 +1308,7 @@ final class DualPivotQuicksort {
      */
     static void sort(long[] a, int parallelism, int low, int high) {
         if (parallelism > 1 && high - low > MIN_PARALLEL_SORT_SIZE) {
-            new Sorter<>(a, parallelism, low, high).invoke();
+            new LongSorter(a, parallelism, low, high).invoke();
         } else {
             sort(null, a, 0, low, high);
         }
@@ -1057,7 +1324,7 @@ final class DualPivotQuicksort {
      * @param low the index of the first element, inclusive, to be sorted
      * @param high the index of the last element, exclusive, to be sorted
      */
-    static void sort(Sorter<long[]> sorter, long[] a, int bits, int low, int high) {
+    static void sort(LongSorter sorter, long[] a, int bits, int low, int high) {
         while (true) {
             int size = high - low;
 
@@ -1118,16 +1385,24 @@ final class DualPivotQuicksort {
             int e4 = (e3 + e5) >>> 1;
 
             /*
+             * Check if part is large and contains random
+             * data, taking into account parallel context.
+             */
+            boolean isLargeRandom = USE_RADIX_SORT &&
+                size > MIN_RADIX_SORT_SIZE && (sorter == null || bits > 0) &&
+                (a[e1] > a[e2] || a[e2] > a[e3] || a[e3] > a[e4] || a[e4] > a[e5]);
+
+            /*
              * Sort these elements in-place by the combination
              * of 4-element sorting network and insertion sort.
              *
-             *   1 ---------o---------------o-----------------
+             *  1  ---------o---------------o-----------------
              *              |               |
-             *   2 ---------|-------o-------o-------o---------
+             *  2  ---------|-------o-------o-------o---------
              *              |       |               |
-             *   4 ---------o-------|-------o-------o---------
+             *  4  ---------o-------|-------o-------o---------
              *                      |       |
-             *   5 -----------------o-------o-----------------
+             *  5  -----------------o-------o-----------------
              */
             if (a[e1] > a[e4]) { long t = a[e1]; a[e1] = a[e4]; a[e4] = t; }
             if (a[e2] > a[e5]) { long t = a[e2]; a[e2] = a[e5]; a[e5] = t; }
@@ -1154,6 +1429,15 @@ final class DualPivotQuicksort {
                 } else {
                     a[e4] = ae3;
                 }
+            }
+
+            /*
+             * Try Radix sort on large fully random data.
+             */
+            if (isLargeRandom
+                    && a[e1] < a[e2] && a[e2] < a[e4] && a[e4] < a[e5]
+                    && tryRadixSort(sorter, a, low, high)) {
+                return;
             }
 
             /*
@@ -1462,7 +1746,7 @@ final class DualPivotQuicksort {
      * @param high the index of the last element, exclusive, to be sorted
      * @return {@code true} if the array is finally sorted, otherwise {@code false}
      */
-    static boolean tryMergingSort(Sorter<long[]> sorter, long[] a, int low, int high) {
+    static boolean tryMergingSort(LongSorter sorter, long[] a, int low, int high) {
         /*
          * The element run[i] holds the start index
          * of i-th sequence in non-descending order.
@@ -1561,7 +1845,7 @@ final class DualPivotQuicksort {
 
             if (sorter != null && (b = sorter.b) != null) {
                 offset = sorter.offset;
-            } else if ((b = tryAllocate(long[].class, high - low)) == null) {
+            } else if ((b = tryAllocateLong(high - low)) == null) {
                 return false;
             }
             mergeRuns(sorter, a, b, offset, true, run, 0, count);
@@ -1576,12 +1860,12 @@ final class DualPivotQuicksort {
      * @param a the source array
      * @param b the buffer for merging
      * @param offset the start index in the source, inclusive
-     * @param aim whether the original array is used for merging
+     * @param aim whether destination of merging is source array
      * @param run the start indexes of the runs, inclusive
      * @param lo the start index of the first run, inclusive
      * @param hi the start index of the last run, inclusive
      */
-    private static void mergeRuns(Sorter<long[]> sorter, long[] a, long[] b, int offset,
+    private static void mergeRuns(LongSorter sorter, long[] a, long[] b, int offset,
             boolean aim, int[] run, int lo, int hi) {
 
         if (hi - lo == 1) {
@@ -1616,7 +1900,7 @@ final class DualPivotQuicksort {
          * Merge the left and right parts.
          */
         if (hi2 - lo1 > MIN_PARALLEL_SORT_SIZE && sorter != null) {
-            new Merger<>(null, dst, k, src, lo1, hi1, lo2, hi2).invoke();
+            new LongMerger(null, dst, k, src, lo1, hi1, lo2, hi2).invoke();
         } else {
             mergeParts(dst, k, src, lo1, hi1, lo2, hi2);
         }
@@ -1634,7 +1918,7 @@ final class DualPivotQuicksort {
      * @param lo2 the start index of the second part, inclusive
      * @param hi2 the end index of the second part, exclusive
      */
-    private static void mergeParts(Merger<long[]> merger, long[] dst, int k,
+    private static void mergeParts(LongMerger merger, long[] dst, int k,
             long[] src, int lo1, int hi1, int lo2, int hi2) {
 
         while (hi2 - lo2 + hi1 - lo1 > MIN_PARALLEL_SORT_SIZE) {
@@ -1658,7 +1942,7 @@ final class DualPivotQuicksort {
                 for (int mi0 = lo1; mi0 < mi1; ) {
                     int mid = (mi0 + mi1) >>> 1;
 
-                    if (key > src[mid]) {
+                    if (key >= src[mid]) {
                         mi0 = mid + 1;
                     } else {
                         mi1 = mid;
@@ -1689,20 +1973,15 @@ final class DualPivotQuicksort {
             }
 
             /*
-             * Merge the first parts in parallel.
+             * Merge the second parts in parallel.
              */
-            merger.fork(k, lo1, mi1, lo2, mi2);
+            merger.fork(k + mi2 - lo2 + mi1 - lo1, mi1, hi1, mi2, hi2);
 
             /*
-             * Skip the first parts.
+             * Iterate along the first parts.
              */
-            k += mi2 - lo2 + mi1 - lo1;
-
-            /*
-             * Iterate along the second parts.
-             */
-            lo1 = mi1;
-            lo2 = mi2;
+            hi1 = mi1;
+            hi2 = mi2;
         }
 
         /*
@@ -1727,7 +2006,7 @@ final class DualPivotQuicksort {
 
         if (lo1 < hi1 && lo2 < hi2 && src[hi1 - 1] > src[lo2]) {
             if (src[hi1 - 1] < src[hi2 - 1]) {
-                while (lo1 < hi1) {
+                do {
                     long next = src[lo1];
 
                     if (next <= src[lo2]) {
@@ -1736,9 +2015,9 @@ final class DualPivotQuicksort {
                     if (next >= src[lo2]) {
                         dst[k++] = src[lo2++];
                     }
-                }
+                } while (lo1 < hi1);
             } else if (src[hi1 - 1] > src[hi2 - 1]) {
-                while (lo2 < hi2) {
+                do {
                     long next = src[lo1];
 
                     if (next <= src[lo2]) {
@@ -1747,9 +2026,9 @@ final class DualPivotQuicksort {
                     if (next >= src[lo2]) {
                         dst[k++] = src[lo2++];
                     }
-                }
+                } while (lo2 < hi2);
             } else {
-                while (lo1 < hi1 && lo2 < hi2) {
+                do {
                     long next = src[lo1];
 
                     if (next <= src[lo2]) {
@@ -1758,7 +2037,7 @@ final class DualPivotQuicksort {
                     if (next >= src[lo2]) {
                         dst[k++] = src[lo2++];
                     }
-                }
+                } while (lo1 < hi1 && lo2 < hi2);
             }
         }
 
@@ -1767,6 +2046,189 @@ final class DualPivotQuicksort {
          */
         System.arraycopy(src, lo1, dst, k, hi1 - lo1);
         System.arraycopy(src, lo2, dst, k + hi1 - lo1, hi2 - lo2);
+    }
+
+    /**
+     * Tries to sort the specified range of the array
+     * using LSD (The Least Significant Digit) Radix sort.
+     *
+     * @param sorter the parallel context
+     * @param a the array to be sorted
+     * @param low the index of the first element, inclusive, to be sorted
+     * @param high the index of the last element, exclusive, to be sorted
+     * @return {@code true} if the array is finally sorted, otherwise {@code false}
+     */
+    static boolean tryRadixSort(LongSorter sorter, long[] a, int low, int high) {
+        long[] b; int offset = low, size = high - low;
+
+        /*
+         * Allocate additional buffer.
+         */
+        if (sorter != null && (b = sorter.b) != null) {
+            offset = sorter.offset;
+        } else if ((b = tryAllocateLong(size)) == null) {
+            return false;
+        }
+        int start = low - offset;
+        int last = high - offset;
+
+        /*
+         * Count the number of all digits.
+         */
+        int[] count1 = new int[1 <<  9];
+        int[] count2 = new int[1 <<  9];
+        int[] count3 = new int[1 <<  9];
+        int[] count4 = new int[1 <<  9];
+        int[] count5 = new int[1 <<  9];
+        int[] count6 = new int[1 <<  9];
+        int[] count7 = new int[1 << 10];
+
+        for (int i = low; i < high; ++i) {
+            ++count1[digit(a[i],  0)];
+            ++count2[digit(a[i],  9)];
+            ++count3[digit(a[i], 18)];
+            ++count4[digit(a[i], 27)];
+            ++count5[digit(a[i], 36)];
+            ++count6[digit(a[i], 45)];
+            ++count7[digit(a[i])];
+        }
+        boolean back;
+
+        /*
+         * Process the 1-st digit.
+         */
+        if (back = scanDigit(count1, size, low)) {
+            for (int i = high; i > low; ) {
+                b[--count1[digit(a[--i], 0)] - offset] = a[i];
+            }
+        }
+
+        /*
+         * Process the 2-nd digit.
+         */
+        if (scanDigit(count2, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count2[digit(a[--i], 9)] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count2[digit(b[--i], 9)]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Process the 3-rd digit.
+         */
+        if (scanDigit(count3, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count3[digit(a[--i], 18)] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count3[digit(b[--i], 18)]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Process the 4-th digit.
+         */
+        if (scanDigit(count4, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count4[digit(a[--i], 27)] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count4[digit(b[--i], 27)]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Process the 5-th digit.
+         */
+        if (scanDigit(count5, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count5[digit(a[--i], 36)] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count5[digit(b[--i], 36)]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Process the 6-th digit.
+         */
+        if (scanDigit(count6, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count6[digit(a[--i], 45)] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count6[digit(b[--i], 45)]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Process the 7-th digit.
+         */
+        if (scanDigit(count7, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count7[digit(a[--i])] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count7[digit(b[--i])]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Copy the buffer to original array,
+         * if we process ood number of digits.
+         */
+        if (back) {
+            System.arraycopy(b, start, a, low, size);
+        }
+        return true;
+    }
+
+    /**
+     * Extracts the digit from the given value:
+     * shifts the value to the right, then sets
+     * the bitmask.
+     *
+     * @param x the given value to extract the digit from
+     * @param shift the number of bits to the right shift
+     * @return the extracted digit
+     */
+    @ForceInline
+    private static int digit(long x, int shift) {
+        return (int) ((x >> shift) & 0x1FF);
+    }
+
+    private static final long SIGN_64_BIT = 1L << 63;
+
+    /**
+     * Extracts the most left digit from the given value,
+     * flips the sign bit.
+     *
+     * @param x the given value to extract the digit from
+     * @return the extracted digit
+     */
+    @ForceInline
+    private static int digit(long x) {
+        return (int) ((x ^ SIGN_64_BIT) >>> 54);
     }
 
     /**
@@ -1800,7 +2262,7 @@ final class DualPivotQuicksort {
         for (int k ;; a[p] = a[p = k]) {
             k = (p << 1) - low + 2; // Index of the right child
 
-            if (k > high) {
+            if (k > high || k < 0) {
                 break;
             }
             if (k == high || a[k] < a[k - 1]) {
@@ -1811,6 +2273,131 @@ final class DualPivotQuicksort {
             }
         }
         a[p] = value;
+    }
+
+    /**
+     * Implementation of parallel sorting.
+     */
+    private static final class LongSorter extends CountedCompleter<Void> {
+
+        @java.io.Serial
+        private static final long serialVersionUID = 123456789L;
+
+        @SuppressWarnings("serial")
+        private final long[] a, b;
+        private final int low, high, offset, depth;
+
+        private LongSorter(long[] a, int parallelism, int low, int high) {
+            this.a = a;
+            this.low = low;
+            this.high = high;
+            this.offset = low;
+            this.b = tryAllocateLong(high - low);
+            this.depth = b == null ? 0 : ((parallelism >> 6) + 2) * (-2);
+        }
+
+        private LongSorter(LongSorter parent,
+                long[] a, long[] b, int low, int high, int offset, int depth) {
+            super(parent);
+            this.a = a;
+            this.b = b;
+            this.low = low;
+            this.high = high;
+            this.offset = offset;
+            this.depth = depth;
+        }
+
+        @Override
+        public void compute() {
+            if (depth < 0) {
+                setPendingCount(2);
+                int mid = (low + high) >>> 1;
+                new LongSorter(this, b, a, low, mid, offset, depth + 1).fork();
+                new LongSorter(this, b, a, mid, high, offset, depth + 1).compute();
+            } else {
+                sort(this, a, depth, low, high);
+            }
+            tryComplete();
+        }
+
+        @Override
+        public void onCompletion(CountedCompleter<?> caller) {
+            if (depth < 0) {
+                int mid = (low + high) >>> 1;
+                boolean src = (depth & 1) == 0;
+
+                new LongMerger(null,
+                    a,
+                    src ? low : low - offset,
+                    b,
+                    src ? low - offset : low,
+                    src ? mid - offset : mid,
+                    src ? mid - offset : mid,
+                    src ? high - offset : high
+                ).invoke();
+            }
+        }
+
+        private void fork(int depth, int low, int high) {
+            if (high - low < MIN_PARALLEL_SORT_SIZE) {
+                sort(null, a, depth, low, high);
+            } else {
+                addToPendingCount(1);
+                new LongSorter(this, a, b, low, high, offset, depth).fork();
+            }
+        }
+    }
+
+    /**
+     * Implementation of parallel merging.
+     */
+    private static final class LongMerger extends CountedCompleter<Void> {
+
+        @java.io.Serial
+        private static final long serialVersionUID = 123456789L;
+
+        @SuppressWarnings("serial")
+        private final long[] dst, src;
+        private final int k, lo1, hi1, lo2, hi2;
+
+        private LongMerger(LongMerger parent, long[] dst, int k,
+                long[] src, int lo1, int hi1, int lo2, int hi2) {
+            super(parent);
+            this.dst = dst;
+            this.k = k;
+            this.src = src;
+            this.lo1 = lo1;
+            this.hi1 = hi1;
+            this.lo2 = lo2;
+            this.hi2 = hi2;
+        }
+
+        @Override
+        public void compute() {
+            mergeParts(this, dst, k, src, lo1, hi1, lo2, hi2);
+            propagateCompletion();
+        }
+
+        private void fork(int k, int lo1, int hi1, int lo2, int hi2) {
+            addToPendingCount(1);
+            new LongMerger(this, dst, k, src, lo1, hi1, lo2, hi2).fork();
+        }
+    }
+
+    /**
+     * Tries to allocate additional long buffer.
+     *
+     * @param size the size of requested buffer
+     * @return {@code null} if requested buffer is too big or
+     *         there is no enough memory, otherwise created buffer
+     */
+    private static long[] tryAllocateLong(int size) {
+        try {
+            return size > MAX_64_BUFFER_SIZE ? null :
+                (long[]) U.allocateUninitializedArray(long.class, size);
+        } catch (OutOfMemoryError e) {
+            return null;
+        }
     }
 
 // #[byte]
@@ -1872,21 +2459,13 @@ final class DualPivotQuicksort {
         /*
          * Place values on their final positions.
          */
-        if (high - low > MIN_COUNTING_SORT_SIZE) {
-            for (int value = Byte.MIN_VALUE; low < high; ) {
-                while (count[--value & 0xFF] == 0);
-                int num = count[value & 0xFF];
+        for (byte value = Byte.MIN_VALUE; high > low; ) {
+            while (count[--value & 0xFF] == 0);
+            int num = count[value & 0xFF];
 
-                do {
-                    a[--high] = (byte) value;
-                } while (--num > 0);
-            }
-        } else {
-            for (int value = Byte.MIN_VALUE; low < high; ) {
-                for (int k = high - count[--value & 0xFF]; k < high; ) {
-                    a[--high] = (byte) value;
-                }
-            }
+            do {
+                a[--high] = value;
+            } while (--num > 0);
         }
     }
 
@@ -1952,12 +2531,12 @@ final class DualPivotQuicksort {
             /*
              * Place values on their final positions.
              */
-            for (int value = Character.MIN_VALUE; low < high; ) {
-                while (count[--value & 0xFFFF] == 0);
-                int num = count[value & 0xFFFF];
+            for (char value = Character.MIN_VALUE; low < high; ) {
+                while (count[--value] == 0);
+                int num = count[value];
 
                 do {
-                    a[--high] = (char) value;
+                    a[--high] = value;
                 } while (--num > 0);
             }
 
@@ -1978,17 +2557,12 @@ final class DualPivotQuicksort {
                 ++count1[a[i] & 0xFF];
                 ++count2[a[i] >>> 8 ];
             }
-
-            /*
-             * Check digits to be processed.
-             */
-            boolean processDigit1 = processDigit(count1, size, low);
-            boolean processDigit2 = processDigit(count2, size, low);
+            boolean back;
 
             /*
              * Process the 1-st digit.
              */
-            if (processDigit1) {
+            if (back = scanDigit(count1, size, low)) {
                 for (int i = high; i > low; ) {
                     b[--count1[a[--i] & 0xFF] - low] = a[i];
                 }
@@ -1997,22 +2571,23 @@ final class DualPivotQuicksort {
             /*
              * Process the 2-nd digit.
              */
-            if (processDigit2) {
-                if (processDigit1) {
-                    for (int i = size; i > 0; ) {
-                        a[--count2[b[--i] >>> 8]] = b[i];
-                    }
-                } else {
+            if (scanDigit(count2, size, low)) {
+                if (back = !back) {
                     for (int i = high; i > low; ) {
                         b[--count2[a[--i] >>> 8] - low] = a[i];
+                    }
+                } else {
+                    for (int i = size; i > 0; ) {
+                        a[--count2[b[--i] >>> 8]] = b[i];
                     }
                 }
             }
 
             /*
-             * Copy the buffer to original array, if we process ood number of digits.
+             * Copy the buffer to original array,
+             * if we process ood number of digits.
              */
-            if (processDigit1 ^ processDigit2) {
+            if (back) {
                 System.arraycopy(b, 0, a, low, size);
             }
         }
@@ -2080,12 +2655,12 @@ final class DualPivotQuicksort {
             /*
              * Place values on their final positions.
              */
-            for (int value = Short.MIN_VALUE; low < high; ) {
+            for (short value = Short.MIN_VALUE; low < high; ) {
                 while (count[--value & 0xFFFF] == 0);
                 int num = count[value & 0xFFFF];
 
                 do {
-                    a[--high] = (short) value;
+                    a[--high] = value;
                 } while (--num > 0);
             }
 
@@ -2106,17 +2681,12 @@ final class DualPivotQuicksort {
                 ++count1[a[i]      & 0xFF       ];
                 ++count2[a[i] >> 8 & 0xFF ^ 0x80]; // Flip the sign bit
             }
-
-            /*
-             * Check digits to be processed.
-             */
-            boolean processDigit1 = processDigit(count1, size, low);
-            boolean processDigit2 = processDigit(count2, size, low);
+            boolean back;
 
             /*
              * Process the 1-st digit.
              */
-            if (processDigit1) {
+            if (back = scanDigit(count1, size, low)) {
                 for (int i = high; i > low; ) {
                     b[--count1[a[--i] & 0xFF] - low] = a[i];
                 }
@@ -2125,22 +2695,23 @@ final class DualPivotQuicksort {
             /*
              * Process the 2-nd digit.
              */
-            if (processDigit2) {
-                if (processDigit1) {
-                    for (int i = size; i > 0; ) {
-                        a[--count2[b[--i] >> 8 & 0xFF ^ 0x80]] = b[i];
-                    }
-                } else {
+            if (scanDigit(count2, size, low)) {
+                if (back = !back) {
                     for (int i = high; i > low; ) {
                         b[--count2[a[--i] >> 8 & 0xFF ^ 0x80] - low] = a[i];
+                    }
+                } else {
+                    for (int i = size; i > 0; ) {
+                        a[--count2[b[--i] >> 8 & 0xFF ^ 0x80]] = b[i];
                     }
                 }
             }
 
             /*
-             * Copy the buffer to original array, if we process ood number of digits.
+             * Copy the buffer to original array,
+             * if we process ood number of digits.
              */
-            if (processDigit1 ^ processDigit2) {
+            if (back) {
                 System.arraycopy(b, 0, a, low, size);
             }
         }
@@ -2193,7 +2764,7 @@ final class DualPivotQuicksort {
          * which are already in place.
          */
         if (parallelism > 1 && high - low > MIN_PARALLEL_SORT_SIZE) {
-            new Sorter<>(a, parallelism, low, high).invoke();
+            new FloatSorter(a, parallelism, low, high).invoke();
         } else {
             sort(null, a, 0, low, high);
         }
@@ -2238,7 +2809,7 @@ final class DualPivotQuicksort {
      * @param low the index of the first element, inclusive, to be sorted
      * @param high the index of the last element, exclusive, to be sorted
      */
-    static void sort(Sorter<float[]> sorter, float[] a, int bits, int low, int high) {
+    static void sort(FloatSorter sorter, float[] a, int bits, int low, int high) {
         while (true) {
             int size = high - low;
 
@@ -2299,16 +2870,24 @@ final class DualPivotQuicksort {
             int e4 = (e3 + e5) >>> 1;
 
             /*
+             * Check if part is large and contains random
+             * data, taking into account parallel context.
+             */
+            boolean isLargeRandom = USE_RADIX_SORT &&
+                size > MIN_RADIX_SORT_SIZE && (sorter == null || bits > 0) &&
+                (a[e1] > a[e2] || a[e2] > a[e3] || a[e3] > a[e4] || a[e4] > a[e5]);
+
+            /*
              * Sort these elements in-place by the combination
              * of 4-element sorting network and insertion sort.
              *
-             *   1 ---------o---------------o-----------------
+             *  1  ---------o---------------o-----------------
              *              |               |
-             *   2 ---------|-------o-------o-------o---------
+             *  2  ---------|-------o-------o-------o---------
              *              |       |               |
-             *   4 ---------o-------|-------o-------o---------
+             *  4  ---------o-------|-------o-------o---------
              *                      |       |
-             *   5 -----------------o-------o-----------------
+             *  5  -----------------o-------o-----------------
              */
             if (a[e1] > a[e4]) { float t = a[e1]; a[e1] = a[e4]; a[e4] = t; }
             if (a[e2] > a[e5]) { float t = a[e2]; a[e2] = a[e5]; a[e5] = t; }
@@ -2335,6 +2914,15 @@ final class DualPivotQuicksort {
                 } else {
                     a[e4] = ae3;
                 }
+            }
+
+            /*
+             * Try Radix sort on large fully random data.
+             */
+            if (isLargeRandom
+                    && a[e1] < a[e2] && a[e2] < a[e4] && a[e4] < a[e5]
+                    && tryRadixSort(sorter, a, low, high)) {
+                return;
             }
 
             /*
@@ -2643,7 +3231,7 @@ final class DualPivotQuicksort {
      * @param high the index of the last element, exclusive, to be sorted
      * @return {@code true} if the array is finally sorted, otherwise {@code false}
      */
-    static boolean tryMergingSort(Sorter<float[]> sorter, float[] a, int low, int high) {
+    static boolean tryMergingSort(FloatSorter sorter, float[] a, int low, int high) {
         /*
          * The element run[i] holds the start index
          * of i-th sequence in non-descending order.
@@ -2742,7 +3330,7 @@ final class DualPivotQuicksort {
 
             if (sorter != null && (b = sorter.b) != null) {
                 offset = sorter.offset;
-            } else if ((b = tryAllocate(float[].class, high - low)) == null) {
+            } else if ((b = tryAllocateFloat(high - low)) == null) {
                 return false;
             }
             mergeRuns(sorter, a, b, offset, true, run, 0, count);
@@ -2757,12 +3345,12 @@ final class DualPivotQuicksort {
      * @param a the source array
      * @param b the buffer for merging
      * @param offset the start index in the source, inclusive
-     * @param aim whether the original array is used for merging
+     * @param aim whether destination of merging is source array
      * @param run the start indexes of the runs, inclusive
      * @param lo the start index of the first run, inclusive
      * @param hi the start index of the last run, inclusive
      */
-    private static void mergeRuns(Sorter<float[]> sorter, float[] a, float[] b, int offset,
+    private static void mergeRuns(FloatSorter sorter, float[] a, float[] b, int offset,
             boolean aim, int[] run, int lo, int hi) {
 
         if (hi - lo == 1) {
@@ -2797,7 +3385,7 @@ final class DualPivotQuicksort {
          * Merge the left and right parts.
          */
         if (hi2 - lo1 > MIN_PARALLEL_SORT_SIZE && sorter != null) {
-            new Merger<>(null, dst, k, src, lo1, hi1, lo2, hi2).invoke();
+            new FloatMerger(null, dst, k, src, lo1, hi1, lo2, hi2).invoke();
         } else {
             mergeParts(dst, k, src, lo1, hi1, lo2, hi2);
         }
@@ -2815,7 +3403,7 @@ final class DualPivotQuicksort {
      * @param lo2 the start index of the second part, inclusive
      * @param hi2 the end index of the second part, exclusive
      */
-    private static void mergeParts(Merger<float[]> merger, float[] dst, int k,
+    private static void mergeParts(FloatMerger merger, float[] dst, int k,
             float[] src, int lo1, int hi1, int lo2, int hi2) {
 
         while (hi2 - lo2 + hi1 - lo1 > MIN_PARALLEL_SORT_SIZE) {
@@ -2839,7 +3427,7 @@ final class DualPivotQuicksort {
                 for (int mi0 = lo1; mi0 < mi1; ) {
                     int mid = (mi0 + mi1) >>> 1;
 
-                    if (key > src[mid]) {
+                    if (key >= src[mid]) {
                         mi0 = mid + 1;
                     } else {
                         mi1 = mid;
@@ -2870,20 +3458,15 @@ final class DualPivotQuicksort {
             }
 
             /*
-             * Merge the first parts in parallel.
+             * Merge the second parts in parallel.
              */
-            merger.fork(k, lo1, mi1, lo2, mi2);
+            merger.fork(k + mi2 - lo2 + mi1 - lo1, mi1, hi1, mi2, hi2);
 
             /*
-             * Skip the first parts.
+             * Iterate along the first parts.
              */
-            k += mi2 - lo2 + mi1 - lo1;
-
-            /*
-             * Iterate along the second parts.
-             */
-            lo1 = mi1;
-            lo2 = mi2;
+            hi1 = mi1;
+            hi2 = mi2;
         }
 
         /*
@@ -2908,7 +3491,7 @@ final class DualPivotQuicksort {
 
         if (lo1 < hi1 && lo2 < hi2 && src[hi1 - 1] > src[lo2]) {
             if (src[hi1 - 1] < src[hi2 - 1]) {
-                while (lo1 < hi1) {
+                do {
                     float next = src[lo1];
 
                     if (next <= src[lo2]) {
@@ -2917,9 +3500,9 @@ final class DualPivotQuicksort {
                     if (next >= src[lo2]) {
                         dst[k++] = src[lo2++];
                     }
-                }
+                } while (lo1 < hi1);
             } else if (src[hi1 - 1] > src[hi2 - 1]) {
-                while (lo2 < hi2) {
+                do {
                     float next = src[lo1];
 
                     if (next <= src[lo2]) {
@@ -2928,9 +3511,9 @@ final class DualPivotQuicksort {
                     if (next >= src[lo2]) {
                         dst[k++] = src[lo2++];
                     }
-                }
+                } while (lo2 < hi2);
             } else {
-                while (lo1 < hi1 && lo2 < hi2) {
+                do {
                     float next = src[lo1];
 
                     if (next <= src[lo2]) {
@@ -2939,7 +3522,7 @@ final class DualPivotQuicksort {
                     if (next >= src[lo2]) {
                         dst[k++] = src[lo2++];
                     }
-                }
+                } while (lo1 < hi1 && lo2 < hi2);
             }
         }
 
@@ -2948,6 +3531,123 @@ final class DualPivotQuicksort {
          */
         System.arraycopy(src, lo1, dst, k, hi1 - lo1);
         System.arraycopy(src, lo2, dst, k + hi1 - lo1, hi2 - lo2);
+    }
+
+    /**
+     * Tries to sort the specified range of the array
+     * using LSD (The Least Significant Digit) Radix sort.
+     *
+     * @param sorter the parallel context
+     * @param a the array to be sorted
+     * @param low the index of the first element, inclusive, to be sorted
+     * @param high the index of the last element, exclusive, to be sorted
+     * @return {@code true} if the array is finally sorted, otherwise {@code false}
+     */
+    static boolean tryRadixSort(FloatSorter sorter, float[] a, int low, int high) {
+        float[] b; int offset = low, size = high - low;
+
+        /*
+         * Allocate additional buffer.
+         */
+        if (sorter != null && (b = sorter.b) != null) {
+            offset = sorter.offset;
+        } else if ((b = tryAllocateFloat(size)) == null) {
+            return false;
+        }
+        int start = low - offset;
+        int last = high - offset;
+
+        /*
+         * Count the number of all digits.
+         */
+        int[] count1 = new int[1 << 11];
+        int[] count2 = new int[1 << 11];
+        int[] count3 = new int[1 << 10];
+
+        for (int i = low; i < high; ++i) {
+            ++count1[digit(a[i],  0)];
+            ++count2[digit(a[i], 11)];
+            ++count3[digit(a[i])];
+        }
+        boolean back;
+
+        /*
+         * Process the 1-st digit.
+         */
+        if (back = scanDigit(count1, size, low)) {
+            for (int i = high; i > low; ) {
+                b[--count1[digit(a[--i], 0)] - offset] = a[i];
+            }
+        }
+
+        /*
+         * Process the 2-nd digit.
+         */
+        if (scanDigit(count2, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count2[digit(a[--i], 11)] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count2[digit(b[--i], 11)]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Process the 3-rd digit.
+         */
+        if (scanDigit(count3, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count3[digit(a[--i])] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count3[digit(b[--i])]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Copy the buffer to original array,
+         * if we process ood number of digits.
+         */
+        if (back) {
+            System.arraycopy(b, start, a, low, size);
+        }
+        return true;
+    }
+
+    /**
+     * This is a bitwise transformation to prepare 32-bit IEEE 754
+     * floating-point numbers for Radix sort: shifts and flips all
+     * bits if the value is negative, and then applies the mask.
+     *
+     * @param v the given value to extract the digit from
+     * @param shift the number of bits to the right shift
+     * @return the extracted digit
+     */
+    @ForceInline
+    private static int digit(float v, int shift) {
+        int x = Float.floatToRawIntBits(v);
+        return ((x >> 31) ^ (x >> shift)) & 0x7FF;
+    }
+
+    /**
+     * This is a bitwise transformation to prepare 32-bit IEEE 754
+     * floating-point numbers for Radix sort: shifts and flips all
+     * bits if the value is negative, otherwise flips the sign bit
+     * if the value is positive.
+     *
+     * @param v the given value to extract the digit from
+     * @return the extracted digit
+     */
+    @ForceInline
+    private static int digit(float v) {
+        int x = Float.floatToRawIntBits(v);
+        return (x ^ ((x >> 9) | SIGN_32_BIT)) >>> 22;
     }
 
     /**
@@ -2981,7 +3681,7 @@ final class DualPivotQuicksort {
         for (int k ;; a[p] = a[p = k]) {
             k = (p << 1) - low + 2; // Index of the right child
 
-            if (k > high) {
+            if (k > high || k < 0) {
                 break;
             }
             if (k == high || a[k] < a[k - 1]) {
@@ -2992,6 +3692,131 @@ final class DualPivotQuicksort {
             }
         }
         a[p] = value;
+    }
+
+    /**
+     * Implementation of parallel sorting.
+     */
+    private static final class FloatSorter extends CountedCompleter<Void> {
+
+        @java.io.Serial
+        private static final long serialVersionUID = 123456789L;
+
+        @SuppressWarnings("serial")
+        private final float[] a, b;
+        private final int low, high, offset, depth;
+
+        private FloatSorter(float[] a, int parallelism, int low, int high) {
+            this.a = a;
+            this.low = low;
+            this.high = high;
+            this.offset = low;
+            this.b = tryAllocateFloat(high - low);
+            this.depth = b == null ? 0 : ((parallelism >> 6) + 2) * (-2);
+        }
+
+        private FloatSorter(FloatSorter parent,
+                float[] a, float[] b, int low, int high, int offset, int depth) {
+            super(parent);
+            this.a = a;
+            this.b = b;
+            this.low = low;
+            this.high = high;
+            this.offset = offset;
+            this.depth = depth;
+        }
+
+        @Override
+        public void compute() {
+            if (depth < 0) {
+                setPendingCount(2);
+                int mid = (low + high) >>> 1;
+                new FloatSorter(this, b, a, low, mid, offset, depth + 1).fork();
+                new FloatSorter(this, b, a, mid, high, offset, depth + 1).compute();
+            } else {
+                sort(this, a, depth, low, high);
+            }
+            tryComplete();
+        }
+
+        @Override
+        public void onCompletion(CountedCompleter<?> caller) {
+            if (depth < 0) {
+                int mid = (low + high) >>> 1;
+                boolean src = (depth & 1) == 0;
+
+                new FloatMerger(null,
+                    a,
+                    src ? low : low - offset,
+                    b,
+                    src ? low - offset : low,
+                    src ? mid - offset : mid,
+                    src ? mid - offset : mid,
+                    src ? high - offset : high
+                ).invoke();
+            }
+        }
+
+        private void fork(int depth, int low, int high) {
+            if (high - low < MIN_PARALLEL_SORT_SIZE) {
+                sort(null, a, depth, low, high);
+            } else {
+                addToPendingCount(1);
+                new FloatSorter(this, a, b, low, high, offset, depth).fork();
+            }
+        }
+    }
+
+    /**
+     * Implementation of parallel merging.
+     */
+    private static final class FloatMerger extends CountedCompleter<Void> {
+
+        @java.io.Serial
+        private static final long serialVersionUID = 123456789L;
+
+        @SuppressWarnings("serial")
+        private final float[] dst, src;
+        private final int k, lo1, hi1, lo2, hi2;
+
+        private FloatMerger(FloatMerger parent, float[] dst, int k,
+                float[] src, int lo1, int hi1, int lo2, int hi2) {
+            super(parent);
+            this.dst = dst;
+            this.k = k;
+            this.src = src;
+            this.lo1 = lo1;
+            this.hi1 = hi1;
+            this.lo2 = lo2;
+            this.hi2 = hi2;
+        }
+
+        @Override
+        public void compute() {
+            mergeParts(this, dst, k, src, lo1, hi1, lo2, hi2);
+            propagateCompletion();
+        }
+
+        private void fork(int k, int lo1, int hi1, int lo2, int hi2) {
+            addToPendingCount(1);
+            new FloatMerger(this, dst, k, src, lo1, hi1, lo2, hi2).fork();
+        }
+    }
+
+    /**
+     * Tries to allocate additional float buffer.
+     *
+     * @param size the size of requested buffer
+     * @return {@code null} if requested buffer is too big or
+     *         there is no enough memory, otherwise created buffer
+     */
+    private static float[] tryAllocateFloat(int size) {
+        try {
+            return size > MAX_32_BUFFER_SIZE ? null :
+                (float[]) U.allocateUninitializedArray(float.class, size);
+        } catch (OutOfMemoryError e) {
+            return null;
+        }
     }
 
 // #[double]
@@ -3041,7 +3866,7 @@ final class DualPivotQuicksort {
          * which are already in place.
          */
         if (parallelism > 1 && high - low > MIN_PARALLEL_SORT_SIZE) {
-            new Sorter<>(a, parallelism, low, high).invoke();
+            new DoubleSorter(a, parallelism, low, high).invoke();
         } else {
             sort(null, a, 0, low, high);
         }
@@ -3086,7 +3911,7 @@ final class DualPivotQuicksort {
      * @param low the index of the first element, inclusive, to be sorted
      * @param high the index of the last element, exclusive, to be sorted
      */
-    static void sort(Sorter<double[]> sorter, double[] a, int bits, int low, int high) {
+    static void sort(DoubleSorter sorter, double[] a, int bits, int low, int high) {
         while (true) {
             int size = high - low;
 
@@ -3147,16 +3972,24 @@ final class DualPivotQuicksort {
             int e4 = (e3 + e5) >>> 1;
 
             /*
+             * Check if part is large and contains random
+             * data, taking into account parallel context.
+             */
+            boolean isLargeRandom = USE_RADIX_SORT &&
+                size > MIN_RADIX_SORT_SIZE && (sorter == null || bits > 0) &&
+                (a[e1] > a[e2] || a[e2] > a[e3] || a[e3] > a[e4] || a[e4] > a[e5]);
+
+            /*
              * Sort these elements in-place by the combination
              * of 4-element sorting network and insertion sort.
              *
-             *   1 ---------o---------------o-----------------
+             *  1  ---------o---------------o-----------------
              *              |               |
-             *   2 ---------|-------o-------o-------o---------
+             *  2  ---------|-------o-------o-------o---------
              *              |       |               |
-             *   4 ---------o-------|-------o-------o---------
+             *  4  ---------o-------|-------o-------o---------
              *                      |       |
-             *   5 -----------------o-------o-----------------
+             *  5  -----------------o-------o-----------------
              */
             if (a[e1] > a[e4]) { double t = a[e1]; a[e1] = a[e4]; a[e4] = t; }
             if (a[e2] > a[e5]) { double t = a[e2]; a[e2] = a[e5]; a[e5] = t; }
@@ -3183,6 +4016,15 @@ final class DualPivotQuicksort {
                 } else {
                     a[e4] = ae3;
                 }
+            }
+
+            /*
+             * Try Radix sort on large fully random data.
+             */
+            if (isLargeRandom
+                    && a[e1] < a[e2] && a[e2] < a[e4] && a[e4] < a[e5]
+                    && tryRadixSort(sorter, a, low, high)) {
+                return;
             }
 
             /*
@@ -3491,7 +4333,7 @@ final class DualPivotQuicksort {
      * @param high the index of the last element, exclusive, to be sorted
      * @return {@code true} if the array is finally sorted, otherwise {@code false}
      */
-    static boolean tryMergingSort(Sorter<double[]> sorter, double[] a, int low, int high) {
+    static boolean tryMergingSort(DoubleSorter sorter, double[] a, int low, int high) {
         /*
          * The element run[i] holds the start index
          * of i-th sequence in non-descending order.
@@ -3590,7 +4432,7 @@ final class DualPivotQuicksort {
 
             if (sorter != null && (b = sorter.b) != null) {
                 offset = sorter.offset;
-            } else if ((b = tryAllocate(double[].class, high - low)) == null) {
+            } else if ((b = tryAllocateDouble(high - low)) == null) {
                 return false;
             }
             mergeRuns(sorter, a, b, offset, true, run, 0, count);
@@ -3605,12 +4447,12 @@ final class DualPivotQuicksort {
      * @param a the source array
      * @param b the buffer for merging
      * @param offset the start index in the source, inclusive
-     * @param aim whether the original array is used for merging
+     * @param aim whether destination of merging is source array
      * @param run the start indexes of the runs, inclusive
      * @param lo the start index of the first run, inclusive
      * @param hi the start index of the last run, inclusive
      */
-    private static void mergeRuns(Sorter<double[]> sorter, double[] a, double[] b, int offset,
+    private static void mergeRuns(DoubleSorter sorter, double[] a, double[] b, int offset,
             boolean aim, int[] run, int lo, int hi) {
 
         if (hi - lo == 1) {
@@ -3645,7 +4487,7 @@ final class DualPivotQuicksort {
          * Merge the left and right parts.
          */
         if (hi2 - lo1 > MIN_PARALLEL_SORT_SIZE && sorter != null) {
-            new Merger<>(null, dst, k, src, lo1, hi1, lo2, hi2).invoke();
+            new DoubleMerger(null, dst, k, src, lo1, hi1, lo2, hi2).invoke();
         } else {
             mergeParts(dst, k, src, lo1, hi1, lo2, hi2);
         }
@@ -3663,7 +4505,7 @@ final class DualPivotQuicksort {
      * @param lo2 the start index of the second part, inclusive
      * @param hi2 the end index of the second part, exclusive
      */
-    private static void mergeParts(Merger<double[]> merger, double[] dst, int k,
+    private static void mergeParts(DoubleMerger merger, double[] dst, int k,
             double[] src, int lo1, int hi1, int lo2, int hi2) {
 
         while (hi2 - lo2 + hi1 - lo1 > MIN_PARALLEL_SORT_SIZE) {
@@ -3687,7 +4529,7 @@ final class DualPivotQuicksort {
                 for (int mi0 = lo1; mi0 < mi1; ) {
                     int mid = (mi0 + mi1) >>> 1;
 
-                    if (key > src[mid]) {
+                    if (key >= src[mid]) {
                         mi0 = mid + 1;
                     } else {
                         mi1 = mid;
@@ -3718,20 +4560,15 @@ final class DualPivotQuicksort {
             }
 
             /*
-             * Merge the first parts in parallel.
+             * Merge the second parts in parallel.
              */
-            merger.fork(k, lo1, mi1, lo2, mi2);
+            merger.fork(k + mi2 - lo2 + mi1 - lo1, mi1, hi1, mi2, hi2);
 
             /*
-             * Skip the first parts.
+             * Iterate along the first parts.
              */
-            k += mi2 - lo2 + mi1 - lo1;
-
-            /*
-             * Iterate along the second parts.
-             */
-            lo1 = mi1;
-            lo2 = mi2;
+            hi1 = mi1;
+            hi2 = mi2;
         }
 
         /*
@@ -3756,7 +4593,7 @@ final class DualPivotQuicksort {
 
         if (lo1 < hi1 && lo2 < hi2 && src[hi1 - 1] > src[lo2]) {
             if (src[hi1 - 1] < src[hi2 - 1]) {
-                while (lo1 < hi1) {
+                do {
                     double next = src[lo1];
 
                     if (next <= src[lo2]) {
@@ -3765,9 +4602,9 @@ final class DualPivotQuicksort {
                     if (next >= src[lo2]) {
                         dst[k++] = src[lo2++];
                     }
-                }
+                } while (lo1 < hi1);
             } else if (src[hi1 - 1] > src[hi2 - 1]) {
-                while (lo2 < hi2) {
+                do {
                     double next = src[lo1];
 
                     if (next <= src[lo2]) {
@@ -3776,9 +4613,9 @@ final class DualPivotQuicksort {
                     if (next >= src[lo2]) {
                         dst[k++] = src[lo2++];
                     }
-                }
+                } while (lo2 < hi2);
             } else {
-                while (lo1 < hi1 && lo2 < hi2) {
+                do {
                     double next = src[lo1];
 
                     if (next <= src[lo2]) {
@@ -3787,7 +4624,7 @@ final class DualPivotQuicksort {
                     if (next >= src[lo2]) {
                         dst[k++] = src[lo2++];
                     }
-                }
+                } while (lo1 < hi1 && lo2 < hi2);
             }
         }
 
@@ -3796,6 +4633,191 @@ final class DualPivotQuicksort {
          */
         System.arraycopy(src, lo1, dst, k, hi1 - lo1);
         System.arraycopy(src, lo2, dst, k + hi1 - lo1, hi2 - lo2);
+    }
+
+    /**
+     * Tries to sort the specified range of the array
+     * using LSD (The Least Significant Digit) Radix sort.
+     *
+     * @param sorter the parallel context
+     * @param a the array to be sorted
+     * @param low the index of the first element, inclusive, to be sorted
+     * @param high the index of the last element, exclusive, to be sorted
+     * @return {@code true} if the array is finally sorted, otherwise {@code false}
+     */
+    static boolean tryRadixSort(DoubleSorter sorter, double[] a, int low, int high) {
+        double[] b; int offset = low, size = high - low;
+
+        /*
+         * Allocate additional buffer.
+         */
+        if (sorter != null && (b = sorter.b) != null) {
+            offset = sorter.offset;
+        } else if ((b = tryAllocateDouble(size)) == null) {
+            return false;
+        }
+        int start = low - offset;
+        int last = high - offset;
+
+        /*
+         * Count the number of all digits.
+         */
+        int[] count1 = new int[1 <<  9];
+        int[] count2 = new int[1 <<  9];
+        int[] count3 = new int[1 <<  9];
+        int[] count4 = new int[1 <<  9];
+        int[] count5 = new int[1 <<  9];
+        int[] count6 = new int[1 <<  9];
+        int[] count7 = new int[1 << 10];
+
+        for (int i = low; i < high; ++i) {
+            ++count1[digit(a[i],  0)];
+            ++count2[digit(a[i],  9)];
+            ++count3[digit(a[i], 18)];
+            ++count4[digit(a[i], 27)];
+            ++count5[digit(a[i], 36)];
+            ++count6[digit(a[i], 45)];
+            ++count7[digit(a[i])];
+        }
+        boolean back;
+
+        /*
+         * Process the 1-st digit.
+         */
+        if (back = scanDigit(count1, size, low)) {
+            for (int i = high; i > low; ) {
+                b[--count1[digit(a[--i], 0)] - offset] = a[i];
+            }
+        }
+
+        /*
+         * Process the 2-nd digit.
+         */
+        if (scanDigit(count2, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count2[digit(a[--i], 9)] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count2[digit(b[--i], 9)]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Process the 3-rd digit.
+         */
+        if (scanDigit(count3, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count3[digit(a[--i], 18)] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count3[digit(b[--i], 18)]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Process the 4-th digit.
+         */
+        if (scanDigit(count4, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count4[digit(a[--i], 27)] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count4[digit(b[--i], 27)]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Process the 5-th digit.
+         */
+        if (scanDigit(count5, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count5[digit(a[--i], 36)] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count5[digit(b[--i], 36)]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Process the 6-th digit.
+         */
+        if (scanDigit(count6, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count6[digit(a[--i], 45)] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count6[digit(b[--i], 45)]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Process the 7-th digit.
+         */
+        if (scanDigit(count7, size, low)) {
+            if (back = !back) {
+                for (int i = high; i > low; ) {
+                    b[--count7[digit(a[--i])] - offset] = a[i];
+                }
+            } else {
+                for (int i = last; i > start; ) {
+                    a[--count7[digit(b[--i])]] = b[i];
+                }
+            }
+        }
+
+        /*
+         * Copy the buffer to original array,
+         * if we process ood number of digits.
+         */
+        if (back) {
+            System.arraycopy(b, start, a, low, size);
+        }
+        return true;
+    }
+
+    /**
+     * This is a bitwise transformation to prepare 64-bit IEEE 754
+     * floating-point numbers for Radix sort: shifts and flips all
+     * bits if the value is negative, and then applies the mask.
+     *
+     * @param v the given value to extract the digit from
+     * @param shift the number of bits to the right shift
+     * @return the extracted digit
+     */
+    @ForceInline
+    private static int digit(double v, int shift) {
+        long x = Double.doubleToRawLongBits(v);
+        return (int) (((x >> 63) ^ (x >> shift)) & 0x1FF);
+    }
+
+    /**
+     * This is a bitwise transformation to prepare 64-bit IEEE 754
+     * floating-point numbers for Radix sort: shifts and flips all
+     * bits if the value is negative, otherwise flips the sign bit
+     * if the value is positive.
+     *
+     * @param v the given value to extract the digit from
+     * @return the extracted digit
+     */
+    @ForceInline
+    private static int digit(double v) {
+        long x = Double.doubleToRawLongBits(v);
+        return (int) ((x ^ ((x >> 9) | SIGN_64_BIT)) >>> 54);
     }
 
     /**
@@ -3829,7 +4851,7 @@ final class DualPivotQuicksort {
         for (int k ;; a[p] = a[p = k]) {
             k = (p << 1) - low + 2; // Index of the right child
 
-            if (k > high) {
+            if (k > high || k < 0) {
                 break;
             }
             if (k == high || a[k] < a[k - 1]) {
@@ -3843,6 +4865,131 @@ final class DualPivotQuicksort {
     }
 
     /**
+     * Implementation of parallel sorting.
+     */
+    private static final class DoubleSorter extends CountedCompleter<Void> {
+
+        @java.io.Serial
+        private static final long serialVersionUID = 123456789L;
+
+        @SuppressWarnings("serial")
+        private final double[] a, b;
+        private final int low, high, offset, depth;
+
+        private DoubleSorter(double[] a, int parallelism, int low, int high) {
+            this.a = a;
+            this.low = low;
+            this.high = high;
+            this.offset = low;
+            this.b = tryAllocateDouble(high - low);
+            this.depth = b == null ? 0 : ((parallelism >> 6) + 2) * (-2);
+        }
+
+        private DoubleSorter(DoubleSorter parent,
+                double[] a, double[] b, int low, int high, int offset, int depth) {
+            super(parent);
+            this.a = a;
+            this.b = b;
+            this.low = low;
+            this.high = high;
+            this.offset = offset;
+            this.depth = depth;
+        }
+
+        @Override
+        public void compute() {
+            if (depth < 0) {
+                setPendingCount(2);
+                int mid = (low + high) >>> 1;
+                new DoubleSorter(this, b, a, low, mid, offset, depth + 1).fork();
+                new DoubleSorter(this, b, a, mid, high, offset, depth + 1).compute();
+            } else {
+                sort(this, a, depth, low, high);
+            }
+            tryComplete();
+        }
+
+        @Override
+        public void onCompletion(CountedCompleter<?> caller) {
+            if (depth < 0) {
+                int mid = (low + high) >>> 1;
+                boolean src = (depth & 1) == 0;
+
+                new DoubleMerger(null,
+                    a,
+                    src ? low : low - offset,
+                    b,
+                    src ? low - offset : low,
+                    src ? mid - offset : mid,
+                    src ? mid - offset : mid,
+                    src ? high - offset : high
+                ).invoke();
+            }
+        }
+
+        private void fork(int depth, int low, int high) {
+            if (high - low < MIN_PARALLEL_SORT_SIZE) {
+                sort(null, a, depth, low, high);
+            } else {
+                addToPendingCount(1);
+                new DoubleSorter(this, a, b, low, high, offset, depth).fork();
+            }
+        }
+    }
+
+    /**
+     * Implementation of parallel merging.
+     */
+    private static final class DoubleMerger extends CountedCompleter<Void> {
+
+        @java.io.Serial
+        private static final long serialVersionUID = 123456789L;
+
+        @SuppressWarnings("serial")
+        private final double[] dst, src;
+        private final int k, lo1, hi1, lo2, hi2;
+
+        private DoubleMerger(DoubleMerger parent, double[] dst, int k,
+                double[] src, int lo1, int hi1, int lo2, int hi2) {
+            super(parent);
+            this.dst = dst;
+            this.k = k;
+            this.src = src;
+            this.lo1 = lo1;
+            this.hi1 = hi1;
+            this.lo2 = lo2;
+            this.hi2 = hi2;
+        }
+
+        @Override
+        public void compute() {
+            mergeParts(this, dst, k, src, lo1, hi1, lo2, hi2);
+            propagateCompletion();
+        }
+
+        private void fork(int k, int lo1, int hi1, int lo2, int hi2) {
+            addToPendingCount(1);
+            new DoubleMerger(this, dst, k, src, lo1, hi1, lo2, hi2).fork();
+        }
+    }
+
+    /**
+     * Tries to allocate additional double buffer.
+     *
+     * @param size the size of requested buffer
+     * @return {@code null} if requested buffer is too big or
+     *         there is no enough memory, otherwise created buffer
+     */
+    private static double[] tryAllocateDouble(int size) {
+        try {
+            return size > MAX_64_BUFFER_SIZE ? null :
+                (double[]) U.allocateUninitializedArray(double.class, size);
+        } catch (OutOfMemoryError e) {
+            return null;
+        }
+    }
+
+    /**
      * Checks the count array and then computes the histogram.
      *
      * @param count the count array
@@ -3850,7 +4997,7 @@ final class DualPivotQuicksort {
      * @param low the index of the first element, inclusive
      * @return {@code true} if the digit must be processed, otherwise {@code false}
      */
-    private static boolean processDigit(int[] count, int total, int low) {
+    private static boolean scanDigit(int[] count, int total, int low) {
         /*
          * Check if we can skip the given digit.
          */
@@ -3873,163 +5020,6 @@ final class DualPivotQuicksort {
             count[i] += count[i - 1];
         }
         return true;
-    }
-
-// #[class]
-
-    /**
-     * Implementation of parallel sorting.
-     *
-     * @param <T> the class of array
-     */
-    private static final class Sorter<T> extends CountedCompleter<Void> {
-
-        @java.io.Serial
-        private static final long serialVersionUID = 123456789L;
-
-        @SuppressWarnings("serial")
-        private final T a, b;
-        private final int low, high, offset, depth;
-
-        @SuppressWarnings("unchecked")
-        private Sorter(T a, int parallelism, int low, int high) {
-            this.a = a;
-            this.low = low;
-            this.high = high;
-            this.offset = low;
-            this.b = (T) tryAllocate(a.getClass(), high - low);
-            this.depth = b == null ? 0 : ((parallelism >> 6) + 2) * (-2);
-        }
-
-        private Sorter(CountedCompleter<?> parent,
-                T a, T b, int low, int high, int offset, int depth) {
-            super(parent);
-            this.a = a;
-            this.b = b;
-            this.low = low;
-            this.high = high;
-            this.offset = offset;
-            this.depth = depth;
-        }
-
-        @Override
-        @SuppressWarnings("unchecked")
-        public void compute() {
-            if (depth < 0) {
-                setPendingCount(2);
-                int mid = (low + high) >>> 1;
-                new Sorter<>(this, b, a, low, mid, offset, depth + 1).fork();
-                new Sorter<>(this, b, a, mid, high, offset, depth + 1).compute();
-            } else {
-                switch(a) {
-                    case int[] ai -> sort((Sorter<int[]>) this, ai, depth, low, high);
-                    case long[] al -> sort((Sorter<long[]>) this, al, depth, low, high);
-                    case float[] af -> sort((Sorter<float[]>) this, af, depth, low, high);
-                    case double[] ad -> sort((Sorter<double[]>) this, ad, depth, low, high);
-                    default -> throw new IllegalArgumentException("Unknown array: " + a.getClass().getName());
-                }
-            }
-            tryComplete();
-        }
-
-        @Override
-        public void onCompletion(CountedCompleter<?> caller) {
-            if (depth < 0) {
-                int mid = (low + high) >>> 1;
-                boolean src = (depth & 1) == 0;
-
-                new Merger<>(null,
-                    a,
-                    src ? low : low - offset,
-                    b,
-                    src ? low - offset : low,
-                    src ? mid - offset : mid,
-                    src ? mid - offset : mid,
-                    src ? high - offset : high
-                ).invoke();
-            }
-        }
-
-        private void fork(int depth, int low, int high) {
-            if (high - low < MIN_PARALLEL_SORT_SIZE) {
-                switch(a) {
-                    case int[] ai -> sort(null, ai, depth, low, high);
-                    case long[] al -> sort(null, al, depth, low, high);
-                    case float[] af -> sort(null, af, depth, low, high);
-                    case double[] ad -> sort(null, ad, depth, low, high);
-                    default -> throw new IllegalArgumentException("Unknown array: " + a.getClass().getName());
-                }
-            } else {
-                addToPendingCount(1);
-                new Sorter<>(this, a, b, low, high, offset, depth).fork();
-            }
-        }
-    }
-
-    /**
-     * Implementation of parallel merging.
-     *
-     * @param <T> the class of array
-     */
-    private static final class Merger<T> extends CountedCompleter<Void> {
-
-        @java.io.Serial
-        private static final long serialVersionUID = 123456789L;
-
-        @SuppressWarnings("serial")
-        private final T dst, src;
-        private final int k, lo1, hi1, lo2, hi2;
-
-        private Merger(CountedCompleter<?> parent, T dst, int k,
-                T src, int lo1, int hi1, int lo2, int hi2) {
-            super(parent);
-            this.dst = dst;
-            this.k = k;
-            this.src = src;
-            this.lo1 = lo1;
-            this.hi1 = hi1;
-            this.lo2 = lo2;
-            this.hi2 = hi2;
-        }
-
-        @Override
-        @SuppressWarnings("unchecked")
-        public void compute() {
-            switch(dst) {
-                case int[] di -> mergeParts((Merger<int[]>) this, di, k, (int[]) src, lo1, hi1, lo2, hi2);
-                case long[] dl -> mergeParts((Merger<long[]>) this, dl, k, (long[]) src, lo1, hi1, lo2, hi2);
-                case float[] df -> mergeParts((Merger<float[]>) this, df, k, (float[]) src, lo1, hi1, lo2, hi2);
-                case double[] dd -> mergeParts((Merger<double[]>) this, dd, k, (double[]) src, lo1, hi1, lo2, hi2);
-                default -> throw new IllegalArgumentException("Unknown array: " + dst.getClass().getName());
-            }
-            propagateCompletion();
-        }
-
-        private void fork(int k, int lo1, int hi1, int lo2, int hi2) {
-            addToPendingCount(1);
-            new Merger<>(this, dst, k, src, lo1, hi1, lo2, hi2).fork();
-        }
-    }
-
-    /**
-     * Tries to allocate additional buffer.
-     *
-     * @param <T> the class of array
-     * @param clazz the given array class
-     * @param length the length of additional buffer
-     * @return {@code null} if requested buffer is too big or there is no enough memory,
-     *         otherwise created buffer
-     */
-    @SuppressWarnings("unchecked")
-    private static <T> T tryAllocate(Class<T> clazz, int length) {
-        try {
-            int maxLength = MAX_BUFFER_SIZE >>
-                (clazz == int[].class || clazz == float[].class ? 2 : 3);
-            return length > maxLength ? null :
-                (T) U.allocateUninitializedArray(clazz.componentType(), length);
-        } catch (OutOfMemoryError e) {
-            return null;
-        }
     }
 
     private static final Unsafe U = Unsafe.getUnsafe();

@@ -25,11 +25,9 @@
 
 /*
  * @test
- * @bug 6880672 6896573 6899694 6976036 7013585 7018258 8003981 8226297 8343778
+ * @bug 6880672 6896573 6899694 6976036 7013585 7018258 8003981 8226297 8266431 8393047
  * @library /test/lib
  * @compile/module=java.base java/util/SortingHelper.java
- * @compile/module=java.base java/util/SortingHelper.java
- * @bug 6880672 6896573 6899694 6976036 7013585 7018258 8003981 8226297 8266431
  * @build Sorting
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_arraySort,_arrayPartition Sorting -shortrun
  * @run main/othervm -XX:-TieredCompilation -XX:CompileCommand=CompileThresholdScaling,java.util.DualPivotQuicksort::sort,0.0001 Sorting -shortrun
@@ -44,7 +42,6 @@ import java.io.PrintStream;
 import java.util.Arrays;
 import java.util.Random;
 import java.util.SortingHelper;
-import java.util.concurrent.atomic.AtomicLong;
 
 import jdk.test.lib.valueclass.AsValueClass;
 
@@ -55,20 +52,11 @@ public class Sorting {
 
     // Lengths of arrays for short run
     private static final int[] SHORT_LENGTHS =
-        { 1, 2, 3, 14, 55, 100, 500, 1_000, 14_000 };
+        { 0, 1, 2, 3, 14, 55, 100, 500, 1_000, 17_000 };
 
     // Lengths of arrays for long run (default)
     private static final int[] LONG_LENGTHS =
-        { 1, 2, 3, 14, 55, 100, 500, 1_000, 14_000, 67_000};
-
-    private static final Random random = new Random(0xC0FFEE);
-
-    @AsValueClass
-    record Point(int x, int y) implements Comparable<Point> {
-        public int compareTo(Point p) {
-            return Integer.compare(x * x + y * y, p.x * p.x + p.y * p.y);
-        }
-    }
+        { 0, 1, 2, 3, 14, 55, 100, 500, 1_000, 17_000, 70_000 };
 
     public static void main(String[] args) {
         boolean shortRun = args.length > 0 && args[0].equals("-shortrun");
@@ -83,6 +71,7 @@ public class Sorting {
             new ShortHolder().test(length);
             new FloatHolder().test(length);
             new DoubleHolder().test(length);
+            new ObjectHolder().test(length);
         }
         long end = System.currentTimeMillis();
         out.format("PASSED in %d sec.\n", (end - start) / 1_000);
@@ -90,78 +79,99 @@ public class Sorting {
 
     private static class IntegerHolder {
         // Constant to fill the left part of array
-        private static final int A380 = (int) 0xA380;
+        private static final int A380 = convert(0xA380);
 
         // Constant to fill the right part of array
-        private static final int B747 = (int) 0xB747;
+        private static final int B747 = convert(0xB747);
+
+        // Generator of random values
+        private static final Random random = new Random(0xC0FFEE);
 
         private SortingHelper sortingHelper;
-        private boolean withMin;
         private int[] gold;
         private int[] test;
-
-        private IntegerHolder set(SortingHelper sortingHelper) {
-            return set(sortingHelper, false);
-        }
-
-        private IntegerHolder set(SortingHelper sortingHelper, boolean withMin) {
-            this.sortingHelper = sortingHelper;
-            this.withMin = withMin;
-            return this;
-        }
+        private int m;
 
         private void test(int length) {
             gold = new int[length];
-            test = new int[length];
 
-            set(SortingHelper.MERGING_SORT).testStructured();
-            set(SortingHelper.MIXED_INSERTION_SORT, true).testBase();
-            set(SortingHelper.INSERTION_SORT).testBase();
-            set(SortingHelper.HEAP_SORT).testBase();
-            set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
-            set(SortingHelper.PARALLEL_QUICKSORT).testCore();
-            set(SortingHelper.ARRAYS_SORT).testAll();
-            set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
-
+            for (m = 1; m <= length + 1; m <<= 1) {
+                set(SortingHelper.MERGING_SORT).testStructured();
+                set(SortingHelper.MIXED_INSERTION_SORT).testBase();
+                set(SortingHelper.INSERTION_SORT).testBase();
+                set(SortingHelper.HEAP_SORT).testBase();
+                set(SortingHelper.GUARD_SORT).testBase();
+                set(SortingHelper.RADIX_SORT).testCore();
+                set(SortingHelper.RADIX_SORT).testMemory();
+                set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
+                set(SortingHelper.PARALLEL_QUICKSORT).testCore();
+                set(SortingHelper.ARRAYS_SORT).testAll();
+                set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
+            }
             out.println();
         }
 
-        private void testEmpty() {
-            sortingHelper.sort(new int[test.length], 0, 0);
+        private IntegerHolder set(SortingHelper sortingHelper) {
+            this.sortingHelper = sortingHelper;
+            return this;
+        }
+
+        private void setup(String name, Builder builder, int s) {
+            print(name, "Integer", gold.length, sortingHelper, m, s, builder);
+            builder.build(gold, m);
+
+            for (int i = 0; i < s; ++i) {
+                gold[i] = A380;
+            }
+            for (int i = gold.length - s; i < gold.length; ++i) {
+                gold[i] = B747;
+            }
+            test = gold.clone();
+        }
+
+        private static int convert(int i) {
+            return i & 0xFFFF_F100;
         }
 
         private void testStructured() {
-            testEmpty();
-
-            if (test.length < 512) {
+            if (gold.length < 512) {
                 return;
             }
-            for (int m = 1; m < 9; ++m) {
-                for (Builder builder : StructuredBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("structured", m, builder);
-                    sortingHelper.sort(test, 0, test.length);
-                    checkWithCheckSum(0);
-                }
+            for (Builder builder : StructuredBuilder.values()) {
+                setup("structured", builder, 0);
+                sortingHelper.sort(test, 0, test.length);
+                checkSorted(test, 0);
+                compareCheckSum(test, gold);
             }
         }
 
         private void testBase() {
-            if (test.length > 1_000) {
+            if (gold.length > 900) {
                 return;
             }
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
         }
 
         private void testCore() {
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
+        }
+
+        private void testMemory() {
+            if (sortingHelper.trySort(test, m, Integer.MAX_VALUE)) {
+                fail(sortingHelper + " must return false on huge array");
+            }
         }
 
         private void testAll() {
@@ -170,139 +180,106 @@ public class Sorting {
         }
 
         private void testRange() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("range", m, builder);
-                    testRange(m);
-                }
-            }
-        }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("range", builder, 0);
 
-        private void testRange(int m) {
-            try {
-                sortingHelper.sort(test, m + 1, m);
-                fail(sortingHelper + " must throw IllegalArgumentException: " +
-                        "fromIndex = " + (m + 1) + ", toIndex = " + m);
-            } catch (IllegalArgumentException iae) {
                 try {
-                    sortingHelper.sort(test, -m, test.length);
-                    fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                            "fromIndex = " + (-m));
-                } catch (ArrayIndexOutOfBoundsException aoe) {
+                    sortingHelper.sort(test, m + 1, m);
+                    fail(sortingHelper + " must throw IllegalArgumentException: " +
+                            "fromIndex = " + (m + 1) + ", toIndex = " + m);
+                } catch (IllegalArgumentException iae) {
                     try {
-                        sortingHelper.sort(test, 0, test.length + m);
+                        sortingHelper.sort(test, -m, test.length);
                         fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                                "toIndex = " + (test.length + m));
-                    } catch (ArrayIndexOutOfBoundsException expected) {}
+                                "fromIndex = " + (-m));
+                    } catch (ArrayIndexOutOfBoundsException aoe) {
+                        try {
+                            sortingHelper.sort(test, 0, test.length + m);
+                            fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
+                                    "toIndex = " + (test.length + m));
+                        } catch (ArrayIndexOutOfBoundsException _) {}
+                    }
                 }
             }
         }
 
-        private void testWithInsertionSort() {
-            if (test.length > 1_000) {
+        private void testWithInsertionSort(int s) {
+            if (gold.length > 900) {
                 return;
             }
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with insertion sort", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    sortByInsertionSort(gold, offset, test.length - offset);
-                    compare(test, gold);
-                }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with insertion sort", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                sortByInsertionSort(gold, s, gold.length - s);
+                compare(test, gold);
             }
         }
 
-        private void testWithCheckSum() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with check sum", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    checkWithCheckSum(offset);
-                }
+        private void testWithCheckSum(int s) {
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with check sum", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                checkSorted(test, s);
+                compareCheckSum(test, gold);
             }
         }
 
-        private void testWithScrambling() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : SortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("with scrambling", m, builder);
-                    scramble();
-                    sortingHelper.sort(test, 0, test.length);
-                    compare(test, gold);
-                }
+        private void testWithScramble() {
+            for (Builder builder : SortedBuilder.values()) {
+                setup("with scramble", builder, 0);
+                scramble();
+                sortingHelper.sort(test, 0, test.length);
+                compare(test, gold);
             }
         }
 
         private void scramble() {
-            if (withMin) {
-                for (int i = 7; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length - 1) + 1, random.nextInt(test.length - 1) + 1);
-                }
-            } else {
-                for (int i = 0; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length), random.nextInt(test.length));
-                }
+            for (int i = 0; i < test.length * 7; ++i) {
+                swap(test, random.nextInt(test.length), random.nextInt(test.length));
             }
         }
 
-        private void checkWithCheckSum(int m) {
-            checkSorted(test, m);
-            checkCheckSum(test, gold);
-        }
-
-        private void checkSorted(int[] a, int m) {
-            for (int i = 0; i < m; ++i) {
+        private void checkSorted(int[] a, int s) {
+            for (int i = 0; i < s; ++i) {
                 if (a[i] != A380) {
-                    fail("Sort changes left element at position " + i + ": " + a[i] + ", must be A380");
+                    fail("Sort changes left element at position " + i + ": actual " + a[i] + ", expected A380");
                 }
             }
-            for (int i = m; i < a.length - m - 1; ++i) {
+            for (int i = s; i < a.length - s - 1; ++i) {
                 if (a[i] > a[i + 1]) {
                     fail("Array is not sorted at " + i + "-th position: " + a[i] + " and " + a[i + 1]);
                 }
             }
-            for (int i = a.length - m; i < a.length; ++i) {
+            for (int i = a.length - s; i < a.length; ++i) {
                 if (a[i] != B747) {
-                    fail("Sort changes right element at position " + i + ": " + a[i] + ", must be B747");
+                    fail("Sort changes right element at position " + i + ": actual " + a[i] + ", expected B747");
                 }
             }
         }
 
-        private void checkCheckSum(int[] a, int[] b) {
-            if (checkSumXor(a) != checkSumXor(b)) {
+        private void compareCheckSum(int[] a, int[] b) {
+            if (getXorSum(a) != getXorSum(b)) {
                 fail("Original and sorted arrays are not identical [^]");
             }
-            if (checkSumPlus(a) != checkSumPlus(b)) {
+            if (getPlusSum(a) != getPlusSum(b)) {
                 fail("Original and sorted arrays are not identical [+]");
             }
         }
 
-        private long checkSumXor(int[] a) {
+        private long getXorSum(int[] a) {
             long checkSum = 0;
 
             for (int e : a) {
-                checkSum ^= (long) e;
+                checkSum ^= e;
             }
             return checkSum;
         }
 
-        private long checkSumPlus(int[] a) {
+        private long getPlusSum(int[] a) {
             long checkSum = 0;
 
             for (int e : a) {
-                checkSum += (long) e;
+                checkSum += e;
             }
             return checkSum;
         }
@@ -319,29 +296,8 @@ public class Sorting {
             SortingHelper.INSERTION_SORT.sort(a, low, high);
         }
 
-        private void setup(int m) {
-            for (int i = 0; i < m; ++i) {
-                gold[i] = A380;
-            }
-            for (int i = gold.length - m; i < gold.length; ++i) {
-                gold[i] = B747;
-            }
-            if (withMin) {
-                gold[m] = Integer.MIN_VALUE;
-            }
-            test = gold.clone();
-        }
-
-        private void print(String name, int m, Builder builder) {
-            out(name, "int", test.length, sortingHelper, m, builder);
-        }
-
         private static void swap(int[] a, int i, int j) {
             int t = a[i]; a[i] = a[j]; a[j] = t;
-        }
-
-        private static void reverse(int[] a, int lo, int hi) {
-            for (--hi; lo < hi; swap(a, lo++, hi--));
         }
 
         private interface Builder {
@@ -354,19 +310,19 @@ public class Sorting {
                 @Override
                 public void build(int[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (int) (Math.min(i + m, 127));
+                        a[i] = convert(Math.min(i + m, 127));
                     }
                 }
             },
 
-            STEPS {
+            STEP {
                 @Override
                 public void build(int[] a, int m) {
-                    for (int i = 0; i < m; ++i) {
-                        a[i] = 0;
+                    for (int i = 0; i < m - 1; ++i) {
+                        a[i] = convert(0);
                     }
-                    for (int i = m; i < a.length; ++i) {
-                        a[i] = 1;
+                    for (int i = m - 1; i < a.length; ++i) {
+                        a[i] = convert(1);
                     }
                 }
             }
@@ -415,7 +371,7 @@ public class Sorting {
                 }
             },
 
-            DUPLICATED {
+            PERIOD {
                 @Override
                 public void build(int[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
@@ -424,10 +380,21 @@ public class Sorting {
                 }
             },
 
+            LATCH {
+                @Override
+                public void build(int[] a, int m) {
+                    int max = a.length / m + 1;
+
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i % max);
+                    }
+                }
+            },
+
             SAWTOOTH {
                 @Override
                 public void build(int[] a, int m) {
-                    for (int i = 0, minus = a.length, plus = 0; i < a.length; ) {
+                    for (int i = 0, plus = 0, minus = a.length; i < a.length; ) {
                         for (int k = 0; ++k <= m && i < a.length; ++i) {
                             a[i] = convert(++plus);
                         }
@@ -445,10 +412,15 @@ public class Sorting {
                         a[i] = convert(random.nextInt(m) > 0 ? (j += 2) : (k += 2));
                     }
                 }
-            };
+            },
 
-            private static int convert(int i) {
-                return i;
+            STAGGER {
+                @Override
+                public void build(int[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert((i * m) % a.length);
+                    }
+                }
             }
         }
 
@@ -458,7 +430,7 @@ public class Sorting {
                 @Override
                 public void build(int[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (int) (m + i);
+                        a[i] = convert(m + i);
                     }
                 }
             },
@@ -467,7 +439,7 @@ public class Sorting {
                 @Override
                 public void build(int[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (int) (a.length - m - i);
+                        a[i] = convert(a.length - m - i);
                     }
                 }
             },
@@ -475,7 +447,7 @@ public class Sorting {
             EQUAL {
                 @Override
                 public void build(int[] a, int m) {
-                    Arrays.fill(a, (int) m);
+                    Arrays.fill(a, convert(m));
                 }
             },
 
@@ -483,7 +455,7 @@ public class Sorting {
                 @Override
                 public void build(int[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (int) (i << 10);
+                        a[i] = convert(i << 10);
                     }
                 }
             },
@@ -491,13 +463,13 @@ public class Sorting {
             ORGAN_PIPES {
                 @Override
                 public void build(int[] a, int m) {
-                    int middle = a.length / (m + 1);
+                    int middle = a.length / m;
 
                     for (int i = 0; i < middle; ++i) {
-                        a[i] = (int) i;
+                        a[i] = convert(i);
                     }
                     for (int i = middle; i < a.length; ++i) {
-                        a[i] = (int) (a.length - i - 1);
+                        a[i] = convert(a.length - i);
                     }
                 }
             },
@@ -506,18 +478,7 @@ public class Sorting {
                 @Override
                 public void build(int[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (int) Math.min(i, m);
-                    }
-                }
-            },
-
-            LATCH {
-                @Override
-                public void build(int[] a, int m) {
-                    int max = Math.max(a.length / m, 2);
-
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (int) (i % max);
+                        a[i] = convert(Math.min(i, m));
                     }
                 }
             },
@@ -525,8 +486,8 @@ public class Sorting {
             POINT {
                 @Override
                 public void build(int[] a, int m) {
-                    Arrays.fill(a, (int) 0);
-                    a[a.length / 2] = (int) m;
+                    Arrays.fill(a, convert(0));
+                    a[a.length / 2] = convert(m);
                 }
             },
 
@@ -534,7 +495,7 @@ public class Sorting {
                 @Override
                 public void build(int[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (int) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, Math.max(0, a.length - m), a.length);
                 }
@@ -544,7 +505,7 @@ public class Sorting {
                 @Override
                 public void build(int[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (int) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, 0, Math.min(m, a.length));
                 }
@@ -554,97 +515,113 @@ public class Sorting {
                 @Override
                 public void build(int[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (int) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, m, a.length - m);
                 }
-            },
+            };
 
-            STAGGER {
-                @Override
-                public void build(int[] a, int m) {
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (int) ((i * m + i) % a.length);
-                    }
-                }
+            private static void reverse(int[] a, int lo, int hi) {
+                for (--hi; lo < hi; swap(a, lo++, hi--));
             }
         }
     }
 
     private static class LongHolder {
         // Constant to fill the left part of array
-        private static final long A380 = (long) 0xA380;
+        private static final long A380 = convert(0xA380);
 
         // Constant to fill the right part of array
-        private static final long B747 = (long) 0xB747;
+        private static final long B747 = convert(0xB747);
+
+        // Generator of random values
+        private static final Random random = new Random(0xC0FFEE);
 
         private SortingHelper sortingHelper;
-        private boolean withMin;
         private long[] gold;
         private long[] test;
-
-        private LongHolder set(SortingHelper sortingHelper) {
-            return set(sortingHelper, false);
-        }
-
-        private LongHolder set(SortingHelper sortingHelper, boolean withMin) {
-            this.sortingHelper = sortingHelper;
-            this.withMin = withMin;
-            return this;
-        }
+        private int m;
 
         private void test(int length) {
             gold = new long[length];
-            test = new long[length];
 
-            set(SortingHelper.MERGING_SORT).testStructured();
-            set(SortingHelper.MIXED_INSERTION_SORT, true).testBase();
-            set(SortingHelper.INSERTION_SORT).testBase();
-            set(SortingHelper.HEAP_SORT).testBase();
-            set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
-            set(SortingHelper.PARALLEL_QUICKSORT).testCore();
-            set(SortingHelper.ARRAYS_SORT).testAll();
-            set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
-
+            for (m = 1; m <= length + 1; m <<= 1) {
+                set(SortingHelper.MERGING_SORT).testStructured();
+                set(SortingHelper.MIXED_INSERTION_SORT).testBase();
+                set(SortingHelper.INSERTION_SORT).testBase();
+                set(SortingHelper.HEAP_SORT).testBase();
+                set(SortingHelper.GUARD_SORT).testBase();
+                set(SortingHelper.RADIX_SORT).testCore();
+                set(SortingHelper.RADIX_SORT).testMemory();
+                set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
+                set(SortingHelper.PARALLEL_QUICKSORT).testCore();
+                set(SortingHelper.ARRAYS_SORT).testAll();
+                set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
+            }
             out.println();
         }
 
-        private void testEmpty() {
-            sortingHelper.sort(new long[test.length], 0, 0);
+        private LongHolder set(SortingHelper sortingHelper) {
+            this.sortingHelper = sortingHelper;
+            return this;
+        }
+
+        private void setup(String name, Builder builder, int s) {
+            print(name, "Long", gold.length, sortingHelper, m, s, builder);
+            builder.build(gold, m);
+
+            for (int i = 0; i < s; ++i) {
+                gold[i] = A380;
+            }
+            for (int i = gold.length - s; i < gold.length; ++i) {
+                gold[i] = B747;
+            }
+            test = gold.clone();
+        }
+
+        private static long convert(int i) {
+            return i & 0xFFFF_F100;
         }
 
         private void testStructured() {
-            testEmpty();
-
-            if (test.length < 512) {
+            if (gold.length < 512) {
                 return;
             }
-            for (int m = 1; m < 9; ++m) {
-                for (Builder builder : StructuredBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("structured", m, builder);
-                    sortingHelper.sort(test, 0, test.length);
-                    checkWithCheckSum(0);
-                }
+            for (Builder builder : StructuredBuilder.values()) {
+                setup("structured", builder, 0);
+                sortingHelper.sort(test, 0, test.length);
+                checkSorted(test, 0);
+                compareCheckSum(test, gold);
             }
         }
 
         private void testBase() {
-            if (test.length > 1_000) {
+            if (gold.length > 900) {
                 return;
             }
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
         }
 
         private void testCore() {
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
+        }
+
+        private void testMemory() {
+            if (sortingHelper.trySort(test, m, Integer.MAX_VALUE)) {
+                fail(sortingHelper + " must return false on huge array");
+            }
         }
 
         private void testAll() {
@@ -653,139 +630,106 @@ public class Sorting {
         }
 
         private void testRange() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("range", m, builder);
-                    testRange(m);
-                }
-            }
-        }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("range", builder, 0);
 
-        private void testRange(int m) {
-            try {
-                sortingHelper.sort(test, m + 1, m);
-                fail(sortingHelper + " must throw IllegalArgumentException: " +
-                        "fromIndex = " + (m + 1) + ", toIndex = " + m);
-            } catch (IllegalArgumentException iae) {
                 try {
-                    sortingHelper.sort(test, -m, test.length);
-                    fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                            "fromIndex = " + (-m));
-                } catch (ArrayIndexOutOfBoundsException aoe) {
+                    sortingHelper.sort(test, m + 1, m);
+                    fail(sortingHelper + " must throw IllegalArgumentException: " +
+                            "fromIndex = " + (m + 1) + ", toIndex = " + m);
+                } catch (IllegalArgumentException iae) {
                     try {
-                        sortingHelper.sort(test, 0, test.length + m);
+                        sortingHelper.sort(test, -m, test.length);
                         fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                                "toIndex = " + (test.length + m));
-                    } catch (ArrayIndexOutOfBoundsException expected) {}
+                                "fromIndex = " + (-m));
+                    } catch (ArrayIndexOutOfBoundsException aoe) {
+                        try {
+                            sortingHelper.sort(test, 0, test.length + m);
+                            fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
+                                    "toIndex = " + (test.length + m));
+                        } catch (ArrayIndexOutOfBoundsException _) {}
+                    }
                 }
             }
         }
 
-        private void testWithInsertionSort() {
-            if (test.length > 1_000) {
+        private void testWithInsertionSort(int s) {
+            if (gold.length > 900) {
                 return;
             }
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with insertion sort", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    sortByInsertionSort(gold, offset, test.length - offset);
-                    compare(test, gold);
-                }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with insertion sort", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                sortByInsertionSort(gold, s, gold.length - s);
+                compare(test, gold);
             }
         }
 
-        private void testWithCheckSum() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with check sum", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    checkWithCheckSum(offset);
-                }
+        private void testWithCheckSum(int s) {
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with check sum", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                checkSorted(test, s);
+                compareCheckSum(test, gold);
             }
         }
 
-        private void testWithScrambling() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : SortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("with scrambling", m, builder);
-                    scramble();
-                    sortingHelper.sort(test, 0, test.length);
-                    compare(test, gold);
-                }
+        private void testWithScramble() {
+            for (Builder builder : SortedBuilder.values()) {
+                setup("with scramble", builder, 0);
+                scramble();
+                sortingHelper.sort(test, 0, test.length);
+                compare(test, gold);
             }
         }
 
         private void scramble() {
-            if (withMin) {
-                for (int i = 7; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length - 1) + 1, random.nextInt(test.length - 1) + 1);
-                }
-            } else {
-                for (int i = 0; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length), random.nextInt(test.length));
-                }
+            for (int i = 0; i < test.length * 7; ++i) {
+                swap(test, random.nextInt(test.length), random.nextInt(test.length));
             }
         }
 
-        private void checkWithCheckSum(int m) {
-            checkSorted(test, m);
-            checkCheckSum(test, gold);
-        }
-
-        private void checkSorted(long[] a, int m) {
-            for (int i = 0; i < m; ++i) {
+        private void checkSorted(long[] a, int s) {
+            for (int i = 0; i < s; ++i) {
                 if (a[i] != A380) {
-                    fail("Sort changes left element at position " + i + ": " + a[i] + ", must be A380");
+                    fail("Sort changes left element at position " + i + ": actual " + a[i] + ", expected A380");
                 }
             }
-            for (int i = m; i < a.length - m - 1; ++i) {
+            for (int i = s; i < a.length - s - 1; ++i) {
                 if (a[i] > a[i + 1]) {
                     fail("Array is not sorted at " + i + "-th position: " + a[i] + " and " + a[i + 1]);
                 }
             }
-            for (int i = a.length - m; i < a.length; ++i) {
+            for (int i = a.length - s; i < a.length; ++i) {
                 if (a[i] != B747) {
-                    fail("Sort changes right element at position " + i + ": " + a[i] + ", must be B747");
+                    fail("Sort changes right element at position " + i + ": actual " + a[i] + ", expected B747");
                 }
             }
         }
 
-        private void checkCheckSum(long[] a, long[] b) {
-            if (checkSumXor(a) != checkSumXor(b)) {
+        private void compareCheckSum(long[] a, long[] b) {
+            if (getXorSum(a) != getXorSum(b)) {
                 fail("Original and sorted arrays are not identical [^]");
             }
-            if (checkSumPlus(a) != checkSumPlus(b)) {
+            if (getPlusSum(a) != getPlusSum(b)) {
                 fail("Original and sorted arrays are not identical [+]");
             }
         }
 
-        private long checkSumXor(long[] a) {
+        private long getXorSum(long[] a) {
             long checkSum = 0;
 
             for (long e : a) {
-                checkSum ^= (long) e;
+                checkSum ^= e;
             }
             return checkSum;
         }
 
-        private long checkSumPlus(long[] a) {
+        private long getPlusSum(long[] a) {
             long checkSum = 0;
 
             for (long e : a) {
-                checkSum += (long) e;
+                checkSum += e;
             }
             return checkSum;
         }
@@ -802,29 +746,8 @@ public class Sorting {
             SortingHelper.INSERTION_SORT.sort(a, low, high);
         }
 
-        private void setup(int m) {
-            for (int i = 0; i < m; ++i) {
-                gold[i] = A380;
-            }
-            for (int i = gold.length - m; i < gold.length; ++i) {
-                gold[i] = B747;
-            }
-            if (withMin) {
-                gold[m] = Long.MIN_VALUE;
-            }
-            test = gold.clone();
-        }
-
-        private void print(String name, int m, Builder builder) {
-            out(name, "long", test.length, sortingHelper, m, builder);
-        }
-
         private static void swap(long[] a, int i, int j) {
             long t = a[i]; a[i] = a[j]; a[j] = t;
-        }
-
-        private static void reverse(long[] a, int lo, int hi) {
-            for (--hi; lo < hi; swap(a, lo++, hi--));
         }
 
         private interface Builder {
@@ -837,19 +760,19 @@ public class Sorting {
                 @Override
                 public void build(long[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (long) (Math.min(i + m, 127));
+                        a[i] = convert(Math.min(i + m, 127));
                     }
                 }
             },
 
-            STEPS {
+            STEP {
                 @Override
                 public void build(long[] a, int m) {
-                    for (int i = 0; i < m; ++i) {
-                        a[i] = 0;
+                    for (int i = 0; i < m - 1; ++i) {
+                        a[i] = convert(0);
                     }
-                    for (int i = m; i < a.length; ++i) {
-                        a[i] = 1;
+                    for (int i = m - 1; i < a.length; ++i) {
+                        a[i] = convert(1);
                     }
                 }
             }
@@ -898,7 +821,7 @@ public class Sorting {
                 }
             },
 
-            DUPLICATED {
+            PERIOD {
                 @Override
                 public void build(long[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
@@ -907,10 +830,21 @@ public class Sorting {
                 }
             },
 
+            LATCH {
+                @Override
+                public void build(long[] a, int m) {
+                    int max = a.length / m + 1;
+
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i % max);
+                    }
+                }
+            },
+
             SAWTOOTH {
                 @Override
                 public void build(long[] a, int m) {
-                    for (int i = 0, minus = a.length, plus = 0; i < a.length; ) {
+                    for (int i = 0, plus = 0, minus = a.length; i < a.length; ) {
                         for (int k = 0; ++k <= m && i < a.length; ++i) {
                             a[i] = convert(++plus);
                         }
@@ -928,10 +862,15 @@ public class Sorting {
                         a[i] = convert(random.nextInt(m) > 0 ? (j += 2) : (k += 2));
                     }
                 }
-            };
+            },
 
-            private static long convert(int i) {
-                return i & 0xFFFF_FF00;
+            STAGGER {
+                @Override
+                public void build(long[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert((i * m) % a.length);
+                    }
+                }
             }
         }
 
@@ -941,7 +880,7 @@ public class Sorting {
                 @Override
                 public void build(long[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (long) (m + i);
+                        a[i] = convert(m + i);
                     }
                 }
             },
@@ -950,7 +889,7 @@ public class Sorting {
                 @Override
                 public void build(long[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (long) (a.length - m - i);
+                        a[i] = convert(a.length - m - i);
                     }
                 }
             },
@@ -958,7 +897,7 @@ public class Sorting {
             EQUAL {
                 @Override
                 public void build(long[] a, int m) {
-                    Arrays.fill(a, (long) m);
+                    Arrays.fill(a, convert(m));
                 }
             },
 
@@ -966,7 +905,7 @@ public class Sorting {
                 @Override
                 public void build(long[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (long) (i << 10);
+                        a[i] = convert(i << 10);
                     }
                 }
             },
@@ -974,13 +913,13 @@ public class Sorting {
             ORGAN_PIPES {
                 @Override
                 public void build(long[] a, int m) {
-                    int middle = a.length / (m + 1);
+                    int middle = a.length / m;
 
                     for (int i = 0; i < middle; ++i) {
-                        a[i] = (long) i;
+                        a[i] = convert(i);
                     }
                     for (int i = middle; i < a.length; ++i) {
-                        a[i] = (long) (a.length - i - 1);
+                        a[i] = convert(a.length - i);
                     }
                 }
             },
@@ -989,18 +928,7 @@ public class Sorting {
                 @Override
                 public void build(long[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (long) Math.min(i, m);
-                    }
-                }
-            },
-
-            LATCH {
-                @Override
-                public void build(long[] a, int m) {
-                    int max = Math.max(a.length / m, 2);
-
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (long) (i % max);
+                        a[i] = convert(Math.min(i, m));
                     }
                 }
             },
@@ -1008,8 +936,8 @@ public class Sorting {
             POINT {
                 @Override
                 public void build(long[] a, int m) {
-                    Arrays.fill(a, (long) 0);
-                    a[a.length / 2] = (long) m;
+                    Arrays.fill(a, convert(0));
+                    a[a.length / 2] = convert(m);
                 }
             },
 
@@ -1017,7 +945,7 @@ public class Sorting {
                 @Override
                 public void build(long[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (long) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, Math.max(0, a.length - m), a.length);
                 }
@@ -1027,7 +955,7 @@ public class Sorting {
                 @Override
                 public void build(long[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (long) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, 0, Math.min(m, a.length));
                 }
@@ -1037,94 +965,101 @@ public class Sorting {
                 @Override
                 public void build(long[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (long) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, m, a.length - m);
                 }
-            },
+            };
 
-            STAGGER {
-                @Override
-                public void build(long[] a, int m) {
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (long) ((i * m + i) % a.length);
-                    }
-                }
+            private static void reverse(long[] a, int lo, int hi) {
+                for (--hi; lo < hi; swap(a, lo++, hi--));
             }
         }
     }
 
     private static class ByteHolder {
         // Constant to fill the left part of array
-        private static final byte A380 = (byte) 0xA380;
+        private static final byte A380 = convert(0xA380);
 
         // Constant to fill the right part of array
-        private static final byte B747 = (byte) 0xB747;
+        private static final byte B747 = convert(0xB747);
+
+        // Generator of random values
+        private static final Random random = new Random(0xC0FFEE);
 
         private SortingHelper sortingHelper;
-        private boolean withMin;
         private byte[] gold;
         private byte[] test;
-
-        private ByteHolder set(SortingHelper sortingHelper) {
-            return set(sortingHelper, false);
-        }
-
-        private ByteHolder set(SortingHelper sortingHelper, boolean withMin) {
-            this.sortingHelper = sortingHelper;
-            this.withMin = withMin;
-            return this;
-        }
+        private int m;
 
         private void test(int length) {
             gold = new byte[length];
-            test = new byte[length];
 
-            set(SortingHelper.INSERTION_SORT).testBase();
-            set(SortingHelper.COUNTING_SORT).testCore();
-            set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
-            set(SortingHelper.ARRAYS_SORT).testAll();
-            set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
-
+            for (m = 1; m <= length + 1; m <<= 1) {
+                set(SortingHelper.INSERTION_SORT).testBase();
+                set(SortingHelper.COUNTING_SORT).testCore();
+                set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
+                set(SortingHelper.ARRAYS_SORT).testAll();
+                set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
+            }
             out.println();
         }
 
-        private void testEmpty() {
-            sortingHelper.sort(new byte[test.length], 0, 0);
+        private ByteHolder set(SortingHelper sortingHelper) {
+            this.sortingHelper = sortingHelper;
+            return this;
+        }
+
+        private void setup(String name, Builder builder, int s) {
+            print(name, "Byte", gold.length, sortingHelper, m, s, builder);
+            builder.build(gold, m);
+
+            for (int i = 0; i < s; ++i) {
+                gold[i] = A380;
+            }
+            for (int i = gold.length - s; i < gold.length; ++i) {
+                gold[i] = B747;
+            }
+            test = gold.clone();
+        }
+
+        private static byte convert(int i) {
+            return (byte) i;
         }
 
         private void testStructured() {
-            testEmpty();
-
-            if (test.length < 512) {
+            if (gold.length < 512) {
                 return;
             }
-            for (int m = 1; m < 9; ++m) {
-                for (Builder builder : StructuredBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("structured", m, builder);
-                    sortingHelper.sort(test, 0, test.length);
-                    checkWithCheckSum(0);
-                }
+            for (Builder builder : StructuredBuilder.values()) {
+                setup("structured", builder, 0);
+                sortingHelper.sort(test, 0, test.length);
+                checkSorted(test, 0);
+                compareCheckSum(test, gold);
             }
         }
 
         private void testBase() {
-            if (test.length > 1_000) {
+            if (gold.length > 900) {
                 return;
             }
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
         }
 
         private void testCore() {
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
         }
 
         private void testAll() {
@@ -1133,139 +1068,106 @@ public class Sorting {
         }
 
         private void testRange() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("range", m, builder);
-                    testRange(m);
-                }
-            }
-        }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("range", builder, 0);
 
-        private void testRange(int m) {
-            try {
-                sortingHelper.sort(test, m + 1, m);
-                fail(sortingHelper + " must throw IllegalArgumentException: " +
-                        "fromIndex = " + (m + 1) + ", toIndex = " + m);
-            } catch (IllegalArgumentException iae) {
                 try {
-                    sortingHelper.sort(test, -m, test.length);
-                    fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                            "fromIndex = " + (-m));
-                } catch (ArrayIndexOutOfBoundsException aoe) {
+                    sortingHelper.sort(test, m + 1, m);
+                    fail(sortingHelper + " must throw IllegalArgumentException: " +
+                            "fromIndex = " + (m + 1) + ", toIndex = " + m);
+                } catch (IllegalArgumentException iae) {
                     try {
-                        sortingHelper.sort(test, 0, test.length + m);
+                        sortingHelper.sort(test, -m, test.length);
                         fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                                "toIndex = " + (test.length + m));
-                    } catch (ArrayIndexOutOfBoundsException expected) {}
+                                "fromIndex = " + (-m));
+                    } catch (ArrayIndexOutOfBoundsException aoe) {
+                        try {
+                            sortingHelper.sort(test, 0, test.length + m);
+                            fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
+                                    "toIndex = " + (test.length + m));
+                        } catch (ArrayIndexOutOfBoundsException _) {}
+                    }
                 }
             }
         }
 
-        private void testWithInsertionSort() {
-            if (test.length > 1_000) {
+        private void testWithInsertionSort(int s) {
+            if (gold.length > 900) {
                 return;
             }
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with insertion sort", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    sortByInsertionSort(gold, offset, test.length - offset);
-                    compare(test, gold);
-                }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with insertion sort", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                sortByInsertionSort(gold, s, gold.length - s);
+                compare(test, gold);
             }
         }
 
-        private void testWithCheckSum() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with check sum", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    checkWithCheckSum(offset);
-                }
+        private void testWithCheckSum(int s) {
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with check sum", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                checkSorted(test, s);
+                compareCheckSum(test, gold);
             }
         }
 
-        private void testWithScrambling() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : SortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("with scrambling", m, builder);
-                    scramble();
-                    sortingHelper.sort(test, 0, test.length);
-                    compare(test, gold);
-                }
+        private void testWithScramble() {
+            for (Builder builder : SortedBuilder.values()) {
+                setup("with scramble", builder, 0);
+                scramble();
+                sortingHelper.sort(test, 0, test.length);
+                compare(test, gold);
             }
         }
 
         private void scramble() {
-            if (withMin) {
-                for (int i = 7; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length - 1) + 1, random.nextInt(test.length - 1) + 1);
-                }
-            } else {
-                for (int i = 0; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length), random.nextInt(test.length));
-                }
+            for (int i = 0; i < test.length * 7; ++i) {
+                swap(test, random.nextInt(test.length), random.nextInt(test.length));
             }
         }
 
-        private void checkWithCheckSum(int m) {
-            checkSorted(test, m);
-            checkCheckSum(test, gold);
-        }
-
-        private void checkSorted(byte[] a, int m) {
-            for (int i = 0; i < m; ++i) {
+        private void checkSorted(byte[] a, int s) {
+            for (int i = 0; i < s; ++i) {
                 if (a[i] != A380) {
-                    fail("Sort changes left element at position " + i + ": " + a[i] + ", must be A380");
+                    fail("Sort changes left element at position " + i + ": actual " + a[i] + ", expected A380");
                 }
             }
-            for (int i = m; i < a.length - m - 1; ++i) {
+            for (int i = s; i < a.length - s - 1; ++i) {
                 if (a[i] > a[i + 1]) {
                     fail("Array is not sorted at " + i + "-th position: " + a[i] + " and " + a[i + 1]);
                 }
             }
-            for (int i = a.length - m; i < a.length; ++i) {
+            for (int i = a.length - s; i < a.length; ++i) {
                 if (a[i] != B747) {
-                    fail("Sort changes right element at position " + i + ": " + a[i] + ", must be B747");
+                    fail("Sort changes right element at position " + i + ": actual " + a[i] + ", expected B747");
                 }
             }
         }
 
-        private void checkCheckSum(byte[] a, byte[] b) {
-            if (checkSumXor(a) != checkSumXor(b)) {
+        private void compareCheckSum(byte[] a, byte[] b) {
+            if (getXorSum(a) != getXorSum(b)) {
                 fail("Original and sorted arrays are not identical [^]");
             }
-            if (checkSumPlus(a) != checkSumPlus(b)) {
+            if (getPlusSum(a) != getPlusSum(b)) {
                 fail("Original and sorted arrays are not identical [+]");
             }
         }
 
-        private long checkSumXor(byte[] a) {
+        private long getXorSum(byte[] a) {
             long checkSum = 0;
 
             for (byte e : a) {
-                checkSum ^= (long) e;
+                checkSum ^= e;
             }
             return checkSum;
         }
 
-        private long checkSumPlus(byte[] a) {
+        private long getPlusSum(byte[] a) {
             long checkSum = 0;
 
             for (byte e : a) {
-                checkSum += (long) e;
+                checkSum += e;
             }
             return checkSum;
         }
@@ -1282,29 +1184,8 @@ public class Sorting {
             SortingHelper.INSERTION_SORT.sort(a, low, high);
         }
 
-        private void setup(int m) {
-            for (int i = 0; i < m; ++i) {
-                gold[i] = A380;
-            }
-            for (int i = gold.length - m; i < gold.length; ++i) {
-                gold[i] = B747;
-            }
-            if (withMin) {
-                gold[m] = Byte.MIN_VALUE;
-            }
-            test = gold.clone();
-        }
-
-        private void print(String name, int m, Builder builder) {
-            out(name, "byte", test.length, sortingHelper, m, builder);
-        }
-
         private static void swap(byte[] a, int i, int j) {
             byte t = a[i]; a[i] = a[j]; a[j] = t;
-        }
-
-        private static void reverse(byte[] a, int lo, int hi) {
-            for (--hi; lo < hi; swap(a, lo++, hi--));
         }
 
         private interface Builder {
@@ -1317,19 +1198,19 @@ public class Sorting {
                 @Override
                 public void build(byte[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (byte) (Math.min(i + m, 127));
+                        a[i] = convert(Math.min(i + m, 127));
                     }
                 }
             },
 
-            STEPS {
+            STEP {
                 @Override
                 public void build(byte[] a, int m) {
-                    for (int i = 0; i < m; ++i) {
-                        a[i] = 0;
+                    for (int i = 0; i < m - 1; ++i) {
+                        a[i] = convert(0);
                     }
-                    for (int i = m; i < a.length; ++i) {
-                        a[i] = 1;
+                    for (int i = m - 1; i < a.length; ++i) {
+                        a[i] = convert(1);
                     }
                 }
             }
@@ -1378,7 +1259,7 @@ public class Sorting {
                 }
             },
 
-            DUPLICATED {
+            PERIOD {
                 @Override
                 public void build(byte[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
@@ -1387,10 +1268,21 @@ public class Sorting {
                 }
             },
 
+            LATCH {
+                @Override
+                public void build(byte[] a, int m) {
+                    int max = a.length / m + 1;
+
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i % max);
+                    }
+                }
+            },
+
             SAWTOOTH {
                 @Override
                 public void build(byte[] a, int m) {
-                    for (int i = 0, minus = a.length, plus = 0; i < a.length; ) {
+                    for (int i = 0, plus = 0, minus = a.length; i < a.length; ) {
                         for (int k = 0; ++k <= m && i < a.length; ++i) {
                             a[i] = convert(++plus);
                         }
@@ -1408,10 +1300,15 @@ public class Sorting {
                         a[i] = convert(random.nextInt(m) > 0 ? (j += 2) : (k += 2));
                     }
                 }
-            };
+            },
 
-            private static byte convert(int i) {
-                return (byte) i;
+            STAGGER {
+                @Override
+                public void build(byte[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert((i * m) % a.length);
+                    }
+                }
             }
         }
 
@@ -1421,7 +1318,7 @@ public class Sorting {
                 @Override
                 public void build(byte[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (byte) (m + i);
+                        a[i] = convert(m + i);
                     }
                 }
             },
@@ -1430,7 +1327,7 @@ public class Sorting {
                 @Override
                 public void build(byte[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (byte) (a.length - m - i);
+                        a[i] = convert(a.length - m - i);
                     }
                 }
             },
@@ -1438,7 +1335,7 @@ public class Sorting {
             EQUAL {
                 @Override
                 public void build(byte[] a, int m) {
-                    Arrays.fill(a, (byte) m);
+                    Arrays.fill(a, convert(m));
                 }
             },
 
@@ -1446,7 +1343,7 @@ public class Sorting {
                 @Override
                 public void build(byte[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (byte) (i << 10);
+                        a[i] = convert(i << 10);
                     }
                 }
             },
@@ -1454,13 +1351,13 @@ public class Sorting {
             ORGAN_PIPES {
                 @Override
                 public void build(byte[] a, int m) {
-                    int middle = a.length / (m + 1);
+                    int middle = a.length / m;
 
                     for (int i = 0; i < middle; ++i) {
-                        a[i] = (byte) i;
+                        a[i] = convert(i);
                     }
                     for (int i = middle; i < a.length; ++i) {
-                        a[i] = (byte) (a.length - i - 1);
+                        a[i] = convert(a.length - i);
                     }
                 }
             },
@@ -1469,18 +1366,7 @@ public class Sorting {
                 @Override
                 public void build(byte[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (byte) Math.min(i, m);
-                    }
-                }
-            },
-
-            LATCH {
-                @Override
-                public void build(byte[] a, int m) {
-                    int max = Math.max(a.length / m, 2);
-
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (byte) (i % max);
+                        a[i] = convert(Math.min(i, m));
                     }
                 }
             },
@@ -1488,8 +1374,8 @@ public class Sorting {
             POINT {
                 @Override
                 public void build(byte[] a, int m) {
-                    Arrays.fill(a, (byte) 0);
-                    a[a.length / 2] = (byte) m;
+                    Arrays.fill(a, convert(0));
+                    a[a.length / 2] = convert(m);
                 }
             },
 
@@ -1497,7 +1383,7 @@ public class Sorting {
                 @Override
                 public void build(byte[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (byte) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, Math.max(0, a.length - m), a.length);
                 }
@@ -1507,7 +1393,7 @@ public class Sorting {
                 @Override
                 public void build(byte[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (byte) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, 0, Math.min(m, a.length));
                 }
@@ -1517,94 +1403,101 @@ public class Sorting {
                 @Override
                 public void build(byte[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (byte) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, m, a.length - m);
                 }
-            },
+            };
 
-            STAGGER {
-                @Override
-                public void build(byte[] a, int m) {
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (byte) ((i * m + i) % a.length);
-                    }
-                }
+            private static void reverse(byte[] a, int lo, int hi) {
+                for (--hi; lo < hi; swap(a, lo++, hi--));
             }
         }
     }
 
     private static class CharacterHolder {
         // Constant to fill the left part of array
-        private static final char A380 = (char) 0xA380;
+        private static final char A380 = convert(0xA380);
 
         // Constant to fill the right part of array
-        private static final char B747 = (char) 0xB747;
+        private static final char B747 = convert(0xB747);
+
+        // Generator of random values
+        private static final Random random = new Random(0xC0FFEE);
 
         private SortingHelper sortingHelper;
-        private boolean withMin;
         private char[] gold;
         private char[] test;
-
-        private CharacterHolder set(SortingHelper sortingHelper) {
-            return set(sortingHelper, false);
-        }
-
-        private CharacterHolder set(SortingHelper sortingHelper, boolean withMin) {
-            this.sortingHelper = sortingHelper;
-            this.withMin = withMin;
-            return this;
-        }
+        private int m;
 
         private void test(int length) {
             gold = new char[length];
-            test = new char[length];
 
-            set(SortingHelper.INSERTION_SORT).testBase();
-            set(SortingHelper.COUNTING_SORT).testCore();
-            set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
-            set(SortingHelper.ARRAYS_SORT).testAll();
-            set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
-
+            for (m = 1; m <= length + 1; m <<= 1) {
+                set(SortingHelper.INSERTION_SORT).testBase();
+                set(SortingHelper.COUNTING_SORT).testCore();
+                set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
+                set(SortingHelper.ARRAYS_SORT).testAll();
+                set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
+            }
             out.println();
         }
 
-        private void testEmpty() {
-            sortingHelper.sort(new char[test.length], 0, 0);
+        private CharacterHolder set(SortingHelper sortingHelper) {
+            this.sortingHelper = sortingHelper;
+            return this;
+        }
+
+        private void setup(String name, Builder builder, int s) {
+            print(name, "Character", gold.length, sortingHelper, m, s, builder);
+            builder.build(gold, m);
+
+            for (int i = 0; i < s; ++i) {
+                gold[i] = A380;
+            }
+            for (int i = gold.length - s; i < gold.length; ++i) {
+                gold[i] = B747;
+            }
+            test = gold.clone();
+        }
+
+        private static char convert(int i) {
+            return (char) i;
         }
 
         private void testStructured() {
-            testEmpty();
-
-            if (test.length < 512) {
+            if (gold.length < 512) {
                 return;
             }
-            for (int m = 1; m < 9; ++m) {
-                for (Builder builder : StructuredBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("structured", m, builder);
-                    sortingHelper.sort(test, 0, test.length);
-                    checkWithCheckSum(0);
-                }
+            for (Builder builder : StructuredBuilder.values()) {
+                setup("structured", builder, 0);
+                sortingHelper.sort(test, 0, test.length);
+                checkSorted(test, 0);
+                compareCheckSum(test, gold);
             }
         }
 
         private void testBase() {
-            if (test.length > 1_000) {
+            if (gold.length > 900) {
                 return;
             }
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
         }
 
         private void testCore() {
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
         }
 
         private void testAll() {
@@ -1613,139 +1506,106 @@ public class Sorting {
         }
 
         private void testRange() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("range", m, builder);
-                    testRange(m);
-                }
-            }
-        }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("range", builder, 0);
 
-        private void testRange(int m) {
-            try {
-                sortingHelper.sort(test, m + 1, m);
-                fail(sortingHelper + " must throw IllegalArgumentException: " +
-                        "fromIndex = " + (m + 1) + ", toIndex = " + m);
-            } catch (IllegalArgumentException iae) {
                 try {
-                    sortingHelper.sort(test, -m, test.length);
-                    fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                            "fromIndex = " + (-m));
-                } catch (ArrayIndexOutOfBoundsException aoe) {
+                    sortingHelper.sort(test, m + 1, m);
+                    fail(sortingHelper + " must throw IllegalArgumentException: " +
+                            "fromIndex = " + (m + 1) + ", toIndex = " + m);
+                } catch (IllegalArgumentException iae) {
                     try {
-                        sortingHelper.sort(test, 0, test.length + m);
+                        sortingHelper.sort(test, -m, test.length);
                         fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                                "toIndex = " + (test.length + m));
-                    } catch (ArrayIndexOutOfBoundsException expected) {}
+                                "fromIndex = " + (-m));
+                    } catch (ArrayIndexOutOfBoundsException aoe) {
+                        try {
+                            sortingHelper.sort(test, 0, test.length + m);
+                            fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
+                                    "toIndex = " + (test.length + m));
+                        } catch (ArrayIndexOutOfBoundsException _) {}
+                    }
                 }
             }
         }
 
-        private void testWithInsertionSort() {
-            if (test.length > 1_000) {
+        private void testWithInsertionSort(int s) {
+            if (gold.length > 900) {
                 return;
             }
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with insertion sort", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    sortByInsertionSort(gold, offset, test.length - offset);
-                    compare(test, gold);
-                }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with insertion sort", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                sortByInsertionSort(gold, s, gold.length - s);
+                compare(test, gold);
             }
         }
 
-        private void testWithCheckSum() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with check sum", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    checkWithCheckSum(offset);
-                }
+        private void testWithCheckSum(int s) {
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with check sum", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                checkSorted(test, s);
+                compareCheckSum(test, gold);
             }
         }
 
-        private void testWithScrambling() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : SortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("with scrambling", m, builder);
-                    scramble();
-                    sortingHelper.sort(test, 0, test.length);
-                    compare(test, gold);
-                }
+        private void testWithScramble() {
+            for (Builder builder : SortedBuilder.values()) {
+                setup("with scramble", builder, 0);
+                scramble();
+                sortingHelper.sort(test, 0, test.length);
+                compare(test, gold);
             }
         }
 
         private void scramble() {
-            if (withMin) {
-                for (int i = 7; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length - 1) + 1, random.nextInt(test.length - 1) + 1);
-                }
-            } else {
-                for (int i = 0; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length), random.nextInt(test.length));
-                }
+            for (int i = 0; i < test.length * 7; ++i) {
+                swap(test, random.nextInt(test.length), random.nextInt(test.length));
             }
         }
 
-        private void checkWithCheckSum(int m) {
-            checkSorted(test, m);
-            checkCheckSum(test, gold);
-        }
-
-        private void checkSorted(char[] a, int m) {
-            for (int i = 0; i < m; ++i) {
+        private void checkSorted(char[] a, int s) {
+            for (int i = 0; i < s; ++i) {
                 if (a[i] != A380) {
-                    fail("Sort changes left element at position " + i + ": " + a[i] + ", must be A380");
+                    fail("Sort changes left element at position " + i + ": actual " + a[i] + ", expected A380");
                 }
             }
-            for (int i = m; i < a.length - m - 1; ++i) {
+            for (int i = s; i < a.length - s - 1; ++i) {
                 if (a[i] > a[i + 1]) {
                     fail("Array is not sorted at " + i + "-th position: " + a[i] + " and " + a[i + 1]);
                 }
             }
-            for (int i = a.length - m; i < a.length; ++i) {
+            for (int i = a.length - s; i < a.length; ++i) {
                 if (a[i] != B747) {
-                    fail("Sort changes right element at position " + i + ": " + a[i] + ", must be B747");
+                    fail("Sort changes right element at position " + i + ": actual " + a[i] + ", expected B747");
                 }
             }
         }
 
-        private void checkCheckSum(char[] a, char[] b) {
-            if (checkSumXor(a) != checkSumXor(b)) {
+        private void compareCheckSum(char[] a, char[] b) {
+            if (getXorSum(a) != getXorSum(b)) {
                 fail("Original and sorted arrays are not identical [^]");
             }
-            if (checkSumPlus(a) != checkSumPlus(b)) {
+            if (getPlusSum(a) != getPlusSum(b)) {
                 fail("Original and sorted arrays are not identical [+]");
             }
         }
 
-        private long checkSumXor(char[] a) {
+        private long getXorSum(char[] a) {
             long checkSum = 0;
 
             for (char e : a) {
-                checkSum ^= (long) e;
+                checkSum ^= e;
             }
             return checkSum;
         }
 
-        private long checkSumPlus(char[] a) {
+        private long getPlusSum(char[] a) {
             long checkSum = 0;
 
             for (char e : a) {
-                checkSum += (long) e;
+                checkSum += e;
             }
             return checkSum;
         }
@@ -1762,29 +1622,8 @@ public class Sorting {
             SortingHelper.INSERTION_SORT.sort(a, low, high);
         }
 
-        private void setup(int m) {
-            for (int i = 0; i < m; ++i) {
-                gold[i] = A380;
-            }
-            for (int i = gold.length - m; i < gold.length; ++i) {
-                gold[i] = B747;
-            }
-            if (withMin) {
-                gold[m] = Character.MIN_VALUE;
-            }
-            test = gold.clone();
-        }
-
-        private void print(String name, int m, Builder builder) {
-            out(name, "char", test.length, sortingHelper, m, builder);
-        }
-
         private static void swap(char[] a, int i, int j) {
             char t = a[i]; a[i] = a[j]; a[j] = t;
-        }
-
-        private static void reverse(char[] a, int lo, int hi) {
-            for (--hi; lo < hi; swap(a, lo++, hi--));
         }
 
         private interface Builder {
@@ -1797,19 +1636,19 @@ public class Sorting {
                 @Override
                 public void build(char[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (char) (Math.min(i + m, 127));
+                        a[i] = convert(Math.min(i + m, 127));
                     }
                 }
             },
 
-            STEPS {
+            STEP {
                 @Override
                 public void build(char[] a, int m) {
-                    for (int i = 0; i < m; ++i) {
-                        a[i] = 0;
+                    for (int i = 0; i < m - 1; ++i) {
+                        a[i] = convert(0);
                     }
-                    for (int i = m; i < a.length; ++i) {
-                        a[i] = 1;
+                    for (int i = m - 1; i < a.length; ++i) {
+                        a[i] = convert(1);
                     }
                 }
             }
@@ -1858,7 +1697,7 @@ public class Sorting {
                 }
             },
 
-            DUPLICATED {
+            PERIOD {
                 @Override
                 public void build(char[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
@@ -1867,10 +1706,21 @@ public class Sorting {
                 }
             },
 
+            LATCH {
+                @Override
+                public void build(char[] a, int m) {
+                    int max = a.length / m + 1;
+
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i % max);
+                    }
+                }
+            },
+
             SAWTOOTH {
                 @Override
                 public void build(char[] a, int m) {
-                    for (int i = 0, minus = a.length, plus = 0; i < a.length; ) {
+                    for (int i = 0, plus = 0, minus = a.length; i < a.length; ) {
                         for (int k = 0; ++k <= m && i < a.length; ++i) {
                             a[i] = convert(++plus);
                         }
@@ -1888,10 +1738,15 @@ public class Sorting {
                         a[i] = convert(random.nextInt(m) > 0 ? (j += 2) : (k += 2));
                     }
                 }
-            };
+            },
 
-            private static char convert(int i) {
-                return (char) i;
+            STAGGER {
+                @Override
+                public void build(char[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert((i * m) % a.length);
+                    }
+                }
             }
         }
 
@@ -1901,7 +1756,7 @@ public class Sorting {
                 @Override
                 public void build(char[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (char) (m + i);
+                        a[i] = convert(m + i);
                     }
                 }
             },
@@ -1910,7 +1765,7 @@ public class Sorting {
                 @Override
                 public void build(char[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (char) (a.length - m - i);
+                        a[i] = convert(a.length - m - i);
                     }
                 }
             },
@@ -1918,7 +1773,7 @@ public class Sorting {
             EQUAL {
                 @Override
                 public void build(char[] a, int m) {
-                    Arrays.fill(a, (char) m);
+                    Arrays.fill(a, convert(m));
                 }
             },
 
@@ -1926,7 +1781,7 @@ public class Sorting {
                 @Override
                 public void build(char[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (char) (i << 10);
+                        a[i] = convert(i << 10);
                     }
                 }
             },
@@ -1934,13 +1789,13 @@ public class Sorting {
             ORGAN_PIPES {
                 @Override
                 public void build(char[] a, int m) {
-                    int middle = a.length / (m + 1);
+                    int middle = a.length / m;
 
                     for (int i = 0; i < middle; ++i) {
-                        a[i] = (char) i;
+                        a[i] = convert(i);
                     }
                     for (int i = middle; i < a.length; ++i) {
-                        a[i] = (char) (a.length - i - 1);
+                        a[i] = convert(a.length - i);
                     }
                 }
             },
@@ -1949,18 +1804,7 @@ public class Sorting {
                 @Override
                 public void build(char[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (char) Math.min(i, m);
-                    }
-                }
-            },
-
-            LATCH {
-                @Override
-                public void build(char[] a, int m) {
-                    int max = Math.max(a.length / m, 2);
-
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (char) (i % max);
+                        a[i] = convert(Math.min(i, m));
                     }
                 }
             },
@@ -1968,8 +1812,8 @@ public class Sorting {
             POINT {
                 @Override
                 public void build(char[] a, int m) {
-                    Arrays.fill(a, (char) 0);
-                    a[a.length / 2] = (char) m;
+                    Arrays.fill(a, convert(0));
+                    a[a.length / 2] = convert(m);
                 }
             },
 
@@ -1977,7 +1821,7 @@ public class Sorting {
                 @Override
                 public void build(char[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (char) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, Math.max(0, a.length - m), a.length);
                 }
@@ -1987,7 +1831,7 @@ public class Sorting {
                 @Override
                 public void build(char[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (char) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, 0, Math.min(m, a.length));
                 }
@@ -1997,94 +1841,101 @@ public class Sorting {
                 @Override
                 public void build(char[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (char) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, m, a.length - m);
                 }
-            },
+            };
 
-            STAGGER {
-                @Override
-                public void build(char[] a, int m) {
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (char) ((i * m + i) % a.length);
-                    }
-                }
+            private static void reverse(char[] a, int lo, int hi) {
+                for (--hi; lo < hi; swap(a, lo++, hi--));
             }
         }
     }
 
     private static class ShortHolder {
         // Constant to fill the left part of array
-        private static final short A380 = (short) 0xA380;
+        private static final short A380 = convert(0xA380);
 
         // Constant to fill the right part of array
-        private static final short B747 = (short) 0xB747;
+        private static final short B747 = convert(0xB747);
+
+        // Generator of random values
+        private static final Random random = new Random(0xC0FFEE);
 
         private SortingHelper sortingHelper;
-        private boolean withMin;
         private short[] gold;
         private short[] test;
-
-        private ShortHolder set(SortingHelper sortingHelper) {
-            return set(sortingHelper, false);
-        }
-
-        private ShortHolder set(SortingHelper sortingHelper, boolean withMin) {
-            this.sortingHelper = sortingHelper;
-            this.withMin = withMin;
-            return this;
-        }
+        private int m;
 
         private void test(int length) {
             gold = new short[length];
-            test = new short[length];
 
-            set(SortingHelper.INSERTION_SORT).testBase();
-            set(SortingHelper.COUNTING_SORT).testCore();
-            set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
-            set(SortingHelper.ARRAYS_SORT).testAll();
-            set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
-
+            for (m = 1; m <= length + 1; m <<= 1) {
+                set(SortingHelper.INSERTION_SORT).testBase();
+                set(SortingHelper.COUNTING_SORT).testCore();
+                set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
+                set(SortingHelper.ARRAYS_SORT).testAll();
+                set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
+            }
             out.println();
         }
 
-        private void testEmpty() {
-            sortingHelper.sort(new short[test.length], 0, 0);
+        private ShortHolder set(SortingHelper sortingHelper) {
+            this.sortingHelper = sortingHelper;
+            return this;
+        }
+
+        private void setup(String name, Builder builder, int s) {
+            print(name, "Short", gold.length, sortingHelper, m, s, builder);
+            builder.build(gold, m);
+
+            for (int i = 0; i < s; ++i) {
+                gold[i] = A380;
+            }
+            for (int i = gold.length - s; i < gold.length; ++i) {
+                gold[i] = B747;
+            }
+            test = gold.clone();
+        }
+
+        private static short convert(int i) {
+            return (short) i;
         }
 
         private void testStructured() {
-            testEmpty();
-
-            if (test.length < 512) {
+            if (gold.length < 512) {
                 return;
             }
-            for (int m = 1; m < 9; ++m) {
-                for (Builder builder : StructuredBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("structured", m, builder);
-                    sortingHelper.sort(test, 0, test.length);
-                    checkWithCheckSum(0);
-                }
+            for (Builder builder : StructuredBuilder.values()) {
+                setup("structured", builder, 0);
+                sortingHelper.sort(test, 0, test.length);
+                checkSorted(test, 0);
+                compareCheckSum(test, gold);
             }
         }
 
         private void testBase() {
-            if (test.length > 1_000) {
+            if (gold.length > 900) {
                 return;
             }
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
         }
 
         private void testCore() {
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
         }
 
         private void testAll() {
@@ -2093,139 +1944,106 @@ public class Sorting {
         }
 
         private void testRange() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("range", m, builder);
-                    testRange(m);
-                }
-            }
-        }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("range", builder, 0);
 
-        private void testRange(int m) {
-            try {
-                sortingHelper.sort(test, m + 1, m);
-                fail(sortingHelper + " must throw IllegalArgumentException: " +
-                        "fromIndex = " + (m + 1) + ", toIndex = " + m);
-            } catch (IllegalArgumentException iae) {
                 try {
-                    sortingHelper.sort(test, -m, test.length);
-                    fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                            "fromIndex = " + (-m));
-                } catch (ArrayIndexOutOfBoundsException aoe) {
+                    sortingHelper.sort(test, m + 1, m);
+                    fail(sortingHelper + " must throw IllegalArgumentException: " +
+                            "fromIndex = " + (m + 1) + ", toIndex = " + m);
+                } catch (IllegalArgumentException iae) {
                     try {
-                        sortingHelper.sort(test, 0, test.length + m);
+                        sortingHelper.sort(test, -m, test.length);
                         fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                                "toIndex = " + (test.length + m));
-                    } catch (ArrayIndexOutOfBoundsException expected) {}
+                                "fromIndex = " + (-m));
+                    } catch (ArrayIndexOutOfBoundsException aoe) {
+                        try {
+                            sortingHelper.sort(test, 0, test.length + m);
+                            fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
+                                    "toIndex = " + (test.length + m));
+                        } catch (ArrayIndexOutOfBoundsException _) {}
+                    }
                 }
             }
         }
 
-        private void testWithInsertionSort() {
-            if (test.length > 1_000) {
+        private void testWithInsertionSort(int s) {
+            if (gold.length > 900) {
                 return;
             }
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with insertion sort", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    sortByInsertionSort(gold, offset, test.length - offset);
-                    compare(test, gold);
-                }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with insertion sort", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                sortByInsertionSort(gold, s, gold.length - s);
+                compare(test, gold);
             }
         }
 
-        private void testWithCheckSum() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with check sum", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    checkWithCheckSum(offset);
-                }
+        private void testWithCheckSum(int s) {
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with check sum", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                checkSorted(test, s);
+                compareCheckSum(test, gold);
             }
         }
 
-        private void testWithScrambling() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : SortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("with scrambling", m, builder);
-                    scramble();
-                    sortingHelper.sort(test, 0, test.length);
-                    compare(test, gold);
-                }
+        private void testWithScramble() {
+            for (Builder builder : SortedBuilder.values()) {
+                setup("with scramble", builder, 0);
+                scramble();
+                sortingHelper.sort(test, 0, test.length);
+                compare(test, gold);
             }
         }
 
         private void scramble() {
-            if (withMin) {
-                for (int i = 7; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length - 1) + 1, random.nextInt(test.length - 1) + 1);
-                }
-            } else {
-                for (int i = 0; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length), random.nextInt(test.length));
-                }
+            for (int i = 0; i < test.length * 7; ++i) {
+                swap(test, random.nextInt(test.length), random.nextInt(test.length));
             }
         }
 
-        private void checkWithCheckSum(int m) {
-            checkSorted(test, m);
-            checkCheckSum(test, gold);
-        }
-
-        private void checkSorted(short[] a, int m) {
-            for (int i = 0; i < m; ++i) {
+        private void checkSorted(short[] a, int s) {
+            for (int i = 0; i < s; ++i) {
                 if (a[i] != A380) {
-                    fail("Sort changes left element at position " + i + ": " + a[i] + ", must be A380");
+                    fail("Sort changes left element at position " + i + ": actual " + a[i] + ", expected A380");
                 }
             }
-            for (int i = m; i < a.length - m - 1; ++i) {
+            for (int i = s; i < a.length - s - 1; ++i) {
                 if (a[i] > a[i + 1]) {
                     fail("Array is not sorted at " + i + "-th position: " + a[i] + " and " + a[i + 1]);
                 }
             }
-            for (int i = a.length - m; i < a.length; ++i) {
+            for (int i = a.length - s; i < a.length; ++i) {
                 if (a[i] != B747) {
-                    fail("Sort changes right element at position " + i + ": " + a[i] + ", must be B747");
+                    fail("Sort changes right element at position " + i + ": actual " + a[i] + ", expected B747");
                 }
             }
         }
 
-        private void checkCheckSum(short[] a, short[] b) {
-            if (checkSumXor(a) != checkSumXor(b)) {
+        private void compareCheckSum(short[] a, short[] b) {
+            if (getXorSum(a) != getXorSum(b)) {
                 fail("Original and sorted arrays are not identical [^]");
             }
-            if (checkSumPlus(a) != checkSumPlus(b)) {
+            if (getPlusSum(a) != getPlusSum(b)) {
                 fail("Original and sorted arrays are not identical [+]");
             }
         }
 
-        private long checkSumXor(short[] a) {
+        private long getXorSum(short[] a) {
             long checkSum = 0;
 
             for (short e : a) {
-                checkSum ^= (long) e;
+                checkSum ^= e;
             }
             return checkSum;
         }
 
-        private long checkSumPlus(short[] a) {
+        private long getPlusSum(short[] a) {
             long checkSum = 0;
 
             for (short e : a) {
-                checkSum += (long) e;
+                checkSum += e;
             }
             return checkSum;
         }
@@ -2242,29 +2060,8 @@ public class Sorting {
             SortingHelper.INSERTION_SORT.sort(a, low, high);
         }
 
-        private void setup(int m) {
-            for (int i = 0; i < m; ++i) {
-                gold[i] = A380;
-            }
-            for (int i = gold.length - m; i < gold.length; ++i) {
-                gold[i] = B747;
-            }
-            if (withMin) {
-                gold[m] = Short.MIN_VALUE;
-            }
-            test = gold.clone();
-        }
-
-        private void print(String name, int m, Builder builder) {
-            out(name, "short", test.length, sortingHelper, m, builder);
-        }
-
         private static void swap(short[] a, int i, int j) {
             short t = a[i]; a[i] = a[j]; a[j] = t;
-        }
-
-        private static void reverse(short[] a, int lo, int hi) {
-            for (--hi; lo < hi; swap(a, lo++, hi--));
         }
 
         private interface Builder {
@@ -2277,19 +2074,19 @@ public class Sorting {
                 @Override
                 public void build(short[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (short) (Math.min(i + m, 127));
+                        a[i] = convert(Math.min(i + m, 127));
                     }
                 }
             },
 
-            STEPS {
+            STEP {
                 @Override
                 public void build(short[] a, int m) {
-                    for (int i = 0; i < m; ++i) {
-                        a[i] = 0;
+                    for (int i = 0; i < m - 1; ++i) {
+                        a[i] = convert(0);
                     }
-                    for (int i = m; i < a.length; ++i) {
-                        a[i] = 1;
+                    for (int i = m - 1; i < a.length; ++i) {
+                        a[i] = convert(1);
                     }
                 }
             }
@@ -2338,7 +2135,7 @@ public class Sorting {
                 }
             },
 
-            DUPLICATED {
+            PERIOD {
                 @Override
                 public void build(short[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
@@ -2347,10 +2144,21 @@ public class Sorting {
                 }
             },
 
+            LATCH {
+                @Override
+                public void build(short[] a, int m) {
+                    int max = a.length / m + 1;
+
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i % max);
+                    }
+                }
+            },
+
             SAWTOOTH {
                 @Override
                 public void build(short[] a, int m) {
-                    for (int i = 0, minus = a.length, plus = 0; i < a.length; ) {
+                    for (int i = 0, plus = 0, minus = a.length; i < a.length; ) {
                         for (int k = 0; ++k <= m && i < a.length; ++i) {
                             a[i] = convert(++plus);
                         }
@@ -2368,10 +2176,15 @@ public class Sorting {
                         a[i] = convert(random.nextInt(m) > 0 ? (j += 2) : (k += 2));
                     }
                 }
-            };
+            },
 
-            private static short convert(int i) {
-                return (short) i;
+            STAGGER {
+                @Override
+                public void build(short[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert((i * m) % a.length);
+                    }
+                }
             }
         }
 
@@ -2381,7 +2194,7 @@ public class Sorting {
                 @Override
                 public void build(short[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (short) (m + i);
+                        a[i] = convert(m + i);
                     }
                 }
             },
@@ -2390,7 +2203,7 @@ public class Sorting {
                 @Override
                 public void build(short[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (short) (a.length - m - i);
+                        a[i] = convert(a.length - m - i);
                     }
                 }
             },
@@ -2398,7 +2211,7 @@ public class Sorting {
             EQUAL {
                 @Override
                 public void build(short[] a, int m) {
-                    Arrays.fill(a, (short) m);
+                    Arrays.fill(a, convert(m));
                 }
             },
 
@@ -2406,7 +2219,7 @@ public class Sorting {
                 @Override
                 public void build(short[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (short) (i << 10);
+                        a[i] = convert(i << 10);
                     }
                 }
             },
@@ -2414,13 +2227,13 @@ public class Sorting {
             ORGAN_PIPES {
                 @Override
                 public void build(short[] a, int m) {
-                    int middle = a.length / (m + 1);
+                    int middle = a.length / m;
 
                     for (int i = 0; i < middle; ++i) {
-                        a[i] = (short) i;
+                        a[i] = convert(i);
                     }
                     for (int i = middle; i < a.length; ++i) {
-                        a[i] = (short) (a.length - i - 1);
+                        a[i] = convert(a.length - i);
                     }
                 }
             },
@@ -2429,18 +2242,7 @@ public class Sorting {
                 @Override
                 public void build(short[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (short) Math.min(i, m);
-                    }
-                }
-            },
-
-            LATCH {
-                @Override
-                public void build(short[] a, int m) {
-                    int max = Math.max(a.length / m, 2);
-
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (short) (i % max);
+                        a[i] = convert(Math.min(i, m));
                     }
                 }
             },
@@ -2448,8 +2250,8 @@ public class Sorting {
             POINT {
                 @Override
                 public void build(short[] a, int m) {
-                    Arrays.fill(a, (short) 0);
-                    a[a.length / 2] = (short) m;
+                    Arrays.fill(a, convert(0));
+                    a[a.length / 2] = convert(m);
                 }
             },
 
@@ -2457,7 +2259,7 @@ public class Sorting {
                 @Override
                 public void build(short[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (short) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, Math.max(0, a.length - m), a.length);
                 }
@@ -2467,7 +2269,7 @@ public class Sorting {
                 @Override
                 public void build(short[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (short) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, 0, Math.min(m, a.length));
                 }
@@ -2477,98 +2279,114 @@ public class Sorting {
                 @Override
                 public void build(short[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (short) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, m, a.length - m);
                 }
-            },
+            };
 
-            STAGGER {
-                @Override
-                public void build(short[] a, int m) {
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (short) ((i * m + i) % a.length);
-                    }
-                }
+            private static void reverse(short[] a, int lo, int hi) {
+                for (--hi; lo < hi; swap(a, lo++, hi--));
             }
         }
     }
 
     private static class FloatHolder {
         // Constant to fill the left part of array
-        private static final float A380 = (float) 0xA380;
+        private static final float A380 = convert(0xA380);
 
         // Constant to fill the right part of array
-        private static final float B747 = (float) 0xB747;
+        private static final float B747 = convert(0xB747);
+
+        // Generator of random values
+        private static final Random random = new Random(0xC0FFEE);
 
         private SortingHelper sortingHelper;
-        private boolean withMin;
         private float[] gold;
         private float[] test;
-
-        private FloatHolder set(SortingHelper sortingHelper) {
-            return set(sortingHelper, false);
-        }
-
-        private FloatHolder set(SortingHelper sortingHelper, boolean withMin) {
-            this.sortingHelper = sortingHelper;
-            this.withMin = withMin;
-            return this;
-        }
+        private int m;
 
         private void test(int length) {
             gold = new float[length];
-            test = new float[length];
 
-            set(SortingHelper.MERGING_SORT).testStructured();
-            set(SortingHelper.MIXED_INSERTION_SORT, true).testBase();
-            set(SortingHelper.INSERTION_SORT).testBase();
-            set(SortingHelper.HEAP_SORT).testBase();
-            set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
-            set(SortingHelper.PARALLEL_QUICKSORT).testCore();
-            set(SortingHelper.ARRAYS_SORT).testAll();
-            set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
-
+            for (m = 1; m <= length + 1; m <<= 1) {
+                set(SortingHelper.MERGING_SORT).testStructured();
+                set(SortingHelper.MIXED_INSERTION_SORT).testBase();
+                set(SortingHelper.INSERTION_SORT).testBase();
+                set(SortingHelper.HEAP_SORT).testBase();
+                set(SortingHelper.GUARD_SORT).testBase();
+                set(SortingHelper.RADIX_SORT).testCore();
+                set(SortingHelper.RADIX_SORT).testMemory();
+                set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
+                set(SortingHelper.PARALLEL_QUICKSORT).testCore();
+                set(SortingHelper.ARRAYS_SORT).testAll();
+                set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
+            }
             out.println();
         }
 
-        private void testEmpty() {
-            sortingHelper.sort(new float[test.length], 0, 0);
+        private FloatHolder set(SortingHelper sortingHelper) {
+            this.sortingHelper = sortingHelper;
+            return this;
+        }
+
+        private void setup(String name, Builder builder, int s) {
+            print(name, "Float", gold.length, sortingHelper, m, s, builder);
+            builder.build(gold, m);
+
+            for (int i = 0; i < s; ++i) {
+                gold[i] = A380;
+            }
+            for (int i = gold.length - s; i < gold.length; ++i) {
+                gold[i] = B747;
+            }
+            test = gold.clone();
+        }
+
+        private static float convert(int i) {
+            return Float.intBitsToFloat(i & 0xF0FF_F100);
         }
 
         private void testStructured() {
-            testEmpty();
-
-            if (test.length < 512) {
+            if (gold.length < 512) {
                 return;
             }
-            for (int m = 1; m < 9; ++m) {
-                for (Builder builder : StructuredBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("structured", m, builder);
-                    sortingHelper.sort(test, 0, test.length);
-                    checkWithCheckSum(0);
-                }
+            for (Builder builder : StructuredBuilder.values()) {
+                setup("structured", builder, 0);
+                sortingHelper.sort(test, 0, test.length);
+                checkSorted(test, 0);
+                compareCheckSum(test, gold);
             }
         }
 
         private void testBase() {
-            if (test.length > 1_000) {
+            if (gold.length > 900) {
                 return;
             }
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
         }
 
         private void testCore() {
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
             testNegativeZeroAndNaN();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
+        }
+
+        private void testMemory() {
+            if (sortingHelper.trySort(test, m, Integer.MAX_VALUE)) {
+                fail(sortingHelper + " must return false on huge array");
+            }
         }
 
         private void testAll() {
@@ -2577,139 +2395,144 @@ public class Sorting {
         }
 
         private void testRange() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("range", m, builder);
-                    testRange(m);
-                }
-            }
-        }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("range", builder, 0);
 
-        private void testRange(int m) {
-            try {
-                sortingHelper.sort(test, m + 1, m);
-                fail(sortingHelper + " must throw IllegalArgumentException: " +
-                        "fromIndex = " + (m + 1) + ", toIndex = " + m);
-            } catch (IllegalArgumentException iae) {
                 try {
-                    sortingHelper.sort(test, -m, test.length);
-                    fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                            "fromIndex = " + (-m));
-                } catch (ArrayIndexOutOfBoundsException aoe) {
+                    sortingHelper.sort(test, m + 1, m);
+                    fail(sortingHelper + " must throw IllegalArgumentException: " +
+                            "fromIndex = " + (m + 1) + ", toIndex = " + m);
+                } catch (IllegalArgumentException iae) {
                     try {
-                        sortingHelper.sort(test, 0, test.length + m);
+                        sortingHelper.sort(test, -m, test.length);
                         fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                                "toIndex = " + (test.length + m));
-                    } catch (ArrayIndexOutOfBoundsException expected) {}
+                                "fromIndex = " + (-m));
+                    } catch (ArrayIndexOutOfBoundsException aoe) {
+                        try {
+                            sortingHelper.sort(test, 0, test.length + m);
+                            fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
+                                    "toIndex = " + (test.length + m));
+                        } catch (ArrayIndexOutOfBoundsException _) {}
+                    }
                 }
             }
         }
 
-        private void testWithInsertionSort() {
-            if (test.length > 1_000) {
+        private void testWithInsertionSort(int s) {
+            if (gold.length > 900) {
                 return;
             }
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with insertion sort", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    sortByInsertionSort(gold, offset, test.length - offset);
-                    compare(test, gold);
-                }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with insertion sort", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                sortByInsertionSort(gold, s, gold.length - s);
+                compare(test, gold);
             }
         }
 
-        private void testWithCheckSum() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with check sum", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    checkWithCheckSum(offset);
-                }
+        private void testWithCheckSum(int s) {
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with check sum", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                checkSorted(test, s);
+                compareCheckSum(test, gold);
             }
         }
 
-        private void testWithScrambling() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : SortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("with scrambling", m, builder);
-                    scramble();
-                    sortingHelper.sort(test, 0, test.length);
-                    compare(test, gold);
-                }
+        private void testWithScramble() {
+            for (Builder builder : SortedBuilder.values()) {
+                setup("with scramble", builder, 0);
+                scramble();
+                sortingHelper.sort(test, 0, test.length);
+                compare(test, gold);
             }
         }
 
         private void testNegativeZeroAndNaN() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : FloatingPointBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    scramble();
-                    print("negative zero and NaN", m, builder);
-                    sortingHelper.sort(test, 0, test.length);
-                    check(test, m);
-                }
+            if (gold.length < 4) {
+                return;
+            }
+            for (Builder builder : FloatingPointBuilder.values()) {
+                setup("-0.0 and NaN", builder, 0);
+                scramble();
+                sortingHelper.sort(test, 0, test.length);
+                check(test);
             }
         }
 
         private void scramble() {
-            if (withMin) {
-                for (int i = 7; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length - 1) + 1, random.nextInt(test.length - 1) + 1);
-                }
-            } else {
-                for (int i = 0; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length), random.nextInt(test.length));
-                }
+            for (int i = 0; i < test.length * 7; ++i) {
+                swap(test, random.nextInt(test.length), random.nextInt(test.length));
             }
         }
 
-        private void checkWithCheckSum(int m) {
-            checkSorted(test, m);
-            checkCheckSum(test, gold);
-        }
-
-        private void checkSorted(float[] a, int m) {
-            for (int i = 0; i < m; ++i) {
+        private void checkSorted(float[] a, int s) {
+            for (int i = 0; i < s; ++i) {
                 if (a[i] != A380) {
-                    fail("Sort changes left element at position " + i + ": " + a[i] + ", must be A380");
+                    fail("Sort changes left element at position " + i + ": actual " + a[i] + ", expected A380");
                 }
             }
-            for (int i = m; i < a.length - m - 1; ++i) {
+            for (int i = s; i < a.length - s - 1; ++i) {
                 if (a[i] > a[i + 1]) {
                     fail("Array is not sorted at " + i + "-th position: " + a[i] + " and " + a[i + 1]);
                 }
             }
-            for (int i = a.length - m; i < a.length; ++i) {
+            for (int i = a.length - s; i < a.length; ++i) {
                 if (a[i] != B747) {
-                    fail("Sort changes right element at position " + i + ": " + a[i] + ", must be B747");
+                    fail("Sort changes right element at position " + i + ": actual " + a[i] + ", expected B747");
                 }
             }
         }
 
-        private void checkCheckSum(float[] a, float[] b) {
-            if (checkSumXor(a) != checkSumXor(b)) {
+        private void check(float[] a) {
+            final int NEGATIVE_ZERO = Float.floatToIntBits(-0.0f);
+
+            int k1 = a.length / (m + 1) * m     / 5;
+            int k2 = a.length / (m + 1) * m * 2 / 5;
+            int k3 = a.length / (m + 1) * m * 3 / 5;
+            int k4 = a.length / (m + 1) * m * 4 / 5;
+
+            for (int i = 0; i < k1; ++i) {
+                float v = i - m - a.length;
+
+                if (a[i] != v) {
+                    fail("There must be " + v + " instead of " + a[i] + " at position " + i);
+                }
+            }
+            for (int i = k1; i < k2; ++i) {
+                if (Float.floatToIntBits(a[i]) != NEGATIVE_ZERO) {
+                    fail("There must be -0.0 instead of " + a[i] + " at position " + i);
+                }
+            }
+            for (int i = k2; i < k3; ++i) {
+                if (a[i] != 0.0f || Float.floatToIntBits(a[i]) == NEGATIVE_ZERO) {
+                    fail("There must be 0.0 instead of " + a[i] + " at position " + i);
+                }
+            }
+            for (int i = k3; i < k4; ++i) {
+                float v = m + i;
+
+                if (a[i] != v) {
+                    fail("There must be " + v + " instead of " + a[i] + " at position " + i);
+                }
+            }
+            for (int i = k4; i < a.length; ++i) {
+                if (!Float.isNaN(a[i])) {
+                    fail("There must be NaN instead of " + a[i] + " at position " + i);
+                }
+            }
+        }
+
+        private void compareCheckSum(float[] a, float[] b) {
+            if (getXorSum(a) != getXorSum(b)) {
                 fail("Original and sorted arrays are not identical [^]");
             }
-            if (checkSumPlus(a) != checkSumPlus(b)) {
+            if (getPlusSum(a) != getPlusSum(b)) {
                 fail("Original and sorted arrays are not identical [+]");
             }
         }
 
-        private long checkSumXor(float[] a) {
+        private long getXorSum(float[] a) {
             long checkSum = 0;
 
             for (float e : a) {
@@ -2718,7 +2541,7 @@ public class Sorting {
             return checkSum;
         }
 
-        private long checkSumPlus(float[] a) {
+        private long getPlusSum(float[] a) {
             long checkSum = 0;
 
             for (float e : a) {
@@ -2739,68 +2562,8 @@ public class Sorting {
             SortingHelper.INSERTION_SORT.sort(a, low, high);
         }
 
-        private void setup(int m) {
-            for (int i = 0; i < m; ++i) {
-                gold[i] = A380;
-            }
-            for (int i = gold.length - m; i < gold.length; ++i) {
-                gold[i] = B747;
-            }
-            if (withMin) {
-                gold[m] = Float.NEGATIVE_INFINITY;
-            }
-            test = gold.clone();
-        }
-
-        private void print(String name, int m, Builder builder) {
-            out(name, "float", test.length, sortingHelper, m, builder);
-        }
-
         private static void swap(float[] a, int i, int j) {
             float t = a[i]; a[i] = a[j]; a[j] = t;
-        }
-
-        private static void reverse(float[] a, int lo, int hi) {
-            for (--hi; lo < hi; swap(a, lo++, hi--));
-        }
-
-        private void check(float[] a, int m) {
-            final int NEGATIVE_ZERO = Float.floatToIntBits(-0.0f);
-
-            int k1 = a.length / (m + 1) * m     / 5;
-            int k2 = a.length / (m + 1) * m * 2 / 5;
-            int k3 = a.length / (m + 1) * m * 3 / 5;
-            int k4 = a.length / (m + 1) * m * 4 / 5;
-
-            for (int i = 0; i < k1; ++i) {
-                float v = (float) (-(a.length + m) + i);
-
-                if (a[i] != v) {
-                    fail("There must be " + v + " instead of " + a[i] + " at position " + i);
-                }
-            }
-            for (int i = k1; i < k2; ++i) {
-                if (Float.floatToIntBits(a[i]) != NEGATIVE_ZERO) {
-                    fail("There must be -0.0 instead of " + a[i] + " at position " + i);
-                }
-            }
-            for (int i = k2; i < k3; ++i) {
-                if (a[i] != 0.0f || Float.floatToIntBits(a[i]) == NEGATIVE_ZERO) {
-                    fail("There must be 0.0 instead of " + a[i] + " at position " + i);
-                }
-            }
-            for (int i = k3; i < k4; ++i) {
-                float v = (float) (m + i);
-
-                if (a[i] != v) {
-                    fail("There must be " + v + " instead of " + a[i] + " at position " + i);
-                }
-            }
-            for (int i = k4; i < a.length; ++i) {
-                if (!Float.isNaN(a[i])) {
-                    fail("There must be NaN instead of " + a[i] + " at position " + i);
-                }
-            }
         }
 
         private interface Builder {
@@ -2813,19 +2576,19 @@ public class Sorting {
                 @Override
                 public void build(float[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (float) (Math.min(i + m, 127));
+                        a[i] = convert(Math.min(i + m, 127));
                     }
                 }
             },
 
-            STEPS {
+            STEP {
                 @Override
                 public void build(float[] a, int m) {
-                    for (int i = 0; i < m; ++i) {
-                        a[i] = 0;
+                    for (int i = 0; i < m - 1; ++i) {
+                        a[i] = convert(0);
                     }
-                    for (int i = m; i < a.length; ++i) {
-                        a[i] = 1;
+                    for (int i = m - 1; i < a.length; ++i) {
+                        a[i] = convert(1);
                     }
                 }
             }
@@ -2874,7 +2637,7 @@ public class Sorting {
                 }
             },
 
-            DUPLICATED {
+            PERIOD {
                 @Override
                 public void build(float[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
@@ -2883,10 +2646,21 @@ public class Sorting {
                 }
             },
 
+            LATCH {
+                @Override
+                public void build(float[] a, int m) {
+                    int max = a.length / m + 1;
+
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i % max);
+                    }
+                }
+            },
+
             SAWTOOTH {
                 @Override
                 public void build(float[] a, int m) {
-                    for (int i = 0, minus = a.length, plus = 0; i < a.length; ) {
+                    for (int i = 0, plus = 0, minus = a.length; i < a.length; ) {
                         for (int k = 0; ++k <= m && i < a.length; ++i) {
                             a[i] = convert(++plus);
                         }
@@ -2904,10 +2678,15 @@ public class Sorting {
                         a[i] = convert(random.nextInt(m) > 0 ? (j += 2) : (k += 2));
                     }
                 }
-            };
+            },
 
-            private static float convert(int i) {
-                return Float.intBitsToFloat(i & 0x3FFF_FF00);
+            STAGGER {
+                @Override
+                public void build(float[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert((i * m) % a.length);
+                    }
+                }
             }
         }
 
@@ -2917,7 +2696,7 @@ public class Sorting {
                 @Override
                 public void build(float[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (float) (m + i);
+                        a[i] = convert(m + i);
                     }
                 }
             },
@@ -2926,7 +2705,7 @@ public class Sorting {
                 @Override
                 public void build(float[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (float) (a.length - m - i);
+                        a[i] = convert(a.length - m - i);
                     }
                 }
             },
@@ -2934,7 +2713,7 @@ public class Sorting {
             EQUAL {
                 @Override
                 public void build(float[] a, int m) {
-                    Arrays.fill(a, (float) m);
+                    Arrays.fill(a, convert(m));
                 }
             },
 
@@ -2942,7 +2721,7 @@ public class Sorting {
                 @Override
                 public void build(float[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (float) (i << 10);
+                        a[i] = convert(i << 10);
                     }
                 }
             },
@@ -2950,13 +2729,13 @@ public class Sorting {
             ORGAN_PIPES {
                 @Override
                 public void build(float[] a, int m) {
-                    int middle = a.length / (m + 1);
+                    int middle = a.length / m;
 
                     for (int i = 0; i < middle; ++i) {
-                        a[i] = (float) i;
+                        a[i] = convert(i);
                     }
                     for (int i = middle; i < a.length; ++i) {
-                        a[i] = (float) (a.length - i - 1);
+                        a[i] = convert(a.length - i);
                     }
                 }
             },
@@ -2965,18 +2744,7 @@ public class Sorting {
                 @Override
                 public void build(float[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (float) Math.min(i, m);
-                    }
-                }
-            },
-
-            LATCH {
-                @Override
-                public void build(float[] a, int m) {
-                    int max = Math.max(a.length / m, 2);
-
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (float) (i % max);
+                        a[i] = convert(Math.min(i, m));
                     }
                 }
             },
@@ -2984,8 +2752,8 @@ public class Sorting {
             POINT {
                 @Override
                 public void build(float[] a, int m) {
-                    Arrays.fill(a, (float) 0);
-                    a[a.length / 2] = (float) m;
+                    Arrays.fill(a, convert(0));
+                    a[a.length / 2] = convert(m);
                 }
             },
 
@@ -2993,7 +2761,7 @@ public class Sorting {
                 @Override
                 public void build(float[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (float) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, Math.max(0, a.length - m), a.length);
                 }
@@ -3003,7 +2771,7 @@ public class Sorting {
                 @Override
                 public void build(float[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (float) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, 0, Math.min(m, a.length));
                 }
@@ -3013,19 +2781,14 @@ public class Sorting {
                 @Override
                 public void build(float[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (float) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, m, a.length - m);
                 }
-            },
+            };
 
-            STAGGER {
-                @Override
-                public void build(float[] a, int m) {
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (float) ((i * m + i) % a.length);
-                    }
-                }
+            private static void reverse(float[] a, int lo, int hi) {
+                for (--hi; lo < hi; swap(a, lo++, hi--));
             }
         }
 
@@ -3040,7 +2803,7 @@ public class Sorting {
                     int k4 = a.length / (m + 1) * m * 4 / 5;
 
                     for (int i = 0; i < k1; ++i) {
-                        a[i] = (float) (-(a.length + m) + i);
+                        a[i] = i - m - a.length;
                     }
                     for (int i = k1; i < k2; ++i) {
                         a[i] = -0.0f;
@@ -3049,7 +2812,7 @@ public class Sorting {
                         a[i] = 0.0f;
                     }
                     for (int i = k3; i < k4; ++i) {
-                        a[i] = (float) (m + i);
+                        a[i] = m + i;
                     }
                     for (int i = k4; i < a.length; ++i) {
                         a[i] = Float.NaN;
@@ -3061,79 +2824,100 @@ public class Sorting {
 
     private static class DoubleHolder {
         // Constant to fill the left part of array
-        private static final double A380 = (double) 0xA380;
+        private static final double A380 = convert(0xA380);
 
         // Constant to fill the right part of array
-        private static final double B747 = (double) 0xB747;
+        private static final double B747 = convert(0xB747);
+
+        // Generator of random values
+        private static final Random random = new Random(0xC0FFEE);
 
         private SortingHelper sortingHelper;
-        private boolean withMin;
         private double[] gold;
         private double[] test;
-
-        private DoubleHolder set(SortingHelper sortingHelper) {
-            return set(sortingHelper, false);
-        }
-
-        private DoubleHolder set(SortingHelper sortingHelper, boolean withMin) {
-            this.sortingHelper = sortingHelper;
-            this.withMin = withMin;
-            return this;
-        }
+        private int m;
 
         private void test(int length) {
             gold = new double[length];
-            test = new double[length];
 
-            set(SortingHelper.MERGING_SORT).testStructured();
-            set(SortingHelper.MIXED_INSERTION_SORT, true).testBase();
-            set(SortingHelper.INSERTION_SORT).testBase();
-            set(SortingHelper.HEAP_SORT).testBase();
-            set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
-            set(SortingHelper.PARALLEL_QUICKSORT).testCore();
-            set(SortingHelper.ARRAYS_SORT).testAll();
-            set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
-
+            for (m = 1; m <= length + 1; m <<= 1) {
+                set(SortingHelper.MERGING_SORT).testStructured();
+                set(SortingHelper.MIXED_INSERTION_SORT).testBase();
+                set(SortingHelper.INSERTION_SORT).testBase();
+                set(SortingHelper.HEAP_SORT).testBase();
+                set(SortingHelper.GUARD_SORT).testBase();
+                set(SortingHelper.RADIX_SORT).testCore();
+                set(SortingHelper.RADIX_SORT).testMemory();
+                set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
+                set(SortingHelper.PARALLEL_QUICKSORT).testCore();
+                set(SortingHelper.ARRAYS_SORT).testAll();
+                set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
+            }
             out.println();
         }
 
-        private void testEmpty() {
-            sortingHelper.sort(new double[test.length], 0, 0);
+        private DoubleHolder set(SortingHelper sortingHelper) {
+            this.sortingHelper = sortingHelper;
+            return this;
+        }
+
+        private void setup(String name, Builder builder, int s) {
+            print(name, "Double", gold.length, sortingHelper, m, s, builder);
+            builder.build(gold, m);
+
+            for (int i = 0; i < s; ++i) {
+                gold[i] = A380;
+            }
+            for (int i = gold.length - s; i < gold.length; ++i) {
+                gold[i] = B747;
+            }
+            test = gold.clone();
+        }
+
+        private static double convert(int i) {
+            return Double.longBitsToDouble(i & 0xF0C0_0000_07FF_F100L);
         }
 
         private void testStructured() {
-            testEmpty();
-
-            if (test.length < 512) {
+            if (gold.length < 512) {
                 return;
             }
-            for (int m = 1; m < 9; ++m) {
-                for (Builder builder : StructuredBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("structured", m, builder);
-                    sortingHelper.sort(test, 0, test.length);
-                    checkWithCheckSum(0);
-                }
+            for (Builder builder : StructuredBuilder.values()) {
+                setup("structured", builder, 0);
+                sortingHelper.sort(test, 0, test.length);
+                checkSorted(test, 0);
+                compareCheckSum(test, gold);
             }
         }
 
         private void testBase() {
-            if (test.length > 1_000) {
+            if (gold.length > 900) {
                 return;
             }
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
         }
 
         private void testCore() {
             testStructured();
-            testWithCheckSum();
-            testWithInsertionSort();
-            testWithScrambling();
+            testWithScramble();
             testNegativeZeroAndNaN();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
+        }
+
+        private void testMemory() {
+            if (sortingHelper.trySort(test, m, Integer.MAX_VALUE)) {
+                fail(sortingHelper + " must return false on huge array");
+            }
         }
 
         private void testAll() {
@@ -3142,139 +2926,144 @@ public class Sorting {
         }
 
         private void testRange() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("range", m, builder);
-                    testRange(m);
-                }
-            }
-        }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("range", builder, 0);
 
-        private void testRange(int m) {
-            try {
-                sortingHelper.sort(test, m + 1, m);
-                fail(sortingHelper + " must throw IllegalArgumentException: " +
-                        "fromIndex = " + (m + 1) + ", toIndex = " + m);
-            } catch (IllegalArgumentException iae) {
                 try {
-                    sortingHelper.sort(test, -m, test.length);
-                    fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                            "fromIndex = " + (-m));
-                } catch (ArrayIndexOutOfBoundsException aoe) {
+                    sortingHelper.sort(test, m + 1, m);
+                    fail(sortingHelper + " must throw IllegalArgumentException: " +
+                            "fromIndex = " + (m + 1) + ", toIndex = " + m);
+                } catch (IllegalArgumentException iae) {
                     try {
-                        sortingHelper.sort(test, 0, test.length + m);
+                        sortingHelper.sort(test, -m, test.length);
                         fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
-                                "toIndex = " + (test.length + m));
-                    } catch (ArrayIndexOutOfBoundsException expected) {}
+                                "fromIndex = " + (-m));
+                    } catch (ArrayIndexOutOfBoundsException aoe) {
+                        try {
+                            sortingHelper.sort(test, 0, test.length + m);
+                            fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
+                                    "toIndex = " + (test.length + m));
+                        } catch (ArrayIndexOutOfBoundsException _) {}
+                    }
                 }
             }
         }
 
-        private void testWithInsertionSort() {
-            if (test.length > 1_000) {
+        private void testWithInsertionSort(int s) {
+            if (gold.length > 900) {
                 return;
             }
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with insertion sort", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    sortByInsertionSort(gold, offset, test.length - offset);
-                    compare(test, gold);
-                }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with insertion sort", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                sortByInsertionSort(gold, s, gold.length - s);
+                compare(test, gold);
             }
         }
 
-        private void testWithCheckSum() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                int offset = m / 4;
-
-                for (Builder builder : UnsortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(offset);
-                    print("with check sum", m, builder);
-                    sortingHelper.sort(test, offset, test.length - offset);
-                    checkWithCheckSum(offset);
-                }
+        private void testWithCheckSum(int s) {
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with check sum", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                checkSorted(test, s);
+                compareCheckSum(test, gold);
             }
         }
 
-        private void testWithScrambling() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : SortedBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    print("with scrambling", m, builder);
-                    scramble();
-                    sortingHelper.sort(test, 0, test.length);
-                    compare(test, gold);
-                }
+        private void testWithScramble() {
+            for (Builder builder : SortedBuilder.values()) {
+                setup("with scramble", builder, 0);
+                scramble();
+                sortingHelper.sort(test, 0, test.length);
+                compare(test, gold);
             }
         }
 
         private void testNegativeZeroAndNaN() {
-            for (int m = 1; m <= test.length; m <<= 1) {
-                for (Builder builder : FloatingPointBuilder.values()) {
-                    builder.build(gold, m);
-                    setup(0);
-                    scramble();
-                    print("negative zero and NaN", m, builder);
-                    sortingHelper.sort(test, 0, test.length);
-                    check(test, m);
-                }
+            if (gold.length < 4) {
+                return;
+            }
+            for (Builder builder : FloatingPointBuilder.values()) {
+                setup("-0.0 and NaN", builder, 0);
+                scramble();
+                sortingHelper.sort(test, 0, test.length);
+                check(test);
             }
         }
 
         private void scramble() {
-            if (withMin) {
-                for (int i = 7; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length - 1) + 1, random.nextInt(test.length - 1) + 1);
-                }
-            } else {
-                for (int i = 0; i < test.length * 7; ++i) {
-                    swap(test, random.nextInt(test.length), random.nextInt(test.length));
-                }
+            for (int i = 0; i < test.length * 7; ++i) {
+                swap(test, random.nextInt(test.length), random.nextInt(test.length));
             }
         }
 
-        private void checkWithCheckSum(int m) {
-            checkSorted(test, m);
-            checkCheckSum(test, gold);
-        }
-
-        private void checkSorted(double[] a, int m) {
-            for (int i = 0; i < m; ++i) {
+        private void checkSorted(double[] a, int s) {
+            for (int i = 0; i < s; ++i) {
                 if (a[i] != A380) {
-                    fail("Sort changes left element at position " + i + ": " + a[i] + ", must be A380");
+                    fail("Sort changes left element at position " + i + ": actual " + a[i] + ", expected A380");
                 }
             }
-            for (int i = m; i < a.length - m - 1; ++i) {
+            for (int i = s; i < a.length - s - 1; ++i) {
                 if (a[i] > a[i + 1]) {
                     fail("Array is not sorted at " + i + "-th position: " + a[i] + " and " + a[i + 1]);
                 }
             }
-            for (int i = a.length - m; i < a.length; ++i) {
+            for (int i = a.length - s; i < a.length; ++i) {
                 if (a[i] != B747) {
-                    fail("Sort changes right element at position " + i + ": " + a[i] + ", must be B747");
+                    fail("Sort changes right element at position " + i + ": actual " + a[i] + ", expected B747");
                 }
             }
         }
 
-        private void checkCheckSum(double[] a, double[] b) {
-            if (checkSumXor(a) != checkSumXor(b)) {
+        private void check(double[] a) {
+            final long NEGATIVE_ZERO = Double.doubleToLongBits(-0.0d);
+
+            int k1 = a.length / (m + 1) * m     / 5;
+            int k2 = a.length / (m + 1) * m * 2 / 5;
+            int k3 = a.length / (m + 1) * m * 3 / 5;
+            int k4 = a.length / (m + 1) * m * 4 / 5;
+
+            for (int i = 0; i < k1; ++i) {
+                double v = i - m - a.length;
+
+                if (a[i] != v) {
+                    fail("There must be " + v + " instead of " + a[i] + " at position " + i);
+                }
+            }
+            for (int i = k1; i < k2; ++i) {
+                if (Double.doubleToLongBits(a[i]) != NEGATIVE_ZERO) {
+                    fail("There must be -0.0 instead of " + a[i] + " at position " + i);
+                }
+            }
+            for (int i = k2; i < k3; ++i) {
+                if (a[i] != 0.0d || Double.doubleToLongBits(a[i]) == NEGATIVE_ZERO) {
+                    fail("There must be 0.0 instead of " + a[i] + " at position " + i);
+                }
+            }
+            for (int i = k3; i < k4; ++i) {
+                double v = m + i;
+
+                if (a[i] != v) {
+                    fail("There must be " + v + " instead of " + a[i] + " at position " + i);
+                }
+            }
+            for (int i = k4; i < a.length; ++i) {
+                if (!Double.isNaN(a[i])) {
+                    fail("There must be NaN instead of " + a[i] + " at position " + i);
+                }
+            }
+        }
+
+        private void compareCheckSum(double[] a, double[] b) {
+            if (getXorSum(a) != getXorSum(b)) {
                 fail("Original and sorted arrays are not identical [^]");
             }
-            if (checkSumPlus(a) != checkSumPlus(b)) {
+            if (getPlusSum(a) != getPlusSum(b)) {
                 fail("Original and sorted arrays are not identical [+]");
             }
         }
 
-        private long checkSumXor(double[] a) {
+        private long getXorSum(double[] a) {
             long checkSum = 0;
 
             for (double e : a) {
@@ -3283,7 +3072,7 @@ public class Sorting {
             return checkSum;
         }
 
-        private long checkSumPlus(double[] a) {
+        private long getPlusSum(double[] a) {
             long checkSum = 0;
 
             for (double e : a) {
@@ -3304,68 +3093,8 @@ public class Sorting {
             SortingHelper.INSERTION_SORT.sort(a, low, high);
         }
 
-        private void setup(int m) {
-            for (int i = 0; i < m; ++i) {
-                gold[i] = A380;
-            }
-            for (int i = gold.length - m; i < gold.length; ++i) {
-                gold[i] = B747;
-            }
-            if (withMin) {
-                gold[m] = Double.NEGATIVE_INFINITY;
-            }
-            test = gold.clone();
-        }
-
-        private void print(String name, int m, Builder builder) {
-            out(name, "double", test.length, sortingHelper, m, builder);
-        }
-
         private static void swap(double[] a, int i, int j) {
             double t = a[i]; a[i] = a[j]; a[j] = t;
-        }
-
-        private static void reverse(double[] a, int lo, int hi) {
-            for (--hi; lo < hi; swap(a, lo++, hi--));
-        }
-
-        private void check(double[] a, int m) {
-            final long NEGATIVE_ZERO = Double.doubleToLongBits(-0.0d);
-
-            int k1 = a.length / (m + 1) * m     / 5;
-            int k2 = a.length / (m + 1) * m * 2 / 5;
-            int k3 = a.length / (m + 1) * m * 3 / 5;
-            int k4 = a.length / (m + 1) * m * 4 / 5;
-
-            for (int i = 0; i < k1; ++i) {
-                double v = (double) (-(a.length + m) + i);
-
-                if (a[i] != v) {
-                    fail("There must be " + v + " instead of " + a[i] + " at position " + i);
-                }
-            }
-            for (int i = k1; i < k2; ++i) {
-                if (Double.doubleToLongBits(a[i]) != NEGATIVE_ZERO) {
-                    fail("There must be -0.0 instead of " + a[i] + " at position " + i);
-                }
-            }
-            for (int i = k2; i < k3; ++i) {
-                if (a[i] != 0.0d || Double.doubleToLongBits(a[i]) == NEGATIVE_ZERO) {
-                    fail("There must be 0.0 instead of " + a[i] + " at position " + i);
-                }
-            }
-            for (int i = k3; i < k4; ++i) {
-                double v = (double) (m + i);
-
-                if (a[i] != v) {
-                    fail("There must be " + v + " instead of " + a[i] + " at position " + i);
-                }
-            }
-            for (int i = k4; i < a.length; ++i) {
-                if (!Double.isNaN(a[i])) {
-                    fail("There must be NaN instead of " + a[i] + " at position " + i);
-                }
-            }
         }
 
         private interface Builder {
@@ -3378,19 +3107,19 @@ public class Sorting {
                 @Override
                 public void build(double[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (double) (Math.min(i + m, 127));
+                        a[i] = convert(Math.min(i + m, 127));
                     }
                 }
             },
 
-            STEPS {
+            STEP {
                 @Override
                 public void build(double[] a, int m) {
-                    for (int i = 0; i < m; ++i) {
-                        a[i] = 0;
+                    for (int i = 0; i < m - 1; ++i) {
+                        a[i] = convert(0);
                     }
-                    for (int i = m; i < a.length; ++i) {
-                        a[i] = 1;
+                    for (int i = m - 1; i < a.length; ++i) {
+                        a[i] = convert(1);
                     }
                 }
             }
@@ -3439,7 +3168,7 @@ public class Sorting {
                 }
             },
 
-            DUPLICATED {
+            PERIOD {
                 @Override
                 public void build(double[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
@@ -3448,10 +3177,21 @@ public class Sorting {
                 }
             },
 
+            LATCH {
+                @Override
+                public void build(double[] a, int m) {
+                    int max = a.length / m + 1;
+
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i % max);
+                    }
+                }
+            },
+
             SAWTOOTH {
                 @Override
                 public void build(double[] a, int m) {
-                    for (int i = 0, minus = a.length, plus = 0; i < a.length; ) {
+                    for (int i = 0, plus = 0, minus = a.length; i < a.length; ) {
                         for (int k = 0; ++k <= m && i < a.length; ++i) {
                             a[i] = convert(++plus);
                         }
@@ -3469,10 +3209,15 @@ public class Sorting {
                         a[i] = convert(random.nextInt(m) > 0 ? (j += 2) : (k += 2));
                     }
                 }
-            };
+            },
 
-            private static double convert(int i) {
-                return Double.longBitsToDouble(i & 0x3FFF_FF00);
+            STAGGER {
+                @Override
+                public void build(double[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert((i * m) % a.length);
+                    }
+                }
             }
         }
 
@@ -3482,7 +3227,7 @@ public class Sorting {
                 @Override
                 public void build(double[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (double) (m + i);
+                        a[i] = convert(m + i);
                     }
                 }
             },
@@ -3491,7 +3236,7 @@ public class Sorting {
                 @Override
                 public void build(double[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (double) (a.length - m - i);
+                        a[i] = convert(a.length - m - i);
                     }
                 }
             },
@@ -3499,7 +3244,7 @@ public class Sorting {
             EQUAL {
                 @Override
                 public void build(double[] a, int m) {
-                    Arrays.fill(a, (double) m);
+                    Arrays.fill(a, convert(m));
                 }
             },
 
@@ -3507,7 +3252,7 @@ public class Sorting {
                 @Override
                 public void build(double[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (double) (i << 10);
+                        a[i] = convert(i << 10);
                     }
                 }
             },
@@ -3515,13 +3260,13 @@ public class Sorting {
             ORGAN_PIPES {
                 @Override
                 public void build(double[] a, int m) {
-                    int middle = a.length / (m + 1);
+                    int middle = a.length / m;
 
                     for (int i = 0; i < middle; ++i) {
-                        a[i] = (double) i;
+                        a[i] = convert(i);
                     }
                     for (int i = middle; i < a.length; ++i) {
-                        a[i] = (double) (a.length - i - 1);
+                        a[i] = convert(a.length - i);
                     }
                 }
             },
@@ -3530,18 +3275,7 @@ public class Sorting {
                 @Override
                 public void build(double[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (double) Math.min(i, m);
-                    }
-                }
-            },
-
-            LATCH {
-                @Override
-                public void build(double[] a, int m) {
-                    int max = Math.max(a.length / m, 2);
-
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (double) (i % max);
+                        a[i] = convert(Math.min(i, m));
                     }
                 }
             },
@@ -3549,8 +3283,8 @@ public class Sorting {
             POINT {
                 @Override
                 public void build(double[] a, int m) {
-                    Arrays.fill(a, (double) 0);
-                    a[a.length / 2] = (double) m;
+                    Arrays.fill(a, convert(0));
+                    a[a.length / 2] = convert(m);
                 }
             },
 
@@ -3558,7 +3292,7 @@ public class Sorting {
                 @Override
                 public void build(double[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (double) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, Math.max(0, a.length - m), a.length);
                 }
@@ -3568,7 +3302,7 @@ public class Sorting {
                 @Override
                 public void build(double[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (double) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, 0, Math.min(m, a.length));
                 }
@@ -3578,19 +3312,14 @@ public class Sorting {
                 @Override
                 public void build(double[] a, int m) {
                     for (int i = 0; i < a.length; ++i) {
-                        a[i] = (double) i;
+                        a[i] = convert(i);
                     }
                     reverse(a, m, a.length - m);
                 }
-            },
+            };
 
-            STAGGER {
-                @Override
-                public void build(double[] a, int m) {
-                    for (int i = 0; i < a.length; ++i) {
-                        a[i] = (double) ((i * m + i) % a.length);
-                    }
-                }
+            private static void reverse(double[] a, int lo, int hi) {
+                for (--hi; lo < hi; swap(a, lo++, hi--));
             }
         }
 
@@ -3605,7 +3334,7 @@ public class Sorting {
                     int k4 = a.length / (m + 1) * m * 4 / 5;
 
                     for (int i = 0; i < k1; ++i) {
-                        a[i] = (double) (-(a.length + m) + i);
+                        a[i] = i - m - a.length;
                     }
                     for (int i = k1; i < k2; ++i) {
                         a[i] = -0.0d;
@@ -3614,7 +3343,7 @@ public class Sorting {
                         a[i] = 0.0d;
                     }
                     for (int i = k3; i < k4; ++i) {
-                        a[i] = (double) (m + i);
+                        a[i] = m + i;
                     }
                     for (int i = k4; i < a.length; ++i) {
                         a[i] = Double.NaN;
@@ -3624,8 +3353,438 @@ public class Sorting {
         }
     }
 
-    private static void out(String name, String type, int length, SortingHelper sortingHelper, int m, Object builder) {
-        out.println("[ " + type + " | Length = " + length + " | " + sortingHelper + " ] 'Test " + name + "', m = " + m + ", " + builder);
+    private static class ObjectHolder {
+        // Constant to fill the left part of array
+        private static final Pair A380 = convert(0xA380);
+
+        // Constant to fill the right part of array
+        private static final Pair B747 = convert(0xB747);
+
+        // Generator of random values
+        private static final Random random = new Random(0xC0FFEE);
+
+        private SortingHelper sortingHelper;
+        private Pair[] gold;
+        private Pair[] test;
+        private int m;
+
+        @AsValueClass
+        record Pair(int key, int index) implements Comparable<Pair> {
+
+            private static int count = 0;
+
+            Pair(int key) {
+                this(key, ++count);
+            }
+
+            @Override
+            public int compareTo(Pair pair) {
+                return Integer.compare(key, pair.key);
+            }
+        }
+
+        private void test(int length) {
+            gold = new Pair[length];
+
+            for (m = 1; m <= length + 1; m <<= 1) {
+                set(SortingHelper.ARRAYS_SORT).testAll();
+                set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
+            }
+            out.println();
+        }
+
+        private ObjectHolder set(SortingHelper sortingHelper) {
+            this.sortingHelper = sortingHelper;
+            return this;
+        }
+
+        private void setup(String name, Builder builder, int s) {
+            print(name, "Object", gold.length, sortingHelper, m, s, builder);
+            builder.build(gold, m);
+
+            for (int i = 0; i < s; ++i) {
+                gold[i] = A380;
+            }
+            for (int i = gold.length - s; i < gold.length; ++i) {
+                gold[i] = B747;
+            }
+            test = gold.clone();
+        }
+
+        private static Pair convert(int i) {
+            return new Pair(i);
+        }
+
+        private void testStructured() {
+            if (gold.length < 512) {
+                return;
+            }
+            for (Builder builder : StructuredBuilder.values()) {
+                setup("structured", builder, 0);
+                sortingHelper.sort(test, 0, test.length);
+                checkStability(test, 0);
+                checkSorted(test, 0);
+                compareCheckSum(test, gold);
+            }
+        }
+
+        private void testCore() {
+            testStructured();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+            }
+        }
+
+        private void testAll() {
+            testCore();
+            testRange();
+        }
+
+        private void testRange() {
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("range", builder, 0);
+
+                try {
+                    sortingHelper.sort(test, m + 1, m);
+                    fail(sortingHelper + " must throw IllegalArgumentException: " +
+                            "fromIndex = " + (m + 1) + ", toIndex = " + m);
+                } catch (IllegalArgumentException iae) {
+                    try {
+                        sortingHelper.sort(test, -m, test.length);
+                        fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
+                                "fromIndex = " + (-m));
+                    } catch (ArrayIndexOutOfBoundsException aoe) {
+                        try {
+                            sortingHelper.sort(test, 0, test.length + m);
+                            fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
+                                    "toIndex = " + (test.length + m));
+                        } catch (ArrayIndexOutOfBoundsException _) {}
+                    }
+                }
+            }
+        }
+
+        private void testWithCheckSum(int s) {
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with check sum", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                checkStability(test, s);
+                checkSorted(test, s);
+                compareCheckSum(test, gold);
+            }
+        }
+
+        private void testWithScramble() {
+            for (Builder builder : SortedBuilder.values()) {
+                setup("with scramble", builder, 0);
+                scramble();
+                sortingHelper.sort(test, 0, test.length);
+                compare(test, gold);
+            }
+        }
+
+        private void scramble() {
+            for (int i = 0; i < test.length * 7; ++i) {
+                swap(test, random.nextInt(test.length), random.nextInt(test.length));
+            }
+        }
+
+        private void checkSorted(Pair[] a, int s) {
+            for (int i = 0; i < s; ++i) {
+                if (a[i] != A380) {
+                    fail("Sort changes left element at position " + i + ": actual " + a[i] + ", expected A380");
+                }
+            }
+            for (int i = s; i < a.length - s - 1; ++i) {
+                if (a[i].compareTo(a[i + 1]) > 0) {
+                    fail("Array is not sorted at " + i + "-th position: " + a[i] + " and " + a[i + 1]);
+                }
+            }
+            for (int i = a.length - s; i < a.length; ++i) {
+                if (a[i] != B747) {
+                    fail("Sort changes right element at position " + i + ": actual " + a[i] + ", expected B747");
+                }
+            }
+        }
+
+        private void compareCheckSum(Pair[] a, Pair[] b) {
+            if (getXorSum(a) != getXorSum(b)) {
+                fail("Original and sorted arrays are not identical [^]");
+            }
+            if (getPlusSum(a) != getPlusSum(b)) {
+                fail("Original and sorted arrays are not identical [+]");
+            }
+        }
+
+        private long getXorSum(Pair[] a) {
+            long checkSum = 0;
+
+            for (Pair e : a) {
+                checkSum ^= e.key + e.index;
+            }
+            return checkSum;
+        }
+
+        private long getPlusSum(Pair[] a) {
+            long checkSum = 0;
+
+            for (Pair e : a) {
+                checkSum += e.key + e.index;
+            }
+            return checkSum;
+        }
+
+        private void checkStability(Pair[] a, int s) {
+            for (int i = s + 1; i < a.length - s - 1; ++i) {
+                if (a[i - 1].key == a[i].key && a[i - 1].index > a[i].index) {
+                    fail("Sorting is not stable at position " + i + ": " + a[i - 1] + " and " + a[i]);
+                }
+            }
+        }
+
+        private void compare(Pair[] a, Pair[] b) {
+            for (int i = 0; i < a.length; ++i) {
+                if (a[i].compareTo(b[i]) != 0) {
+                    fail("There must be " + b[i] + " instead of " + a[i] + " at position " + i);
+                }
+            }
+        }
+
+        private static void swap(Pair[] a, int i, int j) {
+            Pair t = a[i]; a[i] = a[j]; a[j] = t;
+        }
+
+        private interface Builder {
+            void build(Pair[] a, int m);
+        }
+
+        private enum SortedBuilder implements Builder {
+
+            ANGLE {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(Math.min(i + m, 127));
+                    }
+                }
+            },
+
+            STEP {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < m - 1; ++i) {
+                        a[i] = convert(0);
+                    }
+                    for (int i = m - 1; i < a.length; ++i) {
+                        a[i] = convert(1);
+                    }
+                }
+            }
+        }
+
+        private enum UnsortedBuilder implements Builder {
+
+            RANDOM {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(random.nextInt());
+                    }
+                }
+            },
+
+            PERMUTATION {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(m + i);
+                    }
+                    for (int i = a.length; i > 1; --i) {
+                        swap(a, i - 1, random.nextInt(i));
+                    }
+                }
+            },
+
+            MASK {
+                @Override
+                public void build(Pair[] a, int m) {
+                    int mask = (m << 15) - 1;
+
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(random.nextInt() & mask);
+                    }
+                }
+            },
+
+            REPEATED {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i % m);
+                    }
+                }
+            },
+
+            PERIOD {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(random.nextInt(m));
+                    }
+                }
+            },
+
+            LATCH {
+                @Override
+                public void build(Pair[] a, int m) {
+                    int max = a.length / m + 1;
+
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i % max);
+                    }
+                }
+            },
+
+            SAWTOOTH {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0, plus = 0, minus = a.length; i < a.length; ) {
+                        for (int k = 0; ++k <= m && i < a.length; ++i) {
+                            a[i] = convert(++plus);
+                        }
+                        for (int k = 0; ++k <= m && i < a.length; ++i) {
+                            a[i] = convert(--minus);
+                        }
+                    }
+                }
+            },
+
+            SHUFFLE {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0, j = 0, k = 1; i < a.length; ++i) {
+                        a[i] = convert(random.nextInt(m) > 0 ? (j += 2) : (k += 2));
+                    }
+                }
+            },
+
+            STAGGER {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert((i * m) % a.length);
+                    }
+                }
+            }
+        }
+
+        private enum StructuredBuilder implements Builder {
+
+            ASCENDING {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(m + i);
+                    }
+                }
+            },
+
+            DESCENDING {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(a.length - m - i);
+                    }
+                }
+            },
+
+            EQUAL {
+                @Override
+                public void build(Pair[] a, int m) {
+                    Arrays.fill(a, convert(m));
+                }
+            },
+
+            SHIFTED {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i << 10);
+                    }
+                }
+            },
+
+            ORGAN_PIPES {
+                @Override
+                public void build(Pair[] a, int m) {
+                    int middle = a.length / m;
+
+                    for (int i = 0; i < middle; ++i) {
+                        a[i] = convert(i);
+                    }
+                    for (int i = middle; i < a.length; ++i) {
+                        a[i] = convert(a.length - i);
+                    }
+                }
+            },
+
+            PLATEAU {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(Math.min(i, m));
+                    }
+                }
+            },
+
+            POINT {
+                @Override
+                public void build(Pair[] a, int m) {
+                    Arrays.fill(a, convert(0));
+                    a[a.length / 2] = convert(m);
+                }
+            },
+
+            LINE {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i);
+                    }
+                    reverse(a, Math.max(0, a.length - m), a.length);
+                }
+            },
+
+            PEARL {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i);
+                    }
+                    reverse(a, 0, Math.min(m, a.length));
+                }
+            },
+
+            TRAPEZIUM {
+                @Override
+                public void build(Pair[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i);
+                    }
+                    reverse(a, m, a.length - m);
+                }
+            };
+
+            private static void reverse(Pair[] a, int lo, int hi) {
+                for (--hi; lo < hi; swap(a, lo++, hi--));
+            }
+        }
+    }
+
+    private static void print(String name, String type, int length, SortingHelper sortingHelper, int m, int s, Object builder) {
+        out.format("[ %s | Length = %d | %s ] 'Test %s', m/s = %d/%d%s\n", type, length, sortingHelper, name, m, s, (builder == null ? "" : ", " + builder));
     }
 
     private static void fail(String message) {
