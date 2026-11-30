@@ -1403,6 +1403,10 @@ class Http2Connection implements Closeable {
         assert lastProcessedStream >= 0 : "unexpected last stream id: "
                 + lastProcessedStream + " in GOAWAY frame";
 
+        // Debug: wait to process GoAway so that another request
+        //        may attempt to reuse the connection
+        sleep(1500);
+
         goAwayRecvd.set(true);
         setFinalStream(); // don't allow any new streams on this connection
 
@@ -1445,7 +1449,11 @@ class Http2Connection implements Closeable {
                 // any streams with an stream id higher than the last processed stream
                 // can be retried (on a new connection). we close the exchange as unprocessed
                 // to facilitate the retrying.
-                client2.client().theExecutor().ensureExecutedAsync(exchange::closeAsUnprocessed);
+                client2.client().theExecutor().ensureExecutedAsync(() -> {
+                    // Debug: trigger EOF race
+                    sleep(500);
+                    exchange.closeAsUnprocessed();
+                });
                 numClosed.incrementAndGet();
             }
         });
@@ -1748,6 +1756,15 @@ class Http2Connection implements Closeable {
         return framesEncoder.encodeFrames(frames);
     }
 
+    // Debug: remove this
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException x) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private Stream<?> registerNewStream(OutgoingHeaders<Stream<?>> oh) {
         Stream<?> stream = oh.getAttachment();
         assert stream.streamid == 0;
@@ -1764,6 +1781,12 @@ class Http2Connection implements Closeable {
             stream.cancelImpl(cause);
             return null;
         }
+
+        // Debug: wait before registering stream to trigger race
+        if (connection.isSecure() || streamid > 1) {
+            sleep(2000);
+        }
+
         if (stream.registerStream(streamid, false)) {
             // set outgoing window here. This allows thread sending
             // body to proceed.
