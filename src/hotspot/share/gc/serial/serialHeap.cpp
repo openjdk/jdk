@@ -450,7 +450,7 @@ HeapWord* SerialHeap::satisfy_failed_allocation(size_t word_size, bool is_tlab) 
   HeapWord* result = nullptr;
 
   // If young-gen can handle this allocation, attempt young-gc firstly.
-  bool should_run_young_gc = is_tlab || word_size <= _young_gen->eden()->capacity() / HeapWordSize;
+  bool should_run_young_gc = is_tlab || word_size <= heap_word_size(_young_gen->eden()->capacity());
   collect_at_safepoint(!should_run_young_gc);
 
   // Just finished a GC, try to satisfy this allocation, using expansion if needed.
