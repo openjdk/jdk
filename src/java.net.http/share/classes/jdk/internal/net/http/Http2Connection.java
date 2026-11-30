@@ -1160,6 +1160,8 @@ class Http2Connection implements Closeable {
         throws IOException
     {
         int promisedStreamid = pp.getPromisedStream();
+        assert isServerInitiatedStream(promisedStreamid);
+        assert !isServerInitiatedStream(pp.streamid());
         // always decode the headers as they may affect connection-level HPACK
         // decoding state
         assert pushContinuationState == null;
