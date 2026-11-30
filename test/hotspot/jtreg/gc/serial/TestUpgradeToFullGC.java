@@ -65,7 +65,7 @@ public class TestUpgradeToFullGC {
             output.shouldContain(UPGRADE_STRING);
             output.shouldContain("Pause Full (Allocation Failure)"); // Observe the upgrade to full collection.
         } else {
-            output.shouldContain("GC(0) Pause Full (WhiteBox Initiated Full GC)");
+            output.shouldContain("Pause Full (WhiteBox Initiated Full GC)");
             output.shouldNotContain(UPGRADE_STRING);
             output.shouldContain("Pause Young (WhiteBox Initiated Young GC)");
             output.shouldNotContain("Pause Full (WhiteBox Initiated Young GC)");

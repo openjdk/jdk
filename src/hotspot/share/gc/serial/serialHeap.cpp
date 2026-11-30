@@ -448,10 +448,16 @@ HeapWord* SerialHeap::satisfy_failed_allocation(size_t size, bool is_tlab) {
   assert(size != 0, "precondition");
 
   HeapWord* result = nullptr;
+  size_t old_capacity_at_collection_start = _old_gen->capacity();
 
   // If young-gen can handle this allocation, attempt young-gc firstly.
   bool should_run_young_gc = is_tlab || size <= _young_gen->eden()->capacity();
-  collect_at_safepoint(!should_run_young_gc);
+  bool ran_full_gc = collect_at_safepoint(!should_run_young_gc, old_capacity_at_collection_start);
+
+  if (!ran_full_gc && should_upgrade_to_full_collection(old_capacity_at_collection_start)) {
+    bool clear_soft_refs = GCCause::should_clear_all_soft_refs(_gc_cause);
+    do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start);
+  }
 
   // Just finished a GC, try to satisfy this allocation, using expansion if needed.
   result = expand_heap_and_allocate(size, is_tlab);
@@ -514,12 +520,6 @@ void SerialHeap::scan_evacuated_objs(YoungGenScanClosure* young_cl,
 }
 
 bool SerialHeap::should_upgrade_to_full_collection(size_t old_capacity_at_collection_start) const {
-  bool should_run_young_gc_only = (gc_cause() == GCCause::_wb_young_gc)
-                    DEBUG_ONLY(|| (gc_cause() == GCCause::_scavenge_alot));
-  if (should_run_young_gc_only) {
-    return false;
-  }
-
   if (old_capacity_at_collection_start < _old_gen->capacity()) {
     log_trace(gc)("Upgrade to full collection: old gen capacity at collection start: %zu < old gen capacity: %zu",
                   old_capacity_at_collection_start, _old_gen->capacity());
@@ -538,18 +538,21 @@ bool SerialHeap::should_upgrade_to_full_collection(size_t old_capacity_at_collec
 }
 
 void SerialHeap::collect_at_safepoint(bool full) {
+  collect_at_safepoint(full, _old_gen->capacity());
+}
+
+bool SerialHeap::collect_at_safepoint(bool full, size_t old_capacity_at_collection_start) {
   assert(!GCLocker::is_active(), "precondition");
   bool clear_soft_refs = GCCause::should_clear_all_soft_refs(_gc_cause);
 
-  size_t old_capacity_at_collection_start = _old_gen->capacity();
   if (!full) {
     bool success = do_young_collection(clear_soft_refs);
-    // Potentially upgrade to Full-GC regardless of success.
-    if (success && !should_upgrade_to_full_collection(old_capacity_at_collection_start)) {
-      return;
+    if (success) {
+      return false;
     }
   }
   do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start);
+  return true;
 }
 
 // public collection interfaces

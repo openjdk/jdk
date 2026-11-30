@@ -135,6 +135,9 @@ private:
 
   bool should_upgrade_to_full_collection(size_t old_capacity_at_collection_start) const;
 
+  // Do a garbage collection. Returns whether a full gc has been executed.
+  bool collect_at_safepoint(bool full, size_t old_capacity_at_collection_start);
+
 public:
   // Returns JNI_OK on success
   jint initialize() override;
