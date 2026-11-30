@@ -1428,10 +1428,6 @@ class Http2Connection implements Closeable {
         assert lastProcessedStream >= 0 : "unexpected last stream id: "
                 + lastProcessedStream + " in GOAWAY frame";
 
-        // Debug: wait to process GoAway so that another request
-        //        may attempt to reuse the connection
-        sleep(1500);
-
         // We use the stateLock here to synchronize with putStream which also
         // need to take into account the goAwayRecvd.
         stateLock.lock();
@@ -1485,11 +1481,7 @@ class Http2Connection implements Closeable {
                 // returns, but before the offloaded exchange.closeAsUnprocessed() has
                 // run.
                 exchange.exchange.markUnprocessedByPeer();
-                client2.client().theExecutor().ensureExecutedAsync(() -> {
-                    // Debug: trigger EOF race
-                    sleep(500);
-                    exchange.closeAsUnprocessed();
-                });
+                client2.client().theExecutor().ensureExecutedAsync(exchange::closeAsUnprocessed);
                 numClosed.incrementAndGet();
             }
         });
@@ -1824,15 +1816,6 @@ class Http2Connection implements Closeable {
         return framesEncoder.encodeFrames(frames);
     }
 
-    // Debug: remove this
-    private static void sleep(long millis) {
-        try {
-            Thread.sleep(millis);
-        } catch (InterruptedException x) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
     private Stream<?> registerNewStream(OutgoingHeaders<Stream<?>> oh) {
         Stream<?> stream = oh.getAttachment();
         assert stream.streamid == 0;
@@ -1850,11 +1833,6 @@ class Http2Connection implements Closeable {
             abandonStream();
             stream.cancelImpl(cause);
             return null;
-        }
-
-        // Debug: wait before registering stream to trigger race
-        if (connection.isSecure() || streamid > 1) {
-            sleep(2000);
         }
 
         if (stream.registerStream(streamid, false)) {

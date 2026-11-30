@@ -555,11 +555,11 @@ class H2GoAwayPromptConnectionClose {
                     : null;
 
             // send the HTTP/2 response for the stream as well as a GOAWAY frame on the connection.
-            // we randomly decide which one gets sent first and it shouldn't matter
+            // we randomly decide which one gets sent first, and it shouldn't matter
             // which order they are sent, the end result for the client should be the same
             // (i.e. the HTTP request should complete normally and the underlying connection
             // is closed)
-            final boolean sendGoAwayFirst = false; //random.nextBoolean();
+            final boolean sendGoAwayFirst = random.nextBoolean();
             if (sendGoAwayFirst) {
                 sendGoAway(req.streamId);
                 log("sent GOAWAY");
