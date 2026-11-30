@@ -52,7 +52,7 @@ public class TestMacStack extends NativeTestHelper {
     @MethodSource("cases")
     public void test(String funcName, FunctionDescriptor baseFD, int checkIdx) throws Throwable {
         FunctionDescriptor upcallFD = baseFD.dropReturnLayout();
-        FunctionDescriptor downcallFD = baseFD.appendArgumentLayouts(C_POINTER); // cb
+        FunctionDescriptor downcallFD = baseFD.insertArgumentLayouts(0, C_POINTER); // cb
         try (Arena arena = Arena.ofConfined()) {
             TestValue[] testValues = genTestArgs(baseFD, arena);
             MethodHandle mh = downcallHandle(funcName, downcallFD);
@@ -62,8 +62,8 @@ public class TestMacStack extends NativeTestHelper {
 
             AtomicReference<Object[]> capturedArgs = new AtomicReference<>();
             Object[] args = Stream.concat(
-                Stream.of(testValues).map(TestValue::value),
-                Stream.of(makeArgSaverCB(upcallFD, arena, capturedArgs, -1))
+                Stream.of(makeArgSaverCB(upcallFD, arena, capturedArgs, -1)),
+                Stream.of(testValues).map(TestValue::value)
             ).toArray();
             Object result = mh.invokeWithArguments(args);
 
