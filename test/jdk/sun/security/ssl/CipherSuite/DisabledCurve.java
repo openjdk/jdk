@@ -44,6 +44,8 @@
  * @run main/othervm -Djdk.tls.namedGroups="MLKEM768"
         DisabledCurve MLKEM768 FAIL
  * @run main/othervm -Djdk.tls.namedGroups="MLKEM768"
+        DisabledCurve ML-KEM-768 FAIL
+ * @run main/othervm -Djdk.tls.namedGroups="MLKEM768"
         DisabledCurve DISABLE_NONE PASS
 */
 import java.security.Security;

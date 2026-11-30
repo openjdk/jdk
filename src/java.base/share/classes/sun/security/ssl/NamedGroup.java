@@ -556,10 +556,19 @@ enum NamedGroup {
     }
 
     boolean isPermitted(AlgorithmConstraints constraints) {
-        return constraints.permits(KEY_AGREEMENT_PRIMITIVE_SET,
-                        this.name, null) &&
-                constraints.permits(KEY_AGREEMENT_PRIMITIVE_SET,
-                        this.algorithm, this.keAlgParams);
+        if (!constraints.permits(KEY_AGREEMENT_PRIMITIVE_SET, this.name, null)) {
+            return false;
+        }
+        if (!constraints.permits(KEY_AGREEMENT_PRIMITIVE_SET, this.algorithm, this.keAlgParams)) {
+            return false;
+        }
+        if (keAlgParamSpec instanceof NamedParameterSpec nps
+                && !nps.getName().equalsIgnoreCase(this.name)) {
+            // Check again when group name and NamedParameterSpec name are different,
+            // for example, MLKEM768 group's standard JCA name is ML-KEM-768.
+            return constraints.permits(KEY_AGREEMENT_PRIMITIVE_SET, nps.getName(), null);
+        }
+        return true;
     }
 
     byte[] encodePossessionPublicKey(
