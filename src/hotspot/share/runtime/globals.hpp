@@ -1403,8 +1403,7 @@ const int ObjectAlignmentInBytes = 8;
                                                                             \
   product(size_t, MaxMetaspaceSize, max_uintx,                              \
           "Maximum size of Metaspaces (in bytes)")                          \
-          /* 0 is unreasonable; 128K is the current minimum needed */       \
-          /* to run just "java -version" */                                 \
+          /* 128K is the current minimum needed to run "java -version" */       \
           range(128 * K, max_uintx)                                         \
           constraint(MaxMetaspaceSizeConstraintFunc,AfterErgo)              \
                                                                             \
