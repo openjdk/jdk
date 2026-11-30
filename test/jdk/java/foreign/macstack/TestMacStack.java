@@ -48,7 +48,7 @@ public class TestMacStack extends NativeTestHelper {
 
     @ParameterizedTest
     @MethodSource("cases")
-    public void testCanonicalLayout(String funcName, FunctionDescriptor fd, int checkIdx) throws Throwable {
+    public void test(String funcName, FunctionDescriptor fd, int checkIdx) throws Throwable {
         try (Arena arena = Arena.ofConfined()) {
             TestValue[] testValues = genTestArgs(fd, arena);
             MethodHandle mh = downcallHandle(funcName, fd);
