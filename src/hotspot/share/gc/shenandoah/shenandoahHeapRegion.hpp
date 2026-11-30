@@ -242,58 +242,19 @@ private:
   static size_t MaxTLABSizeBytes;
   static size_t MaxTLABSizeWords;
 
-  // Never updated fields
-  size_t const _index;
+  // NOTE: This class is allocated specially by ShenandoahHeap, starting on cache line
+  // boundary. We have to carefully manage the order of these fields and the total density
+  // of the instance. Sometimes we arrange the fields in "unnatural" order to get more
+  // compact memory representation. If you change/rearrange the fields here, check the new
+  // layout with pahole. ShenandoahHeap::initialize() statically asserts the size limit.
+
+  // We split fields in two groups to hit two different cache lines. The first cache line contains fields
+  // that are read very often but written rarely. The second cache line contains fields updated frequently
+  // during allocation and marking, where/ contention is unfortunate but at least contained.
+
   HeapWord* const _bottom;
   HeapWord* const _end;
-
-  // Rarely updated fields
-  HeapWord* _new_top;
-  double _empty_time;
-
-  HeapWord* _top_before_promoted;
-  HeapWord* _top_at_evac_start;
-
-  // Seldom updated fields
-  Atomic<RegionState> _state;
-  HeapWord* _coalesce_and_fill_boundary; // for old regions not selected as collection set candidates.
-
-  // Frequently updated fields
-  shenandoah_padding(0);
-  // Bumped with CAS while the region is an active CAS alloc region. A CAS alloc region is never
-  // allocated from once it has less than PLAB::min_size() free, so an exhausted region can be
-  // released off-safepoint even though threads may still hold a stale reference to it.
-  HeapWord* volatile _top;
-  shenandoah_padding(1);
-
-  size_t _tlab_allocs;
-  size_t _gclab_allocs;
-  size_t _plab_allocs;
-
-  // Top when the region was activated as a CAS alloc region.
-  // It's written under the heap lock at activation, and read and cleared by whichever thread wins the slot CAS.
-  Atomic<HeapWord*> _top_at_alloc_region_activation;
-  // Shared (non-LAB) CAS alloc words in the current activation, only maintained with UseTLAB.
-  Atomic<size_t> _shared_cas_alloc_words;
-
-  Atomic<size_t> _live_data;
-  Atomic<size_t> _critical_pins;
-
-  size_t _mixed_candidate_garbage_words;
-
-  Atomic<HeapWord*> _update_watermark;
-
-  uint _age;
-  bool _promoted_in_place;
-
-  ShenandoahSharedFlag _recycling; // Used to indicate that the region is being recycled; see try_recycle*().
-
-  // Set when an evacuation failure self-forwarded at least one object in this
-  // region. The flag is cleared when the region is partially recycled during final-update-refs.
-  ShenandoahSharedFlag _has_self_forwards;
-
-  // This is only read/written by a gc worker to avoid unnecessary bitmap resets
-  bool _needs_bitmap_reset;
+  uint32_t const _index;
 
   // Role while the region is an active CAS alloc region; read on the barrier fast path.
   enum AllocRegionType {
@@ -307,6 +268,58 @@ private:
   // If this is not a humongous region, this field is not used. In debug builds, it is assigned the value
   // UndefinedRegionIndex to facilitate debugging of state machine.
   uint32_t _humongous_start_region_index;
+
+  Atomic<RegionState> _state;
+
+  // Set when an evacuation failure self-forwarded at least one object in this
+  // region. The flag is cleared when the region is partially recycled during final-update-refs.
+  Atomic<bool> _has_self_forwards;
+
+  // Region age, clamped at markWord::max_age
+  uint8_t _age;
+
+  // This is only read/written by a gc worker to avoid unnecessary bitmap resets
+  bool _needs_bitmap_reset;
+
+  bool _promoted_in_place;
+
+  HeapWord* _new_top;
+  HeapWord* _top_before_promoted;
+  HeapWord* _top_at_evac_start;
+
+  double _empty_time;
+
+  size_t _mixed_candidate_garbage_words;
+
+  // For old regions not selected as collection set candidates
+  HeapWord* _coalesce_and_fill_boundary;
+
+  Atomic<size_t> _critical_pins;
+
+  Atomic<HeapWord*> _update_watermark;
+
+  // Bumped with CAS while the region is an active CAS alloc region. A CAS alloc region is never
+  // allocated from once it has less than PLAB::min_size() free, so an exhausted region can be
+  // released off-safepoint even though threads may still hold a stale reference to it.
+  HeapWord* volatile _top;
+
+  // Live data can include humongous region size.
+  Atomic<size_t> _live_data;
+
+  // Lab allocation counters, in heap words. Their sum is bounded by region_size_words()
+  // only count allocations between bottom() and top(); reset_alloc_metadata() resets them to zero whenever top is reset.
+  uint32_t _tlab_allocs;
+  uint32_t _gclab_allocs;
+  uint32_t _plab_allocs;
+
+  // Used to indicate that the region is being recycled; see try_recycle*()
+  Atomic<bool> _recycling;
+
+  // Top when the region was activated as a CAS alloc region.
+  // It's written under the heap lock at activation, and read and cleared by whichever thread wins the slot CAS.
+  Atomic<HeapWord*> _top_at_alloc_region_activation;
+  // Shared (non-LAB) CAS alloc words in the current activation, only maintained with UseTLAB.
+  Atomic<size_t> _shared_cas_alloc_words;
 
 public:
   ShenandoahHeapRegion(HeapWord* start, size_t index, bool committed);
@@ -598,9 +611,9 @@ public:
   // Self-forward accounting: set by an evacuating thread after it successfully
   // installs a self-forward mark on an object in this region. Tested and cleared
   // when the region is partially recycled in final-update-refs.
-  bool has_self_forwards() const { return _has_self_forwards.is_set(); }
-  void set_has_self_forwards()   { _has_self_forwards.try_set(); }
-  void clear_has_self_forwards() { _has_self_forwards.unset(); }
+  bool has_self_forwards() const { return _has_self_forwards.load_acquire(); }
+  void set_has_self_forwards()   { if (!_has_self_forwards.load_acquire()) _has_self_forwards.release_store(true); }
+  void clear_has_self_forwards() { _has_self_forwards.release_store(false); }
 
 private:
   void decrement_humongous_waste();

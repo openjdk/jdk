@@ -34,6 +34,7 @@
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahOldGeneration.hpp"
 #include "logging/log.hpp"
+#include "utilities/checkedCast.hpp"
 
 HeapWord* ShenandoahHeapRegion::allocate_fill(size_t size) {
   shenandoah_assert_heaplocked_or_safepoint();
@@ -71,6 +72,19 @@ HeapWord* ShenandoahHeapRegion::allocate(size_t size, const ShenandoahAllocReque
     return obj;
   } else {
     return nullptr;
+  }
+}
+
+inline void ShenandoahHeapRegion::adjust_alloc_metadata(const ShenandoahAllocRequest &req, size_t size) {
+  // Only need to update alloc metadata for lab alloc, shared alloc is counted implicitly by tlab/gclab allocs
+  if (req.is_lab_alloc()) {
+    if (req.is_mutator_alloc()) {
+      _tlab_allocs = checked_cast<uint32_t>(_tlab_allocs + size);
+    } else if (req.is_old()) {
+      _plab_allocs = checked_cast<uint32_t>(_plab_allocs + size);
+    } else {
+      _gclab_allocs = checked_cast<uint32_t>(_gclab_allocs + size);
+    }
   }
 }
 
@@ -141,24 +155,6 @@ HeapWord* ShenandoahHeapRegion::allocate_lab_atomic(ShenandoahAllocRequest& req,
     }
     // Retry with the current top returned by the failed CAS
     obj = prev_top;
-  }
-}
-
-inline void ShenandoahHeapRegion::adjust_alloc_metadata(const ShenandoahAllocRequest &req, size_t size) {
-  shenandoah_assert_heaplocked_or_safepoint();
-  switch (req.type()) {
-    case ShenandoahAllocRequest::_alloc_tlab:
-      _tlab_allocs += size;
-      break;
-    case ShenandoahAllocRequest::_alloc_gclab:
-      _gclab_allocs += size;
-      break;
-    case ShenandoahAllocRequest::_alloc_plab:
-      _plab_allocs += size;
-      break;
-    default:
-      assert(!req.is_lab_alloc(), "Unrecognized LAB allocation type");
-      break;
   }
 }
 
@@ -275,12 +271,12 @@ inline void ShenandoahHeapRegion::unset_active_alloc_region() {
     if (UseTLAB) {
       // Attribute this activation's growth, excluding shared CAS allocations, to the
       // LAB type of the region's role. Must run before affiliation or role is cleared.
-      size_t* lab_allocs = is_young() ? (is_gc_alloc_region() ? &_gclab_allocs : &_tlab_allocs)
-                                      : &_plab_allocs;
+      uint32_t* lab_allocs = is_young() ? (is_gc_alloc_region() ? &_gclab_allocs : &_tlab_allocs)
+                                        : &_plab_allocs;
       const size_t delta  = pointer_delta(current_top, top_at_activation);
       const size_t shared = _shared_cas_alloc_words.load_relaxed();
       assert(shared <= delta, "Shared CAS words (%zu) exceed activation growth (%zu)", shared, delta);
-      *lab_allocs += delta - shared;
+      *lab_allocs = checked_cast<uint32_t>(*lab_allocs + (delta - shared));
     }
   }
   if (is_gc_alloc_region()) {

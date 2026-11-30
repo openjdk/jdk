@@ -58,7 +58,7 @@ typedef ShenandoahPartitionAllocator<ShenandoahFreeSetPartitionId::OldCollector>
   static_field(ShenandoahHeapRegion, RegionSizeBytesShift,         size_t)                                    \
   static_field(ShenandoahHeap, _plab_min_size,                     size_t)                                    \
   nonstatic_field(ShenandoahHeapRegion, _state,                    Atomic<ShenandoahHeapRegion::RegionState>) \
-  nonstatic_field(ShenandoahHeapRegion, _index,                    size_t const)                              \
+  nonstatic_field(ShenandoahHeapRegion, _index,                    uint32_t const)                            \
   nonstatic_field(ShenandoahHeapRegion, _bottom,                   HeapWord* const)                           \
   volatile_nonstatic_field(ShenandoahHeapRegion, _top,             HeapWord*)                                 \
   nonstatic_field(ShenandoahHeapRegion, _end,                      HeapWord* const)                           \
