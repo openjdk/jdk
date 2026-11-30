@@ -76,7 +76,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * @summary Verifies that if the HttpClient receives an illegal frame on an HTTP/2 connection,
  *          then the HttpClient responds with a GOAWAY frame and terminates the connection.
  * @library /test/lib
- * @build jdk.test.lib.net.SimpleSSLContext jdk.test.lib.RandomFactory jdk.test.lib.net.URIBuilder
+ * @build jdk.test.lib.net.SimpleSSLContext jdk.test.lib.net.URIBuilder
  * @comment An arbitrary high value for idle connection timeout to prevent idle
  *          connection management from closing the HTTP/2 connection
  * @run junit/othervm -Djdk.httpclient.keepalive.timeout.h2=36000
