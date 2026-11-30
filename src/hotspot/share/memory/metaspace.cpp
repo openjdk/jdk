@@ -707,8 +707,8 @@ void Metaspace::ergo_initialize() {
       // The default values defined in globals.hpp are out of order if
       // this assert fails.
       assert(!FLAG_IS_DEFAULT(MaxMetaspaceSize), "default MetaspaceSize is > default MaxMetaspaceSize");
-      // The specified MaxMetaspaceSize is < the default MetaspaceSize
-      // value so silently trim it down.
+      // The user specified MaxMetaspaceSize is < the default MetaspaceSize
+      // value so silently trim MetaspaceSize down.
       FLAG_SET_ERGO(MetaspaceSize, MaxMetaspaceSize);
     }
     // Implied else:
