@@ -141,11 +141,16 @@ void ShenandoahSTWMark::finish_mark(uint worker_id) {
   ShenandoahWorkerTimingsTracker timer(phase, ShenandoahPhaseTimings::Work, worker_id);
   switch (_generation->type()) {
     case NON_GEN:
-      mark_loop<NON_GEN, false /* not cancellable */>(worker_id, &_terminator);
+      mark_loop<NON_GEN, /* cancellable = */ false>(worker_id, &_terminator);
       break;
     case GLOBAL:
-      mark_loop<GLOBAL, false /* not cancellable */>(worker_id, &_terminator);
+      mark_loop<GLOBAL, /* cancellable = */ false>(worker_id, &_terminator);
       break;
+    case YOUNG:
+    case OLD:
+      // We never exclusively mark the old or young generation on a safepoint. This would be encompassed
+      // by a 'global' collection. Note that both GLOBAL and NON_GEN mark the entire heap, but
+      // the GLOBAL closure is specialized for the generational mode.
     default:
       ShouldNotReachHere();
   }

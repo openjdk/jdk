@@ -42,6 +42,7 @@ class ShenandoahMarkingContext;
 // maintained by task queues, mark bitmap and SATB buffers (concurrent mark) and rset chunk iterators
 class ShenandoahMark: public StackObj {
 protected:
+  ShenandoahHeap* const _heap;
   ShenandoahGeneration* const _generation;
   ShenandoahObjToScanQueueSet* const _task_queues;
   ShenandoahObjToScanQueueSet* const _old_gen_task_queues;
@@ -106,16 +107,13 @@ private:
   ALWAYSINLINE
   static void dedup_string(oop obj, StringDedup::Requests* const req);
 
-  template <ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
-  void mark_loop_prework(uint worker_id, TaskTerminator *terminator, StringDedup::Requests* const req);
-
-  template <class T, class OT, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
+  template <class OT, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
   NOINLINE // Main hot loop, start inlining from here
-  void mark_loop_work(T* cl, ShenandoahLiveData* live_data, uint worker_id, TaskTerminator *t, StringDedup::Requests* const req);
+  void mark_loop_work(uint worker_id, TaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req);
 
-  bool try_process_remembered_set_chunks(uint worker_id, ShenandoahHeap* heap, ShenandoahObjToScanQueue* q);
+  bool try_process_remembered_set_chunks(uint worker_id, ShenandoahObjToScanQueue* q);
   template <typename ClosureType>
-  bool try_process_remembered_set_chunk(uint worker_id, ShenandoahHeap* heap, ClosureType* rset_closure);
+  bool try_process_remembered_set_chunk(uint worker_id, ClosureType* rset_closure);
 protected:
   template<ShenandoahGenerationType GENERATION, bool CANCELLABLE>
   void mark_loop(uint worker_id, TaskTerminator* terminator);
