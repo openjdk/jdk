@@ -83,7 +83,7 @@ public class PrinterDCLeak {
         }
     }
 
-    private static void print(PrintService ps) {
+    private static void print(PrintService ps) throws Exception {
         File out = null;
         try {
             out = File.createTempFile("dcleak", ".prn");
@@ -98,6 +98,7 @@ public class PrinterDCLeak {
             attrs.add(new Destination(out.toURI()));
             job.print(attrs);
         } catch (Exception e) {
+            throw e;
         } finally {
             if (out != null) {
                 out.delete();
