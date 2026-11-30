@@ -490,7 +490,15 @@ public class SSLFlowDelegate {
                         readBufferLock.unlock();
                     }
                 }
+
                 if (complete) {
+
+                    // Before completing, check for handshake failures
+                    var handshakeFailure = checkForHandshake(null);
+                    if (handshakeFailure != null) {
+                        throw handshakeFailure;
+                    }
+
                     if (debugr.on()) debugr.log("completing");
                     // Complete the alpnCF, if not already complete, regardless of
                     // whether or not the ALPN is available, there will be no more
