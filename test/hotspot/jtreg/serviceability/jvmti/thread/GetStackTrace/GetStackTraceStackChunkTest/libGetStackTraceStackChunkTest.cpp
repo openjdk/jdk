@@ -114,10 +114,10 @@ static jstring frame_name(JNIEnv* jni, jmethodID method) {
 }
 
 JNIEXPORT jobjectArray JNICALL
-Java_GetStackTraceStackChunkTest_stackTrace(JNIEnv* jni, jclass cls, jthread thread) {
+Java_GetStackTraceStackChunkTest_stackTrace(JNIEnv* jni, jclass cls, jthread thread, jint start_depth) {
   jvmtiFrameInfo frames[MAX_FRAMES];
   jint count = 0;
-  check_jvmti_status(jni, jvmti->GetStackTrace(thread, 0, MAX_FRAMES, frames, &count), "GetStackTrace failed");
+  check_jvmti_status(jni, jvmti->GetStackTrace(thread, start_depth, MAX_FRAMES, frames, &count), "GetStackTrace failed");
 
   jobjectArray result = jni->NewObjectArray(count, jni->FindClass("java/lang/String"), nullptr);
   for (jint i = 0; i < count; i++) {

@@ -53,9 +53,10 @@ public class GetStackTraceStackChunkTest {
     private static final int INNER_DEPTH = 100;
     private static final Object INNER = new Object();
     private static final Object OUTER = new Object();
+    private static final String RECURSE_FRAME = "GetStackTraceStackChunkTest.recurse";
 
     // A null thread means the current thread. Frames are named "<class>.<method>".
-    static native String[] stackTrace(Thread thread);
+    static native String[] stackTrace(Thread thread, int startDepth);
     static native int frameCount(Thread thread);
     static native String frameAt(Thread thread, int depth); // via GetFrameLocation
     static native int monitorDepth(Thread thread, Object monitor); // via GetOwnedMonitorStackDepthInfo, -1 if absent
@@ -153,11 +154,22 @@ public class GetStackTraceStackChunkTest {
     // All are called from this frame, so their depths line up; for the current thread,
     // depth 0 is the native method making the call and is not compared.
     static String[] sample(String when, Thread thread) {
-        String[] trace = stackTrace(thread);
+        String[] trace = stackTrace(thread, 0);
         int count = frameCount(thread);
         if (count != trace.length) {
             throw new RuntimeException(when + ": GetFrameCount " + count + " != GetStackTrace depth " + trace.length);
         }
+
+        // Choosing half the depth makes the negative-depth walk resume from
+        // the midpoint checkpoint. After the yield it is still in the chunk.
+        int tailLength = trace.length / 2;
+        if (tailLength == 0 || !RECURSE_FRAME.equals(trace[tailLength])) {
+            throw new RuntimeException(when + ": expected a recurse frame at the midpoint");
+        }
+        checkSameFrames(when + ": GetStackTrace with start_depth " + -tailLength,
+                        Arrays.copyOfRange(trace, trace.length - tailLength, trace.length),
+                        stackTrace(thread, -tailLength));
+
         for (int depth = thread == null ? 1 : 0; depth < trace.length; depth++) {
             String frame = frameAt(thread, depth);
             if (!trace[depth].equals(frame)) {
@@ -167,7 +179,7 @@ public class GetStackTraceStackChunkTest {
         }
         int innerDepth = monitorDepth(thread, INNER);
         int outerDepth = monitorDepth(thread, OUTER);
-        int recurse0 = Arrays.asList(trace).indexOf("GetStackTraceStackChunkTest.recurse");
+        int recurse0 = Arrays.asList(trace).indexOf(RECURSE_FRAME);
         checkMonitor(when, thread, "INNER", INNER, innerDepth, recurse0 < 0 ? -1 : recurse0 + INNER_DEPTH);
         checkMonitor(when, thread, "OUTER", OUTER, outerDepth,
                      Arrays.asList(trace).indexOf("GetStackTraceStackChunkTest.runWorker"));
@@ -189,7 +201,7 @@ public class GetStackTraceStackChunkTest {
     }
 
     static String[] fromRecurse(String[] trace) {
-        int top = Arrays.asList(trace).indexOf("GetStackTraceStackChunkTest.recurse");
+        int top = Arrays.asList(trace).indexOf(RECURSE_FRAME);
         if (top < 0) {
             throw new RuntimeException("no recurse frame in " + Arrays.toString(trace));
         }
