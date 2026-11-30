@@ -309,12 +309,11 @@ void AOTMappedHeapWriter::copy_roots_to_buffer(GrowableArrayCHeap<oop, mtClassSh
   // or immediately after the last segment. This allows starting the object dump immediately
   // after the roots.
 
-  assert((_buffer_used % MIN_GC_REGION_ALIGNMENT) == 0,
-         "Pre-condition: Roots start at aligned boundary: %zu", _buffer_used);
+  assert(_buffer_used == 0, "Roots star at the bottom of AOT heap");
 
-  HeapRootSegments segments(_buffer_used,
-                            roots->length(),
-                            MIN_GC_REGION_ALIGNMENT, filler_array_byte_size(0));
+  HeapRootSegments segments(roots->length(),
+                            MIN_GC_REGION_ALIGNMENT,
+                            filler_array_byte_size(0));
 
   int root_index = 0;
   for (size_t seg_idx = 0; seg_idx < segments.count(); seg_idx++) {

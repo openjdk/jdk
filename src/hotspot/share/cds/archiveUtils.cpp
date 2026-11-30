@@ -589,14 +589,12 @@ bool ArchiveUtils::has_aot_initialized_mirror(InstanceKlass* src_ik) {
 // max_size_in_bytes - max size of an individual segment
 // array_size_alignment - each segment holds one refArrayOop, the byte size of which must
 //                        be aligned by this.
-HeapRootSegments::HeapRootSegments(size_t base_offset, int roots_count, size_t max_size_in_bytes,
+HeapRootSegments::HeapRootSegments(int roots_count, size_t max_size_in_bytes,
                                    size_t array_size_alignment) {
   precond(roots_count > 0);
   precond(is_power_of_2(max_size_in_bytes));
   precond(is_power_of_2(array_size_alignment));
-
   memset(this, 0, sizeof(*this));
-  _base_offset = base_offset;
 
   _max_size_in_bytes = max_size_in_bytes;
   _max_size_in_elems = ((max_size_in_bytes - arrayOopDesc::header_size_in_bytes()) / heapOopSize);
@@ -639,7 +637,7 @@ int HeapRootSegments::size_in_elems(size_t seg_idx) {
 
 size_t HeapRootSegments::segment_offset(size_t seg_idx) {
   assert(seg_idx < _count, "In range");
-  return _base_offset + seg_idx * _max_size_in_bytes;
+  return seg_idx * _max_size_in_bytes;
 }
 
 ArchiveWorkers::ArchiveWorkers() :
