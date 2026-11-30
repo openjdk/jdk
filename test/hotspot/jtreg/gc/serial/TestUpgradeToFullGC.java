@@ -45,7 +45,7 @@ public class TestUpgradeToFullGC {
     private static final int ARRAYSIZE_IN_KB = 6 * 1024;
     private static final String UPGRADE_STRING = "Upgrade to full collection";
 
-    private static void runTest(boolean expectUpgradeToFull) throws  Exception {
+    private static void runTest(boolean expectUpgradeToFull) throws Exception {
         // We set up the heap so that after a retained 6MB array that has been allocated in young gen
         // expands the old gen, that is only 2M in size initially.
         OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
@@ -86,8 +86,8 @@ public class TestUpgradeToFullGC {
         public static void main(String[] args) {
             wb.fullGC();
             Object obj = new byte[ARRAYSIZE_IN_KB * 1024]; // Allocated in young gen because it fits.
-            if (Boolean.parseBoolean(args[0]))  {
-                // Induce and young collection with an allocation failure cause.
+            if (Boolean.parseBoolean(args[0])) {
+                // Induce a young collection with an allocation failure cause.
                 for (int i = 0; i < 10000; i++) {
                     sink = new byte[1000];
                 }

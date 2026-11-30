@@ -337,7 +337,6 @@ void TenuredGeneration::compute_new_size(size_t old_capacity_at_collection_start
 
   // Compute some numbers about the state of the heap.
   const size_t used_after_gc = used();
-  const size_t capacity_after_gc = capacity();
 
   compute_new_size_inner(old_capacity_at_collection_start);
 
@@ -346,11 +345,11 @@ void TenuredGeneration::compute_new_size(size_t old_capacity_at_collection_start
          " capacity: %zu", used(), used_after_gc, capacity());
 }
 
-void TenuredGeneration::update_promote_stats(size_t old_used_at_prologue) {
+void TenuredGeneration::update_promote_stats(size_t old_used_before_gc) {
   size_t used_after_gc = used();
   size_t promoted_in_bytes;
-  if (used_after_gc > old_used_at_prologue) {
-    promoted_in_bytes = used_after_gc - old_used_at_prologue;
+  if (used_after_gc > old_used_before_gc) {
+    promoted_in_bytes = used_after_gc - old_used_before_gc;
   } else {
     promoted_in_bytes = 0;
   }

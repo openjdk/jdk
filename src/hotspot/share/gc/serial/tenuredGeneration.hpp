@@ -133,7 +133,7 @@ public:
 
   // Statistics
 
-  void update_promote_stats(size_t old_used_at_prologue);
+  void update_promote_stats(size_t old_used_before_gc);
 
   // Returns true if promotions of the specified amount are
   // likely to succeed without a promotion failure.
