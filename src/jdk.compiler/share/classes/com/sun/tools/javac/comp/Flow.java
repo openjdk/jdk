@@ -2184,7 +2184,8 @@ public class Flow {
 
         public void visitVarDef(JCVariableDecl tree) {
             boolean track = trackable(tree.sym);
-            if (track && (tree.sym.flags_field & MATCH_BINDING_HOISTED) == 0 && (tree.sym.owner.kind == MTH || tree.sym.owner.kind == VAR)) {
+            if (track && (tree.sym.flags_field & MATCH_BINDING_HOISTED) == 0 &&
+                (tree.sym.owner.kind == MTH || tree.sym.owner.kind == VAR)) {
                 newVar(tree);
             }
             if (tree.init != null) {
