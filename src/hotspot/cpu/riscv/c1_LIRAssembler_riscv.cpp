@@ -909,9 +909,98 @@ void LIR_Assembler::emit_op3(LIR_Op3* op) {
   }
 }
 
-// Consider using cmov (Zicond)
 void LIR_Assembler::cmove(LIR_Condition condition, LIR_Opr opr1, LIR_Opr opr2, LIR_Opr result, BasicType type,
                           LIR_Opr cmp_opr1, LIR_Opr cmp_opr2) {
+  if (result->is_cpu_register() && cmp_opr1->is_cpu_register()) {
+    jlong true_value = -1;
+    jlong false_value = -1;
+    if (opr1->is_constant() && opr2->is_constant() &&
+        opr1->type() == result->type() && opr2->type() == result->type()) {
+      if (result->type() == T_INT) {
+        true_value = opr1->as_jint();
+        false_value = opr2->as_jint();
+      } else if (result->type() == T_LONG) {
+        true_value = opr1->as_jlong();
+        false_value = opr2->as_jlong();
+      }
+    }
+    bool is_boolean = (true_value == 0 && false_value == 1) ||
+                      (true_value == 1 && false_value == 0);
+    bool use_zicond = UseZicond && opr1->is_cpu_register() && opr2->is_cpu_register();
+    if (is_boolean || use_zicond) {
+      Register left = as_reg(cmp_opr1);
+      Register right;
+      if (cmp_opr2->is_cpu_register()) {
+        right = as_reg(cmp_opr2);
+      } else if (is_null_or_zero_constant(cmp_opr2->type(), cmp_opr2)) {
+        right = zr;
+      } else {
+        LIR_Opr tmp = cmp_opr2->type() == T_LONG ? FrameMap::t0_long_opr : FrameMap::t0_opr;
+        const2reg(cmp_opr2, tmp, lir_patch_none, nullptr);
+        right = t0;
+      }
+
+      Register dst = as_reg(result);
+      Register predicate = is_boolean ? dst : t0;
+      bool true_on_zero = false;
+      switch (condition) {
+        case lir_cond_equal:
+          true_on_zero = true;
+          __ xorr(predicate, left, right);
+          break;
+        case lir_cond_notEqual:
+          __ xorr(predicate, left, right);
+          break;
+        case lir_cond_less:
+          __ slt(predicate, left, right);
+          break;
+        case lir_cond_lessEqual:
+          true_on_zero = true;
+          __ slt(predicate, right, left);
+          break;
+        case lir_cond_greaterEqual:
+          true_on_zero = true;
+          __ slt(predicate, left, right);
+          break;
+        case lir_cond_greater:
+          __ slt(predicate, right, left);
+          break;
+        case lir_cond_belowEqual:
+          true_on_zero = true;
+          __ sltu(predicate, right, left);
+          break;
+        case lir_cond_aboveEqual:
+          true_on_zero = true;
+          __ sltu(predicate, left, right);
+          break;
+        default:
+          ShouldNotReachHere();
+      }
+
+      if (is_boolean) {
+        bool invert = true_on_zero != (true_value == 0);
+        if (condition == lir_cond_equal || condition == lir_cond_notEqual) {
+          if (invert) {
+            __ seqz(dst, dst);
+          } else {
+            __ snez(dst, dst);
+          }
+        } else if (invert) {
+          __ xori(dst, dst, 1);
+        }
+      } else {
+        // The destination may alias a comparison input, so form the predicate first.
+        __ mv(dst, as_reg(opr1));
+        if (true_on_zero) {
+          __ cmov_zicond_nez(dst, as_reg(opr2), predicate, predicate);
+        } else {
+          __ cmov_zicond_eqz(dst, as_reg(opr2), predicate, predicate);
+        }
+      }
+      return;
+    }
+  }
+
   Label label;
 
   emit_branch(condition, cmp_opr1, cmp_opr2, label, /* is_far */ false,
