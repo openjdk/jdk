@@ -604,20 +604,20 @@ HeapRootSegments::HeapRootSegments(int roots_count, size_t max_size_in_bytes,
   // We must align the size of the refArrayOop so that we never leave a gap that's smaller than
   // the smallest filler object used by AOTMappedHeapWriter::maybe_fill_gc_region_gap().
   _roots_count = roots_count;
-  while (!is_aligned(refArrayOopDesc::object_size(_roots_count) * HeapWordSize, array_size_alignment)) {
-    _roots_count ++; // append unused root slot(s)
+  for (;;) {
+    _count = (_roots_count + _max_size_in_elems - 1) / _max_size_in_elems;
+
+    precond(_count > 0);
+    size_t last_seg_idx = _count - 1;
+    size_t last_seg_bytes = size_in_bytes(last_seg_idx);
+    assert(last_seg_bytes <= _max_size_in_bytes, "must be");
+
+    if (is_aligned(_max_size_in_bytes - last_seg_bytes, array_size_alignment)) {
+      return;
+    } else {
+      _roots_count ++; // append unused root and try again
+    }
   }
-
-  _count = (_roots_count + _max_size_in_elems - 1) / _max_size_in_elems;
-
-  DEBUG_ONLY({
-      precond(_count > 0);
-      size_t last_seg_idx = _count - 1;
-      size_t last_seg_bytes = size_in_bytes(last_seg_idx);
-      assert(last_seg_bytes <= _max_size_in_bytes, "must be");
-      assert(is_aligned(_max_size_in_bytes - last_seg_bytes, array_size_alignment),
-                        "required by AOTMappedHeapWriter::maybe_fill_gc_region_gap()");
-    });
 }
 
 size_t HeapRootSegments::size_in_bytes(size_t seg_idx) {
