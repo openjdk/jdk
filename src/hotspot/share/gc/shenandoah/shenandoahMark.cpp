@@ -76,7 +76,7 @@ void ShenandoahMark::mark_loop(uint worker_id, TaskTerminator* terminator) {
       mark_loop_work<oop, GENERATION, CANCELLABLE, false>(worker_id, terminator, ld, nullptr);
     }
   }
-  
+
   _heap->flush_liveness_cache(worker_id);
 }
 
@@ -162,7 +162,7 @@ void ShenandoahMark::mark_loop_work(uint worker_id, TaskTerminator* terminator, 
       }
       _generation->ref_processor()->set_mark_closure(worker_id, &cl);
     }
-    
+
     for (uint i = 0; i < stride; i++) {
       if (q->pop(t) || queues->steal(worker_id, t)) {
         do_task<MarkClosure, OT, GENERATION, STRING_DEDUP>(q, &cl, live_data, req, &t, worker_id);
