@@ -1,0 +1,81 @@
+/*
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+ *
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.
+ *
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
+ *
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
+ *
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
+ */
+
+/*
+ * @test
+ * @library ../ /test/lib
+ * @requires os.name == "Mac OS X" & os.arch == "aarch64"
+ * @run junit/othervm/native --enable-native-access=ALL-UNNAMED TestMacStack
+ */
+
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.lang.foreign.Arena;
+import java.lang.foreign.FunctionDescriptor;
+import java.lang.foreign.MemoryLayout;
+import java.lang.foreign.StructLayout;
+import java.lang.invoke.MethodHandle;
+import java.util.stream.Stream;
+
+// Mac AArch64 ABI tightly packs arguments on the stack
+// Make sure that this happens correctly.
+public class TestMacStack extends NativeTestHelper {
+
+    static {
+        System.loadLibrary("MacStack");
+    }
+
+    @ParameterizedTest
+    @MethodSource("cases")
+    public void testCanonicalLayout(String funcName, FunctionDescriptor fd, int checkIdx) throws Throwable {
+        try (Arena arena = Arena.ofConfined()) {
+            TestValue[] testValues = genTestArgs(fd, arena);
+            MethodHandle mh = downcallHandle(funcName, fd);
+
+            Object[] args = Stream.of(testValues).map(TestValue::value).toArray();
+            Object result = mh.invokeWithArguments(args);
+
+            TestValue checkValue = testValues[checkIdx];
+            checkValue.check(result);
+        }
+    }
+
+    private static final StructLayout S1 = MemoryLayout.structLayout(
+        C_INT
+    );
+
+    public static Stream<Object[]> cases() {
+        return Stream.<Object[]>of(
+            new Object[] {
+                "spaced_struct",
+                FunctionDescriptor.of(
+                        C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
+                        C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
+                        C_FLOAT, S1, C_FLOAT),
+                10
+            }
+        );
+    }
+}
+
