@@ -26,17 +26,20 @@
  * @bug 8395943
  * @summary Test that CmpU is notified when the inputs of its ModI input change.
  * @run main/othervm -Xcomp -XX:-TieredCompilation -XX:+IgnoreUnrecognizedVMOptions -XX:VerifyIterativeGVN=1110
- *                   -XX:CompileCommand=compileonly,${test.main.class}::test
+ *                   -XX:CompileCommand=compileonly,${test.main.class}::test*
  *                   ${test.main.class}
  * @run main ${test.main.class}
  */
 
 package compiler.igvn;
 
+import java.util.Objects;
+
 public class TestCmpUModINotification {
     public static void main(String[] args) {
         for (int i = 0; i < 10_000; i++) {
             test(i, i + 1);
+            testWithCast(i, i % 70);
         }
     }
 
@@ -52,6 +55,21 @@ public class TestCmpUModINotification {
         }
         int z = Math.min(Math.max(y + c, 1), 100);
 
+        return Integer.compareUnsigned(x % z, y) < 0 ? 0 : 1;
+    }
+
+    static int testWithCast(int x, int y) {
+        x = Math.min(Math.max(x, 1), 100);
+        y = Math.min(Math.max(y, 1), 100);
+
+        // c is only known to be 0 after the loop is optimized away,
+        // so z and y become the same node late in IGVN.
+        int c = 200;
+        for (int i = 0; i < 200; i++) {
+            c--;
+        }
+        int z = Math.min(Math.max(y + c, 1), 100);
+        z = Objects.checkIndex(z, 70);
         return Integer.compareUnsigned(x % z, y) < 0 ? 0 : 1;
     }
 }

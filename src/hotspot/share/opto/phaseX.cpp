@@ -2578,6 +2578,21 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
     auto is_boundary = [](Node* n){ return !n->is_ConstraintCast(); };
     use->visit_uses(push_the_uses_to_worklist, is_boundary);
   }
+  // If changed Cast input, and the boundary node is ModI
+  // then notify the user CmpU of that boundary ModI.
+  // Pattern:
+  // ConstraintCast+ -> ModI -> CmpU
+  if (use->is_ConstraintCast()) {
+    auto push_the_uses_to_worklist = [&](Node* n){
+      if (n->Opcode() == Op_ModI) {
+        add_users_to_worklist_if(worklist, n, [](Node* u) {
+          return u->Opcode() == Op_CmpU;
+        });
+      }
+    };
+    auto is_boundary = [](Node* n) { return !n->is_ConstraintCast(); };
+    use->visit_uses(push_the_uses_to_worklist, is_boundary);
+  }
   // If changed LShift inputs, check RShift/URShift users for
   // "(X << C) >> C" sign-ext and "(X << C) >>> C" zero-ext optimizations.
   if (use_op == Op_LShiftI || use_op == Op_LShiftL) {
