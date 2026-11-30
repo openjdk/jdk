@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2002, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2002, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -55,6 +55,7 @@ class ParCompactionManager;
 
 class PSPromotionManager {
   friend class PSScavenge;
+  friend class ParallelScavengeRefProcProxyTask;
   friend class ScavengeRootsTask;
 
  private:
@@ -80,9 +81,6 @@ class PSPromotionManager {
 
   PSScannerTasksQueue                 _claimed_stack_depth;
 
-  uint                                _target_stack_size;
-
-  static PartialArrayStateManager*    _partial_array_state_manager;
   PartialArraySplitter                _partial_array_splitter;
   uint                                _min_array_size_for_chunking;
 
@@ -97,12 +95,11 @@ class PSPromotionManager {
 
   inline static PSPromotionManager* manager_array(uint index);
 
-  template <class T> void  process_array_chunk_work(oop obj,
-                                                    int start, int end);
-  void process_array_chunk(PartialArrayState* state, bool stolen);
-  void push_objArray(oop old_obj, oop new_obj);
+  void trim_stacks_to_threshold(uint threshold);
 
-  void push_depth(ScannerTask task);
+  void process_array_chunk(PartialArrayState* state, bool stolen);
+  void process_array_chunk(objArrayOop obj, size_t start, size_t end);
+  void push_objArray(oop new_obj);
 
   inline void promotion_trace_event(oop new_obj, Klass* klass, size_t obj_size,
                                     uint age, bool tenured,
@@ -150,16 +147,8 @@ class PSPromotionManager {
   void flush_labs();
   void flush_string_dedup_requests() { _string_dedup_requests.flush(); }
 
-  void drain_stacks(bool totally_drain) {
-    drain_stacks_depth(totally_drain);
-  }
- public:
-  void drain_stacks_cond_depth() {
-    if (claimed_stack_depth()->size() > _target_stack_size) {
-      drain_stacks_depth(false);
-    }
-  }
-  void drain_stacks_depth(bool totally_drain);
+  void trim_stacks();
+  void drain_stacks();
 
   bool stacks_empty() {
     return claimed_stack_depth()->is_empty();
@@ -167,15 +156,12 @@ class PSPromotionManager {
 
   inline void process_popped_location_depth(ScannerTask task, bool stolen);
 
-  static bool should_scavenge(oop* p, bool check_to_space = false);
-  static bool should_scavenge(narrowOop* p, bool check_to_space = false);
-
   template <bool promote_immediately, class T>
   void copy_and_push_safe_barrier(T* p);
 
   template <class T> inline void claim_or_forward_depth(T* p);
 
-  void push_contents(oop obj);
+  void push_contents(oop obj, Klass* klass);
   void push_contents_bounded(oop obj, HeapWord* left, HeapWord* right);
 };
 

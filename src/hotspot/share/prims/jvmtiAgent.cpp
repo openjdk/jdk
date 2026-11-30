@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -31,7 +31,7 @@
 #include "prims/jvmtiEnvBase.hpp"
 #include "prims/jvmtiExport.hpp"
 #include "runtime/arguments.hpp"
-#include "runtime/atomic.hpp"
+#include "runtime/atomicAccess.hpp"
 #include "runtime/globals_extension.hpp"
 #include "runtime/handles.inline.hpp"
 #include "runtime/interfaceSupport.inline.hpp"
@@ -82,8 +82,15 @@ JvmtiAgent::JvmtiAgent(const char* name, const char* options, bool is_absolute_p
   _dynamic(dynamic),
   _xrun(false) {}
 
+JvmtiAgent::~JvmtiAgent() {
+  os::free(const_cast<char*>(_name));
+  os::free(const_cast<char*>(_options));
+  // lib handle is managed at the load site (on error, either unloaded or the process is shut down)
+  os::free(const_cast<char*>(_os_lib_path));
+}
+
 JvmtiAgent* JvmtiAgent::next() const {
-  return Atomic::load_acquire(&_next);
+  return AtomicAccess::load_acquire(&_next);
 }
 
 const char* JvmtiAgent::name() const {
@@ -247,7 +254,7 @@ static void vm_exit(const JvmtiAgent* agent, const char* sub_msg1, const char* s
     jio_snprintf(buf, len, "%s%s%s%s", not_found_error_msg, agent->name(), sub_msg1, &ebuf[0]);
   }
   vm_exit_during_initialization(buf, nullptr);
-  FREE_C_HEAP_ARRAY(char, buf);
+  FREE_C_HEAP_ARRAY(buf);
 }
 
 #ifdef ASSERT
@@ -575,29 +582,16 @@ static bool invoke_Agent_OnAttach(JvmtiAgent* agent, outputStream* st) {
   return true;
 }
 
-#if INCLUDE_CDS
-// CDS dumping does not support native JVMTI agent.
-// CDS dumping supports Java agent if the AllowArchivingWithJavaAgent diagnostic option is specified.
 static void check_cds_dump(JvmtiAgent* agent) {
   if (CDSConfig::new_aot_flags_used()) { // JEP 483
-    // Agents are allowed with -XX:AOTMode=record and -XX:AOTMode=on/auto.
-    // Agents are completely disabled when -XX:AOTMode=create
-    assert(!CDSConfig::is_dumping_final_static_archive(), "agents should have been disabled with -XX:AOTMode=create");
-    return;
-  }
-
-  // This is classic CDS limitations -- we disallow agents by default. They can be used
-  // with -XX:+AllowArchivingWithJavaAgent, but that should be used for diagnostic purposes only.
-  assert(agent != nullptr, "invariant");
-  if (!agent->is_instrument_lib()) {
-    vm_exit_during_cds_dumping("CDS dumping does not support native JVMTI agent, name", agent->name());
-  }
-  if (!AllowArchivingWithJavaAgent) {
-    vm_exit_during_cds_dumping(
-      "Must enable AllowArchivingWithJavaAgent in order to run Java agent during CDS dumping");
+    // Agents are allowed with -XX:AOTMode=record and -XX:AOTMode=required/auto.
+    // Agents are completely disabled when -XX:AOTMode=create (see cdsConfig.cpp)
+    assert(!CDSConfig::is_dumping_aot_cache(), "agents should have been disabled with -XX:AOTMode=create");
+  } else if (CDSConfig::is_dumping_classic_static_archive() || CDSConfig::is_dumping_dynamic_archive()) {
+    // Classic CDS (static or dynamic dump). Disallow agents.
+    vm_exit_during_cds_dumping("JVMTI agents are not allowed when dumping CDS archives");
   }
 }
-#endif // INCLUDE_CDS
 
 // Loading the agent by invoking Agent_OnLoad.
 static bool invoke_Agent_OnLoad(JvmtiAgent* agent) {
@@ -605,11 +599,9 @@ static bool invoke_Agent_OnLoad(JvmtiAgent* agent) {
   assert(!agent->is_xrun(), "invariant");
   assert(!agent->is_dynamic(), "invariant");
   assert(JvmtiEnvBase::get_phase() == JVMTI_PHASE_ONLOAD, "invariant");
-#if INCLUDE_CDS
   if (CDSConfig::is_dumping_archive()) {
     check_cds_dump(agent);
   }
-#endif
   OnLoadEntry_t on_load_entry = lookup_Agent_OnLoad_entry_point(agent, /* vm exit on error */ true);
   assert(on_load_entry != nullptr, "invariant");
   // Invoke the Agent_OnLoad function

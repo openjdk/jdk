@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2021, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,43 +23,38 @@
 
 /*
  * @test
- * @bug 8284161 8287008 8309406 8356870
+ * @bug 8284161 8287008 8309406 8356870 8365057 8394915
  * @summary Basic test for com.sun.management.HotSpotDiagnosticMXBean.dumpThreads
  * @requires vm.continuations
  * @modules java.base/jdk.internal.vm jdk.management
  * @library /test/lib
- * @build jdk.test.whitebox.WhiteBox
- * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
- * @run junit/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI
- *         --enable-native-access=ALL-UNNAMED DumpThreads
- * @run junit/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI
- *         --enable-native-access=ALL-UNNAMED -Djdk.trackAllThreads DumpThreads
- * @run junit/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI
- *        --enable-native-access=ALL-UNNAMED -Djdk.trackAllThreads=true DumpThreads
- * @run junit/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI
- *        --enable-native-access=ALL-UNNAMED -Djdk.trackAllThreads=false DumpThreads
+ * @run junit/othervm --enable-native-access=ALL-UNNAMED DumpThreads
+ * @run junit/othervm --enable-native-access=ALL-UNNAMED -Djdk.trackAllThreads DumpThreads
+ * @run junit/othervm --enable-native-access=ALL-UNNAMED -Djdk.trackAllThreads=true DumpThreads
+ * @run junit/othervm --enable-native-access=ALL-UNNAMED -Djdk.trackAllThreads=false DumpThreads
  */
 
 import java.lang.management.ManagementFactory;
-import java.lang.reflect.Method;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
 import java.time.ZonedDateTime;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinWorkerThread;
+import java.util.concurrent.StructuredTaskScope;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.stream.Collectors;
@@ -68,15 +63,17 @@ import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 import com.sun.management.HotSpotDiagnosticMXBean;
 import com.sun.management.HotSpotDiagnosticMXBean.ThreadDumpFormat;
+import static java.lang.Thread.State.*;
+
 import jdk.test.lib.threaddump.ThreadDump;
 import jdk.test.lib.thread.VThreadPinner;
 import jdk.test.lib.thread.VThreadRunner;
-import jdk.test.whitebox.WhiteBox;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.*;
 
@@ -118,6 +115,7 @@ class DumpThreads {
             assertNotNull(fields, "current thread not found");
             assertEquals(currentThread.getName(), fields.name());
             assertEquals(currentThread.isVirtual(), fields.isVirtual());
+            assertEquals(Objects.toIdentityString(currentThread), fields.threadObj());
         }
     }
 
@@ -136,6 +134,7 @@ class DumpThreads {
                     .orElse(null);
             assertNotNull(ti, "current thread not found");
             assertEquals(currentThread.isVirtual(), ti.isVirtual());
+            assertEquals(Objects.toIdentityString(currentThread), ti.threadObj());
         }
     }
 
@@ -173,18 +172,15 @@ class DumpThreads {
      * Test that the JSON thread dump has a thread container for the given executor.
      */
     private void testThreadContainer(ExecutorService executor, String name) throws Exception {
-        var threadRef = new AtomicReference<Thread>();
-
+        var queue = new SynchronousQueue<Thread>();
         executor.submit(() -> {
-            threadRef.set(Thread.currentThread());
+            queue.put(Thread.currentThread());
             LockSupport.park();
+            return null;
         });
 
-        // capture Thread
-        Thread thread;
-        while ((thread = threadRef.get()) == null) {
-            Thread.sleep(20);
-        }
+        // executor managed thread
+        Thread thread = queue.take();
 
         try {
             // dump threads to file and parse as JSON object
@@ -238,6 +234,7 @@ class DumpThreads {
 
     void testBlockedThread(ThreadFactory factory, boolean pinned) throws Exception {
         var lock = new Object();
+        String lockAsString = Objects.toIdentityString(lock);
         var started = new CountDownLatch(1);
 
         Thread thread = factory.newThread(() -> {
@@ -258,16 +255,14 @@ class DumpThreads {
                 thread.start();
                 started.await();
                 await(thread, Thread.State.BLOCKED);
-
                 long tid = thread.threadId();
-                String lockAsString = Objects.toIdentityString(lock);
 
                 // thread dump in plain text should include thread
                 List<String> lines = dumpThreadsToPlainText();
                 ThreadFields fields = findThread(tid, lines);
                 assertNotNull(fields, "thread not found");
                 assertEquals("BLOCKED", fields.state());
-                assertTrue(contains(lines, "- waiting to lock <" + lockAsString));
+                assertTrue(contains(lines, "- waiting to lock <" + lockAsString + ">"));
 
                 // thread dump in JSON format should include thread in root container
                 ThreadDump threadDump = dumpThreadsToJson();
@@ -308,6 +303,7 @@ class DumpThreads {
 
     void testWaitingThread(ThreadFactory factory, boolean pinned) throws Exception {
         var lock = new Object();
+        String lockAsString = Objects.toIdentityString(lock);
         var started = new CountDownLatch(1);
 
         Thread thread = factory.newThread(() -> {
@@ -331,41 +327,43 @@ class DumpThreads {
             thread.start();
             started.await();
             await(thread, Thread.State.WAITING);
-
             long tid = thread.threadId();
-            String lockAsString = Objects.toIdentityString(lock);
 
-            // thread dump in plain text should include thread
-            List<String> lines = dumpThreadsToPlainText();
-            ThreadFields fields = findThread(tid, lines);
-            assertNotNull(fields, "thread not found");
-            assertEquals("WAITING", fields.state());
+            // Must take the lock ourselves to ensure the wait() has actually
+            // released it.
+            List<String> lines;
+            ThreadDump.ThreadInfo ti;
+            synchronized (lock) {
+                // thread dump in plain text should include thread
+                lines = dumpThreadsToPlainText();
+                ThreadFields fields = findThread(tid, lines);
+                assertNotNull(fields, "thread not found");
+                assertEquals("WAITING", fields.state());
 
-            // thread dump in JSON format should include thread in root container
-            ThreadDump threadDump = dumpThreadsToJson();
-            ThreadDump.ThreadInfo ti = threadDump.rootThreadContainer()
-                    .findThread(thread.threadId())
-                    .orElse(null);
-            assertNotNull(ti, "thread not found");
-            assertEquals(ti.isVirtual(), thread.isVirtual());
-            assertEquals("WAITING", ti.state());
-            if (pinned) {
-                long carrierTid = ti.carrier().orElse(-1L);
-                assertNotEquals(-1L, carrierTid, "carrier not found");
-                assertForkJoinWorkerThread(carrierTid);
+                // thread dump in JSON format should include thread in root container
+                ThreadDump threadDump = dumpThreadsToJson();
+                ti = threadDump.rootThreadContainer()
+                               .findThread(thread.threadId())
+                               .orElse(null);
+                assertNotNull(ti, "thread not found");
+                assertEquals(ti.isVirtual(), thread.isVirtual());
+                assertEquals("WAITING", ti.state());
+                assertFalse(ti.ownedMonitors().values().stream()
+                              .flatMap(List::stream)
+                              .anyMatch(lockAsString::equals),
+                            "Waiting thread should not own the monitor");
+                if (pinned) {
+                    long carrierTid = ti.carrier().orElse(-1L);
+                    assertNotEquals(-1L, carrierTid, "carrier not found");
+                    assertForkJoinWorkerThread(carrierTid);
+                }
             }
 
-            // Compiled native frames have no locals. If Object.wait0 has been compiled
-            // then we don't have the object that the thread is waiting on
-            Method wait0 = Object.class.getDeclaredMethod("wait0", long.class);
-            boolean expectWaitingOn = !WhiteBox.getWhiteBox().isMethodCompiled(wait0);
-            if (expectWaitingOn) {
-                // plain text dump should have "waiting on" line
-                assertTrue(contains(lines, "- waiting on <" + lockAsString));
+            // plain text dump should have "waiting on" line
+            assertTrue(contains(lines, "- waiting on <" + lockAsString + ">"));
 
-                // JSON thread dump should have waitingOn property
-                assertEquals(lockAsString, ti.waitingOn());
-            }
+            // JSON thread dump should have waitingOn property
+            assertEquals(lockAsString, ti.waitingOn());
 
         } finally {
             synchronized (lock) {
@@ -417,7 +415,6 @@ class DumpThreads {
             thread.start();
             started.await();
             await(thread, Thread.State.WAITING);
-
             long tid = thread.threadId();
 
             // thread dump in plain text should include thread
@@ -425,7 +422,9 @@ class DumpThreads {
             ThreadFields fields = findThread(tid, lines);
             assertNotNull(fields, "thread not found");
             assertEquals("WAITING", fields.state());
-            assertTrue(contains(lines, "- parking to wait for <java.util.concurrent.locks.ReentrantLock"));
+            String line = find(lines, "- parking to wait for <java.util.concurrent.locks.ReentrantLock");
+            assertNotNull(line, "parking to wait line not found");
+            assertTrue(line.endsWith(">, owner #" + Thread.currentThread().threadId()));
 
             // thread dump in JSON format should include thread in root container
             ThreadDump threadDump = dumpThreadsToJson();
@@ -440,6 +439,12 @@ class DumpThreads {
             String parkBlocker = ti.parkBlocker();
             assertNotNull(parkBlocker);
             assertTrue(parkBlocker.contains("java.util.concurrent.locks.ReentrantLock"));
+
+            // the owner of the parkBlocker should be the current thread
+            long ownerTid = ti.parkBlockerOwner().orElse(-1L);
+            assertNotEquals(-1L, ownerTid, "parkBlockerOwner not found");
+            assertEquals(Thread.currentThread().threadId(), ownerTid);
+
             if (pinned) {
                 long carrierTid = ti.carrier().orElse(-1L);
                 assertNotEquals(-1L, carrierTid, "carrier not found");
@@ -452,7 +457,7 @@ class DumpThreads {
     }
 
     /**
-     * Test thread dump with a thread owning a monitor.
+     * Test thread dump with a thread owning monitors.
      */
     @ParameterizedTest
     @MethodSource("threadFactories")
@@ -467,19 +472,26 @@ class DumpThreads {
     }
 
     void testThreadOwnsMonitor(ThreadFactory factory, boolean pinned) throws Exception {
-        var lock = new Object();
-        var started = new CountDownLatch(1);
+        var lock1 = new Object();
+        var lock2 = new Object();
+        var lock3 = new Object();
+        String lock1AsString = Objects.toIdentityString(lock1);
+        String lock2AsString = Objects.toIdentityString(lock2);
+        String lock3AsString = Objects.toIdentityString(lock3);
 
+        var started = new CountDownLatch(1);
         Thread thread = factory.newThread(() -> {
-            synchronized (lock) {
-                if (pinned) {
-                    VThreadPinner.runPinned(() -> {
+            synchronized (lock1) {
+                synchronized (lock2) {
+                    if (pinned) {
+                        VThreadPinner.runPinned(() -> {
+                            started.countDown();
+                            lockAndRun(lock3, LockSupport::park);
+                        });
+                    } else {
                         started.countDown();
-                        LockSupport.park();
-                    });
-                } else {
-                    started.countDown();
-                    LockSupport.park();
+                        lockAndRun(lock3, LockSupport::park);
+                    }
                 }
             }
         });
@@ -489,16 +501,16 @@ class DumpThreads {
             thread.start();
             started.await();
             await(thread, Thread.State.WAITING);
-
             long tid = thread.threadId();
-            String lockAsString = Objects.toIdentityString(lock);
 
             // thread dump in plain text should include thread
             List<String> lines = dumpThreadsToPlainText();
             ThreadFields fields = findThread(tid, lines);
             assertNotNull(fields, "thread not found");
             assertEquals("WAITING", fields.state());
-            assertTrue(contains(lines, "- locked <" + lockAsString));
+            assertTrue(contains(lines, "- locked <" + lock1AsString + ">"));
+            assertTrue(contains(lines, "- locked <" + lock2AsString + ">"));
+            assertTrue(contains(lines, "- locked <" + lock3AsString + ">"));
 
             // thread dump in JSON format should include thread in root container
             ThreadDump threadDump = dumpThreadsToJson();
@@ -508,15 +520,44 @@ class DumpThreads {
             assertNotNull(ti, "thread not found");
             assertEquals(ti.isVirtual(), thread.isVirtual());
 
-            // the lock should be in the ownedMonitors array
-            Set<String> ownedMonitors = ti.ownedMonitors().values()
+            // depth -> list of locks
+            Map<Integer, List<String>> ownedMonitors = ti.ownedMonitors();
+
+            // lock -> list of depths
+            Map<String, List<Integer>> monitorDepths = ownedMonitors.entrySet()
                     .stream()
-                    .flatMap(List::stream)
-                    .collect(Collectors.toSet());
-            assertTrue(ownedMonitors.contains(lockAsString), lockAsString + " not found");
+                    .flatMap(e -> e.getValue()
+                            .stream()
+                            .map(monitor -> Map.entry(monitor, e.getKey())))
+                    .collect(Collectors.groupingBy(
+                            Map.Entry::getKey,
+                            Collectors.mapping(Map.Entry::getValue, Collectors.toList())
+                    ));
+
+            // each lock should be owned
+            List<Integer> lock1Depths = monitorDepths.getOrDefault(lock1AsString, List.of());
+            List<Integer> lock2Depths = monitorDepths.getOrDefault(lock2AsString, List.of());
+            List<Integer> lock3Depths = monitorDepths.getOrDefault(lock3AsString, List.of());
+            assertEquals(1, lock1Depths.size());
+            assertEquals(1, lock2Depths.size());
+            assertEquals(1, lock3Depths.size());
+
+            // lock1 and lock2 owned at the same depth, lock3 is the innermost
+            int depth1 = lock1Depths.get(0);
+            int depth2 = lock2Depths.get(0);
+            int depth3 = lock3Depths.get(0);
+            assertEquals(depth1, depth2);
+            assertTrue(depth3 < depth1);
+
         } finally {
             LockSupport.unpark(thread);
             thread.join();
+        }
+    }
+
+    private void lockAndRun(Object lock, Runnable action) {
+        synchronized (lock) {
+            action.run();
         }
     }
 
@@ -576,6 +617,187 @@ class DumpThreads {
                 .orElse(null);
         assertNotNull(thread, "thread " + tid + " not found");
         assertTrue(thread instanceof ForkJoinWorkerThread, "not a ForkJoinWorkerThread");
+    }
+
+    /**
+     * Test thread waiting in Thread.join.
+     */
+    @ParameterizedTest
+    @MethodSource("threadFactories")
+    void testThreadJoin(ThreadFactory factory) throws Exception {
+        Thread parkingThread = factory.newThread(LockSupport::park);
+        Thread joinerThread = factory.newThread(() -> {
+            try {
+                parkingThread.join();
+            } catch (Throwable e) {
+                e.printStackTrace();
+            }
+        });
+        parkingThread.start();
+        joinerThread.start();
+        try {
+            // wait for joiner thread to wait in Thread.join
+            awaitWaiting(joinerThread, "java.lang.Thread.join");
+            long joinerTid = joinerThread.threadId();
+
+            // plain text thread dump
+            List<String> lines = dumpThreadsToPlainText();
+            ThreadFields fields = findThread(joinerTid, lines);
+            assertNotNull(fields, "thread not found");
+            assertEquals("WAITING", fields.state());
+
+            // JSON thread dump
+            ThreadDump threadDump = dumpThreadsToJson();
+            ThreadDump.ThreadInfo ti = threadDump.rootThreadContainer()
+                    .findThread(joinerTid)
+                    .orElse(null);
+            assertNotNull(ti, "Thread " + joinerTid + " not found");
+
+            String expectedWaitingOn = Objects.toIdentityString(parkingThread);
+
+            // plain text dump should have "waiting on" line
+            assertTrue(contains(lines, "- waiting on <" + expectedWaitingOn + ">"));
+
+            // JSON thread dump should have waitingOn property
+            assertEquals(expectedWaitingOn, ti.waitingOn());
+
+        } finally {
+            LockSupport.unpark(parkingThread);
+            parkingThread.join();
+            joinerThread.join();
+        }
+    }
+
+    /**
+     * Test thread parked in StructuredTaskScope.join.
+     */
+    @ParameterizedTest
+    @MethodSource("threadFactories")
+    void testStructuredTaskScopeJoin(ThreadFactory factory) throws Exception {
+        var queue = new SynchronousQueue<StructuredTaskScope<?, ?, ?>>();
+        var thread = factory.newThread(() -> {
+            try (var scope = StructuredTaskScope.open()) {
+                queue.put(scope);
+                scope.fork(() -> LockSupport.park());
+                scope.join();
+            } catch (InterruptedException _) {
+                // expected
+            } catch (Throwable e) {
+                e.printStackTrace();
+            }
+        });
+        thread.start();
+        try {
+            // wait for thread to start and park in join
+            StructuredTaskScope<?, ?, ?> scope = queue.take();
+            String scopeId = Objects.toIdentityString(scope);
+            awaitWaiting(thread, "java.util.concurrent.StructuredTaskScopeImpl.join");
+
+            // thread dump in plain text should have "parking to wait for" line
+            List<String> lines = dumpThreadsToPlainText();
+            ThreadFields fields = findThread(thread.threadId(), lines);
+            assertNotNull(fields, "thread not found");
+            assertEquals("WAITING", fields.state());
+            String line = find(lines, "- parking to wait for <" + scopeId + ">");
+            assertNotNull(line, "parking to wait line not found");
+
+            // JSON thread dump should have the expected parkBlocker
+            ThreadDump threadDump = dumpThreadsToJson();
+            var ti = threadDump.rootThreadContainer()
+                    .findThread(thread.threadId())
+                    .orElseThrow();
+            assertEquals(scopeId, ti.parkBlocker());
+        } finally {
+            thread.interrupt();
+            thread.join();
+        }
+    }
+
+    /**
+     * Test thread names with control characters.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "worker-\u0000nul",
+            "worker-\u0001soh",
+            "worker-\u0007bell",
+            "worker-\u000Bvertical-tab",
+            "worker-\u001Bescape",
+            "worker-\u001Funit-separator",
+            "worker-\nnewline",
+            "worker-\ttab",
+            "worker-\"quote",
+            "worker-\\backslash"
+    })
+    void testThreadName(String threadName) throws Exception {
+        var thread = Thread.ofPlatform().name(threadName).start(LockSupport::park);
+        try {
+            long tid = thread.threadId();
+
+            // plain text thread dump
+            List<String> lines = dumpThreadsToPlainText();
+            ThreadFields fields = findThread(tid, lines);
+            assertNotNull(fields, "thread not found");
+            assertEquals(threadName, fields.name());
+
+            // JSON thread dump
+            ThreadDump threadDump = dumpThreadsToJson();
+            ThreadDump.ThreadInfo ti = threadDump.rootThreadContainer()
+                    .findThread(tid)
+                    .orElse(null);
+            assertNotNull(ti, "thread not found");
+            assertEquals(threadName, ti.name());
+        } finally {
+            LockSupport.unpark(thread);
+            thread.join();
+        }
+    }
+
+    /**
+     * Test thread CPU time.
+     */
+    @ParameterizedTest
+    @MethodSource("threadFactories")
+    void testCpuTime(ThreadFactory factory) throws Exception {
+        var started = new CountDownLatch(1);
+        Thread thread = factory.newThread(() -> {
+            started.countDown();
+            LockSupport.park();
+        });
+        try {
+            // start thread and wait for it to start executing
+            thread.start();
+            started.await();
+            long tid = thread.threadId();
+
+            boolean cpuTimeSupported = ManagementFactory.getThreadMXBean().isThreadCpuTimeSupported();
+
+            // plain text thread dump
+            List<String> lines = dumpThreadsToPlainText();
+            ThreadFields fields = findThread(tid, lines);
+            assertNotNull(fields, "thread not found");
+            if (fields.isVirtual() || !cpuTimeSupported) {
+                assertEquals(-1L, fields.cpuTime());
+            } else {
+                assertTrue(fields.cpuTime() != -1L);
+            }
+
+            // JSON thread dump
+            ThreadDump threadDump = dumpThreadsToJson();
+            ThreadDump.ThreadInfo ti = threadDump.rootThreadContainer()
+                    .findThread(tid)
+                    .orElse(null);
+            assertNotNull(ti, "thread not found");
+            if (thread.isVirtual() || !cpuTimeSupported) {
+                assertFalse(ti.cpuTime().isPresent());
+            } else {
+                long cpuTime = ti.cpuTime().orElseThrow();
+                assertTrue(cpuTime != -1L);
+            }
+        } finally {
+            LockSupport.unpark(thread);
+            thread.join();
+        }
     }
 
     /**
@@ -651,7 +873,12 @@ class DumpThreads {
     /**
      * Represents the data for a thread found in a plain text thread dump.
      */
-    private record ThreadFields(long tid, String name, boolean isVirtual, String state) { }
+    private record ThreadFields(long tid,
+                                String name,
+                                boolean isVirtual,
+                                String threadObj,
+                                String state,
+                                long cpuTime) { }
 
     /**
      * Find a thread in the lines of a plain text thread dump.
@@ -665,15 +892,57 @@ class DumpThreads {
             return null;
         }
 
-        // #3 "main" RUNNABLE 2025-04-18T15:22:12.012450Z
-        // #36 "" virtual WAITING 2025-04-18T15:22:12.012450Z
-        Pattern pattern = Pattern.compile("#(\\d+)\\s+\"([^\"]*)\"\\s+(virtual\\s+)?(\\w+)\\s+(.*)");
+        // #3 "main" <java.lang.Thread@6d06d69c> RUNNABLE cpuTime=1190000 2025-04-18T15:22:12.012450Z
+        // #36 "" virtual <java.lang.VirtualThread@7852e922> WAITING cpuTime=-1 2025-04-18T15:22:12.012450Z
+        Pattern pattern = Pattern.compile(
+                "#(\\d+)\\s+\"((?:\\\\.|[^\"\\\\])*)\"\\s+(virtual\\s+)?"
+                + "<([^>\\s]+@[0-9a-f]+)>\\s+(\\w+)"
+                + "\\s+cpuTime=(-?\\d+)\\s+(\\S+)");
         Matcher matcher = pattern.matcher(line);
-        assertTrue(matcher.matches());
-        String name = matcher.group(2);
-        boolean isVirtual = "virtual ".equals(matcher.group(3));
-        String state = matcher.group(4);
-        return new ThreadFields(tid, name, isVirtual, state);
+        assertTrue(matcher.matches(), line);
+        String threadName = unescapeThreadName(matcher.group(2));
+        boolean isVirtual = (matcher.group(3) != null);
+        String threadObj = matcher.group(4);
+        String state = matcher.group(5);
+        long cpuTime = Long.parseLong(matcher.group(6));
+        return new ThreadFields(tid, threadName, isVirtual, threadObj, state, cpuTime);
+    }
+
+    /**
+     * Decodes escape sequences in a thread name from a plain text thread dump.
+     */
+    private static String unescapeThreadName(String value) {
+        StringBuilder result = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c != '\\') {
+                result.append(c);
+                continue;
+            }
+            i++;
+            if (i == value.length()) {
+                throw new IllegalArgumentException("Trailing escape");
+            }
+            switch (value.charAt(i)) {
+                case '"'  -> result.append('"');
+                case '\\' -> result.append('\\');
+                case 'b'  -> result.append('\b');
+                case 'f'  -> result.append('\f');
+                case 'n'  -> result.append('\n');
+                case 'r'  -> result.append('\r');
+                case 't'  -> result.append('\t');
+                case 'u'  -> {
+                    if (i + 4 >= value.length()) {
+                        throw new IllegalArgumentException("Incomplete Unicode escape");
+                    }
+                    result.append((char) Integer.parseInt(
+                            value.substring(i + 1, i + 5), 16));
+                    i += 4;
+                }
+                default -> throw new IllegalArgumentException("Unknown escape");
+            }
+        }
+        return result.toString();
     }
 
     /**
@@ -682,6 +951,16 @@ class DumpThreads {
     private boolean contains(List<String> lines, String text) {
         return lines.stream().map(String::trim)
                 .anyMatch(l -> l.contains(text));
+    }
+
+    /**
+     * Finds the line of a plain text thread dump containing the given text.
+     */
+    private String find(List<String> lines, String text) {
+        return lines.stream().map(String::trim)
+                .filter(l -> l.contains(text))
+                .findAny()
+                .orElse(null);
     }
 
     /**
@@ -727,6 +1006,28 @@ class DumpThreads {
             assertTrue(state != Thread.State.TERMINATED, "Thread has terminated");
             Thread.sleep(10);
             state = thread.getState();
+        }
+    }
+
+    /**
+     * Waits for the given thread to wait at the given location
+     * ({@code <class-name>.<method-name>}).
+     */
+    private static void awaitWaiting(Thread target, String location) throws InterruptedException {
+        int index = location.lastIndexOf('.');
+        String className = location.substring(0, index);
+        String methodName = location.substring(index + 1);
+        boolean found = false;
+        while (!found) {
+            Thread.State state = target.getState();
+            assertTrue(state != TERMINATED, "Thread has terminated");
+            found = (state == WAITING || state == TIMED_WAITING)
+                    && Arrays.stream(target.getStackTrace())
+                    .anyMatch(f -> f.getClassName().equals(className)
+                            && f.getMethodName().equals(methodName));
+            if (!found) {
+                Thread.sleep(20);
+            }
         }
     }
 

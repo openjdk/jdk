@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -27,9 +27,9 @@ import java.io.File;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
+import jdk.test.lib.StringArrayUtils;
 import jdk.test.lib.cds.CDSAppTester.RunMode;
 import jdk.test.lib.process.OutputAnalyzer;
-import jdk.test.lib.StringArrayUtils;
 
 /*
  * A simpler way to use CDSAppTester. Example:
@@ -58,9 +58,11 @@ public class SimpleCDSAppTester {
     private String modulepath;
     private String[] appCommandLine;
     private String[] vmArgs = new String[] {};
+    private Tester tester;
 
     private SimpleCDSAppTester(String name) {
         this.name = name;
+        this.tester = new Tester(name);
     }
 
     public static SimpleCDSAppTester of(String name) {
@@ -96,8 +98,24 @@ public class SimpleCDSAppTester {
         return this;
     }
 
+    // Replace VM args with new list
+    public SimpleCDSAppTester setVmArgs(String... args) {
+        vmArgs = args;
+        return this;
+    }
+
     public SimpleCDSAppTester appCommandLine(String... args) {
         this.appCommandLine = args;
+        return this;
+    }
+
+    public SimpleCDSAppTester setGenerateBaseArchive(boolean b) {
+        tester.setGenerateBaseArchive(b);
+        return this;
+    }
+
+    public SimpleCDSAppTester setBaseArchiveOptions(String... opts) {
+        tester.setBaseArchiveOptions(opts);
         return this;
     }
 
@@ -181,17 +199,62 @@ public class SimpleCDSAppTester {
     }
 
     public SimpleCDSAppTester runStaticWorkflow() throws Exception {
-        (new Tester(name)).runStaticWorkflow();
+        tester.runStaticWorkflow();
+        return this;
+    }
+
+    public SimpleCDSAppTester runDynamicWorkflow() throws Exception {
+        tester.runDynamicWorkflow();
         return this;
     }
 
     public SimpleCDSAppTester runAOTWorkflow() throws Exception {
-        (new Tester(name)).runAOTWorkflow();
+        tester.runAOTWorkflow();
+        return this;
+    }
+
+    public SimpleCDSAppTester runAOTTraining() throws Exception {
+        tester.runAOTTraining();
+        return this;
+    }
+
+    // Ensure Training has already run
+    public SimpleCDSAppTester runAOTAssembly() throws Exception {
+        tester.runAOTAssembly();
+        return this;
+    }
+
+    public SimpleCDSAppTester runAOTTrainingAndAssemblyWorkflow() throws Exception {
+        tester.runAOTTrainingAndAssemblyWorkflow();
+        return this;
+    }
+
+    public SimpleCDSAppTester productionRun() throws Exception {
+        tester.productionRun();
         return this;
     }
 
     public SimpleCDSAppTester run(String args[])  throws Exception {
-        (new Tester(name)).run(args);
+        tester.run(args);
+        return this;
+    }
+
+    public SimpleCDSAppTester rerunProduction(String... extraVmArgs) throws Exception {
+        tester.productionRun(extraVmArgs);
+        return this;
+    }
+
+    public SimpleCDSAppTester rerunProduction(String[] extraVmArgs, String... extraAppArgs) throws Exception {
+        tester.productionRun(extraVmArgs, extraAppArgs);
+        return this;
+    }
+
+    public String aotCacheFile() {
+        return tester.aotCacheFile();
+    }
+
+    public SimpleCDSAppTester setCheckExitValue(boolean b) {
+        tester.setCheckExitValue(b);
         return this;
     }
 }

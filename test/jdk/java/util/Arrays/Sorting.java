@@ -25,6 +25,9 @@
 
 /*
  * @test
+ * @bug 6880672 6896573 6899694 6976036 7013585 7018258 8003981 8226297 8343778
+ * @library /test/lib
+ * @compile/module=java.base java/util/SortingHelper.java
  * @compile/module=java.base java/util/SortingHelper.java
  * @bug 6880672 6896573 6899694 6976036 7013585 7018258 8003981 8226297 8266431
  * @build Sorting
@@ -41,6 +44,9 @@ import java.io.PrintStream;
 import java.util.Arrays;
 import java.util.Random;
 import java.util.SortingHelper;
+import java.util.concurrent.atomic.AtomicLong;
+
+import jdk.test.lib.valueclass.AsValueClass;
 
 public class Sorting {
 
@@ -56,6 +62,13 @@ public class Sorting {
         { 1, 2, 3, 14, 55, 100, 500, 1_000, 14_000, 67_000};
 
     private static final Random random = new Random(0xC0FFEE);
+
+    @AsValueClass
+    record Point(int x, int y) implements Comparable<Point> {
+        public int compareTo(Point p) {
+            return Integer.compare(x * x + y * y, p.x * p.x + p.y * p.y);
+        }
+    }
 
     public static void main(String[] args) {
         boolean shortRun = args.length > 0 && args[0].equals("-shortrun");

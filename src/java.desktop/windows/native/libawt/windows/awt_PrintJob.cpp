@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1996, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1996, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -424,37 +424,39 @@ Java_sun_awt_windows_WPrinterJob_showDocProperties(JNIEnv *env,
 
     if (hDevMode != NULL && hDevNames != NULL) {
         devmode = (DEVMODE *)::GlobalLock(hDevMode);
-        devnames = (DEVNAMES *)::GlobalLock(hDevNames);
+        if (devmode != NULL) {
+            devnames = (DEVNAMES *)::GlobalLock(hDevNames);
+            if (devnames != NULL) {
+                LPTSTR lpdevnames = (LPTSTR)devnames;
+                // No need to call _tcsdup as we won't unlock until we are done.
+                LPTSTR printerName = lpdevnames+devnames->wDeviceOffset;
 
-        LPTSTR lpdevnames = (LPTSTR)devnames;
-        // No need to call _tcsdup as we won't unlock until we are done.
-        LPTSTR printerName = lpdevnames+devnames->wDeviceOffset;
-        LPTSTR portName = lpdevnames+devnames->wOutputOffset;
+                HANDLE hPrinter;
+                if (::OpenPrinter(printerName, &hPrinter, NULL) == TRUE) {
+                    devmode->dmFields |= dmFields;
+                    devmode->dmCopies = copies;
+                    devmode->dmCollate = collate;
+                    devmode->dmColor = color;
+                    devmode->dmDuplex = duplex;
+                    devmode->dmOrientation = orient;
+                    devmode->dmPrintQuality = xres_quality;
+                    devmode->dmYResolution = yres;
+                    devmode->dmPaperSize = paper;
+                    devmode->dmDefaultSource = bin;
 
-        HANDLE hPrinter;
-        if (::OpenPrinter(printerName, &hPrinter, NULL) == TRUE) {
-            devmode->dmFields |= dmFields;
-            devmode->dmCopies = copies;
-            devmode->dmCollate = collate;
-            devmode->dmColor = color;
-            devmode->dmDuplex = duplex;
-            devmode->dmOrientation = orient;
-            devmode->dmPrintQuality = xres_quality;
-            devmode->dmYResolution = yres;
-            devmode->dmPaperSize = paper;
-            devmode->dmDefaultSource = bin;
-
-            rval = ::DocumentProperties((HWND)hWndParent,
-                           hPrinter, printerName, devmode, devmode,
-                           DM_IN_BUFFER | DM_OUT_BUFFER | DM_IN_PROMPT);
-            if (rval == IDOK) {
-                UpdateJobAttributes(env, wJob, attrSet, devmode);
-                ret = JNI_TRUE;
+                    rval = ::DocumentProperties((HWND)hWndParent,
+                                   hPrinter, printerName, devmode, devmode,
+                                   DM_IN_BUFFER | DM_OUT_BUFFER | DM_IN_PROMPT);
+                    if (rval == IDOK) {
+                        UpdateJobAttributes(env, wJob, attrSet, devmode);
+                        ret = JNI_TRUE;
+                    }
+                    VERIFY(::ClosePrinter(hPrinter));
+                }
+                ::GlobalUnlock(hDevNames);
             }
-            VERIFY(::ClosePrinter(hPrinter));
+            ::GlobalUnlock(hDevMode);
         }
-        ::GlobalUnlock(hDevNames);
-        ::GlobalUnlock(hDevMode);
     }
 
     return ret;
@@ -520,9 +522,7 @@ Java_sun_awt_windows_WPageDialogPeer__1show(JNIEnv *env, jobject peer)
     DASSERT(self != NULL);
 
     AwtComponent *awtParent = (parent != NULL) ? (AwtComponent *)JNI_GET_PDATA(parent) : NULL;
-    HWND hwndOwner = awtParent ? awtParent->GetHWnd() : NULL;
 
-    jboolean doIt = JNI_FALSE;
     PAGESETUPDLG setup;
     memset(&setup, 0, sizeof(setup));
 
@@ -578,7 +578,7 @@ Java_sun_awt_windows_WPageDialogPeer__1show(JNIEnv *env, jobject peer)
          */
         if ((setup.hDevMode == NULL) && (setup.hDevNames == NULL)) {
             CLEANUP_SHOW;
-            return doIt;
+            return JNI_FALSE;
         }
     } else {
         int measure = PSD_INTHOUSANDTHSOFINCHES;
@@ -606,7 +606,7 @@ Java_sun_awt_windows_WPageDialogPeer__1show(JNIEnv *env, jobject peer)
     pageFormatToSetup(env, self, page, &setup, AwtPrintControl::getPrintDC(env, self));
     if (env->ExceptionCheck()) {
         CLEANUP_SHOW;
-        return doIt;
+        return JNI_FALSE;
     }
 
     setup.lpfnPageSetupHook = reinterpret_cast<LPPAGESETUPHOOK>(pageDlgHook);
@@ -615,88 +615,90 @@ Java_sun_awt_windows_WPageDialogPeer__1show(JNIEnv *env, jobject peer)
     AwtDialog::CheckInstallModalHook();
 
     BOOL ret = ::PageSetupDlg(&setup);
-    if (ret) {
 
-        jobject paper = getPaper(env, page);
-        if (paper == NULL) {
-            CLEANUP_SHOW;
-            return doIt;
-        }
-        int units = setup.Flags & PSD_INTHOUSANDTHSOFINCHES ?
-                                                MM_HIENGLISH :
-                                                MM_HIMETRIC;
-        POINT paperSize;
-        RECT margins;
-        jint orientation;
+    AwtDialog::CheckUninstallModalHook();
+    AwtDialog::ModalActivateNextWindow(NULL, target, peer);
 
-        /* The printer may have been changed, and we track that change,
-         * but then need to get a new DC for the current printer so that
-         * we validate the paper size correctly
-         */
-        if (setup.hDevNames != NULL) {
-            DEVNAMES* names = (DEVNAMES*)::GlobalLock(setup.hDevNames);
-            if (names != NULL) {
-                LPTSTR printer = (LPTSTR)names+names->wDeviceOffset;
-                SAVE_CONTROLWORD
-                HDC newDC = ::CreateDC(TEXT("WINSPOOL"), printer, NULL, NULL);
-                RESTORE_CONTROLWORD
-                if (newDC != NULL) {
-                    HDC oldDC = AwtPrintControl::getPrintDC(env, self);
-                    if (oldDC != NULL) {
-                         ::DeleteDC(oldDC);
-                    }
+    if (!ret) {
+        CLEANUP_SHOW;
+        return JNI_FALSE;
+    }
+
+    jobject paper = getPaper(env, page);
+    if (paper == NULL) {
+        CLEANUP_SHOW;
+        return JNI_FALSE;
+    }
+    int units = setup.Flags & PSD_INTHOUSANDTHSOFINCHES ?
+                                            MM_HIENGLISH :
+                                            MM_HIMETRIC;
+    POINT paperSize;
+    RECT margins;
+    jint orientation;
+
+    /* The printer may have been changed, and we track that change,
+     * but then need to get a new DC for the current printer so that
+     * we validate the paper size correctly
+     */
+    if (setup.hDevNames != NULL) {
+        DEVNAMES* names = (DEVNAMES*)::GlobalLock(setup.hDevNames);
+        if (names != NULL) {
+            LPTSTR printer = (LPTSTR)names+names->wDeviceOffset;
+            SAVE_CONTROLWORD
+            HDC newDC = ::CreateDC(TEXT("WINSPOOL"), printer, NULL, NULL);
+            RESTORE_CONTROLWORD
+            if (newDC != NULL) {
+                HDC oldDC = AwtPrintControl::getPrintDC(env, self);
+                if (oldDC != NULL) {
+                     ::DeleteDC(oldDC);
                 }
-                AwtPrintControl::setPrintDC(env, self, newDC);
             }
+            AwtPrintControl::setPrintDC(env, self, newDC);
             ::GlobalUnlock(setup.hDevNames);
         }
+    }
 
-        /* Get the Windows paper and margins description.
-        */
-        retrievePaperInfo(&setup, &paperSize, &margins, &orientation,
-                          AwtPrintControl::getPrintDC(env, self));
+    /* Get the Windows paper and margins description.
+    */
+    retrievePaperInfo(&setup, &paperSize, &margins, &orientation,
+                      AwtPrintControl::getPrintDC(env, self));
 
-        /* Convert the Windows' paper and margins description
-         * and place them into a Paper instance.
-         */
-        setPaperValues(env, paper, &paperSize, &margins, units);
-        if (env->ExceptionCheck()) {
-            CLEANUP_SHOW;
-            return doIt;
-         }
-        /*
-         * Put the updated Paper instance and the orientation into
-         * the PageFormat.
-         */
-        setPaper(env, page, paper);
-        if (env->ExceptionCheck()) {
-            CLEANUP_SHOW;
-            return doIt;
-        }
-        setPageFormatOrientation(env, page, orientation);
-        if (env->ExceptionCheck()) {
-            CLEANUP_SHOW;
-            return JNI_FALSE;
-        }
-        if (setup.hDevMode != NULL) {
-            DEVMODE *devmode = (DEVMODE *)::GlobalLock(setup.hDevMode);
-            if (devmode != NULL) {
-                if (devmode->dmFields & DM_PAPERSIZE) {
-                    jboolean err = setPrintPaperSize(env, self, devmode->dmPaperSize);
-                    if (err) {
-                        CLEANUP_SHOW;
-                        return doIt;
-                    }
+    /* Convert the Windows' paper and margins description
+     * and place them into a Paper instance.
+     */
+    setPaperValues(env, paper, &paperSize, &margins, units);
+    if (env->ExceptionCheck()) {
+        CLEANUP_SHOW;
+        return JNI_FALSE;
+     }
+    /*
+     * Put the updated Paper instance and the orientation into
+     * the PageFormat.
+     */
+    setPaper(env, page, paper);
+    if (env->ExceptionCheck()) {
+        CLEANUP_SHOW;
+        return JNI_FALSE;
+    }
+    setPageFormatOrientation(env, page, orientation);
+    if (env->ExceptionCheck()) {
+        CLEANUP_SHOW;
+        return JNI_FALSE;
+    }
+    if (setup.hDevMode != NULL) {
+        DEVMODE *devmode = (DEVMODE *)::GlobalLock(setup.hDevMode);
+        if (devmode != NULL) {
+            if (devmode->dmFields & DM_PAPERSIZE) {
+                jboolean err = setPrintPaperSize(env, self, devmode->dmPaperSize);
+                if (err) {
+                    ::GlobalUnlock(setup.hDevMode);
+                    CLEANUP_SHOW;
+                    return JNI_FALSE;
                 }
             }
             ::GlobalUnlock(setup.hDevMode);
         }
-        doIt = JNI_TRUE;
     }
-
-    AwtDialog::CheckUninstallModalHook();
-
-    AwtDialog::ModalActivateNextWindow(NULL, target, peer);
 
     HGLOBAL oldG = AwtPrintControl::getPrintHDMode(env, self);
     if (setup.hDevMode != oldG) {
@@ -710,7 +712,7 @@ Java_sun_awt_windows_WPageDialogPeer__1show(JNIEnv *env, jobject peer)
 
     CLEANUP_SHOW;
 
-    return doIt;
+    return JNI_TRUE;
 
     CATCH_BAD_ALLOC_RET(0);
 }
@@ -735,8 +737,8 @@ Java_sun_awt_windows_WPrinterJob_setNativeCopies(JNIEnv *env, jobject self,
           ? static_cast<short>(copies) : SHRT_MAX;
         devmode->dmCopies = nCopies;
         devmode->dmFields |= DM_COPIES;
+        ::GlobalUnlock(hDevMode);
       }
-      ::GlobalUnlock(hDevMode);
     }
 }
 
@@ -1456,8 +1458,8 @@ Java_sun_awt_windows_WPrinterJob__1startDoc(JNIEnv *env, jobject self,
                 } else if (ret < 0) {
                     success = false;
                 }
+                ::GlobalUnlock(hDevMode);
         }
-        ::GlobalUnlock(hDevMode);
         if (!success) {
             if (dest != NULL) {
                 JNU_ReleaseStringPlatformChars(env, dest, destination);
@@ -1523,6 +1525,7 @@ Java_sun_awt_windows_WPrinterJob_endDoc(JNIEnv *env, jobject self) {
     if (printDC != NULL){
         SAVE_CONTROLWORD
         ::EndDoc(printDC);
+        AwtPrintControl::setPrintDC(env, self, (HDC)NULL);
         RESTORE_CONTROLWORD
     }
 
@@ -1583,7 +1586,9 @@ Java_sun_awt_windows_WPrinterJob_deleteDC
 
     TRY_NO_VERIFY;
 
-    DeletePrintDC((HDC)dc);
+    if ((HDC)dc != NULL) {
+        DeletePrintDC((HDC)dc);
+    }
 
     if ((HGLOBAL)devmode != NULL){
          ::GlobalFree((HGLOBAL)devmode);
@@ -1662,13 +1667,12 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_deviceStartPage
                         RESTORE_CONTROLWORD
 
                         ::ClosePrinter(hPrinter);
-                        free ((char*)printerName);
                       }
+                      free ((char*)printerName);
+                      ::GlobalUnlock(hDevNames);
                     }
-
-                    ::GlobalUnlock(hDevNames);
                   } // sync
-                  HDC res = ::ResetDC(printDC, devmode);
+                  ::ResetDC(printDC, devmode);
                   RESTORE_CONTROLWORD
                 }  // if (dmPaperSize == 0)
                 // if DocumentProperties() fail
@@ -1850,6 +1854,9 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_printBand
    jint width, jint height) {
 
     HDC printDC = AwtPrintControl::getPrintDC(env, self);
+    if ((HDC)printDC == NULL) {
+        return;
+    }
     doPrintBand(env, printDC, imageArray, x, y, width, height);
 }
 
@@ -1861,6 +1868,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_printBand
 JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_beginPath
 (JNIEnv *env , jobject self, jlong printDC) {
     TRY;
+
+    if ((HDC)printDC == NULL) {
+        return;
+    }
 
     (void) ::BeginPath((HDC)printDC);
 
@@ -1876,6 +1887,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_endPath
 (JNIEnv *env, jobject self, jlong printDC) {
     TRY;
 
+    if ((HDC)printDC == NULL) {
+        return;
+    }
+
     (void) ::EndPath((HDC)printDC);
 
     CATCH_BAD_ALLOC;
@@ -1889,6 +1904,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_endPath
 JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_fillPath
 (JNIEnv *env, jobject self, jlong printDC) {
     TRY;
+
+    if ((HDC)printDC == NULL) {
+        return;
+    }
 
     (void) ::FillPath((HDC)printDC);
 
@@ -1904,6 +1923,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_closeFigure
 (JNIEnv *env, jobject self, jlong printDC) {
     TRY;
 
+    if ((HDC)printDC == NULL) {
+        return;
+    }
+
     (void) ::CloseFigure((HDC)printDC);
 
     CATCH_BAD_ALLOC;
@@ -1917,6 +1940,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_closeFigure
 JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_lineTo
 (JNIEnv *env, jobject self, jlong printDC, jfloat x, jfloat y) {
     TRY;
+
+    if ((HDC)printDC == NULL) {
+        return;
+    }
 
     (void) ::LineTo((HDC)printDC, ROUND_TO_LONG(x), ROUND_TO_LONG(y));
 
@@ -1932,6 +1959,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_lineTo
 JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_moveTo
 (JNIEnv *env, jobject self, jlong printDC, jfloat x, jfloat y) {
     TRY;
+
+    if ((HDC)printDC == NULL) {
+        return;
+    }
 
     (void) ::MoveToEx((HDC)printDC, ROUND_TO_LONG(x), ROUND_TO_LONG(y), NULL);
 
@@ -1950,6 +1981,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_polyBezierTo
  jfloat endX, jfloat endY) {
 
     TRY;
+
+    if ((HDC)printDC == NULL) {
+        return;
+    }
 
     POINT points[3];
 
@@ -1974,6 +2009,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_setPolyFillMode
 (JNIEnv *env, jobject self, jlong printDC, jint fillRule) {
     TRY;
 
+    if ((HDC)printDC == NULL) {
+        return;
+    }
+
     (void) ::SetPolyFillMode((HDC)printDC, fillRule);
 
     CATCH_BAD_ALLOC;
@@ -1987,6 +2026,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_setPolyFillMode
 JNIEXPORT jint JNICALL Java_sun_awt_windows_WPrinterJob_setAdvancedGraphicsMode
 (JNIEnv *env, jobject self, jlong printDC) {
     TRY;
+
+    if ((HDC)printDC == NULL) {
+        return 0;
+    }
 
     int oldGraphicsMode = ::SetGraphicsMode((HDC)printDC, GM_ADVANCED);
     DASSERT(oldGraphicsMode != 0);
@@ -2004,6 +2047,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_setGraphicsMode
 (JNIEnv *env, jobject self, jlong printDC, jint mode) {
     TRY;
 
+    if ((HDC)printDC == NULL) {
+        return;
+    }
+
     int oldGraphicsMode = ::SetGraphicsMode((HDC)printDC, mode);
     DASSERT(oldGraphicsMode != 0);
 
@@ -2018,6 +2065,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_setGraphicsMode
 JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_scale
 (JNIEnv *env, jobject self, jlong printDC, jdouble scaleX, jdouble scaleY) {
     TRY;
+
+    if ((HDC)printDC == NULL) {
+        return;
+    }
 
     XFORM xForm;
 
@@ -2042,6 +2093,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_scale
 JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_getWorldTransform
 (JNIEnv* env, jobject self, jlong printDC, jdoubleArray transform) {
     TRY;
+
+    if ((HDC)printDC == NULL) {
+        return;
+    }
 
     double elems[6];
     XFORM xForm;
@@ -2069,6 +2124,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_getWorldTransform
 JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_setWorldTransform
 (JNIEnv* env, jobject self, jlong printDC, jdoubleArray transform) {
     TRY;
+
+    if ((HDC)printDC == NULL) {
+        return;
+    }
 
     double *elems;
     XFORM xForm;
@@ -2100,6 +2159,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_selectSolidBrush
 
     TRY;
 
+    if ((HDC)printDC == NULL) {
+        return;
+    }
+
     HBRUSH colorBrush = ::CreateSolidBrush(RGB(red, green, blue));
     HBRUSH oldBrush = (HBRUSH)::SelectObject((HDC)printDC, colorBrush);
     DeleteObject(oldBrush);
@@ -2116,6 +2179,10 @@ JNIEXPORT jint JNICALL Java_sun_awt_windows_WPrinterJob_getPenX
 (JNIEnv *env, jobject self, jlong printDC) {
 
     TRY;
+
+    if ((HDC)printDC == NULL) {
+        return 0;
+    }
 
     POINT where;
     ::GetCurrentPositionEx((HDC)printDC, &where);
@@ -2135,6 +2202,10 @@ JNIEXPORT jint JNICALL Java_sun_awt_windows_WPrinterJob_getPenY
 
     TRY;
 
+    if ((HDC)printDC == NULL) {
+        return 0;
+    }
+
     POINT where;
     ::GetCurrentPositionEx((HDC)printDC, &where);
 
@@ -2153,6 +2224,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_selectClipPath
 
     TRY;
 
+    if ((HDC)printDC == NULL) {
+        return;
+    }
+
     ::SelectClipPath((HDC)printDC, RGN_COPY);
 
     CATCH_BAD_ALLOC;
@@ -2169,6 +2244,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_frameRect
  jfloat x, jfloat y, jfloat width, jfloat height) {
 
   TRY;
+
+  if ((HDC)printDC == NULL) {
+      return;
+  }
 
   POINT points[5];
 
@@ -2200,6 +2279,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_fillRect
 
   TRY;
 
+  if ((HDC)printDC == NULL) {
+      return;
+  }
+
   RECT rect;
   rect.left = ROUND_TO_LONG(x);
   rect.top = ROUND_TO_LONG(y);
@@ -2228,6 +2311,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_selectPen
 
   TRY;
 
+  if ((HDC)printDC == NULL) {
+       return;
+  }
+
   HPEN hpen =  ::CreatePen(PS_SOLID, ROUND_TO_LONG(width),
                            RGB(red, green, blue));
 
@@ -2253,6 +2340,10 @@ JNIEXPORT jboolean JNICALL Java_sun_awt_windows_WPrinterJob_selectStylePen
  jint red, jint green, jint blue) {
 
   TRY;
+
+  if ((HDC)printDC == NULL) {
+      return JNI_FALSE;
+  }
 
   LOGBRUSH logBrush;
 
@@ -2287,6 +2378,10 @@ JNIEXPORT jboolean JNICALL Java_sun_awt_windows_WPrinterJob_setFont
    jfloat fontSize, jboolean isBold, jboolean isItalic, jint rotation,
    jfloat awScale)
 {
+    if ((HDC)printDC == NULL) {
+        return JNI_FALSE;
+    }
+
     jboolean didSetFont = JNI_FALSE;
 
     didSetFont = jFontToWFontW(env, (HDC)printDC,
@@ -2316,6 +2411,10 @@ static jboolean jFontToWFontW(JNIEnv *env, HDC printDC, jstring fontName,
     LOGFONTW lf;
     LOGFONTW matchedLogFont;
     BOOL foundFont = false;     // Assume we didn't find a matching GDI font.
+
+    if ((HDC)printDC == NULL) {
+        return JNI_FALSE;
+    }
 
     memset(&matchedLogFont, 0, sizeof(matchedLogFont));
 
@@ -2478,6 +2577,10 @@ static int embolden(int currentWeight)
 JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_setTextColor
 (JNIEnv *env, jobject self, jlong printDC, jint red, jint green, jint blue) {
 
+    if ((HDC)printDC == NULL) {
+        return;
+    }
+
     (void) ::SetTextColor( (HDC)printDC, RGB(red, green, blue));
 
 }
@@ -2485,6 +2588,11 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_setTextColor
 JNIEXPORT jint JNICALL Java_sun_awt_windows_WPrinterJob_getGDIAdvance
     (JNIEnv *env, jobject self, jlong printDC, jstring text)
 {
+
+    if ((HDC)printDC == NULL) {
+        return 0;
+    }
+
     SIZE size;
     LPCWSTR wText = JNU_GetStringPlatformChars(env, text, NULL);
     CHECK_NULL_RETURN(wText, 0);
@@ -2538,6 +2646,9 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_textOut
 (JNIEnv *env, jobject self, jlong printDC, jstring text, jint strLen,
      jboolean glyphCodes, jfloat x, jfloat y, jfloatArray positions)
 {
+    if ((HDC)printDC == NULL) {
+        return;
+    }
 
     long posX = ROUND_TO_LONG(x);
     long posY = ROUND_TO_LONG(y);
@@ -2639,13 +2750,13 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_textOut
         env->ReleaseFloatArrayElements(positions, glyphPos, JNI_ABORT);
     }
 
-    BOOL drawn = ::ExtTextOut((HDC)printDC,
-                    posX, posY,     // starting position for the text
-                    flags,          // glyphCodes?, y advances?
-                    NULL,           // optional clipping-opaquing rectangle
-                    wText,          // the Unicode text to draw
-                    static_cast<UINT>(strLen),
-                    advances);      // intercharacter advances or NULL
+    ::ExtTextOut((HDC)printDC,
+                 posX, posY,     // starting position for the text
+                 flags,          // glyphCodes?, y advances?
+                 NULL,           // optional clipping-opaquing rectangle
+                 wText,          // the Unicode text to draw
+                 static_cast<UINT>(strLen),
+                 advances);      // intercharacter advances or NULL
 
     if (xadvances != NULL) {
         free(xadvances);
@@ -2832,6 +2943,10 @@ JNIEXPORT void JNICALL Java_sun_awt_windows_WPrinterJob_drawDIBImage
    jfloat srcWidth, jfloat srcHeight,
    jint bitCount, jbyteArray bmiColorsArray) {
 
+    if ((HDC)printDC == NULL) {
+        return;
+    }
+
     int result = 0;
 
     assert(printDC != NULL);
@@ -2922,6 +3037,10 @@ static void doPrintBand(JNIEnv *env, HDC printDC, jbyteArray imageArray,
 
     TRY;
 
+    if ((HDC)printDC == NULL) {
+         return;
+    }
+
     jbyte *image = NULL;
     try {
         long scanLineStride = J2DRasterBPP * width;
@@ -2965,6 +3084,10 @@ static void doPrintBand(JNIEnv *env, HDC printDC, jbyteArray imageArray,
 static int bitsToDevice(HDC printDC, jbyte *image, long destX, long destY,
                         long width, long height) {
     int result = 0;
+
+    if ((HDC)printDC == NULL) {
+        return result;
+    }
 
     assert(printDC != NULL);
     assert(image != NULL);
@@ -3080,9 +3203,7 @@ LRESULT CALLBACK PageDialogWndProc(HWND hWnd, UINT message,
             break;
         }
     }
-
-    WNDPROC lpfnWndProc = (WNDPROC)(::GetProp(hWnd, NativeDialogWndProcProp));
-    return ComCtl32Util::GetInstance().DefWindowProc(lpfnWndProc, hWnd, message, wParam, lParam);
+    return ComCtl32Util::GetInstance().DefWindowProc(hWnd, message, wParam, lParam);
 }
 
 /**
@@ -3116,19 +3237,12 @@ static UINT CALLBACK pageDlgHook(HWND hDlg, UINT msg,
             }
 
             // subclass dialog's parent to receive additional messages
-            WNDPROC lpfnWndProc = ComCtl32Util::GetInstance().SubclassHWND(hDlg,
-                                                                           PageDialogWndProc);
-            ::SetProp(hDlg, NativeDialogWndProcProp, reinterpret_cast<HANDLE>(lpfnWndProc));
-
+            ComCtl32Util::GetInstance().SubclassHWND(hDlg, PageDialogWndProc);
             break;
         }
         case WM_DESTROY: {
-            WNDPROC lpfnWndProc = (WNDPROC)(::GetProp(hDlg, NativeDialogWndProcProp));
-            ComCtl32Util::GetInstance().UnsubclassHWND(hDlg,
-                                                       PageDialogWndProc,
-                                                       lpfnWndProc);
+            ComCtl32Util::GetInstance().UnsubclassHWND(hDlg, PageDialogWndProc);
             ::RemoveProp(hDlg, ModalDialogPeerProp);
-            ::RemoveProp(hDlg, NativeDialogWndProcProp);
             break;
         }
     }
@@ -3239,8 +3353,6 @@ static void pageFormatToSetup(JNIEnv *env, jobject job,
      */
     jint orient = getPageFormatOrientation(env, page);
     if (orient < 0) return;
-    int gdiOrientation = (orient == PAGEFORMAT_PORTRAIT) ?
-        DMORIENT_PORTRAIT : DMORIENT_LANDSCAPE;
     setOrientationInDevMode(setup->hDevMode, orient == PAGEFORMAT_PORTRAIT);
 
     int units = (setup->Flags & PSD_INTHOUSANDTHSOFINCHES)
@@ -3281,8 +3393,8 @@ static void pageFormatToSetup(JNIEnv *env, jobject job,
             devmode->dmPaperLength =
               (short)(convertFromPoints(paperSize.height, MM_LOMETRIC));
           }
+          ::GlobalUnlock(setup->hDevMode);
         }
-        ::GlobalUnlock(setup->hDevMode);
     }
 
     // When setting up these values, account for the orientation of the Paper
@@ -3314,10 +3426,12 @@ static WORD getOrientationFromDevMode2(HGLOBAL hDevMode) {
 
     if (hDevMode != NULL) {
         LPDEVMODE devMode = (LPDEVMODE) GlobalLock(hDevMode);
-        if ((devMode != NULL) && (devMode->dmFields & DM_ORIENTATION)) {
-            orient = devMode->dmOrientation;
+        if (devMode != NULL) {
+            if (devMode->dmFields & DM_ORIENTATION) {
+                orient = devMode->dmOrientation;
+            }
+            GlobalUnlock(hDevMode);
         }
-        GlobalUnlock(hDevMode);
     }
     return orient;
 }
@@ -3343,8 +3457,8 @@ static void setOrientationInDevMode(HGLOBAL hDevMode, jboolean isPortrait) {
                                     ? DMORIENT_PORTRAIT
                                     : DMORIENT_LANDSCAPE;
             devMode->dmFields |= DM_ORIENTATION;
+            GlobalUnlock(hDevMode);
         }
-        GlobalUnlock(hDevMode);
     }
 }
 
@@ -3707,6 +3821,10 @@ static double convertToPoints(long value, int units) {
  */
 void setCapabilities(JNIEnv *env, jobject self, HDC printDC) {
 
+    if ((HDC)printDC == NULL) {
+        return;
+    }
+
     jboolean err;
     // width of page in pixels
     jint pageWid = GetDeviceCaps(printDC, PHYSICALWIDTH);
@@ -3717,12 +3835,6 @@ void setCapabilities(JNIEnv *env, jobject self, HDC printDC) {
     jint pageHgt = GetDeviceCaps(printDC, PHYSICALHEIGHT);
     err = setIntField(env, self, PAGEH_STR, pageHgt);
     if (err) return;
-
-    // x scaling factor of printer
-    jint xsf = GetDeviceCaps(printDC, SCALINGFACTORX);
-
-    // x scaling factor of printer
-    jint ysf = GetDeviceCaps(printDC, SCALINGFACTORY);
 
     if (getOrientationFromDevMode(env, self) == DMORIENT_LANDSCAPE) {
         // because we do our own rotation, we should force
@@ -3737,8 +3849,8 @@ void setCapabilities(JNIEnv *env, jobject self, HDC printDC) {
                 SAVE_CONTROLWORD
                 ::ResetDC(printDC, devmode);
                 RESTORE_CONTROLWORD
+                GlobalUnlock(hDevMode);
             }
-            GlobalUnlock(hDevMode);
         }
     }
 
@@ -3885,11 +3997,13 @@ static void matchPaperSize(HDC printDC, HGLOBAL hDevMode, HGLOBAL hDevNames,
         *newHgt = origHgt;
 
         if (hDevMode != NULL) {
-          DEVMODE *devmode = (DEVMODE *)::GlobalLock(hDevMode);
-          if (devmode != NULL && (devmode->dmFields & DM_PAPERSIZE)) {
-            *paperSize = devmode->dmPaperSize;
-          }
-          ::GlobalUnlock(hDevMode);
+            DEVMODE *devmode = (DEVMODE *)::GlobalLock(hDevMode);
+            if (devmode != NULL) {
+                if (devmode->dmFields & DM_PAPERSIZE) {
+                    *paperSize = devmode->dmPaperSize;
+                }
+                ::GlobalUnlock(hDevMode);
+            }
         }
         return;
       }
@@ -3904,8 +4018,8 @@ static void matchPaperSize(HDC printDC, HGLOBAL hDevMode, HGLOBAL hDevNames,
             LPTSTR lpdevnames = (LPTSTR)devnames;
             printer = _tcsdup(lpdevnames+devnames->wDeviceOffset);
             port = _tcsdup(lpdevnames+devnames->wOutputOffset);
+            ::GlobalUnlock(hDevNames);
         }
-        ::GlobalUnlock(hDevNames);
     }
 
     //REMIND: code duplicated in AwtPrintControl::getNearestMatchingPaper
@@ -4141,7 +4255,19 @@ static BOOL SetPrinterDevice(LPTSTR pszDeviceName, HGLOBAL* p_hDevMode,
 
   // Allocate a global handle big enough to hold DEVNAMES.
   HGLOBAL   hDevNames = ::GlobalAlloc(GHND, devNameSize);
+  if (hDevNames == NULL) {
+    ::GlobalFree(hDevMode);
+    ::GlobalFree(p2);
+    return FALSE;
+  }
+
   DEVNAMES* pDevNames = (DEVNAMES*)::GlobalLock(hDevNames);
+  if (pDevNames == NULL) {
+    ::GlobalFree(hDevNames);
+    ::GlobalFree(hDevMode);
+    ::GlobalFree(p2);
+    return FALSE;
+  }
 
   // Copy the DEVNAMES information from PRINTER_INFO_2 structure.
   pDevNames->wDriverOffset = sizeof(DEVNAMES)/sizeof(TCHAR);

@@ -48,163 +48,96 @@ void ShenandoahMark::end_mark() {
   }
 }
 
-ShenandoahMark::ShenandoahMark(ShenandoahGeneration* generation) :
+ShenandoahMark::ShenandoahMark(ShenandoahGeneration* generation, bool bootstrapping) :
+  _heap(ShenandoahHeap::heap()),
   _generation(generation),
   _task_queues(generation->task_queues()),
-  _old_gen_task_queues(generation->old_gen_task_queues()) {
+  _old_gen_task_queues(generation->old_gen_task_queues()),
+  _string_dedup(StringDedup::is_enabled()),
+  _bootstrapping(bootstrapping) {
 }
 
-template <ShenandoahGenerationType GENERATION, bool CANCELLABLE, StringDedupMode STRING_DEDUP>
-void ShenandoahMark::mark_loop_prework(uint w, TaskTerminator *t, ShenandoahReferenceProcessor *rp, StringDedup::Requests* const req, bool update_refs) {
-  ShenandoahObjToScanQueue* q = get_queue(w);
-  ShenandoahObjToScanQueue* old_q = get_old_queue(w);
+template<ShenandoahGenerationType GENERATION, bool CANCELLABLE>
+void ShenandoahMark::mark_loop(uint worker_id, TaskTerminator* terminator) {
+  ShenandoahLiveData* ld = _heap->get_liveness_cache(worker_id);
 
-  ShenandoahHeap* const heap = ShenandoahHeap::heap();
-  ShenandoahLiveData* ld = heap->get_liveness_cache(w);
-
-  // TODO: We can clean up this if we figure out how to do templated oop closures that
-  // play nice with specialized_oop_iterators.
-  if (update_refs) {
-    using Closure = ShenandoahMarkUpdateRefsClosure<GENERATION>;
-    Closure cl(q, rp, old_q);
-    mark_loop_work<Closure, GENERATION, CANCELLABLE, STRING_DEDUP>(&cl, ld, w, t, req);
-  } else {
-    using Closure = ShenandoahMarkRefsClosure<GENERATION>;
-    Closure cl(q, rp, old_q);
-    mark_loop_work<Closure, GENERATION, CANCELLABLE, STRING_DEDUP>(&cl, ld, w, t, req);
-  }
-
-  heap->flush_liveness_cache(w);
-}
-
-template<bool CANCELLABLE, StringDedupMode STRING_DEDUP>
-void ShenandoahMark::mark_loop(uint worker_id, TaskTerminator* terminator, ShenandoahReferenceProcessor *rp,
-                               ShenandoahGenerationType generation, StringDedup::Requests* const req) {
-  bool update_refs = ShenandoahHeap::heap()->has_forwarded_objects();
-  switch (generation) {
-    case YOUNG:
-      mark_loop_prework<YOUNG, CANCELLABLE, STRING_DEDUP>(worker_id, terminator, rp, req, update_refs);
-      break;
-    case OLD:
-      // Old generation collection only performs marking, it should not update references.
-      mark_loop_prework<OLD, CANCELLABLE, STRING_DEDUP>(worker_id, terminator, rp, req, false);
-      break;
-    case GLOBAL:
-      mark_loop_prework<GLOBAL, CANCELLABLE, STRING_DEDUP>(worker_id, terminator, rp, req, update_refs);
-      break;
-    case NON_GEN:
-      mark_loop_prework<NON_GEN, CANCELLABLE, STRING_DEDUP>(worker_id, terminator, rp, req, update_refs);
-      break;
-    default:
-      ShouldNotReachHere();
-      break;
-  }
-}
-
-void ShenandoahMark::mark_loop(uint worker_id, TaskTerminator* terminator, ShenandoahReferenceProcessor *rp,
-                               ShenandoahGenerationType generation, bool cancellable, StringDedupMode dedup_mode, StringDedup::Requests* const req) {
-  if (cancellable) {
-    switch(dedup_mode) {
-      case NO_DEDUP:
-        mark_loop<true, NO_DEDUP>(worker_id, terminator, rp, generation, req);
-        break;
-      case ENQUEUE_DEDUP:
-        mark_loop<true, ENQUEUE_DEDUP>(worker_id, terminator, rp, generation, req);
-        break;
-      case ALWAYS_DEDUP:
-        mark_loop<true, ALWAYS_DEDUP>(worker_id, terminator, rp, generation, req);
-        break;
+  if (_string_dedup) {
+    StringDedup::Requests req;
+    if (UseCompressedOops) {
+      mark_loop_work<narrowOop, GENERATION, CANCELLABLE, true>(worker_id, terminator, ld, &req);
+    } else {
+      mark_loop_work<oop, GENERATION, CANCELLABLE, true>(worker_id, terminator, ld, &req);
     }
   } else {
-    switch(dedup_mode) {
-      case NO_DEDUP:
-        mark_loop<false, NO_DEDUP>(worker_id, terminator, rp, generation, req);
-        break;
-      case ENQUEUE_DEDUP:
-        mark_loop<false, ENQUEUE_DEDUP>(worker_id, terminator, rp, generation, req);
-        break;
-      case ALWAYS_DEDUP:
-        mark_loop<false, ALWAYS_DEDUP>(worker_id, terminator, rp, generation, req);
-        break;
+    if (UseCompressedOops) {
+      mark_loop_work<narrowOop, GENERATION, CANCELLABLE, false>(worker_id, terminator, ld, nullptr);
+    } else {
+      mark_loop_work<oop, GENERATION, CANCELLABLE, false>(worker_id, terminator, ld, nullptr);
     }
   }
+
+  _heap->flush_liveness_cache(worker_id);
 }
 
-template <class T, ShenandoahGenerationType GENERATION, bool CANCELLABLE, StringDedupMode STRING_DEDUP>
-void ShenandoahMark::mark_loop_work(T* cl, ShenandoahLiveData* live_data, uint worker_id, TaskTerminator *terminator, StringDedup::Requests* const req) {
-  uintx stride = ShenandoahMarkLoopStride;
+template void ShenandoahMark::mark_loop<NON_GEN, true>(uint worker_id, TaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<GLOBAL,  true>(uint worker_id, TaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<YOUNG,   true>(uint worker_id, TaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<OLD,     true>(uint worker_id, TaskTerminator* terminator);
 
-  ShenandoahHeap* heap = ShenandoahHeap::heap();
+template void ShenandoahMark::mark_loop<NON_GEN, false>(uint worker_id, TaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<GLOBAL,  false>(uint worker_id, TaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<YOUNG,   false>(uint worker_id, TaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<OLD,     false>(uint worker_id, TaskTerminator* terminator);
+
+template <class OT, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
+void ShenandoahMark::mark_loop_work(uint worker_id, TaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req) {
+  assert(_generation->type() == GENERATION, "Sanity: %d != %d", _generation->type(), GENERATION);
+
+  const uintx stride = ShenandoahMarkLoopStride;
+
   ShenandoahObjToScanQueueSet* queues = task_queues();
-  ShenandoahObjToScanQueue* q;
+  ShenandoahObjToScanQueue* q = get_queue(worker_id);
+
+  // The perspective on old queues is different for marking closure and SATB closure.
+  // Marking closure wants to put things on old queue when bootstrapping only.
+  ShenandoahObjToScanQueue* old_q = _bootstrapping ? get_old_queue(worker_id) : nullptr;
+  ShenandoahObjToScanQueue* old_q_satb = get_old_queue(worker_id);
+
+  SATBMarkQueueSet& satb_mq_set = ShenandoahBarrierSet::satb_mark_queue_set();
+  ShenandoahSATBBufferClosure<GENERATION> drain_satb(q, old_q_satb);
+
+  ShenandoahReferenceProcessor* rp = _generation->ref_processor();
+
+  using MarkClosure = ShenandoahMarkRefsClosure<GENERATION>;
+  MarkClosure cl(q, rp, old_q);
+  rp->set_mark_closure(worker_id, &cl);
+
   ShenandoahMarkTask t;
 
-  // Do not use active_generation() : we must use the gc_generation() set by
-  // ShenandoahGCScope on the ControllerThread's stack; no safepoint may
-  // intervene to update active_generation, so we can't
-  // shenandoah_assert_generations_reconciled() here.
-  assert(heap->gc_generation()->type() == GENERATION, "Sanity: %d != %d", heap->gc_generation()->type(), GENERATION);
-  heap->gc_generation()->ref_processor()->set_mark_closure(worker_id, cl);
-
-  /*
-   * Process outstanding queues, if any.
-   *
-   * There can be more queues than workers. To deal with the imbalance, we claim
-   * extra queues first. Since marking can push new tasks into the queue associated
-   * with this worker id, we come back to process this queue in the normal loop.
-   */
-  assert(queues->get_reserved() == heap->workers()->active_workers(),
-         "Need to reserve proper number of queues: reserved: %u, active: %u", queues->get_reserved(), heap->workers()->active_workers());
-
-  q = queues->claim_next();
-  while (q != nullptr) {
-    if (CANCELLABLE && heap->check_cancelled_gc_and_yield()) {
-      return;
-    }
-
-    for (uint i = 0; i < stride; i++) {
-      if (q->pop(t)) {
-        do_task<T, GENERATION, STRING_DEDUP>(q, cl, live_data, req, &t, worker_id);
-      } else {
-        assert(q->is_empty(), "Must be empty");
-        q = queues->claim_next();
-        break;
-      }
-    }
-  }
-  q = get_queue(worker_id);
-  ShenandoahObjToScanQueue* old_q = get_old_queue(worker_id);
-
-  ShenandoahSATBBufferClosure<GENERATION> drain_satb(q, old_q);
-  SATBMarkQueueSet& satb_mq_set = ShenandoahBarrierSet::satb_mark_queue_set();
-
-  /*
-   * Normal marking loop:
-   */
   while (true) {
-    if (CANCELLABLE && heap->check_cancelled_gc_and_yield()) {
+    if (CANCELLABLE && _heap->check_cancelled_gc_and_yield()) {
       return;
     }
+
     while (satb_mq_set.completed_buffers_num() > 0) {
       satb_mq_set.apply_closure_to_completed_buffer(&drain_satb);
     }
 
-    uint work = 0;
+    bool no_work = true;
     for (uint i = 0; i < stride; i++) {
-      if (q->pop(t) ||
-          queues->steal(worker_id, t)) {
-        do_task<T, GENERATION, STRING_DEDUP>(q, cl, live_data, req, &t, worker_id);
-        work++;
+      if (q->pop(t) || queues->steal(worker_id, t)) {
+        do_task<MarkClosure, OT, GENERATION, STRING_DEDUP>(q, &cl, live_data, req, &t, worker_id);
+        no_work = false;
       } else {
         break;
       }
     }
 
-    if (work == 0) {
+    if (no_work) {
       // No work encountered in current stride, try to terminate.
       // Need to leave the STS here otherwise it might block safepoints.
-      ShenandoahSuspendibleThreadSetLeaver stsl(CANCELLABLE);
-      ShenandoahTerminatorTerminator tt(heap);
+      SuspendibleThreadSetLeaver stsl(CANCELLABLE);
+      ShenandoahTerminatorTerminator tt(_heap);
       if (terminator->offer_termination(&tt)) return;
     }
   }
