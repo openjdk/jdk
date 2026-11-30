@@ -30,8 +30,8 @@ import java.nio.ByteBuffer;
 import java.security.AlgorithmConstraints;
 import java.security.CryptoPrimitive;
 import java.security.GeneralSecurityException;
+import java.security.InvalidKeyException;
 import java.security.KeyFactory;
-import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.NamedParameterSpec;
@@ -613,6 +613,9 @@ final class KeyShareExtension {
                                     ng.keAlgParamSpec).getName();
 
                             byte[] incoming = kcred.getKeyShare();
+                            // All exceptions thrown during KEM encapsulation
+                            // are mapped to TLS fatal alerts:
+                            // illegal_parameter alert or internal_error alert.
                             try {
                                 PublicKey pk = ng.requireRawPublicKey()
                                         ? KeyUtil.newRawPublicKey(name, incoming)
@@ -625,10 +628,20 @@ final class KeyShareExtension {
                                 xp.setKey(encaped.key());
                                 keyShare = new KeyShareEntry(ng.id,
                                         encaped.encapsulation());
-                            } catch (NoSuchAlgorithmException | InvalidKeySpecException e) {
+                            } catch (IllegalArgumentException | InvalidKeyException
+                                    | InvalidKeySpecException e) {
+                                // Peer validation failure
+                                // ECDH all-zero shared secret (RFC 8446 section 7.4.2),
+                                // ML-KEM encapsulation key check failure (FIPS-203 section 7.2)
+                                throw shc.conContext.fatal(Alert.ILLEGAL_PARAMETER, e);
+                            } catch (GeneralSecurityException e) {
+                                // Cryptographic failure,
+                                // deriveHandshakeSecret failure.
+                                throw shc.conContext.fatal(Alert.INTERNAL_ERROR, e);
+                            } catch (RuntimeException e) {
+                                // unexpected provider/runtime failure
                                 throw shc.conContext.fatal(Alert.INTERNAL_ERROR, e);
                             }
-
                         }
                     } else {
                         keyShare = new KeyShareEntry(ng.id, pos.encode());

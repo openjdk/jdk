@@ -168,11 +168,8 @@ public class KAKeyDerivation implements SSLKeyDerivation {
      * produce().
      */
     KEM.Encapsulated encapsulate(String algorithm, SecureRandom random)
-            throws IOException {
+            throws IOException, GeneralSecurityException {
         SecretKey sharedSecret = null;
-        // All exceptions thrown during KEM encapsulation are mapped
-        // to TLS fatal alerts:
-        // illegal_parameter alert or internal_error alert.
         try {
             KEM kem = KEM.getInstance(algorithmName);
             KEM.Encapsulator e = kem.newEncapsulator(peerPublicKey, random);
@@ -182,18 +179,6 @@ public class KAKeyDerivation implements SSLKeyDerivation {
             SecretKey derived = deriveHandshakeSecret(algorithm, sharedSecret);
 
             return new KEM.Encapsulated(derived, enc.encapsulation(), null);
-        } catch (IllegalArgumentException | InvalidKeyException e) {
-            // Peer validation failure
-            // ECDH all-zero shared secret (RFC 8446 section 7.4.2),
-            // ML-KEM encapsulation key check failure (FIPS-203 section 7.2)
-            throw context.conContext.fatal(Alert.ILLEGAL_PARAMETER, e);
-        } catch (GeneralSecurityException e) {
-            // Cryptographic failure,
-            // deriveHandshakeSecret failure.
-            throw context.conContext.fatal(Alert.INTERNAL_ERROR, e);
-        } catch (RuntimeException e) {
-            // unexpected provider/runtime failure
-            throw context.conContext.fatal(Alert.INTERNAL_ERROR, e);
         } finally {
             KeyUtil.destroySecretKeys(sharedSecret);
         }
