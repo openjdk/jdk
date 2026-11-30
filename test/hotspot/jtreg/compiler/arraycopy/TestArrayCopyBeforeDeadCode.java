@@ -24,12 +24,12 @@
 /**
  * @test
  * @bug 8395950
- * @requires vm.compiler2.enabled
  * @summary C2: generate_slow_arraycopy segfault when clone
  *          CallProjections.fallthrough_memproj is null
  * @run main/othervm -Xcomp -XX:-TieredCompilation
  *                   -XX:CompileCommand=compileonly,compiler.arraycopy.TestArrayCopyBeforeDeadCode::test
- *                   compiler.arraycopy.TestArrayCopyBeforeDeadCode
+ *                   ${test.main.class}
+ * @run main ${test.main.class}
  */
 
 package compiler.arraycopy;

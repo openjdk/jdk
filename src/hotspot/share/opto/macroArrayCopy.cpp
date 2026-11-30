@@ -1149,10 +1149,11 @@ MergeMemNode* PhaseMacroExpand::generate_slow_arraycopy(ArrayCopyNode *ac,
   *ctrl = _callprojs->fallthrough_catchproj->clone();
   transform_later(*ctrl);
 
-  // When the code after the arraycopy is found to be dead by the compiler,
-  // the fallthrough memory projection can already be gone, so
-  // _callprojs->fallthrough_memproj could be nullptr. There is nothing to
-  // clone then: create a new memory projection for the call instead.
+  // The arraycopy is not dead, but its fallthrough memory projection may
+  // already have been removed: once the code after the arraycopy is found
+  // to be dead, the projection loses all its uses. In that case,
+  // _callprojs->fallthrough_memproj is nullptr and we create a new memory
+  // projection instead of cloning.
   Node* m = nullptr;
   if (_callprojs->fallthrough_memproj != nullptr) {
     m = _callprojs->fallthrough_memproj->clone();
