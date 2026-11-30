@@ -91,6 +91,8 @@ private:
 #undef DEFINE_ARCH_ENTRY_GETTER_INIT
 #undef DEFINE_ARCH_ENTRY_GETTER
 
+  static address vector_iota_indices(BasicType type);
+
   static address large_arrays_hashcode(BasicType eltype) {
     switch (eltype) {
     case T_BOOLEAN:

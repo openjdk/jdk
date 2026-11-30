@@ -245,24 +245,52 @@ static const uint8_t _decodeBlock_fromBase64URLForSIMD[128] = {
   40u,  41u,  42u,  43u,  44u,  45u,  46u,  47u,  48u,  49u,  50u,  51u, 255u, 255u, 255u, 255u,
 };
 
-static const jbyte _iota_indices_b[16] = {
-  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+static const struct {
+  jbyte _b[16];
+  jshort _s[8];
+  jint _i[4];
+  jlong _l[2];
+  jfloat _f[4];
+  jdouble _d[2];
+} _iota_indices = {
+  {
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+  },
+  {
+    0, 1, 2, 3, 4, 5, 6, 7
+  },
+  {
+    0, 1, 2, 3
+  },
+  {
+    0, 1
+  },
+  {
+    0.0f, 1.0f, 2.0f, 3.0f
+  },
+  {
+    0.0, 1.0
+  }
 };
-static const jshort _iota_indices_h[8] = {
-  0, 1, 2, 3, 4, 5, 6, 7
-};
-static const jint _iota_indices_s[4] = {
-  0, 1, 2, 3
-};
-static const jlong _iota_indices_d[2] = {
-  0, 1
-};
-static const jfloat _iota_indices_s_fp[4] = {
-  0.0f, 1.0f, 2.0f, 3.0f
-};
-static const jdouble _iota_indices_d_fp[2] = {
-  0.0f, 1.0f
-};
+
+address StubRoutines::aarch64::vector_iota_indices(BasicType type) {
+  switch (type) {
+    case T_BYTE:
+      return (address) _iota_indices._b;
+    case T_SHORT:
+      return (address) _iota_indices._s;
+    case T_INT:
+      return (address) _iota_indices._i;
+    case T_LONG:
+      return (address) _iota_indices._l;
+    case T_FLOAT:
+      return (address) _iota_indices._f;
+    case T_DOUBLE:
+      return (address) _iota_indices._d;
+    default:
+      ShouldNotReachHere();
+  }
+}
 
 // Stub Code definitions
 
@@ -854,23 +882,6 @@ class StubGenerator: public StubCodeGenerator {
     store_archive_data(stub_id, start, __ pc());
 
     return start;
-  }
-
-  // Register the index arrays for typed iota vectors.
-  void register_iota_indices() {
-    int entry_count = StubInfo::entry_count(StubId::stubgen_vector_iota_indices_id);
-    assert(entry_count == VECTOR_IOTA_MAX_INDEX + 1, "sanity check");
-    static_assert(VECTOR_IOTA_MAX_INDEX == MAX6(T_BYTE, T_SHORT, T_INT, T_LONG, T_FLOAT, T_DOUBLE));
-    // Zero out the sparse array
-    for (int i = 0; i <= VECTOR_IOTA_MAX_INDEX; i++) {
-      StubRoutines::aarch64::_vector_iota_indices[i] = nullptr;
-    }
-    StubRoutines::aarch64::_vector_iota_indices[T_BYTE] = (address) _iota_indices_b;
-    StubRoutines::aarch64::_vector_iota_indices[T_SHORT] = (address) _iota_indices_h;
-    StubRoutines::aarch64::_vector_iota_indices[T_INT] = (address) _iota_indices_s;
-    StubRoutines::aarch64::_vector_iota_indices[T_LONG] = (address) _iota_indices_d;
-    StubRoutines::aarch64::_vector_iota_indices[T_FLOAT] = (address) _iota_indices_s_fp;
-    StubRoutines::aarch64::_vector_iota_indices[T_DOUBLE] = (address) _iota_indices_d_fp;
   }
 
   // The inner part of zero_words().  This is the bulk operation,
@@ -13867,8 +13878,6 @@ class StubGenerator: public StubCodeGenerator {
   void generate_compiler_stubs() {
 #ifdef COMPILER2
 
-    register_iota_indices();
-
     // array equals stub for large arrays.
     if (!UseSimpleArrayEquals) {
       StubRoutines::aarch64::_large_array_equals = generate_large_array_equals();
@@ -14079,12 +14088,12 @@ class StubGenerator: public StubCodeGenerator {
     ADD(_decodeBlock_fromBase64URLForNoSIMD);
     ADD(_decodeBlock_fromBase64ForSIMD);
     ADD(_decodeBlock_fromBase64URLForSIMD);
-    ADD(_iota_indices_b);
-    ADD(_iota_indices_h);
-    ADD(_iota_indices_s);
-    ADD(_iota_indices_d);
-    ADD(_iota_indices_s_fp);
-    ADD(_iota_indices_d_fp);
+    ADD(StubRoutines::aarch64::vector_iota_indices(T_BYTE));
+    ADD(StubRoutines::aarch64::vector_iota_indices(T_SHORT));
+    ADD(StubRoutines::aarch64::vector_iota_indices(T_INT));
+    ADD(StubRoutines::aarch64::vector_iota_indices(T_LONG));
+    ADD(StubRoutines::aarch64::vector_iota_indices(T_FLOAT));
+    ADD(StubRoutines::aarch64::vector_iota_indices(T_DOUBLE));
 #undef ADD
   }
 #endif // INCLUDE_CDS
