@@ -147,6 +147,8 @@ class RegisterMap : public StackObj {
   oop cont() const;
   stackChunkHandle stack_chunk() const { return _chunk; }
   void set_stack_chunk(stackChunkOop chunk);
+  // Replace a stale shared handle without changing the saved chunk index.
+  void restore_stack_chunk(stackChunkOop chunk);
   int stack_chunk_index() const { return _chunk_index; }
   void set_stack_chunk_index(int index) { _chunk_index = index; }
 

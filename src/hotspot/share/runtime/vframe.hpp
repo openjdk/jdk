@@ -78,6 +78,14 @@ class vframe: public ResourceObj {
   JavaThread*        thread()       const { return _thread;   }
   stackChunkOop      stack_chunk()  const { return _chunk(); /*_reg_map.stack_chunk();*/ }
 
+  // Restore the chunk saved with this frame before resuming a walk from it.
+  void restore_register_map_stack_chunk() {
+    stackChunkOop chunk = stack_chunk();
+    if (_reg_map.stack_chunk()() != chunk) {
+      _reg_map.restore_stack_chunk(chunk);
+    }
+  }
+
   // Returns the sender vframe
   virtual vframe* sender() const;
 

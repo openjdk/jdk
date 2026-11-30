@@ -1192,20 +1192,22 @@ JvmtiEnvBase::get_stack_trace(javaVFrame *jvf,
       if (j == start_depth) {
         // Previous pointer is exactly where we want to start.
         jvf = jvf_prev;
+        j = 0;
       } else {
-        // We need to back up further to get to the right place.
         if (jvf_prev_prev == nullptr) {
           // The -start_depth is greater than the stack depth.
           return JVMTI_ERROR_ILLEGAL_ARGUMENT;
         }
-        // j is now the number of frames on the stack starting with
-        // jvf_prev, we start from jvf_prev_prev and move older on
-        // the stack that many, and the result is -start_depth frames
-        // remaining.
+        // There are -j frames left starting at jvf_prev. Walk that many
+        // frames from jvf_prev_prev to leave -start_depth frames remaining.
         jvf = jvf_prev_prev;
-        for (; j < 0; j++) {
-          jvf = jvf->java_sender();
-        }
+      }
+
+      // Walking to the bottom may have changed or cleared the stack chunk
+      // in the saved frame's RegisterMap. Restore it before walking again.
+      jvf->restore_register_map_stack_chunk();
+      for (; j < 0; j++) {
+        jvf = jvf->java_sender();
       }
     }
   }

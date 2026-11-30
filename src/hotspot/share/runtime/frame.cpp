@@ -154,6 +154,16 @@ void RegisterMap::set_stack_chunk(stackChunkOop chunk) {
   }
 }
 
+void RegisterMap::restore_stack_chunk(stackChunkOop chunk) {
+  assert(_walk_cont && _chunk.not_null(), "must be a continuation walk");
+  // The resumed walk needs its own mutable handle, even if it resumes on
+  // the native stack and has not yet entered a chunk.
+  Thread* current = Thread::current();
+  _chunk = chunk != nullptr
+      ? stackChunkHandle(current, chunk)
+      : stackChunkHandle(current->handle_area()->allocate_null_handle(), true /* dummy */);
+}
+
 void RegisterMap::clear() {
   set_include_argument_oops(true);
   if (update_map()) {
