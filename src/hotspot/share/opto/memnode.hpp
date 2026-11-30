@@ -509,7 +509,6 @@ public:
   virtual int Opcode() const;
 };
 
-//------------------------------LoadLWithNarrowOopsNode--------------------------------------
 // Special LoadL for flat loads that emits GC barriers for field in backend.
 class LoadLWithNarrowOopsNode : public LoadNode {
 public:
