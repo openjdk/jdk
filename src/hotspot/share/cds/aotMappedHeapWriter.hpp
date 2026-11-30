@@ -170,7 +170,6 @@ private:
     return buffered_addr - buffer_bottom();
   }
 
-  static HeapRootSegments init_root_segments(GrowableArrayCHeap<oop, mtClassShared>* roots);
   static void root_segment_at_put(objArrayOop segment, int index, oop root);
   static objArrayOop allocate_root_segment(size_t offset, int element_count);
   static void copy_roots_to_buffer(GrowableArrayCHeap<oop, mtClassShared>* roots);

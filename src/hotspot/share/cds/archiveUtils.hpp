@@ -351,14 +351,7 @@ public:
   HeapRootSegments() {
     memset(this, 0, sizeof(*this));
   }
-  HeapRootSegments(size_t base_offset, int roots_count, int max_size_in_bytes, int max_size_in_elems) {
-    memset(this, 0, sizeof(*this));
-    _base_offset = base_offset;
-    _count = (roots_count + max_size_in_elems - 1) / max_size_in_elems;
-    _roots_count = roots_count;
-    _max_size_in_bytes = max_size_in_bytes;
-    _max_size_in_elems = max_size_in_elems;
-  }
+  HeapRootSegments(size_t base_offset, int roots_count, size_t max_size_in_bytes, size_t array_size_alignment);
 
   // This class is trivially copyable and assignable.
   HeapRootSegments(const HeapRootSegments&) = default;

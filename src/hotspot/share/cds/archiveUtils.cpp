@@ -586,6 +586,42 @@ bool ArchiveUtils::has_aot_initialized_mirror(InstanceKlass* src_ik) {
   return ArchiveBuilder::current()->get_buffered_addr(src_ik)->has_aot_initialized_mirror();
 }
 
+// max_size_in_bytes - max size of an individual segment
+// array_size_alignment - each segment holds one refArrayOop, the byte size of which must
+//                        be aligned by this.
+HeapRootSegments::HeapRootSegments(size_t base_offset, int roots_count, size_t max_size_in_bytes,
+                                   size_t array_size_alignment) {
+  precond(roots_count > 0);
+  precond(is_power_of_2(max_size_in_bytes));
+  precond(is_power_of_2(array_size_alignment));
+
+  memset(this, 0, sizeof(*this));
+  _base_offset = base_offset;
+
+  _max_size_in_bytes = max_size_in_bytes;
+  _max_size_in_elems = ((max_size_in_bytes - arrayOopDesc::header_size_in_bytes()) / heapOopSize);
+  assert(refArrayOopDesc::object_size(_max_size_in_elems) * HeapWordSize == _max_size_in_bytes,
+         "Should match exactly");
+
+  // We must align the size of the refArrayOop so that we never leave a gap that's smaller than
+  // the smallest filler object used by AOTMappedHeapWriter::maybe_fill_gc_region_gap().
+  _roots_count = roots_count;
+  while (!is_aligned(refArrayOopDesc::object_size(_roots_count) * HeapWordSize, array_size_alignment)) {
+    _roots_count ++; // append unused root slot(s)
+  }
+
+  _count = (_roots_count + _max_size_in_elems - 1) / _max_size_in_elems;
+
+  DEBUG_ONLY({
+      precond(_count > 0);
+      size_t last_seg_idx = _count - 1;
+      size_t last_seg_bytes = size_in_bytes(last_seg_idx);
+      assert(last_seg_bytes <= _max_size_in_bytes, "must be");
+      assert(is_aligned(_max_size_in_bytes - last_seg_bytes, array_size_alignment),
+                        "required by AOTMappedHeapWriter::maybe_fill_gc_region_gap()");
+    });
+}
+
 size_t HeapRootSegments::size_in_bytes(size_t seg_idx) {
   assert(seg_idx < _count, "In range");
   return refArrayOopDesc::object_size(size_in_elems(seg_idx)) * HeapWordSize;
