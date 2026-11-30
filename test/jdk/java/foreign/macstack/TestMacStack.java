@@ -69,7 +69,7 @@ public class TestMacStack extends NativeTestHelper {
         return Stream.<Object[]>of(
             new Object[] {
                 "spaced_struct",
-                FunctionDescriptor.of(
+                FunctionDescriptor.of(C_FLOAT,
                         C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
                         C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
                         C_FLOAT, S1, C_FLOAT),
