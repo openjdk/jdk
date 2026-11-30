@@ -68,6 +68,7 @@ class JfrRecorderService : public StackObj {
   void invoke_safepoint_write();
   void post_safepoint_write();
 
+  void emit_leakprofiler_events_without_gc_roots(bool emit_all, bool skip_bfs, JavaThread* jt);
   void transition_and_post_leakprofiler_emit_msg(JavaThread* jt);
 
   static void emit_leakprofiler_events_on_oom();
