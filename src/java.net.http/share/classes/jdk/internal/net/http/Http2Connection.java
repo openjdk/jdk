@@ -974,7 +974,7 @@ class Http2Connection implements Closeable {
                     return;
                 }
                 int pushId = ppf.getPromisedStream();
-                if (pushId < nextPushStream) {
+                if (Integer.compareUnsigned(pushId, nextPushStream) < 0) {
                     // From RFC 9113 section 5.1.1:
                     // The identifier of a newly established stream MUST be numerically
                     // greater than all streams that the initiating endpoint has
@@ -991,7 +991,7 @@ class Http2Connection implements Closeable {
                 int nextid = isServerInitiatedStream(streamid)
                         ? nextPushStream
                         : nextstreamid;
-                if (streamid >= nextid) {
+                if (Integer.compareUnsigned(streamid, nextid) >= 0) {
                     String protocolError = String.format(
                             "received a frame for a non existing streamid(%s) >= nextid(%s)",
                             streamid, nextid);
