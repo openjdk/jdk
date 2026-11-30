@@ -114,10 +114,12 @@ inline bool JvmtiEventController::is_execution_finished() {
 
 inline void JvmtiEventController::inc_in_callback_count() {
   AtomicAccess::inc(&_in_callback_count);
+  ++_current_thread_in_callback_count;
 }
 
 inline void JvmtiEventController::dec_in_callback_count() {
   AtomicAccess::dec(&_in_callback_count);
+  --_current_thread_in_callback_count;
 }
 
 inline int JvmtiEventController::in_callback_count() {
