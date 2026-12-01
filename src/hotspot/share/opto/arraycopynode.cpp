@@ -674,7 +674,12 @@ Node *ArrayCopyNode::Ideal(PhaseGVN *phase, bool can_reshape) {
   if (count < 0 || count > ArrayCopyLoadStoreMaxElem) {
     return nullptr;
   }
-
+  Compile* C = Compile::current();
+  const int nodes_per_elem_stimat = 4;
+  int estimated_new_nodes = count * nodes_per_elem_stimat;
+  if ( C ->live_nodes() + estimated_new_nodes  > C-> max_node_limit() ){
+  	return NULL;
+  }
   Node* src = in(ArrayCopyNode::Src);
   Node* dest = in(ArrayCopyNode::Dest);
   const Type* src_type = phase->type(src);
