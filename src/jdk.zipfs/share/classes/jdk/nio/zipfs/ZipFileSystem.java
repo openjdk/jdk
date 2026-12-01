@@ -1362,6 +1362,11 @@ class ZipFileSystem extends FileSystem {
                     end.cenoff = cenoff64;
                     end.centot = centot64;
                     end.endpos = end64pos;
+
+                    if (end.cenlen < 0 || end.cenoff < 0) {
+                        zerror("invalid END header (negative central directory size or offset)");
+                    }
+
                     return end;
                 }
             }
@@ -1583,9 +1588,6 @@ class ZipFileSystem extends FileSystem {
             return null;         // only END header present
         }
         // Validate END header
-        if (end.cenlen < 0 || end.cenoff < 0) {
-            zerror("invalid END header (negative central directory size or offset)");
-        }
         if (end.cenlen > end.endpos) {
             zerror("invalid END header (bad central directory size)");
         }

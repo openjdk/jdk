@@ -1699,6 +1699,11 @@ public class ZipFile implements ZipConstants, Closeable {
                             end.centot = centot64;
                             end.endpos = end64pos;
                         } catch (IOException x) {}    // no ZIP64 loc/end
+
+                        if (end.cenlen < 0 || end.cenoff < 0) {
+                            zerror("invalid END header (negative central directory size or offset)");
+                        }
+
                         return end;
                     }
                 }
@@ -1720,9 +1725,6 @@ public class ZipFile implements ZipConstants, Closeable {
                     return;         // only END header present
                 }
                 // Validate END header
-                if (end.cenlen < 0 || end.cenoff < 0) {
-                    zerror("invalid END header (negative central directory size or offset)");
-                }
                 if (end.cenlen > end.endpos) {
                     zerror("invalid END header (bad central directory size)");
                 }
