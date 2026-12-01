@@ -26,7 +26,7 @@
 package jdk.jfr.internal.event;
 
 import jdk.internal.misc.Unsafe;
-import jdk.internal.vm.Continuation;
+import jdk.internal.vm.ContinuationSupport;
 import jdk.jfr.internal.Bits;
 import jdk.jfr.internal.StringPool;
 import jdk.jfr.internal.JVM;
@@ -61,13 +61,13 @@ public final class EventWriter {
     // the last writer access, including exceptional cleanup.
     public static void pin() {
         if (Thread.currentThread().isVirtual()) {
-            Continuation.pin();
+            ContinuationSupport.pinIfSupported();
         }
     }
 
     public static void unpin() {
         if (Thread.currentThread().isVirtual()) {
-            Continuation.unpin();
+            ContinuationSupport.unpinIfSupported();
         }
     }
 
