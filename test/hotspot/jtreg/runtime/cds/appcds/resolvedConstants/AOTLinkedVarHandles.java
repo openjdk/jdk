@@ -153,14 +153,14 @@ class AOTLinkedVarHandlesApp {
     static float arrayVarHandle() {
         float[] a = ARRAY;
         float acc = 0f;
-        for (int i = 0; i < N; i++) acc += (float) ARRAY_VH.get(a, i); // explicit VarHandle: not stored
+        for (int i = 0; i < N; i++) acc += (float) ARRAY_VH.get(a, i);
         return acc;
     }
 
     static float segmentGetNative() {
         MemorySegment s = NATIVE;
         float acc = 0f;
-        for (int i = 0; i < N; i++) acc += s.get(JAVA_FLOAT, 4L * i); // VarHandle inside get(): not stored
+        for (int i = 0; i < N; i++) acc += s.get(JAVA_FLOAT, 4L * i);
         return acc;
     }
 
