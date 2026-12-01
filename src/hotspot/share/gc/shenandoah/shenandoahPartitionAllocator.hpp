@@ -29,7 +29,11 @@
 #include "gc/shenandoah/shenandoahFreeSet.hpp"
 #include "gc/shenandoah/shenandoahHeapRegion.hpp"
 #include "memory/allocation.hpp"
+#include "runtime/atomic.hpp"
 #include "utilities/powerOfTwo.hpp"
+
+// One slot of the alloc region stripe, nullptr while it awaits replenishment.
+using ShenandoahAllocRegionSlot = Atomic<ShenandoahHeapRegion*>;
 
 // Per-partition lock-free allocator. Maintains a stripe of cached "alloc regions"; threads
 // bump-allocate via CAS on their slot's region. When a slot is exhausted the heap-locked
@@ -52,7 +56,7 @@ private:
   uint32_t const _alloc_region_count;       // power-of-two slot count
   uint32_t const _alloc_region_slot_mask;   // _alloc_region_count - 1
 
-  Atomic<ShenandoahHeapRegion*> _alloc_regions[MAX_ALLOC_REGIONS];
+  ShenandoahAllocRegionSlot _alloc_regions[MAX_ALLOC_REGIONS];
 
   uint32_t alloc_region_slot(Thread* thread);
 
@@ -81,12 +85,12 @@ public:
   // Must be called before free set rebuild (invalidates cached regions).
   void release_alloc_regions();
 
-  // Replenish alloc regions, return number of replenished alloc region slots.
-  // Satisfy allocation request before replenishing a alloc region slot when it is called
-  // from allocation path with pending allocation request.
-  template<bool HAS_PENDING_ALLOC_REQ = false>
-  uint32_t replenish_alloc_regions(uint32_t& empty_alloc_region_count,
-    ShenandoahAllocRequest* req = nullptr, HeapWord** obj = nullptr, bool* in_new_region = nullptr);
+  // Refill empty or exhausted stripe slots from the partition in a single pass, satisfying the
+  // pending request, if any, from the first reserved region that can take it. Returns the number
+  // of slots filled. Caller must hold the heap lock.
+  uint32_t replenish_alloc_regions(ShenandoahAllocRequest* req = nullptr,
+                                   HeapWord** obj = nullptr,
+                                   bool* in_new_region = nullptr);
 
   // Pre-fill empty stripe slots from the partition. Caller must hold heap lock.
   void reserve_alloc_regions();

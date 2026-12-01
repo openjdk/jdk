@@ -48,6 +48,8 @@ enum class ShenandoahFreeSetPartitionId : uint8_t {
                                 //    for Mutator, making similar adjustments to used (net impact on available is neutral).
 };
 
+template<ShenandoahFreeSetPartitionId PARTITION> class ShenandoahPartitionAllocator;
+
 // ShenandoahRegionPartitions provides an abstraction to help organize the implementation of ShenandoahFreeSet.  This
 // class implements partitioning of regions into distinct sets.  Each ShenandoahHeapRegion is either in the Mutator free set,
 // the Collector free set, or in neither free set (NotFree).  When we speak of a "free partition", we mean partitions that
@@ -294,7 +296,10 @@ public:
   }
 
   inline void increase_empty_region_counts(ShenandoahFreeSetPartitionId which_partition, size_t regions);
-  inline void decrease_empty_region_counts(ShenandoahFreeSetPartitionId which_partition, size_t regions);
+  inline void decrease_empty_region_counts(ShenandoahFreeSetPartitionId which_partition, size_t regions) {
+    assert(_empty_region_counts[int(which_partition)] >= regions, "Cannot remove more regions than are present");
+    _empty_region_counts[int(which_partition)] -= regions;
+  }
   inline size_t get_empty_region_counts(ShenandoahFreeSetPartitionId which_partition) {
     assert (which_partition < NumPartitions, "selected free set must be valid");
     return _empty_region_counts[int(which_partition)];
@@ -436,6 +441,7 @@ public:
 //     during the next GC pass.
 
 class ShenandoahFreeSet : public CHeapObj<mtGC> {
+  template<ShenandoahFreeSetPartitionId PARTITION> friend class ShenandoahPartitionAllocator;
 
 using idx_t = ShenandoahSimpleBitMap::idx_t;
 private:
@@ -608,6 +614,13 @@ private:
   // log status, assuming lock has already been acquired by the caller.
   void log_status();
 
+  // Reserve regions from PARTITION for striped CAS allocation, each with at least min_free_words
+  // free. Regions are retired (pre-charged) and partition totals recomputed once for the whole
+  // batch. next_slot() returns the slot to fill next, or nullptr to stop reserving; install()
+  // takes delivery of a retired and activated region. Caller must hold the heap lock.
+  template<ShenandoahFreeSetPartitionId PARTITION, typename NextSlotFn, typename InstallFn>
+  void reserve_alloc_regions(size_t min_free_words, NextSlotFn next_slot, InstallFn install);
+
 public:
   ShenandoahFreeSet(ShenandoahHeap* heap, size_t max_regions);
 
@@ -640,12 +653,6 @@ public:
   // Returns nullptr if no region can be stolen. Caller must hold the heap lock.
   ShenandoahHeapRegion* steal_from_mutator(ShenandoahFreeSetPartitionId target_partition,
                                            ShenandoahAllocRequest& req);
-
-  // Reserve up to regions_to_reserve regions from PARTITION for striped CAS allocation, each with
-  // at least min_free_words free. Regions are retired (pre-charged) and partition totals recomputed
-  // once for the whole batch. Returns the count actually reserved. Caller must hold the heap lock.
-  template<ShenandoahFreeSetPartitionId PARTITION>
-  uint32_t reserve_alloc_regions(uint32_t regions_to_reserve, size_t min_free_words, ShenandoahHeapRegion** reserved);
 
   // Allocate contiguous regions for humongous objects. Caller must hold heap lock.
   HeapWord* allocate_contiguous(ShenandoahAllocRequest& req, bool is_humongous);

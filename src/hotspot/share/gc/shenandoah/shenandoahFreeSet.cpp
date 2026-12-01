@@ -26,7 +26,7 @@
 
 #include "gc/shenandoah/shenandoahAffiliation.hpp"
 #include "gc/shenandoah/shenandoahAllocator.hpp"
-#include "gc/shenandoah/shenandoahFreeSet.hpp"
+#include "gc/shenandoah/shenandoahFreeSet.inline.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahMarkingContext.inline.hpp"
 #include "gc/shenandoah/shenandoahOldGeneration.hpp"
@@ -47,70 +47,6 @@ static const char* partition_name(ShenandoahFreeSetPartitionId t) {
       return "Unrecognized";
   }
 }
-
-class ShenandoahLeftRightIterator {
-private:
-  idx_t _idx;
-  idx_t _end;
-  ShenandoahRegionPartitions* _partitions;
-  ShenandoahFreeSetPartitionId _partition;
-public:
-  explicit ShenandoahLeftRightIterator(ShenandoahRegionPartitions* partitions,
-                                       ShenandoahFreeSetPartitionId partition, bool use_empty = false)
-    : _idx(0), _end(0), _partitions(partitions), _partition(partition) {
-    _idx = use_empty ? _partitions->leftmost_empty(_partition) : _partitions->leftmost(_partition);
-    _end = use_empty ? _partitions->rightmost_empty(_partition) : _partitions->rightmost(_partition);
-  }
-
-  bool has_next() const {
-    if (_idx <= _end) {
-      assert(_partitions->in_free_set(_partition, _idx), "Boundaries or find_last_set_bit failed: %zd", _idx);
-      return true;
-    }
-    return false;
-  }
-
-  idx_t current() const {
-    return _idx;
-  }
-
-  idx_t next() {
-    _idx = _partitions->find_index_of_next_available_region(_partition, _idx + 1);
-    return current();
-  }
-};
-
-class ShenandoahRightLeftIterator {
-private:
-  idx_t _idx;
-  idx_t _end;
-  ShenandoahRegionPartitions* _partitions;
-  ShenandoahFreeSetPartitionId _partition;
-public:
-  explicit ShenandoahRightLeftIterator(ShenandoahRegionPartitions* partitions,
-                                       ShenandoahFreeSetPartitionId partition, bool use_empty = false)
-    : _idx(0), _end(0), _partitions(partitions), _partition(partition) {
-    _idx = use_empty ? _partitions->rightmost_empty(_partition) : _partitions->rightmost(_partition);
-    _end = use_empty ? _partitions->leftmost_empty(_partition) : _partitions->leftmost(_partition);
-  }
-
-  bool has_next() const {
-    if (_idx >= _end) {
-      assert(_partitions->in_free_set(_partition, _idx), "Boundaries or find_last_set_bit failed: %zd", _idx);
-      return true;
-    }
-    return false;
-  }
-
-  idx_t current() const {
-    return _idx;
-  }
-
-  idx_t next() {
-    _idx = _partitions->find_index_of_previous_available_region(_partition, _idx - 1);
-    return current();
-  }
-};
 
 #ifndef PRODUCT
 void ShenandoahRegionPartitions::dump_bitmap() const {
@@ -535,108 +471,6 @@ template ShenandoahHeapRegion* ShenandoahFreeSet::find_region_for_alloc<Shenando
 template ShenandoahHeapRegion* ShenandoahFreeSet::find_region_for_alloc<ShenandoahFreeSetPartitionId::Collector>(size_t, bool&);
 template ShenandoahHeapRegion* ShenandoahFreeSet::find_region_for_alloc<ShenandoahFreeSetPartitionId::OldCollector>(size_t, bool&);
 
-template<ShenandoahFreeSetPartitionId PARTITION>
-uint32_t ShenandoahFreeSet::reserve_alloc_regions(uint32_t regions_to_reserve,
-                                                  size_t min_free_words,
-                                                  ShenandoahHeapRegion** reserved) {
-  shenandoah_assert_heaplocked();
-  assert(regions_to_reserve > 0, "Sanity check");
-  if constexpr (PARTITION == ShenandoahFreeSetPartitionId::Mutator) {
-    update_allocation_bias();
-  }
-  if (_partitions.is_empty(PARTITION)) {
-    return 0;
-  }
-
-  constexpr ShenandoahAffiliation affiliation =
-    (PARTITION == ShenandoahFreeSetPartitionId::OldCollector) ? OLD_GENERATION : YOUNG_GENERATION;
-  const size_t min_free_bytes = min_free_words * HeapWordSize;
-
-  uint32_t reserved_count = 0;
-  // Number of empty regions consumed from PARTITION; the empty-region count is adjusted once below.
-  size_t emptied_regions = 0;
-
-  auto reserve_one = [&](auto& iterator) {
-    for (idx_t idx = iterator.current(); iterator.has_next() && reserved_count < regions_to_reserve; idx = iterator.next()) {
-      ShenandoahHeapRegion* r = _heap->get_region(idx);
-      if (_heap->is_concurrent_weak_root_in_progress() && r->is_trash()) {
-        continue;
-      }
-      r->try_recycle_under_lock();
-      assert(r->is_affiliated() || r->is_empty(), "Affiliated or empty");
-      // Collectors only take an affiliated region matching their generation, or an empty region.
-      if (!r->is_empty() && r->affiliation() != affiliation) {
-        continue;
-      }
-      if (alloc_capacity(r) < min_free_bytes) {
-        continue;
-      }
-      // Empty count is availability-based, not state-based; decrement independently of is_empty() below.
-      if (alloc_capacity(r) == _partitions.region_size_bytes()) {
-        emptied_regions++;
-      }
-      if (r->is_empty()) {
-        assert(r->affiliation() == FREE, "Empty region must be free");
-        r->set_affiliation(affiliation);
-        r->make_regular_allocation(affiliation);
-        if constexpr (PARTITION == ShenandoahFreeSetPartitionId::OldCollector) {
-          r->end_preemptible_coalesce_and_fill();
-          _heap->old_generation()->clear_cards_for(r);
-        }
-      }
-      // Retire from the partition now; defer the partition-total recompute to the batch end.
-      _partitions.retire_from_partition(PARTITION, idx, r->used());
-      // Activate before assert_bounds().
-      r->set_active_alloc_region(PARTITION != ShenandoahFreeSetPartitionId::Mutator);
-      reserved[reserved_count++] = r;
-    }
-  };
-
-  if (_partitions.alloc_from_left_bias(PARTITION)) {
-    ShenandoahLeftRightIterator iterator(&_partitions, PARTITION);
-    reserve_one(iterator);
-  } else {
-    ShenandoahRightLeftIterator iterator(&_partitions, PARTITION);
-    reserve_one(iterator);
-  }
-
-  // Reconcile the deferred per-region retires with a single recompute.
-  if (reserved_count > 0 || emptied_regions > 0) {
-    if (emptied_regions > 0) {
-      _partitions.decrease_empty_region_counts(PARTITION, emptied_regions);
-    }
-    if constexpr (PARTITION == ShenandoahFreeSetPartitionId::Mutator) {
-      recompute_total_used</* Mutator */ true, /* Collector */ false, /* OldCollector */ false>();
-      recompute_total_affiliated</* MutatorEmptiesChanged */ true, /* CollectorEmptiesChanged */ false,
-                                 /* OldCollectorEmptiesChanged */ false, /* MutatorSizeChanged */ false,
-                                 /* CollectorSizeChanged */ false, /* OldCollectorSizeChanged */ false,
-                                 /* AffiliatedChangesAreYoungNeutral */ false, /* AffiliatedChangesAreGlobalNeutral */ false,
-                                 /* UnaffiliatedChangesAreYoungNeutral */ false>();
-    } else if constexpr (PARTITION == ShenandoahFreeSetPartitionId::Collector) {
-      recompute_total_used</* Mutator */ false, /* Collector */ true, /* OldCollector */ false>();
-      recompute_total_affiliated</* MutatorEmptiesChanged */ false, /* CollectorEmptiesChanged */ true,
-                                 /* OldCollectorEmptiesChanged */ false, /* MutatorSizeChanged */ false,
-                                 /* CollectorSizeChanged */ false, /* OldCollectorSizeChanged */ false,
-                                 /* AffiliatedChangesAreYoungNeutral */ false, /* AffiliatedChangesAreGlobalNeutral */ false,
-                                 /* UnaffiliatedChangesAreYoungNeutral */ false>();
-    } else {
-      recompute_total_used</* Mutator */ false, /* Collector */ false, /* OldCollector */ true>();
-      recompute_total_affiliated</* MutatorEmptiesChanged */ false, /* CollectorEmptiesChanged */ false,
-                                 /* OldCollectorEmptiesChanged */ true, /* MutatorSizeChanged */ false,
-                                 /* CollectorSizeChanged */ false, /* OldCollectorSizeChanged */ false,
-                                 /* AffiliatedChangesAreYoungNeutral */ true, /* AffiliatedChangesAreGlobalNeutral */ false,
-                                 /* UnaffiliatedChangesAreYoungNeutral */ true>();
-    }
-    _partitions.assert_bounds();
-  }
-
-  return reserved_count;
-}
-
-template uint32_t ShenandoahFreeSet::reserve_alloc_regions<ShenandoahFreeSetPartitionId::Mutator>(uint32_t, size_t, ShenandoahHeapRegion**);
-template uint32_t ShenandoahFreeSet::reserve_alloc_regions<ShenandoahFreeSetPartitionId::Collector>(uint32_t, size_t, ShenandoahHeapRegion**);
-template uint32_t ShenandoahFreeSet::reserve_alloc_regions<ShenandoahFreeSetPartitionId::OldCollector>(uint32_t, size_t, ShenandoahHeapRegion**);
-
 ShenandoahHeapRegion* ShenandoahFreeSet::steal_from_mutator(ShenandoahFreeSetPartitionId target_partition,
                                                             ShenandoahAllocRequest& req) {
   shenandoah_assert_heaplocked();
@@ -884,11 +718,6 @@ void ShenandoahRegionPartitions::decrease_region_counts(ShenandoahFreeSetPartiti
 
 void ShenandoahRegionPartitions::increase_empty_region_counts(ShenandoahFreeSetPartitionId which_partition, size_t regions) {
   _empty_region_counts[int(which_partition)] += regions;
-}
-
-void ShenandoahRegionPartitions::decrease_empty_region_counts(ShenandoahFreeSetPartitionId which_partition, size_t regions) {
-  assert(_empty_region_counts[int(which_partition)] >= regions, "Cannot remove more regions than are present");
-  _empty_region_counts[int(which_partition)] -= regions;
 }
 
 void ShenandoahRegionPartitions::one_region_is_no_longer_empty(ShenandoahFreeSetPartitionId partition) {

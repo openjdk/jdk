@@ -24,7 +24,7 @@
 
 #include "gc/shared/workerThread.hpp"
 #include "gc/shenandoah/shenandoahAllocRequest.hpp"
-#include "gc/shenandoah/shenandoahFreeSet.hpp"
+#include "gc/shenandoah/shenandoahFreeSet.inline.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahHeapRegion.hpp"
 #include "gc/shenandoah/shenandoahOldGeneration.hpp"
@@ -137,13 +137,13 @@ HeapWord* ShenandoahPartitionAllocator<PARTITION>::allocate(ShenandoahAllocReque
     // Batch replenish empty/exhausted slots, then retry.
     uint32_t replenished = 0;
     if (slots_ready_to_replenish > 0) {
-      replenished = replenish_alloc_regions<true>(slots_ready_to_replenish, &req, &obj, &in_new_region);
+      replenished = replenish_alloc_regions(&req, &obj, &in_new_region);
       if (obj != nullptr) {
         return obj;
       }
       if constexpr (PARTITION == ShenandoahFreeSetPartitionId::Mutator) {
         // Did not find any region from free set for replenishment, no memory for mutator alloc
-        if (replenished == 0 && slots_ready_to_replenish > 0) {
+        if (replenished == 0) {
           return nullptr;
         }
       }
@@ -246,68 +246,55 @@ HeapWord* ShenandoahPartitionAllocator<PARTITION>::try_atomic_allocate_in(Shenan
 }
 
 template<ShenandoahFreeSetPartitionId PARTITION>
-template<bool HAS_PENDING_ALLOC_REQ>
-uint32_t ShenandoahPartitionAllocator<PARTITION>::replenish_alloc_regions(uint32_t& empty_slots_count,
-  ShenandoahAllocRequest* req, HeapWord** obj, bool* in_new_region) {
+uint32_t ShenandoahPartitionAllocator<PARTITION>::replenish_alloc_regions(ShenandoahAllocRequest* req,
+                                                                          HeapWord** obj,
+                                                                          bool* in_new_region) {
   shenandoah_assert_heaplocked();
-  assert((HAS_PENDING_ALLOC_REQ && req != nullptr && obj != nullptr && in_new_region != nullptr) ||
-         (!HAS_PENDING_ALLOC_REQ && req == nullptr && obj == nullptr && in_new_region == nullptr), "Sanity");
+  assert((req != nullptr && obj != nullptr && in_new_region != nullptr) ||
+         (req == nullptr && obj == nullptr && in_new_region == nullptr), "Sanity");
 
-  uint32_t empty_slots[MAX_ALLOC_REGIONS];
-  empty_slots_count = 0u;
-  // Prepare exhausted slots for replenishment.
-  for (uint32_t i = 0; i < _alloc_region_count; i++) {
-    ShenandoahHeapRegion* const r = _alloc_regions[i].load_relaxed();
-    if (r == nullptr) {
-      empty_slots[empty_slots_count++] = i;
-    } else if (r->free_words() < ShenandoahHeap::plab_min_size()) {
-      bool uninstalled = uninstall_alloc_region(i, r);
-      assert(uninstalled || _alloc_regions[i].load_relaxed() == nullptr, "Only the lock-free path may clear a slot");
-      empty_slots[empty_slots_count++] = i;
+  uint32_t next_slot_to_scan = 0;
+  uint32_t replenished_count = 0;
+
+  // Hand out the slots needing a region, uninstalling exhausted regions on the way.
+  auto next_slot = [&]() -> ShenandoahAllocRegionSlot* {
+    while (next_slot_to_scan < _alloc_region_count) {
+      const uint32_t slot = next_slot_to_scan++;
+      ShenandoahHeapRegion* const r = _alloc_regions[slot].load_relaxed();
+      if (r != nullptr) {
+        if (r->free_words() >= ShenandoahHeap::plab_min_size()) {
+          // Still allocatable, keep it installed.
+          continue;
+        }
+        bool uninstalled = uninstall_alloc_region(slot, r);
+        assert(uninstalled || _alloc_regions[slot].load_relaxed() == nullptr,
+               "Only the lock-free path may clear a slot");
+      }
+      return &_alloc_regions[slot];
     }
-  }
-  if (empty_slots_count == 0u) {
-    return 0u;
-  }
+    return nullptr;
+  };
 
-  ShenandoahHeapRegion* reserved[MAX_ALLOC_REGIONS];
-  uint32_t reserved_count = _free_set->reserve_alloc_regions<PARTITION>(empty_slots_count,
-                                                                        ShenandoahHeap::plab_min_size(),
-                                                                        reserved);
-  assert(reserved_count <= empty_slots_count, "Cannot reserve more regions than empty slots");
-
-  if (reserved_count == 0) {
-    return  0;
-  }
-
-  uint32_t replenished_count = 0u;
-  for (uint32_t i = 0; i < reserved_count; i++) {
-    ShenandoahHeapRegion* const r = reserved[i];
-    const uint32_t slot = empty_slots[i];
-
-    assert(_alloc_regions[slot].load_relaxed() == nullptr, "Slot must remain empty under the heap lock");
+  // Let a pending request allocate from the reserved region first, then publish the region.
+  auto install = [&](ShenandoahAllocRegionSlot* slot, ShenandoahHeapRegion* r) {
+    assert(slot->load_relaxed() == nullptr, "Slot must remain empty under the heap lock");
     assert(r->is_atomic_alloc_region(), "Reserved region must be active before publication");
 
-    if constexpr (HAS_PENDING_ALLOC_REQ) {
-      if (*obj == nullptr) {
-        bool ready_to_replenish = false;
-        *obj = try_atomic_allocate_in(r, *req, *in_new_region, ready_to_replenish);
-        if (*obj == nullptr || !ready_to_replenish) {
-          _alloc_regions[slot].release_store(reserved[i]);
-          replenished_count++;
-        } else {
-          assert(r->free_words() < ShenandoahHeap::plab_min_size(), "Must be");
-          r->unset_active_alloc_region();
-        }
-      } else {
-        _alloc_regions[slot].release_store(r);
-        replenished_count++;
+    if (req != nullptr && *obj == nullptr) {
+      bool ready_to_replenish = false;
+      *obj = try_atomic_allocate_in(r, *req, *in_new_region, ready_to_replenish);
+      if (*obj != nullptr && ready_to_replenish) {
+        // The request consumed the region, retire it instead of publishing.
+        assert(r->free_words() < ShenandoahHeap::plab_min_size(), "Must be");
+        r->unset_active_alloc_region();
+        return;
       }
-    } else {
-      _alloc_regions[slot].release_store(r);
-      replenished_count++;
     }
-  }
+    slot->release_store(r);
+    replenished_count++;
+  };
+
+  _free_set->reserve_alloc_regions<PARTITION>(ShenandoahHeap::plab_min_size(), next_slot, install);
   return replenished_count;
 }
 
@@ -327,10 +314,7 @@ void ShenandoahPartitionAllocator<PARTITION>::reserve_alloc_regions() {
     assert(_alloc_regions[i].load_relaxed() == nullptr, "alloc region slot must be cleared");
   }
 #endif
-  uint32_t empty_slots_count = 0;
-  replenish_alloc_regions(empty_slots_count);
-
-  assert(empty_slots_count == alloc_region_count(), "Sanity");
+  replenish_alloc_regions();
 }
 
 // Returning a region with at least PLAB::min_size() free to the free set is only safe when no
