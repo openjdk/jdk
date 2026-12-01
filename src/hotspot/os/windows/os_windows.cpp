@@ -925,8 +925,13 @@ static size_t reclaimable_file_cache(uint64_t total_physical) {
 
   lock->unlock();
 
-  if (!valid || (cache.CStatus != PDH_CSTATUS_VALID_DATA && cache.CStatus != PDH_CSTATUS_NEW_DATA) ||
-      (type != PERF_COUNTER_LARGE_RAWCOUNT && type != PERF_COUNTER_RAWCOUNT) || cache.FirstValue < 0 ||
+  const bool valid_status = cache.CStatus == PDH_CSTATUS_VALID_DATA ||
+                            cache.CStatus == PDH_CSTATUS_NEW_DATA;
+  const bool valid_type = type == PERF_COUNTER_LARGE_RAWCOUNT ||
+                          type == PERF_COUNTER_RAWCOUNT;
+
+  if (!valid || !valid_status || !valid_type ||
+      cache.FirstValue < 0 ||
       static_cast<uint64_t>(cache.FirstValue) > total_physical) {
     return 0;
   }
