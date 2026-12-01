@@ -531,7 +531,6 @@ javax/swing/plaf/synth/7158712/bug7158712.java 8324782 macosx-all
 # jdk_jdi
 
 com/sun/jdi/InvokeHangTest.java                                 8218463 linux-all
-com/sun/jdi/valhalla/CtorDebuggingTest.java                     8395763 generic-all
 
 ############################################################################
 
@@ -556,6 +555,7 @@ sun/tools/jstatd/TestJstatdRmiPort.java                         8251259,8293577 
 
 # jdk_other
 
+jdk/incubator/json/TestJsonNumber.java                          8398482 generic-all
 jdk/incubator/vector/ShortMaxVectorTests.java                   8306592 generic-i586
 jdk/incubator/vector/LoadJsvmlTest.java                         8305390 windows-x64
 
