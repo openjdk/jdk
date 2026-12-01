@@ -136,14 +136,14 @@ class ProtocolErrorTest {
                                 HeadersFrame.END_HEADERS | HeadersFrame.END_STREAM, //flags
                                 0, 0, 0, 3, // stream ID
                                 (byte) 0x88 // :status:200
-                        }, "received a frame for a non existing streamid(3) >= nextid(3)",
+                        }, "received a frame for a non existing streamid(3) > 1",
                         ErrorFrame.PROTOCOL_ERROR),
                 Arguments.of(new byte[]{0, 0, 1, //length
                                 HeadersFrame.TYPE, //type
                                 HeadersFrame.END_HEADERS | HeadersFrame.END_STREAM, //flags
                                 0, 0, 0, 2, // stream ID
                                 (byte) 0x88 // :status:200
-                        }, "received a frame for a non existing streamid(2) >= nextid(2)",
+                        }, "received a frame for a non existing streamid(2) > 0",
                         ErrorFrame.PROTOCOL_ERROR),
                 Arguments.of(new byte[]{0, 0, 8, //length
                                 PushPromiseFrame.TYPE, //type
@@ -175,7 +175,7 @@ class ProtocolErrorTest {
                                 (byte) 0x82, // :method:GET
                                 (byte) 0x84, // :path:/
                                 (byte) 0x87, // :scheme:https
-                        }, "Unexpected stream identifier: 2 < 6",
+                        }, "Received a push promise for a non-idle stream: 2 <= 4",
                         ErrorFrame.PROTOCOL_ERROR)
         );
     }

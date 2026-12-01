@@ -394,7 +394,7 @@ class Http2Connection implements Closeable {
     private final Http2ClientImpl client2;
     private final ConcurrentHashMap<Integer,Stream<?>> streams = new ConcurrentHashMap<>();
     private int nextstreamid;
-    private int nextPushStream = 2;
+    private int lastPushStream;
     // actual stream ids are not allocated until the Headers frame is ready
     // to be sent. The following two fields are updated as soon as a stream
     // is created and assigned to a connection. They are checked before
@@ -974,27 +974,28 @@ class Http2Connection implements Closeable {
                     return;
                 }
                 int pushId = ppf.getPromisedStream();
-                if (Integer.compareUnsigned(pushId, nextPushStream) < 0) {
+                if (pushId <= lastPushStream) {
                     // From RFC 9113 section 5.1.1:
                     // The identifier of a newly established stream MUST be numerically
                     // greater than all streams that the initiating endpoint has
                     // opened or reserved.
                     protocolError(ErrorFrame.PROTOCOL_ERROR, String.format(
-                            "Unexpected stream identifier: %s < %s", pushId, nextPushStream));
+                            "Received a push promise for a non-idle stream: %s <= %s",
+                            pushId, lastPushStream));
                     return;
                 }
-                nextPushStream = pushId + 2;
+                lastPushStream = pushId;
             }
 
             Stream<?> stream = getStream(streamid);
             if (stream == null) {
-                int nextid = isServerInitiatedStream(streamid)
-                        ? nextPushStream
-                        : nextstreamid;
-                if (Integer.compareUnsigned(streamid, nextid) >= 0) {
+                int highestid = isServerInitiatedStream(streamid)
+                        ? lastPushStream
+                        : nextstreamid - 2;
+                if (streamid > highestid) {
                     String protocolError = String.format(
-                            "received a frame for a non existing streamid(%s) >= nextid(%s)",
-                            streamid, nextid);
+                            "received a frame for a non existing streamid(%s) > %s",
+                            streamid, highestid);
                     protocolError(ResetFrame.PROTOCOL_ERROR, protocolError);
                     return;
                 }
