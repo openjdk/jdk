@@ -171,14 +171,18 @@ void ShenandoahArguments::initialize() {
       err_msg("GCCardSizeInBytes ( %u ) must be >= %u\n", GCCardSizeInBytes, ShenandoahMinCardSizeInBytes));
   }
 
-  // Non-zero stripe counts must be a power of 2 (used as bitmask). 0 = derive automatically.
-  if (ShenandoahMutatorAllocRegions != 0 && !is_power_of_2((uint) ShenandoahMutatorAllocRegions)) {
+  // Stripe counts are used as bitmasks, so they must be a power of 2.
+  if (!is_power_of_2(ShenandoahMutatorAllocRegions)) {
     vm_exit_during_initialization(
       "Shenandoah expects ShenandoahMutatorAllocRegions to be a power of 2, check -XX:ShenandoahMutatorAllocRegions=#");
   }
-  if (ShenandoahCollectorAllocRegions != 0 && !is_power_of_2((uint) ShenandoahCollectorAllocRegions)) {
+  if (!is_power_of_2(ShenandoahCollectorAllocRegions)) {
     vm_exit_during_initialization(
       "Shenandoah expects ShenandoahCollectorAllocRegions to be a power of 2, check -XX:ShenandoahCollectorAllocRegions=#");
+  }
+  if (!is_power_of_2(ShenandoahOldCollectorAllocRegions)) {
+    vm_exit_during_initialization(
+      "Shenandoah expects ShenandoahOldCollectorAllocRegions to be a power of 2, check -XX:ShenandoahOldCollectorAllocRegions=#");
   }
 
   if (ShenandoahMomentaryAllocRateSampleWindow > ShenandoahRecentAllocRateSampleWindow

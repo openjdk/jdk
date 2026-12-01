@@ -24,10 +24,10 @@
 
 /*
  * @test
- * @summary Verify alloc-region option validation (power-of-2 rejection) and effective count clamping
+ * @summary Verify alloc-region option validation (power-of-2 and range rejection) and effective counts
  * @bug 8361099
  * @requires vm.gc.Shenandoah
- * @requires os.maxMemory > 4G
+ * @requires os.maxMemory > 2G
  * @library /test/lib
  * @modules java.base/jdk.internal.misc
  *          java.management
@@ -36,106 +36,93 @@
 
 import jdk.test.lib.process.ProcessTools;
 import jdk.test.lib.process.OutputAnalyzer;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public class TestAllocRegionsOptions {
+    private static final String[] FLAGS = {
+        "ShenandoahMutatorAllocRegions",
+        "ShenandoahCollectorAllocRegions",
+        "ShenandoahOldCollectorAllocRegions",
+    };
+
     public static void main(String[] args) throws Exception {
         testPowerOfTwoRejection();
+        testOutOfRangeRejection();
         testPowerOfTwoAcceptance();
         testEffectiveCounts();
     }
 
     private static void testPowerOfTwoRejection() throws Exception {
-        // Non-power-of-2 values must be rejected for ShenandoahMutatorAllocRegions
-        for (int bad : new int[]{3, 5, 6, 7, 9, 10, 12, 15, 17, 24, 31}) {
-            OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
-                    "-Xmx128m",
-                    "-XX:+UnlockDiagnosticVMOptions",
-                    "-XX:+UnlockExperimentalVMOptions",
-                    "-XX:+UseShenandoahGC",
-                    "-XX:ShenandoahMutatorAllocRegions=" + bad,
-                    "-version");
-            output.shouldContain("ShenandoahMutatorAllocRegions to be a power of 2");
-            output.shouldNotHaveExitValue(0);
+        for (String flag : FLAGS) {
+            for (int bad : new int[]{3, 6, 12, 24, 31}) {
+                OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
+                        "-Xmx128m",
+                        "-XX:+UnlockDiagnosticVMOptions",
+                        "-XX:+UnlockExperimentalVMOptions",
+                        "-XX:+UseShenandoahGC",
+                        "-XX:" + flag + "=" + bad,
+                        "-version");
+                output.shouldContain(flag + " to be a power of 2");
+                output.shouldNotHaveExitValue(0);
+            }
         }
+    }
 
-        // Non-power-of-2 values must be rejected for ShenandoahCollectorAllocRegions
-        for (int bad : new int[]{3, 5, 6, 7, 9, 10, 12, 15, 17, 24, 31}) {
-            OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
-                    "-Xmx128m",
-                    "-XX:+UnlockDiagnosticVMOptions",
-                    "-XX:+UnlockExperimentalVMOptions",
-                    "-XX:+UseShenandoahGC",
-                    "-XX:ShenandoahCollectorAllocRegions=" + bad,
-                    "-version");
-            output.shouldContain("ShenandoahCollectorAllocRegions to be a power of 2");
-            output.shouldNotHaveExitValue(0);
+    private static void testOutOfRangeRejection() throws Exception {
+        // The flags are declared range(1, 32); 0 and anything above 32 are rejected by
+        // the flag machinery itself.
+        for (String flag : FLAGS) {
+            for (int bad : new int[]{0, 64}) {
+                OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
+                        "-Xmx128m",
+                        "-XX:+UnlockDiagnosticVMOptions",
+                        "-XX:+UnlockExperimentalVMOptions",
+                        "-XX:+UseShenandoahGC",
+                        "-XX:" + flag + "=" + bad,
+                        "-version");
+                output.shouldContain(flag);
+                output.shouldNotHaveExitValue(0);
+            }
         }
     }
 
     private static void testPowerOfTwoAcceptance() throws Exception {
-        // Valid power-of-2 values must be accepted
-        for (int good : new int[]{0, 1, 2, 4, 8, 16, 32}) {
-            OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
-                    "-Xmx256m",
-                    "-XX:+UnlockDiagnosticVMOptions",
-                    "-XX:+UnlockExperimentalVMOptions",
-                    "-XX:+UseShenandoahGC",
-                    "-XX:ShenandoahMutatorAllocRegions=" + good,
-                    "-version");
-            output.shouldHaveExitValue(0);
-        }
-        for (int good : new int[]{0, 1, 2, 4, 8, 16, 32}) {
-            OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
-                    "-Xmx256m",
-                    "-XX:+UnlockDiagnosticVMOptions",
-                    "-XX:+UnlockExperimentalVMOptions",
-                    "-XX:+UseShenandoahGC",
-                    "-XX:ShenandoahCollectorAllocRegions=" + good,
-                    "-version");
-            output.shouldHaveExitValue(0);
+        for (String flag : FLAGS) {
+            for (int good : new int[]{1, 2, 32}) {
+                OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
+                        "-Xmx256m",
+                        "-XX:+UnlockDiagnosticVMOptions",
+                        "-XX:+UnlockExperimentalVMOptions",
+                        "-XX:+UseShenandoahGC",
+                        "-XX:" + flag + "=" + good,
+                        "-version");
+                output.shouldHaveExitValue(0);
+            }
         }
     }
 
     private static void testEffectiveCounts() throws Exception {
-        // With -Xmx2g -XX:ShenandoahRegionSize=256K: region_count=8192
-        //   heap_bound = round_power_of_2(8192/256) = 32 (same for mutator and collector)
-        assertEffectiveCount(32, 32,
-                "-Xmx2g", "-XX:ShenandoahRegionSize=256K",
-                "-XX:ShenandoahMutatorAllocRegions=32",
-                "-XX:ShenandoahCollectorAllocRegions=32");
+        // Defaults are hardcoded (mutator=8, collector=4, old collector=2) and are not
+        // derived from CPU count or heap size, so heap size does not change them.
+        assertEffectiveCount(8, 4, 2, "-Xmx256m");
+        assertEffectiveCount(8, 4, 2, "-Xmx2g", "-XX:ShenandoahRegionSize=256K");
 
-        // Explicit override of 32 clamped by heap_bound on small heap:
-        // With -Xmx256m: region_count=1024, heap_bound=round_power_of_2(1024/256)=4
-        // So requesting 32 yields 4 for both.
-        assertEffectiveCount(4, 4,
+        // Explicit values are honored verbatim, independent of heap size.
+        assertEffectiveCount(32, 16, 8,
                 "-Xmx256m",
                 "-XX:ShenandoahMutatorAllocRegions=32",
-                "-XX:ShenandoahCollectorAllocRegions=32");
+                "-XX:ShenandoahCollectorAllocRegions=16",
+                "-XX:ShenandoahOldCollectorAllocRegions=8");
 
-        // With -Xmx4g -XX:ShenandoahRegionSize=256K: region_count=16384
-        //   heap_bound = round_power_of_2(16384/256) = 64 -> clamped to MAX=32
-        // Both partitions should achieve the full 32 slots.
-        assertEffectiveCount(32, 32,
-                "-Xmx4g", "-XX:ShenandoahRegionSize=256K",
-                "-XX:ShenandoahMutatorAllocRegions=32",
-                "-XX:ShenandoahCollectorAllocRegions=32");
-
-        // Default (auto) on a small heap: CPU-bound but clamped by heap_bound.
-        // -Xmx256m: region_count=1024, heap_bound=4
-        assertEffectiveCountAtMost(4, 4,
-                "-Xmx256m");
-
-        // Explicit maximum counts are honored with aggressive heuristics.
-        assertEffectiveCount(32, 32,
-                "-Xmx2g", "-XX:ShenandoahRegionSize=256K",
-                "-XX:ShenandoahMutatorAllocRegions=32",
-                "-XX:ShenandoahCollectorAllocRegions=32",
-                "-XX:ShenandoahGCHeuristics=aggressive");
+        // Striping fully disabled.
+        assertEffectiveCount(1, 1, 1,
+                "-Xmx256m",
+                "-XX:ShenandoahMutatorAllocRegions=1",
+                "-XX:ShenandoahCollectorAllocRegions=1",
+                "-XX:ShenandoahOldCollectorAllocRegions=1");
     }
 
     private static void assertEffectiveCount(int expectedMutator, int expectedCollector,
+                                             int expectedOldCollector,
                                              String... extraFlags) throws Exception {
         String[] baseFlags = {
             "-XX:+UseShenandoahGC",
@@ -151,38 +138,7 @@ public class TestAllocRegionsOptions {
         OutputAnalyzer output = ProcessTools.executeLimitedTestJava(allFlags);
         output.shouldHaveExitValue(0);
         output.shouldContain("CAS Alloc Regions: mutator=" + expectedMutator
-                             + ", collector=" + expectedCollector);
-    }
-
-    private static void assertEffectiveCountAtMost(int maxMutator, int maxCollector,
-                                                   String... extraFlags) throws Exception {
-        String[] baseFlags = {
-            "-XX:+UseShenandoahGC",
-            "-XX:+UnlockDiagnosticVMOptions",
-            "-XX:+UnlockExperimentalVMOptions",
-            "-Xlog:gc+init",
-        };
-        String[] allFlags = new String[baseFlags.length + extraFlags.length + 1];
-        System.arraycopy(baseFlags, 0, allFlags, 0, baseFlags.length);
-        System.arraycopy(extraFlags, 0, allFlags, baseFlags.length, extraFlags.length);
-        allFlags[allFlags.length - 1] = "-version";
-
-        OutputAnalyzer output = ProcessTools.executeLimitedTestJava(allFlags);
-        output.shouldHaveExitValue(0);
-        String combined = output.getStdout() + output.getStderr();
-        Matcher m = Pattern.compile("CAS Alloc Regions: mutator=(\\d+), collector=(\\d+)").matcher(combined);
-        if (!m.find()) {
-            throw new RuntimeException("CAS Alloc Regions log line not found in output:\n" + combined);
-        }
-        int actualMutator = Integer.parseInt(m.group(1));
-        int actualCollector = Integer.parseInt(m.group(2));
-        if (actualMutator > maxMutator) {
-            throw new RuntimeException("Mutator alloc regions " + actualMutator
-                                       + " exceeds expected max " + maxMutator);
-        }
-        if (actualCollector > maxCollector) {
-            throw new RuntimeException("Collector alloc regions " + actualCollector
-                                       + " exceeds expected max " + maxCollector);
-        }
+                             + ", collector=" + expectedCollector
+                             + ", old collector=" + expectedOldCollector);
     }
 }

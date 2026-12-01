@@ -47,7 +47,7 @@
 
 /*
  * @test id=many-slots
- * @summary All 32 alloc region slots instantiated (heap_bound>=32 for both partitions)
+ * @summary All 32 alloc region slots instantiated for both partitions
  * @bug 8361099
  * @requires vm.gc.Shenandoah
  * @requires os.maxMemory > 2G
@@ -79,13 +79,14 @@
  * @run main/othervm -XX:+UseShenandoahGC -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions
  *      -XX:ShenandoahGCMode=generational
  *      -XX:ShenandoahMutatorAllocRegions=1 -XX:ShenandoahCollectorAllocRegions=1
+ *      -XX:ShenandoahOldCollectorAllocRegions=1
  *      -XX:+ShenandoahVerify -Xmx512m -Xms512m
  *      TestCASAllocContention
  */
 
 /*
  * @test id=generational-many-slots
- * @summary Generational mode with all 32 slots instantiated (heap_bound>=32)
+ * @summary Generational mode with all 32 slots instantiated
  * @bug 8361099
  * @requires vm.gc.Shenandoah
  * @requires os.maxMemory > 2G
@@ -93,6 +94,7 @@
  * @run main/othervm -XX:+UseShenandoahGC -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions
  *      -XX:ShenandoahGCMode=generational -XX:ShenandoahRegionSize=256K
  *      -XX:ShenandoahMutatorAllocRegions=32 -XX:ShenandoahCollectorAllocRegions=32
+ *      -XX:ShenandoahOldCollectorAllocRegions=32
  *      -XX:+ShenandoahVerify -Xmx2g -Xms2g
  *      TestCASAllocContention
  */

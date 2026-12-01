@@ -399,20 +399,28 @@
           "reserve/waste is incorrect, at the risk that application "       \
           "runs out of memory too early.")                                  \
                                                                             \
-  product(uint, ShenandoahMutatorAllocRegions, 0, EXPERIMENTAL,             \
+  product(uint, ShenandoahMutatorAllocRegions, 8, EXPERIMENTAL,             \
           "Number of CAS alloc regions striped across the mutator "         \
           "allocator. Threads probe a per-thread slot for lock-free "       \
-          "allocation to spread contention. 0 (default) derives the value " \
-          "from CPU count and heap size; 1 disables striping.")             \
-          range(0, 32)                                                      \
+          "allocation to spread contention. Must be a power of 2; "         \
+          "1 disables striping.")                                           \
+          range(1, 32)                                                      \
                                                                             \
-  product(uint, ShenandoahCollectorAllocRegions, 1, EXPERIMENTAL,           \
-          "Number of CAS alloc regions striped across each collector "      \
-          "allocator (Collector and OldCollector) to spread GC-worker "     \
-          "evacuation contention. Each reserved slot pre-charges its "      \
-          "remaining capacity from the evacuation reserve, so larger "      \
-          "values reduce the effective reserve.")                           \
-          range(0, 32)                                                      \
+  product(uint, ShenandoahCollectorAllocRegions, 4, EXPERIMENTAL,           \
+          "Number of CAS alloc regions striped across the collector "       \
+          "allocator to spread GC-worker evacuation contention. Each "      \
+          "reserved slot pre-charges its remaining capacity from the "      \
+          "evacuation reserve, so larger values reduce the effective "      \
+          "reserve. Must be a power of 2; 1 disables striping.")            \
+          range(1, 32)                                                      \
+                                                                            \
+  product(uint, ShenandoahOldCollectorAllocRegions, 2, EXPERIMENTAL,        \
+          "Number of CAS alloc regions striped across the old-collector "   \
+          "allocator to spread GC-worker promotion contention. Each "       \
+          "reserved slot pre-charges its remaining capacity from the "      \
+          "old evacuation reserve, so larger values reduce the effective "  \
+          "reserve. Must be a power of 2; 1 disables striping.")            \
+          range(1, 32)                                                      \
                                                                             \
   product(uintx, ShenandoahOldEvacPercent, 75, EXPERIMENTAL,                \
           "The maximum evacuation to old-gen expressed as a percent of "    \
