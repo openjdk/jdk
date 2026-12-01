@@ -6,6 +6,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import jdk.internal.vm.ContinuationSupport;
 import jdk.jfr.Event;
 import jdk.jfr.Recording;
 import jdk.test.lib.Asserts;
@@ -16,10 +17,13 @@ import jdk.test.lib.jfr.Events;
  * @bug 8398060
  * @summary Verify virtual-thread event commits remain safe during concurrent class initialization
  * @requires vm.flagless
- * @requires vm.hasJFR & vm.continuations
+ * @requires vm.hasJFR
  * @library /test/lib
+ * @modules java.base/jdk.internal.vm
  * @run main/othervm -Xint -Djdk.virtualThreadScheduler.parallelism=8
  *      jdk.jfr.threading.TestVirtualThreadCommit
+ * @run main/othervm -XX:+UnlockExperimentalVMOptions -XX:-VMContinuations
+ *      -Djdk.virtualThreadScheduler.parallelism=8 jdk.jfr.threading.TestVirtualThreadCommit
  */
 public class TestVirtualThreadCommit {
     private static final int THREADS = 8;
@@ -37,6 +41,7 @@ public class TestVirtualThreadCommit {
             AtomicInteger sequence = new AtomicInteger();
             var expected = new ConcurrentHashMap<Double, Long>();
             var futures = executor.invokeAll(Collections.nCopies(THREADS, () -> {
+                Asserts.assertTrue(Thread.currentThread().isVirtual(), "Expected a virtual thread");
                 CommitEvent event = new CommitEvent();
                 event.value = sequence.incrementAndGet();
                 expected.put(event.value, Thread.currentThread().threadId());
@@ -56,7 +61,9 @@ public class TestVirtualThreadCommit {
                 Asserts.assertNotNull(threadId, "Unexpected or duplicate payload");
                 var thread = event.getThread();
                 Asserts.assertNotNull(thread);
-                Asserts.assertTrue(thread.isVirtual(), "Expected a virtual thread");
+                if (ContinuationSupport.isSupported()) {
+                    Asserts.assertTrue(thread.isVirtual(), "Expected a virtual thread");
+                }
                 Asserts.assertEquals(thread.getJavaThreadId(), threadId.longValue(), "Wrong event thread");
             }
             Asserts.assertTrue(expected.isEmpty(), "Missing events");
