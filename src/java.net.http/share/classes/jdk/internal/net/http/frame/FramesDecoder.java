@@ -495,7 +495,7 @@ public class FramesDecoder {
             return new MalformedFrame(ErrorFrame.PROTOCOL_ERROR,
                     "zero streamId for PushPromiseFrame");
         }
-        if ((streamid & 0x01) != 0x01) {
+        if (!isClientInitiated(streamid)) {
             return new MalformedFrame(ErrorFrame.PROTOCOL_ERROR,
                     "Received PUSH_PROMISE on stream " + streamid);
         }
@@ -505,7 +505,7 @@ public class FramesDecoder {
             frameLength--;
         }
         int promisedStream = getInt() & 0x7fffffff;
-        if ((promisedStream & 0x01) != 0x00) {
+        if (isClientInitiated(promisedStream)) {
             return new MalformedFrame(ErrorFrame.PROTOCOL_ERROR,
                     "Received PUSH_PROMISE for stream " + promisedStream);
         }
@@ -520,6 +520,10 @@ public class FramesDecoder {
         if (!ppf.endHeaders())
             continuationStreamId = streamid;
         return ppf;
+    }
+
+    private static boolean isClientInitiated(int streamid) {
+        return (streamid & 0x01) != 0;
     }
 
     private Http2Frame parsePingFrame(int frameLength, int streamid, int flags) {
