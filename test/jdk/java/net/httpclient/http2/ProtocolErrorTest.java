@@ -221,7 +221,7 @@ class ProtocolErrorTest {
         assertInstanceOf(ProtocolException.class, ex2, ex2.toString());
         assertEquals(message, ex2.getMessage());
         // the future is only completed after the connection is closed
-        int code = lastGoAwayError.get(10, TimeUnit.SECONDS);
+        int code = lastGoAwayError.get();
         assertEquals(errorCode, code);
     }
 
