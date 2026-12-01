@@ -77,9 +77,6 @@ package com.sun.jdi;
  * <TR>
  *   <TH scope="row"><CODE>short</CODE></TH>
  *   <TD>{@link ShortType}</TD>
- * <TR>
- *   <TH scope="row"><CODE>void</CODE></TH>
- *   <TD>{@link VoidType}</TD>
  * </TBODY>
  * </TABLE>
  *
