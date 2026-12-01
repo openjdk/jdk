@@ -255,6 +255,7 @@ class LoadFlattenedArrayStub: public CodeStub {
 #endif // PRODUCT
 };
 
+
 class StoreFlattenedArrayStub: public CodeStub {
  private:
   LIR_Opr          _array;
