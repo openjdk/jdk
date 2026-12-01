@@ -959,6 +959,8 @@ address StubGenerator::generate_count_leading_zeros_lut() {
   if (start != nullptr) {
     return start;
   }
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
   __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
@@ -987,6 +989,8 @@ address StubGenerator::generate_popcount_avx_lut() {
   if (start != nullptr) {
     return start;
   }
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
   __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
@@ -1022,6 +1026,8 @@ void StubGenerator::generate_iota_indices() {
     }
     return;
   }
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
   __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
@@ -1111,6 +1117,8 @@ address StubGenerator::generate_vector_reverse_bit_lut() {
   if (start != nullptr) {
     return start;
   }
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
   __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
@@ -1139,6 +1147,8 @@ address StubGenerator::generate_vector_reverse_byte_perm_mask_long() {
   if (start != nullptr) {
     return start;
   }
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
   __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
@@ -1167,6 +1177,8 @@ address StubGenerator::generate_vector_reverse_byte_perm_mask_int() {
   if (start != nullptr) {
     return start;
   }
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
   __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
@@ -1195,6 +1207,8 @@ address StubGenerator::generate_vector_reverse_byte_perm_mask_short() {
   if (start != nullptr) {
     return start;
   }
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
   __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
@@ -1391,6 +1405,8 @@ address StubGenerator::generate_vector_mask(StubId stub_id, int64_t mask) {
   if (start != nullptr) {
     return start;
   }
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
   __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
@@ -1419,6 +1435,8 @@ address StubGenerator::generate_vector_byte_perm_mask() {
   if (start != nullptr) {
     return start;
   }
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
   __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
