@@ -75,6 +75,9 @@ private:
 
   void release_alloc_region(uint32_t slot);
 
+  // Refill the stripe on the way out of a successful allocation. Never blocks.
+  void try_replenish_after_alloc();
+
 public:
   ShenandoahPartitionAllocator(ShenandoahFreeSet* free_set, uint32_t alloc_region_count);
 

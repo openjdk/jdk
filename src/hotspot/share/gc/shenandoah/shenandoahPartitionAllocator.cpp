@@ -30,6 +30,7 @@
 #include "gc/shenandoah/shenandoahOldGeneration.hpp"
 #include "gc/shenandoah/shenandoahPartitionAllocator.hpp"
 #include "gc/shenandoah/shenandoahThreadLocalData.hpp"
+#include "runtime/safepoint.hpp"
 
 template<ShenandoahFreeSetPartitionId PARTITION>
 ShenandoahPartitionAllocator<PARTITION>::ShenandoahPartitionAllocator(ShenandoahFreeSet* free_set, uint32_t alloc_region_count)
@@ -113,6 +114,9 @@ HeapWord* ShenandoahPartitionAllocator<PARTITION>::allocate(ShenandoahAllocReque
   // Fast path, a lock-free CAS bump over all slots starting from this thread's own.
   HeapWord* obj = try_allocate_in_alloc_regions<false>(req, in_new_region, slot, _alloc_region_count, slots_ready_to_replenish);
   if (obj != nullptr) {
+    if (slots_ready_to_replenish > _alloc_region_count / 2) {
+      try_replenish_after_alloc();
+    }
     return obj;
   }
 
@@ -296,6 +300,24 @@ uint32_t ShenandoahPartitionAllocator<PARTITION>::replenish_alloc_regions(Shenan
 
   _free_set->reserve_alloc_regions<PARTITION>(ShenandoahHeap::plab_min_size(), next_slot, install);
   return replenished_count;
+}
+
+// Refill the stripe so that it does not narrow until a thread fails in every slot. The caller has
+// yet to initialize the object it just allocated and must reach no safepoint before it does, so
+// only try_lock() is safe here, never ShenandoahHeapLock::lock(). The refill is optional, so
+// losing the lock just leaves it to another thread.
+template<ShenandoahFreeSetPartitionId PARTITION>
+void ShenandoahPartitionAllocator<PARTITION>::try_replenish_after_alloc() {
+  if (SafepointSynchronize::is_synchronizing()) {
+    // The safepoint may release alloc regions or rebuild the free set, undoing the work.
+    return;
+  }
+  ShenandoahHeapLock* const lock = ShenandoahHeap::heap()->lock();
+  if (!lock->try_lock()) {
+    return;
+  }
+  replenish_alloc_regions();
+  lock->unlock();
 }
 
 template<ShenandoahFreeSetPartitionId PARTITION>
