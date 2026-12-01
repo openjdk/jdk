@@ -23,6 +23,7 @@
 
 /*
  * @test
+ * @bug 8398545
  * @summary Test Thread.yield fairness, printing a fairness measure
  * @run main ${test.main.class}
  */
