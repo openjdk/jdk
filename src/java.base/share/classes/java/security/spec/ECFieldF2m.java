@@ -234,6 +234,6 @@ public class ECFieldF2m implements ECField {
     public int hashCode() {
         // no need to involve ks here since ks and rp
         // should be equivalent.
-        return m << 5 + Objects.hashCode(rp);
+        return (m << 5) + Objects.hashCode(rp);
     }
 }
