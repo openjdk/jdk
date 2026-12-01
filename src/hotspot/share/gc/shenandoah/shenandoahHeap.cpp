@@ -873,6 +873,9 @@ HeapWord* ShenandoahHeap::allocate_from_gclab_slow(Thread* thread, size_t size) 
 
   size_t prev_size = ShenandoahThreadLocalData::gclab_size(thread);
   size_t new_size;
+
+  // On a worker's first refill, start at the max GCLAB if it's safe.
+  // Otherwise, grow the GCLAB as usual.
   if (thread->is_Worker_thread() && prev_size == 0 &&
       worker_gclab_starts_at_max(collection_set()->get_live_bytes_in_untenurable_regions(), max_workers())) {
     new_size = PLAB::max_size();
