@@ -1041,7 +1041,7 @@ class StubGenerator: public StubCodeGenerator {
     int granularity = g_uabs(step);
 
     const Register src = x30, dst = x31, vl = x14, cnt = x15;
-    assert_different_registers(s, d, count, src, dst, cnt, vl, t0);
+    assert_different_registers(s, d, count, src, dst, cnt, vl);
     Assembler::SEW sew = Assembler::elembytes_to_sew(granularity);
     // Use a 128-byte tuning target for vector group capacity, with a minimum LMUL of m1.
     const int vector_length = static_cast<int>(VM_Version::initial_vector_length());
@@ -1058,6 +1058,7 @@ class StubGenerator: public StubCodeGenerator {
       __ vsetvli(vl, cnt, sew, lmul);
       __ vlex_v(v0, src, sew);
       __ sub(cnt, cnt, vl);
+      // Reuse vl as the byte increment for both src and dst.
       if (sew != Assembler::e8) {
         __ slli(vl, vl, sew);
       }
@@ -1072,12 +1073,13 @@ class StubGenerator: public StubCodeGenerator {
       __ bind(loop);
       __ vsetvli(vl, cnt, sew, lmul);
       __ sub(cnt, cnt, vl);
+      // For multi-byte elements, reuse vl as the byte offset from the buffer starts.
       if (sew != Assembler::e8) {
-        __ slli(t0, cnt, sew);
+        __ slli(vl, cnt, sew);
       }
-      __ add(src, s, sew == Assembler::e8 ? cnt : t0);
+      __ add(src, s, sew == Assembler::e8 ? cnt : vl);
       __ vlex_v(v0, src, sew);
-      __ add(dst, d, sew == Assembler::e8 ? cnt : t0);
+      __ add(dst, d, sew == Assembler::e8 ? cnt : vl);
       __ vsex_v(v0, dst, sew);
       __ bnez(cnt, loop);
     }
