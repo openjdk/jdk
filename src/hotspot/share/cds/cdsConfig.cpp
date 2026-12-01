@@ -662,6 +662,22 @@ void CDSConfig::check_aotmode_create() {
   // the agents anyway -- no one will notice that the agents are not loaded.
   log_info(aot)("Disabled all JVMTI agents during -XX:AOTMode=create");
   JvmtiAgentList::disable_agent_list();
+
+  // In the AOT assembly phase, properties such as java.nio.file.spi.DefaultFileSystemProvider
+  // can cause app classes to be initialized and polute the AOT heap. Ignore them and use the
+  // built-in providers instead.
+  for (int i = Arguments::system_properties()->length() - 1; i >= 0; i--) {
+    SystemProperty* p = Arguments::system_properties()->at(i);
+    if (!p->internal()) {
+      const char* key = p->key();
+      if (strncmp(key, "java.", 5) == 0 || strncmp(key, "jdk.", 4) == 0 || strncmp(key, "sun.", 4) == 0) {
+        if (strstr(key, ".spi.") != nullptr) {
+          log_warning(aot)("Incompatible property %s ignored when creating AOT cache", key);
+          Arguments::system_properties()->delete_at(i);
+        }
+      }
+    }
+  }
 }
 
 void CDSConfig::ergo_init_aot_paths() {
