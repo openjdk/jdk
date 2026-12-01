@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1998, 2017, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1998, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -79,7 +79,10 @@ package com.sun.jdi;
  *   <TD>{@link ShortType}</TD>
  * </TBODY>
  * </TABLE>
- *
+ * <p>
+ * The {@code void} type is mirrored by {@link VoidType}, which directly
+ * extends {@code Type} and is not a subinterface of {@link PrimitiveType}.
+ 
  * <TABLE class="plain">
  * <CAPTION>Subinterfaces of {@link ReferenceType}</CAPTION>
  * <THEAD style="background-color:#EEEEFF; text-align:left">

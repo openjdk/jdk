@@ -64,6 +64,7 @@ import com.sun.jdi.event.ModificationWatchpointEvent;
  * <P>
  * The following tables illustrate which subinterfaces of Value
  * are used to mirror values in the target VM --
+ 
  * <TABLE class="plain">
  * <CAPTION>Subinterfaces of {@link PrimitiveValue}</CAPTION>
  * <THEAD style="background-color:#EEEEFF; text-align:left">
@@ -114,13 +115,11 @@ import com.sun.jdi.event.ModificationWatchpointEvent;
  *   <TD>{@code (short)12}</TD>
  *   <TD>{@link ShortValue}</TD>
  *   <TD>{@link ShortType}</TD>
- * <TR>
- *   <TH scope="row">a void</TH>
- *   <TD></TD>
- *   <TD>{@link VoidValue}</TD>
- *   <TD>{@link VoidType}</TD>
  * </TBODY>
  * </TABLE>
+ * <p>
+ * The {@code void} value is mirrored by {@link VoidValue}, which directly
+ * extends {@code value} and is not a subinterface of {@link PrimitiveValue}.
  *
  * <TABLE class="plain">
  * <CAPTION>Subinterfaces of {@link ObjectReference}</CAPTION>
