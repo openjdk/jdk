@@ -233,7 +233,7 @@ void CollectedHeap::trace_heap_after_gc(const GCTracer* gc_tracer) {
 }
 
 void CollectedHeap::safepoint_and_oom_during_initialization() {
-  assert(!SafepointSynchronize::is_at_safepoint(), "should not be at a safepoint");
+  assert(!Thread::current()->is_Java_thread() || !SafepointSynchronize::is_at_safepoint(), "should not be at a safepoint");
   VM_OOMDuringInitialization op;
   VMThread::execute(&op);
   ShouldNotReachHere();
