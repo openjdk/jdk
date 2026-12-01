@@ -221,7 +221,8 @@ public final class Objects {
     }
 
     /**
-     * Checks that the specified object reference is an identity object.
+     * Checks that the specified object reference is an
+     * {@linkplain Object##value-objects identity object}.
      * <p>
      * This method throws an {@code IdentityException} if and only if the
      * parameter represents a value object when preview features are enabled.
@@ -246,7 +247,8 @@ public final class Objects {
     }
 
     /**
-     * Checks that the specified object reference is an identity object.
+     * Checks that the specified object reference is an
+     * {@linkplain Object##value-objects identity object}.
      * <p>
      * This method throws an {@code IdentityException} if and only if the
      * parameter represents a value object when preview features are enabled.
