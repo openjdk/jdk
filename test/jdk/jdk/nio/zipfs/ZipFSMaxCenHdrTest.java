@@ -26,6 +26,7 @@
  * @summary Verify that ZipFS throws a ZipException when the
  * CEN header size + name length + comment length + extra length exceeds
  * 65,535 bytes when writing out the CEN header
+ * @library /test/lib
  * @run junit ZipFSMaxCenHdrTest
  */
 import java.io.IOException;
@@ -39,6 +40,7 @@ import java.util.stream.Stream;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
+import jdk.test.lib.Platform;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -55,14 +57,14 @@ public class ZipFSMaxCenHdrTest {
     private static final int MAX_COMBINED_CEN_HEADER_SIZE = 0xFFFF;
     // ZipFS writes NTFS timestamps on Windows and extended timestamps otherwise.
     private static final int EXTENDED_TIMESTAMP_EXTRABLOCK_SIZE =
-            System.getProperty("os.name").startsWith("Windows") ? 36 : 9;
+            Platform.isWindows() ? 36 : 9;
     // Entry time specified as lastModifiedTime, lastAccessTime, createTime when adding
     // the Zip entry via ZipFS
     private static final FileTime ENTRY_TIME = FileTime.fromMillis(0);
 
     /**
      * Method used to provide arguments for testing the combined CEN size limit.
-     * A ZipException is expected when the stream is closed when the CEN Header,
+     * A ZipException is expected from ZipFileSystem::close() when the CEN Header,
      * name length, comment length, and extra data length exceeds 65,535 bytes
      * <p>
      * Each argument pair contains the final combined CEN size and a boolean
@@ -71,7 +73,7 @@ public class ZipFSMaxCenHdrTest {
      * @return stream of test arguments
      */
     private static Stream<Arguments> CEN_header_test_params() {
-        // Validate that an ZipExcepption is not thrown when setting the Extended timestamp,
+        // Validate that an ZipException is not thrown when setting the Extended timestamp,
         // specifying an entry name, and  the combined CEN header length does not exceed 65,535 bytes
         int shortNameCenSize = ZipFile.CENHDR + 5 + EXTENDED_TIMESTAMP_EXTRABLOCK_SIZE;
         return Stream.of(Arguments.of(shortNameCenSize, true),
@@ -112,7 +114,7 @@ public class ZipFSMaxCenHdrTest {
             }
 
             if (cenSize > MAX_COMBINED_CEN_HEADER_SIZE) {
-                // Excpect a ZipException as we exceeded the max CEN header size
+                // Expect a ZipException as we exceeded the max CEN header size
                 ZipException exception = assertThrows(ZipException.class, fs::close);
                 assertEquals("invalid CEN header (bad header size)",
                         exception.getMessage());
