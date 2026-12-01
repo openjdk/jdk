@@ -30,8 +30,8 @@
 #include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahMark.inline.hpp"
 #include "gc/shenandoah/shenandoahReferenceProcessor.hpp"
+#include "gc/shenandoah/shenandoahScanRemembered.inline.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.inline.hpp"
-#include "gc/shenandoah/shenandoahUtils.hpp"
 #include "gc/shenandoah/shenandoahVerifier.hpp"
 
 void ShenandoahMark::start_mark() {
@@ -80,34 +80,6 @@ void ShenandoahMark::mark_loop(uint worker_id, TaskTerminator* terminator) {
   _heap->flush_liveness_cache(worker_id);
 }
 
-bool ShenandoahMark::try_process_remembered_set_chunks(uint worker_id, ShenandoahObjToScanQueue* q) {
-  ShenandoahRedirtyCardsMarkClosure rset_closure(q, _generation->ref_processor());
-  _generation->ref_processor()->set_mark_closure(worker_id, &rset_closure);
-
-  uintx chunks_scanned = 0;
-  do {
-    // Always try to scan at least one chunk. Continue scanning until there is sufficient
-    // mark work, or until we have scanned too many chunks.
-    if (!try_process_remembered_set_chunk(worker_id, &rset_closure)) {
-      return false;
-    }
-    ++chunks_scanned;
-  } while (q->full_size() < ShenandoahMarkLoopStride && chunks_scanned < ShenandoahRememberedSetLoopStride);
-  return true;
-}
-
-template <typename ClosureType>
-bool ShenandoahMark::try_process_remembered_set_chunk(uint worker_id, ClosureType* rset_closure) {
-  ShenandoahRegionChunk assignment;
-  if (!_remembered_set_scanner.next(&assignment)) {
-    return false;
-  }
-
-  ShenandoahScanRemembered* scanner = _heap->old_generation()->card_scan();
-  scanner->process_chunk_for_mark(assignment, rset_closure, worker_id);
-  return true;
-}
-
 template void ShenandoahMark::mark_loop<NON_GEN, true>(uint worker_id, TaskTerminator* terminator);
 template void ShenandoahMark::mark_loop<GLOBAL,  true>(uint worker_id, TaskTerminator* terminator);
 template void ShenandoahMark::mark_loop<YOUNG,   true>(uint worker_id, TaskTerminator* terminator);
@@ -117,6 +89,18 @@ template void ShenandoahMark::mark_loop<NON_GEN, false>(uint worker_id, TaskTerm
 template void ShenandoahMark::mark_loop<GLOBAL,  false>(uint worker_id, TaskTerminator* terminator);
 template void ShenandoahMark::mark_loop<YOUNG,   false>(uint worker_id, TaskTerminator* terminator);
 template void ShenandoahMark::mark_loop<OLD,     false>(uint worker_id, TaskTerminator* terminator);
+
+template <class T>
+void ShenandoahMark::scan_remset(uint worker_id, ShenandoahObjToScanQueue* q, T* cl) {
+  ShenandoahRegionChunk assignment;
+  if (_remembered_set_scanner.next(&assignment)) {
+    ShenandoahReferenceProcessor* rp = _generation->ref_processor();
+    ShenandoahRedirtyCardsMarkClosure rset_cl(q, rp);
+    rp->set_mark_closure(worker_id, &rset_cl);
+    _heap->old_generation()->card_scan()->process_chunk_for_mark(assignment, &rset_cl, worker_id);
+    rp->set_mark_closure(worker_id, cl);
+  }
+}
 
 template <class OT, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
 void ShenandoahMark::mark_loop_work(uint worker_id, TaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req) {
@@ -153,14 +137,11 @@ void ShenandoahMark::mark_loop_work(uint worker_id, TaskTerminator* terminator, 
     }
 
     bool no_work = true;
-    if (GENERATION == YOUNG) {
-      if (try_process_remembered_set_chunks(worker_id, q)) {
-        // This counts as work even if the scanned chunk did not put any oops in our queue.
-        // We do not want this thread to enter termination just because there were no interesting
-        // pointers on the scanned chunk.
-        no_work = false;
-      }
-      _generation->ref_processor()->set_mark_closure(worker_id, &cl);
+    if (GENERATION == YOUNG && _remembered_set_scanner.has_next()) {
+      // This counts as work even if the remset scan did not put any oops in our queue.
+      // We want to enter termination only when remset is fully scanned.
+      scan_remset(worker_id, q, &cl);
+      no_work = false;
     }
 
     for (uint i = 0; i < stride; i++) {
