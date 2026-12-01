@@ -40,6 +40,29 @@ inline void ParMarkBitMap::clear_range(HeapWord* beg, HeapWord* end) {
   _beg_bits.clear_range(beg_bit, end_bit);
 }
 
+inline bool ParMarkBitMap::iterate(ParMarkBitMapClosure* cl, MemRegion mr) {
+  assert(!mr.is_empty(), "Does not support empty memregion to iterate over");
+  assert(heap_start() <= mr.start() && heap_end() >= mr.end(),
+         "Given MemRegion from " PTR_FORMAT " to " PTR_FORMAT " not contained in heap area",
+         p2i(mr.start()), p2i(mr.end()));
+
+  BitMap::idx_t const end_offset = addr_to_bit(mr.end());
+  BitMap::idx_t const aligned_end_offset = align_range_end(end_offset);
+  BitMap::idx_t offset = _beg_bits.find_first_set_bit_aligned_right(addr_to_bit(mr.start()), aligned_end_offset);
+
+  while (offset < end_offset) {
+    HeapWord* const addr = bit_to_addr(offset);
+    size_t const obj_size = cast_to_oop(addr)->size();
+    if (!cl->do_addr(addr, obj_size)) {
+      return false;
+    }
+    offset += words_to_bits(obj_size);
+    offset = MIN2(offset, aligned_end_offset); // Clamp - object can extend beyond region.
+    offset = _beg_bits.find_first_set_bit_aligned_right(offset, aligned_end_offset);
+  }
+  return true;
+}
+
 inline HeapWord* ParMarkBitMap::heap_start() const {
   return _heap_start;
 }

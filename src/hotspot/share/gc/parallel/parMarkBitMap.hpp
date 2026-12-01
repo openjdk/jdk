@@ -31,6 +31,14 @@
 
 class PSVirtualSpace;
 
+// Closure for iteration over bitmaps
+class ParMarkBitMapClosure {
+ public:
+  // Callback when address is marked. Should normally return "true";
+  // return of false indicates that the bitmap iteration should terminate.
+  virtual bool do_addr(HeapWord* const addr, size_t const obj_size) = 0;
+};
+
 class ParMarkBitMap: public CHeapObj<mtGC> {
   typedef BitMap::idx_t idx_t;
 
@@ -57,6 +65,9 @@ public:
   inline HeapWord* find_obj_beg_reverse(HeapWord* beg, HeapWord* end) const;
   // Clear a range of bits corresponding to heap address range [beg, end).
   inline void clear_range(HeapWord* beg, HeapWord* end);
+
+  // Apply the closure to the addresses that correspond to marked bits in the bitmap.
+  inline bool iterate(ParMarkBitMapClosure* cl, MemRegion mr);
 
   void print_on(outputStream* st) const {
     st->print_cr("Marking Bits: (ParMarkBitMap*) " PTR_FORMAT, p2i(this));
