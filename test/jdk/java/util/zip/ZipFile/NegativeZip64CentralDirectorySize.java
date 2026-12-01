@@ -1,4 +1,3 @@
-
 /*
  * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
@@ -25,7 +24,7 @@
 /**
  * @test
  * @bug 8398553
- * @summary Negative ZIP64 central directory sizes must be reported as IOException
+ * @summary Reject negative ZIP64 central directory sizes and offsets
  * @modules jdk.zipfs
  * @run junit NegativeZip64CentralDirectorySize
  */
@@ -43,6 +42,7 @@ import java.util.zip.ZipFile;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class NegativeZip64CentralDirectorySize {
@@ -51,10 +51,13 @@ public class NegativeZip64CentralDirectorySize {
     private static final int ZIP64_LOC_OFFSET = ZIP64_END_OFFSET + 56;
     private static final int END_OFFSET = ZIP64_LOC_OFFSET + 20;
 
+    private static final String ERROR =
+            "invalid END header (negative central directory size or offset)";
+
     @TempDir
     Path tempDir;
 
-    private static byte[] archive() {
+    private static byte[] archive(boolean negativeOffset) {
         byte[] zipArray = new byte[END_OFFSET + 22];
         ByteBuffer buffer = ByteBuffer.wrap(zipArray)
                 .order(ByteOrder.LITTLE_ENDIAN);
@@ -64,48 +67,64 @@ public class NegativeZip64CentralDirectorySize {
         buffer.putShort(ZIP64_END_OFFSET + 12, (short) 45);
         buffer.putShort(ZIP64_END_OFFSET + 14, (short) 45);
 
-        // Set the ZIP64 central directory size to -1.
-        buffer.putLong(ZIP64_END_OFFSET + 40, -1L);
+        // Set either the ZIP64 central directory size or offset to -1.
+        buffer.putLong(ZIP64_END_OFFSET + 40, negativeOffset ? 0 : -1L);
+        buffer.putLong(ZIP64_END_OFFSET + 48, negativeOffset ? -1L : 0);
+
         buffer.putInt(ZIP64_LOC_OFFSET, 0x07064b50);
         buffer.putLong(ZIP64_LOC_OFFSET + 8, ZIP64_END_OFFSET);
         buffer.putInt(ZIP64_LOC_OFFSET + 16, 1);
         buffer.putInt(END_OFFSET, 0x06054b50);
 
-        // Indicate that the central directory size is stored in ZIP64 END.
-        buffer.putInt(END_OFFSET + 12, 0xffffffff);
+        // Select the corresponding ZIP64 value using the END sentinel.
+        buffer.putInt(END_OFFSET + 12,
+                negativeOffset ? 0 : 0xffffffff);
+        buffer.putInt(END_OFFSET + 16,
+                negativeOffset ? 0xffffffff : 0);
 
         return zipArray;
     }
 
-    private Path createArchive() throws IOException {
-        Path path = tempDir.resolve("negative-zip64-cen.zip");
-        return Files.write(path, archive());
+    private Path createArchive(boolean negativeOffset) throws IOException {
+        String name = negativeOffset
+                ? "negative-zip64-offset.zip"
+                : "negative-zip64-size.zip";
+        return Files.write(tempDir.resolve(name), archive(negativeOffset));
     }
 
     @Test
     public void zipFile() throws IOException {
-        Path path = createArchive();
+        for (boolean negativeOffset : new boolean[] {false, true}) {
+            Path path = createArchive(negativeOffset);
 
-        assertThrows(IOException.class, () -> {
-            try (ZipFile zip = new ZipFile(path.toFile())) {}
-        });
+            IOException ex = assertThrows(IOException.class, () -> {
+                try (ZipFile zip = new ZipFile(path.toFile())) {}
+            });
+            assertEquals(ERROR, ex.getMessage());
+        }
     }
 
     @Test
     public void jarFile() throws IOException {
-        Path path = createArchive();
+        for (boolean negativeOffset : new boolean[] {false, true}) {
+            Path path = createArchive(negativeOffset);
 
-        assertThrows(IOException.class, () -> {
-            try (JarFile jar = new JarFile(path.toFile())) {}
-        });
+            IOException ex = assertThrows(IOException.class, () -> {
+                try (JarFile jar = new JarFile(path.toFile())) {}
+            });
+            assertEquals(ERROR, ex.getMessage());
+        }
     }
 
     @Test
     public void zipFileSystem() throws IOException {
-        Path path = createArchive();
+        for (boolean negativeOffset : new boolean[] {false, true}) {
+            Path path = createArchive(negativeOffset);
 
-        assertThrows(IOException.class, () -> {
-            try (FileSystem fs = FileSystems.newFileSystem(path)) {}
-        });
+            IOException ex = assertThrows(IOException.class, () -> {
+                try (FileSystem fs = FileSystems.newFileSystem(path)) {}
+            });
+            assertEquals(ERROR, ex.getMessage());
+        }
     }
 }
