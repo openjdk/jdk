@@ -804,6 +804,10 @@ bool FileMapInfo::init_from_file(int fd) {
     return false;
   }
 
+  if (!_is_static && !DynamicArchive::validate(this)) {
+    return false;
+  }
+
   _file_offset = header()->header_size(); // accounts for the size of _base_archive_name
 
   size_t len = os::lseek(fd, 0, SEEK_END);
@@ -1906,7 +1910,7 @@ bool FileMapInfo::open_as_input() {
     return false;
   }
 
-  if (!open_for_read() || !init_from_file(_fd) || !validate_header()) {
+  if (!open_for_read() || !init_from_file(_fd)) {
     if (_is_static) {
       if (CDSConfig::new_aot_flags_used()) {
         AOTMetaspace::report_loading_error("Loading %s failed.", CDSConfig::type_of_archive_being_loaded());
@@ -2004,7 +2008,7 @@ int FileMapHeader::compute_crc() {
   if (!AOTMustMatchFlags::check_flag(saved, flag, #flag)) { return false; }
 
 // This function should only be called during run time with UseSharedSpaces enabled.
-bool FileMapHeader::validate() {
+bool FileMapHeader::validate_settings() {
   const char* file_type = CDSConfig::type_of_archive_being_loaded();
 
   // Check --enable-preview first, since it modifies many of the flags in _must_match.
@@ -2130,15 +2134,11 @@ bool FileMapHeader::check_enable_preview() const {
   return true;
 }
 
-bool FileMapInfo::validate_header() {
-  if (!header()->validate()) {
+bool FileMapInfo::validate_aot_cache_settings() {
+  if (!header()->validate_settings()) {
     return false;
   }
-  if (_is_static) {
-    return true;
-  } else {
-    return DynamicArchive::validate(this);
-  }
+  return true;
 }
 
 #if INCLUDE_JVMTI
