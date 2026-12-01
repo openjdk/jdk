@@ -26,13 +26,14 @@
  * @test
  * @summary AOT resolution of MethodHandle invocation
  * @bug 8398128
- * @requires vm.cds
- * @requires vm.cds.supports.aot.class.linking
+ * @requires vm.cds.supports.aot.code.caching
  * @library /test/lib
- * @build AOTLinkedMethodHandles
+ * @build AOTLinkedMethodHandles jdk.test.whitebox.WhiteBox AppendixCompilationTest
  * @run driver jdk.test.lib.helpers.ClassFileInstaller -jar app.jar
- *                 AOTLinkedMethodHandlesApp AOTLinkedMethodHandlesApp$Behaviour
- * @run driver AOTLinkedMethodHandles
+ *                   AOTLinkedMethodHandlesApp AOTLinkedMethodHandlesApp$Behaviour
+ *                   AppendixCompilationTestRun AppendixCompilationTestRun$ThrowingRunnable
+ * @run driver jdk.test.lib.helpers.ClassFileInstaller -jar WhiteBox.jar jdk.test.whitebox.WhiteBox
+ * @run main/othervm -Xbootclasspath/a:WhiteBox.jar -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI AOTLinkedMethodHandles
  */
 
 import jdk.test.lib.cds.SimpleCDSAppTester;
@@ -53,9 +54,7 @@ public class AOTLinkedMethodHandles {
 
     static final String appJar = ClassFileInstaller.getJarPath("app.jar");
     static final String mainClass = AOTLinkedMethodHandlesApp.class.getName();
-
-    private static final List<String> codes = List.of("\\(A4\\)", "\\(AP4\\)");
-    private static final List<String> invokeExacts = List.of(
+    static final List<String> invokeExacts = List.of(
         "()V",
         "(LAOTLinkedMethodHandlesApp$Behaviour;)V",
         "(LAOTLinkedMethodHandlesApp$Behaviour;I)V",
@@ -64,8 +63,7 @@ public class AOTLinkedMethodHandles {
         "(LAOTLinkedMethodHandlesApp$Behaviour;ILjava/time/LocalDate;)V",
         "(LAOTLinkedMethodHandlesApp$Behaviour;ILjava/time/LocalDate;)Ljava/time/LocalDate;"
     );
-
-    private static final List<String> invokes = List.of(
+    static final List<String> invokes = List.of(
         "()Ljava/lang/Object;",
         "(Ljava/lang/Object;)Ljava/lang/Object;",
         "(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
@@ -73,41 +71,24 @@ public class AOTLinkedMethodHandles {
     );
 
     public static void main(String[] args) throws Exception {
-        SimpleCDSAppTester t = SimpleCDSAppTester.of("AOTLinkedMethodHandles")
+        SimpleCDSAppTester t = AppendixCompilationSetup.forClassName("AOTLinkedMethodHandlesApp")
             .classpath(appJar)
             .appCommandLine(mainClass)
-            .addVmArgs("-esa",
-                "-XX:+AOTClassLinking",
-                "-Xlog:aot+resolve=trace",
-                "-Xlog:aot+codecache+nmethod=info",
-                "-XX:CompileCommand=dontinline,AOTLinkedMethodHandlesApp::*Hot",
-                "-Xlog:cds+class=debug")
-            .setTrainingChecker((OutputAnalyzer output) -> {
-                output.shouldContain("Hello AOTLinkedMethodHandles");
-            })
+            .addVmArgs("-XX:CompileCommand=dontinline,AOTLinkedMethodHandlesApp::*Hot")
             .setAssemblyChecker((OutputAnalyzer output) -> {
                 invokeExacts.forEach(as -> output.shouldMatch(buildSignatureStringMatcher("invokeExact", as)));
                 invokes.forEach(as -> output.shouldMatch(buildSignatureStringMatcher("invoke", as)));
-                output.shouldNotContain("rejected .* CP entry.*");
                 var methodNames = Arrays.stream(AOTLinkedMethodHandlesApp.class.getDeclaredMethods())
                     .map(Method::getName)
                     .filter(m -> m.endsWith("Hot"))
                     .toList();
-                methodNames.forEach(m ->
-                    output.shouldNotMatch("'AOTLinkedMethodHandlesApp\\.%s\\(.*store to AOT Code Cache failed".formatted(m))
+                AppendixCompilationSetup.assertMethodsCompiledIfC2Enabled(
+                    output, AOTLinkedMethodHandlesApp.class.getName(), methodNames
                 );
-                methodNames.forEach(m -> codes.forEach(c ->
-                    output.shouldMatch("%s 'AOTLinkedMethodHandlesApp\\.%s\\(.*wrote to AOT Code Cache".formatted(c, m))
-                ));
-
             })
             .runAOTTrainingAndAssemblyWorkflow();
 
-        t.setVmArgs("-Xlog:cds,aot", "-esa")
-            .setProductionChecker((OutputAnalyzer output) -> {
-                output.shouldContain("Hello AOTLinkedMethodHandles");
-            })
-            .productionRun();
+        AppendixCompilationTestRun.runProduction(t, "Hello AOTLinkedMethodHandlesApp");
     }
 
     private static String buildSignatureStringMatcher(String methodName, String args) {
@@ -150,9 +131,14 @@ class AOTLinkedMethodHandlesApp {
     }
 
     public static void main(String[] args) throws Throwable {
+        System.out.println("Hello AOTLinkedMethodHandlesApp");
+        AppendixCompilationTestRun.runHotMethodsListWithForcedC2(
+            AOTLinkedMethodHandlesApp::runHotMethods,
+            getHotMethods()
+        );
+    }
 
-        System.out.println("Hello AOTLinkedMethodHandles");
-
+    private static void runHotMethods() throws Throwable {
         for (int n = 0; n < HOT_ITERATIONS; n++) staticCallExactHot();
         for (int n = 0; n < HOT_ITERATIONS; n++) emptyInstanceExactHot(receiver);
         for (int n = 0; n < HOT_ITERATIONS; n++) primitiveParamExactHot(receiver, intArg);
@@ -168,6 +154,12 @@ class AOTLinkedMethodHandlesApp {
         for (int n = 0; n < HOT_ITERATIONS; n++) sink = mixedParamsInvokeHot(receiver, intArg, dateArg);
         for (int n = 0; n < HOT_ITERATIONS; n++) sink = primitiveReturnInvokeHot(receiver, intArg);
         for (int n = 0; n < HOT_ITERATIONS; n++) sink = objectReturnInvokeHot(receiver, intArg, dateArg);
+    }
+
+    private static Method[] getHotMethods() {
+        return Arrays.stream(AOTLinkedMethodHandlesApp.class.getDeclaredMethods())
+            .filter(m -> m.getName().endsWith("Hot"))
+            .toArray(Method[]::new);
     }
 
     static void staticCallExactHot() throws Throwable {
