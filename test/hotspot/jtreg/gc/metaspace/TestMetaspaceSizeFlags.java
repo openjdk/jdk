@@ -167,7 +167,7 @@ public class TestMetaspaceSizeFlags {
   private static OutputAnalyzer run(List<String> command) throws Exception {
     // 'command' already contains the flag value(s) that are specific to
     // the test case so now we add the common flags and run the test:
-    command.addLast("-XX:-UseLargePages");  // Prevent us from using 2GB large pages on solaris + sparc.
+    command.addLast("-XX:-UseLargePages");  // Prevent us from using huge large pages so that the MAX_ALIGNMENT value defined above will work.
     command.addLast("-XX:+PrintFlagsFinal");
     command.addLast("-version");
     return ProcessTools.executeLimitedTestJava(command);
