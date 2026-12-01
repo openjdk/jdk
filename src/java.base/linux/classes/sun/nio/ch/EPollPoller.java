@@ -28,7 +28,6 @@ import java.io.IOException;
 import java.lang.ref.Cleaner.Cleanable;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.LockSupport;
 
 import jdk.internal.ref.CleanerFactory;
 import static sun.nio.ch.EPoll.*;
