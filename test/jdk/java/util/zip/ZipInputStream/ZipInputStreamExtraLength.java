@@ -1,3 +1,4 @@
+
 /*
  * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
@@ -24,75 +25,80 @@
 /**
  * @test
  * @bug 8398547
- * @summary Reject oversized LOC name and extra fields with ZipException
+ * @summary Reject oversized LOC extra fields with ZipException
+ * @run junit ZipInputStreamExtraLength
  */
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.jar.JarInputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipInputStream;
 
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 public class ZipInputStreamExtraLength {
 
-    static void write16(ByteArrayOutputStream out, int value) {
-        out.write(value);
-        out.write(value >>> 8);
+    private static final int LOC_HEADER_SIZE = 30;
+
+    private static byte[] localHeader(int extraLength) {
+        byte[] zipArray = new byte[LOC_HEADER_SIZE + extraLength];
+        ByteBuffer header = ByteBuffer.wrap(zipArray)
+                .order(ByteOrder.LITTLE_ENDIAN);
+
+        header.putInt(0, 0x04034b50);
+        header.putShort(4, (short) 20);
+        header.putShort(8, (short) ZipEntry.STORED);
+        header.putShort(26, (short) 0);
+        header.putShort(28, (short) extraLength);
+
+        return zipArray;
     }
 
-    static void write32(ByteArrayOutputStream out, long value) {
-        for (int i = 0; i < 4; i++) {
-            out.write((int) (value >>> (i * 8)));
-        }
-    }
-
-    static byte[] localHeader(int extraLength) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        write32(out, 0x04034b50L);
-        write16(out, 20);
-        write16(out, 0);
-        write16(out, ZipEntry.STORED);
-        write32(out, 0);
-        write32(out, 0);
-        write32(out, 0);
-        write32(out, 0);
-        write16(out, 0);
-        write16(out, extraLength);
-        out.writeBytes(new byte[extraLength]);
-        return out.toByteArray();
-    }
-
-    static void expectZipException(int extraLength, boolean jar) throws Exception {
-        byte[] header = localHeader(extraLength);
-        try {
-            if (jar) {
-                new JarInputStream(new ByteArrayInputStream(header), false).close();
-            } else {
-                try (ZipInputStream in = new ZipInputStream(
-                        new ByteArrayInputStream(header))) {
-                    in.getNextEntry();
-                }
+    private static void expectZipException(int extraLength) {
+        ZipException ex = assertThrows(ZipException.class, () -> {
+            try (ZipInputStream in = new ZipInputStream(
+                    new ByteArrayInputStream(localHeader(extraLength)))) {
+                in.getNextEntry();
             }
-            throw new RuntimeException("Oversized extra field was accepted");
-        } catch (ZipException expected) {
-            if (!(expected.getCause() instanceof IllegalArgumentException)) {
-                throw new RuntimeException("Missing original failure cause", expected);
-            }
-        }
+        });
+
+        assertInstanceOf(IllegalArgumentException.class, ex.getCause());
     }
 
-    public static void main(String[] args) throws Exception {
-        expectZipException(65490, false);
-        expectZipException(65535, false);
-        expectZipException(65490, true);
+    @Test
+    public void oversizedExtraFieldZipInputStream() {
+        expectZipException(65490);
+        expectZipException(65535);
+    }
 
+    @Test
+    public void oversizedExtraFieldJarInputStream() {
+        ZipException ex = assertThrows(ZipException.class, () -> {
+            try (JarInputStream in = new JarInputStream(
+                    new ByteArrayInputStream(localHeader(65490)), false)) {
+                // The constructor reads the first entry.
+            }
+        });
+
+        assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+    }
+
+    @Test
+    public void validExtraField() throws Exception {
         try (ZipInputStream in = new ZipInputStream(
                 new ByteArrayInputStream(localHeader(100)))) {
             ZipEntry entry = in.getNextEntry();
-            if (entry == null || !entry.getName().isEmpty()) {
-                throw new RuntimeException("Valid local header was rejected");
-            }
+
+            assertNotNull(entry);
+            assertEquals("", entry.getName());
         }
     }
 }
