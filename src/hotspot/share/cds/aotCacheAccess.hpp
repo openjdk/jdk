@@ -126,6 +126,8 @@ public:
   }
   static void set_pointer(address* ptr, address value);
   static void* archived_cpu_features(int& cpu_features_size);
+
+  static void assign_permanent_index(const oop & oop);
 };
 
 #endif // SHARE_CDS_AOTCACHEACCESS_HPP

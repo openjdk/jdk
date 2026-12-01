@@ -160,3 +160,7 @@ void* AOTCacheAccess::archived_cpu_features(int& cpu_features_size) {
   cpu_features_size = static_mapinfo->cpu_features_size();
   return static_mapinfo->archived_cpu_features();
 }
+
+void AOTCacheAccess::assign_permanent_index(const oop &oop) {
+  AOTHeap::append_root(oop);
+}
