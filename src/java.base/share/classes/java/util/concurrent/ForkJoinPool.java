@@ -2717,9 +2717,9 @@ public class ForkJoinPool extends AbstractExecutorService
      * compensate by a factor of (#idle/#active) threads.
      */
     static int getSurplusQueuedTaskCount() {
-        Thread t; ForkJoinWorkerThread wt; ForkJoinPool pool; WorkQueue q;
-        if (((t = Thread.currentThread()) instanceof ForkJoinWorkerThread) &&
-            (pool = (wt = (ForkJoinWorkerThread)t).pool) != null &&
+        ForkJoinPool pool; WorkQueue q;
+        if (((JLA.currentCarrierThread()) instanceof ForkJoinWorkerThread wt) &&
+            (pool = wt.pool) != null &&
             (q = wt.workQueue) != null) {
             int n = q.top - q.base;
             int p = pool.parallelism;
