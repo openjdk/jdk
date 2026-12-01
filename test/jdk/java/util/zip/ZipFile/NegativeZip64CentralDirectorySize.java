@@ -1,3 +1,4 @@
+
 /*
  * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
@@ -25,10 +26,13 @@
  * @test
  * @bug 8398553
  * @summary Negative ZIP64 central directory sizes must be reported as IOException
+ * @modules jdk.zipfs
+ * @run junit NegativeZip64CentralDirectorySize
  */
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -36,76 +40,72 @@ import java.nio.file.Path;
 import java.util.jar.JarFile;
 import java.util.zip.ZipFile;
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 public class NegativeZip64CentralDirectorySize {
 
-    static void write16(ByteArrayOutputStream out, int value) {
-        out.write(value);
-        out.write(value >>> 8);
+    private static final int ZIP64_END_OFFSET = 1;
+    private static final int ZIP64_LOC_OFFSET = ZIP64_END_OFFSET + 56;
+    private static final int END_OFFSET = ZIP64_LOC_OFFSET + 20;
+
+    @TempDir
+    Path tempDir;
+
+    private static byte[] archive() {
+        byte[] zipArray = new byte[END_OFFSET + 22];
+        ByteBuffer buffer = ByteBuffer.wrap(zipArray)
+                .order(ByteOrder.LITTLE_ENDIAN);
+
+        buffer.putInt(ZIP64_END_OFFSET, 0x06064b50);
+        buffer.putLong(ZIP64_END_OFFSET + 4, 44);
+        buffer.putShort(ZIP64_END_OFFSET + 12, (short) 45);
+        buffer.putShort(ZIP64_END_OFFSET + 14, (short) 45);
+
+        // Set the ZIP64 central directory size to -1.
+        buffer.putLong(ZIP64_END_OFFSET + 40, -1L);
+        buffer.putInt(ZIP64_LOC_OFFSET, 0x07064b50);
+        buffer.putLong(ZIP64_LOC_OFFSET + 8, ZIP64_END_OFFSET);
+        buffer.putInt(ZIP64_LOC_OFFSET + 16, 1);
+        buffer.putInt(END_OFFSET, 0x06054b50);
+
+        // Indicate that the central directory size is stored in ZIP64 END.
+        buffer.putInt(END_OFFSET + 12, 0xffffffff);
+
+        return zipArray;
     }
 
-    static void write32(ByteArrayOutputStream out, long value) {
-        for (int i = 0; i < 4; i++) {
-            out.write((int) (value >>> (i * 8)));
-        }
+    private Path createArchive() throws IOException {
+        Path path = tempDir.resolve("negative-zip64-cen.zip");
+        return Files.write(path, archive());
     }
 
-    static void write64(ByteArrayOutputStream out, long value) {
-        write32(out, value);
-        write32(out, value >>> 32);
+    @Test
+    public void zipFile() throws IOException {
+        Path path = createArchive();
+
+        assertThrows(IOException.class, () -> {
+            try (ZipFile zip = new ZipFile(path.toFile())) {}
+        });
     }
 
-    static byte[] archive() {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        out.write(0);
-        write32(out, 0x06064b50L);
-        write64(out, 44);
-        write16(out, 45);
-        write16(out, 45);
-        write32(out, 0);
-        write32(out, 0);
-        write64(out, 0);
-        write64(out, 0);
-        write64(out, -1);
-        write64(out, 0);
-        write32(out, 0x07064b50L);
-        write32(out, 0);
-        write64(out, 1);
-        write32(out, 1);
-        write32(out, 0x06054b50L);
-        write16(out, 0);
-        write16(out, 0);
-        write16(out, 0);
-        write16(out, 0);
-        write32(out, 0xffffffffL);
-        write32(out, 0);
-        write16(out, 0);
-        return out.toByteArray();
+    @Test
+    public void jarFile() throws IOException {
+        Path path = createArchive();
+
+        assertThrows(IOException.class, () -> {
+            try (JarFile jar = new JarFile(path.toFile())) {}
+        });
     }
 
-    interface Opener {
-        void open(Path path) throws Exception;
-    }
+    @Test
+    public void zipFileSystem() throws IOException {
+        Path path = createArchive();
 
-    static void expectIOException(Path path, Opener opener) throws Exception {
-        try {
-            opener.open(path);
-            throw new RuntimeException("Negative central directory size was accepted");
-        } catch (IOException expected) {
-        }
-    }
-
-    public static void main(String[] args) throws Exception {
-        Path path = Files.createTempFile("negative-zip64-cen", ".zip");
-        try {
-            Files.write(path, archive());
-            expectIOException(path, p -> new ZipFile(p.toFile()).close());
-            expectIOException(path, p -> new JarFile(p.toFile()).close());
-            expectIOException(path, p -> {
-                FileSystem fs = FileSystems.newFileSystem(p);
-                fs.close();
-            });
-        } finally {
-            Files.deleteIfExists(path);
-        }
+        assertThrows(IOException.class, () -> {
+            try (FileSystem fs = FileSystems.newFileSystem(path)) {}
+        });
     }
 }
