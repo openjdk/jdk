@@ -664,7 +664,7 @@ void CDSConfig::check_aotmode_create() {
   JvmtiAgentList::disable_agent_list();
 
   // In the AOT assembly phase, properties such as java.nio.file.spi.DefaultFileSystemProvider
-  // can cause app classes to be initialized and polute the AOT heap. Ignore them and use the
+  // can cause app classes to be initialized and pollute the AOT heap. Ignore them and use the
   // built-in providers instead.
   for (int i = Arguments::system_properties()->length() - 1; i >= 0; i--) {
     SystemProperty* p = Arguments::system_properties()->at(i);
