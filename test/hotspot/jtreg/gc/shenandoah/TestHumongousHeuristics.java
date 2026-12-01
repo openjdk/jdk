@@ -49,8 +49,10 @@ public class TestHumongousHeuristics {
         output.shouldNotContain("Pause Degenerated");
         output.shouldNotContain("Pause Full");
 
-        output.shouldMatch("Trigger: (Triggering concurrent gc for humongous alloc failure risk"
-                             + "|Max humongous allocatable)");
+        output.shouldMatch("Trigger( \\(\\w+\\))?: (Humongous budget: "
+                            + "|Humongous Allocation Rate\\. "
+                            + "|Triggering concurrent gc for humongous alloc failure risk)");
+
         // Output has humongous key word, but not 'Trigger: GC Request (Humongous Allocation Failure)'
         output.shouldMatch("Trigger( \\(\\w+\\))?: (?!GC Request).*[Hh]umongous");
     }
