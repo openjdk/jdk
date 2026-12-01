@@ -477,7 +477,7 @@ public class Flags {
     public static final long MATCH_BINDING_TO_OUTER = 1L<<60;
 
     /**
-     * A flag to indicate a match binding variable has already go an assigned address in Flow
+     * A flag to indicate a match binding variable has already got an assigned address in Flow
      * (used on Flow only).
      */
     @Use({FlagTarget.VARIABLE})
