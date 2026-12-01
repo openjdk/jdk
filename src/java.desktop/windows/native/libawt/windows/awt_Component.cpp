@@ -557,7 +557,9 @@ AwtComponent::CreateHWnd(JNIEnv *env, LPCWSTR title,
             DWORD fret = FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                                        NULL, dw, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
                                        (LPTSTR)&buf, 0, NULL);
-            if (fret != 0) {
+            if (fret == 0) {
+                createError = JNU_NewObjectByName(env, "java/lang/InternalError", "()V");
+            } else {
                 jstring s = JNU_NewStringPlatform(env, buf);
                 if (s == NULL || env->ExceptionCheck()) {
                     env->ExceptionClear();
@@ -567,8 +569,8 @@ AwtComponent::CreateHWnd(JNIEnv *env, LPCWSTR title,
                                                                       "(Ljava/lang/String;)V", s);
                     env->DeleteLocalRef(s);
                 }
-                LocalFree(buf);
             }
+            LocalFree(buf);
         }
         if (createError != NULL) {
             env->SetObjectField(peer, AwtObject::createErrorID, createError);

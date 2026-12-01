@@ -174,16 +174,17 @@ BOOL AwtMenuItem::CheckMenuCreation(JNIEnv *env, jobject self, HMENU hMenu)
             TCHAR *buf = NULL;
             DWORD fret = FormatMessage(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                                        NULL, dw, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), (LPTSTR)&buf, 0, NULL);
-            if (fret != 0) {
+            if (fret == 0) {
+                createError = JNU_NewObjectByName(env, "java/lang/InternalError", "()V");
+            } else {
                 jstring s = JNU_NewStringPlatform(env, buf);
                 if (s == NULL) {
                     throw std::bad_alloc();
                 }
-                createError = JNU_NewObjectByName(env, "java/lang/InternalError",
-                                                       "(Ljava/lang/String;)V", s);
-                LocalFree(buf);
+                createError = JNU_NewObjectByName(env, "java/lang/InternalError", "(Ljava/lang/String;)V", s);
                 env->DeleteLocalRef(s);
             }
+            LocalFree(buf);
         }
         if (createError == NULL) {
             throw std::bad_alloc();
