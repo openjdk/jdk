@@ -53,7 +53,6 @@ public class TransformerExitInPremainTest {
         String agentJar = buildAgent();
         ProcessBuilder pb =
             ProcessTools.createLimitedTestJavaProcessBuilder("-javaagent:" + agentJar,
-                                                             "-Xlog:class+load=info",
                                                              TransformerExitInPremainTest.Agent.class.getName());
         long start = System.nanoTime();
         ProcessTools.executeProcess(pb).shouldHaveExitValue(0);

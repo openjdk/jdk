@@ -120,11 +120,12 @@ inline void JvmtiEventController::inc_in_callback_count() {
 inline void JvmtiEventController::dec_in_callback_count() {
   AtomicAccess::dec(&_in_callback_count);
   --_current_thread_in_callback_count;
+  assert(_current_thread_in_callback_count >= 0, "Shouldn't be negative");
 }
 
 inline int JvmtiEventController::in_callback_count() {
   int result = AtomicAccess::load(&_in_callback_count);
-  assert(result >= 0, "Should be positive");
+  assert(result >= 0, "Shouldn't be negative");
   return result;
 }
 
