@@ -35,6 +35,7 @@ import jdk.internal.vm.annotation.IntrinsicCandidate;
  *
  * <div class="preview-block">
  *      <div class="preview-comment">
+ *          <h2><a id="value-objects">Value objects</a></h2>
  *          When preview features are enabled, subclasses of {@code java.lang.Object}
  *          are either {@linkplain Class#isValue value classes} or identity classes.
  *          A <em>value object</em> is an instance of a non-abstract value class. All
@@ -43,6 +44,52 @@ import jdk.internal.vm.annotation.IntrinsicCandidate;
  *          <p>
  *          When preview features are disabled, all classes are identity classes and
  *          all objects are identity objects.
+ *
+ *          <h3><a id="comparing-objects">Comparing objects</a></h3>
+ *          <p>
+ *          Pairs of objects can always be compared in two ways, with {@code ==}
+ *          and with {@link #equals}.
+ *          <p>
+ *          As specified by JLS {@jls value-objects-15.21.3}, the {@code ==}
+ *          operator tests that objects are <em>indistinguishable</em>&mdash;that
+ *          is, it tests that there is no observable difference between the two.
+ *          For identity objects, this is a test that the two references refer
+ *          to an object that was created by a single creation event, like the
+ *          evaluation of a class instance creation expression. For value
+ *          objects, this is a test that the referenced objects are instances of
+ *          the same class and have the same instance field values (where "the
+ *          same" refers to identical primitive values or to indistiguishable
+ *          references, applying this definition recursively).
+ *          <p>
+ *          In contrast, the {@code equals} method tests that objects model the
+ *          same value or entity, as determined by a class author. The default
+ *          implementation of {@code equals} tests for indistinguishability, but
+ *          this behavior may be overridden, such that two distinguishable
+ *          objects are considered {@code equals}.
+ *          <p>
+ *          It is impossible for an {@code equals} method, or any other Java
+ *          code, to treat two indistinguishable objects as distinct, even if
+ *          they refer to value objects produced by different creation events.
+ *          Indistinguishability is the most discriminating equivalence relation
+ *          among objects. In that sense, two objects that are indistinguishable
+ *          may be considered "the same object", no matter how they were created
+ *          or how they are encoded in memory.
+ *          <p>
+ *          A {@code null} reference is only {@code ==} to itself, and attempts
+ *          to use it in an {@code equals} test will typically throw a
+ *          {@code NullPointerException}. The {@link java.util.Objects#equals}
+ *          method can be used to cleanly perform an {@code equals} test on
+ *          values that may be {@code null}.
+ *          <p>
+ *          In typical programs, the preferred way to compare objects, whether
+ *          identity objects or value objects, is {@code x.equals(y)} or
+ *          {@code Objects.equals(x, y)}. Testing {@code x == y} is a
+ *          lower-level operation intended for specialized use cases.
+ *
+ *          <h3><a id="identity-sensitive-behaviors">Identity-sensitive behaviors</a></h3>
+ *          Because value objects lack object identity, in addition to their
+ *          unique handling by the {@code ==} operator, value objects do not
+ *          support certain identity-sensitive behaviors.
  *          <p>
  *          It is not possible to synchronize on a value object. An attempt to {@code
  *          synchronize} on a value object causes {@link IdentityException} to be thrown.
@@ -117,7 +164,8 @@ public class Object {
      *
      * @implSpec
      * As far as is reasonably practical, the {@code hashCode} method defined
-     * by class {@code Object} returns distinct integers for distinct objects.
+     * by class {@code Object} returns distinct integers for
+     * {@linkplain ##comparing-objects distinguishable} objects.
      *
      * @apiNote
      * The {@link java.util.Objects#hash(Object...) hash} and {@link
@@ -170,12 +218,8 @@ public class Object {
      * the most discriminating possible equivalence relation on objects;
      * that is, for any non-null reference values {@code x} and
      * {@code y}, this method returns {@code true} if and only
-     * if {@code x} and {@code y} refer to the same identity object or
-     * <a id=equalsIndistinguishable>indistinguishable value objects ({@code x == y} has the value
-     * {@code true})</a>.
-     * <p>
-     * In other words, under the object equality equivalence
-     * relation, each equivalence class only has a single element.
+     * if {@code x == y} ({@code x} and {@code y} refer to
+     * {@linkplain ##comparing-objects indistinguishable} objects).
      *
      * @apiNote
      * It is generally necessary to override the {@link #hashCode() hashCode}
@@ -208,8 +252,8 @@ public class Object {
      * <pre>
      * x.clone().getClass() == x.getClass()</pre></blockquote>
      * will also be {@code true}, but these are not absolute requirements.
-     * The clone of a value object, in particular, may be indistinguishable from
-     * the original.
+     * The clone of a value object, in particular, may be
+     * {@linkplain ##comparing-objects indistinguishable} from the original.
      * <p>
      * While it is typically the case that:
      * <blockquote>
