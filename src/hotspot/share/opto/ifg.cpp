@@ -465,10 +465,10 @@ void PhaseChaitin::lower_pressure(Block* b, uint location, LRG& lrg, IndexSet* l
     } else {
       // Do not count the SP and flag registers and mask registers
       const RegMask& r = lrg.mask();
-      if (!is_mask_lrg(lrg) &&
-          (r.overlap(*Matcher::idealreg2regmask[Op_RegI]) ||
+      if (r.overlap(*Matcher::idealreg2regmask[Op_RegI]) ||
            (Matcher::has_predicated_vectors() &&
-            r.overlap(*Matcher::idealreg2regmask[Op_RegVectMask])))) {
+            !OptoRegSchedulingMask &&
+            r.overlap(*Matcher::idealreg2regmask[Op_RegVectMask]))) {
         int_pressure.lower(lrg, location);
       }
     }
@@ -523,10 +523,10 @@ void PhaseChaitin::raise_pressure(Block* b, LRG& lrg, Pressure& int_pressure, Pr
     } else {
       // Do not count the SP and flag registers and mask registers
       const RegMask& rm = lrg.mask();
-      if (!is_mask_lrg(lrg) &&
-          (rm.overlap(*Matcher::idealreg2regmask[Op_RegI]) ||
+      if (rm.overlap(*Matcher::idealreg2regmask[Op_RegI]) ||
            (Matcher::has_predicated_vectors() &&
-            rm.overlap(*Matcher::idealreg2regmask[Op_RegVectMask])))) {
+            !OptoRegSchedulingMask &&
+            rm.overlap(*Matcher::idealreg2regmask[Op_RegVectMask]))) {
         int_pressure.raise(lrg);
       }
     }

@@ -717,7 +717,7 @@ Node* PhaseCFG::select(
             n_score = (float_pressure < 0) ? ((score + n_score) - float_pressure) : (float_pressure > 0) ? 1 : n_score;
           }
 #ifdef _LP64
-          // when vector mask registers under pressure prefer one that end mask live ranges
+          // when vector mask registers are under pressure prefer ones that end mask live ranges
           // over ones that define new masks
           if (_regalloc->_sched_mask_pressure.high_pressure_limit() > 0 &&
               _regalloc->_sched_mask_pressure.current_pressure() > _regalloc->_sched_mask_pressure.high_pressure_limit()) {
