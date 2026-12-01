@@ -46,6 +46,56 @@
 #include "runtime/threadSMR.inline.hpp"
 #include "utilities/bitMap.inline.hpp"
 
+#define heap_locking_asserts_params(_extra_message_)                          \
+  "%s : Heap_lock locked: %s, at safepoint: %s, is VM thread: %s",            \
+  (_extra_message_),                                                          \
+  BOOL_TO_STR(Heap_lock->owned_by_self()),                                    \
+  BOOL_TO_STR(SafepointSynchronize::is_at_safepoint()),                       \
+  BOOL_TO_STR(Thread::current()->is_VM_thread())
+
+// Assertion functions.
+
+#ifdef ASSERT
+void assert_heap_locked() {
+  assert(Heap_lock->owned_by_self(), heap_locking_asserts_params("should be holding the Heap_lock"));
+}
+
+void assert_heap_locked_or_at_safepoint(bool _should_be_vm_thread_) {
+  assert(Heap_lock->owned_by_self() || (SafepointSynchronize::is_at_safepoint() &&
+                                        ((_should_be_vm_thread_) == Thread::current()->is_VM_thread())),
+         heap_locking_asserts_params("should be holding the Heap_lock or should be at a safepoint"));
+}
+
+void assert_heap_locked_and_not_at_safepoint() {
+  assert(Heap_lock->owned_by_self() && !SafepointSynchronize::is_at_safepoint(),
+         heap_locking_asserts_params("should be holding the Heap_lock and should not be at a safepoint"));
+}
+
+void assert_heap_not_locked() {
+  assert(!Heap_lock->owned_by_self(), heap_locking_asserts_params("should not be holding the Heap_lock"));
+}
+
+void assert_heap_not_locked_and_not_at_safepoint() {
+  assert(!Heap_lock->owned_by_self() && !SafepointSynchronize::is_at_safepoint(),
+         heap_locking_asserts_params("should not be holding the Heap_lock and should not be at a safepoint"));
+}
+
+void assert_at_safepoint_on_vm_thread() {
+  assert_at_safepoint();
+  assert(Thread::current_or_null() != nullptr, "no current thread");
+  assert(Thread::current()->is_VM_thread(), "current thread is not VM thread");
+}
+
+void assert_used_and_recalculate_used_equal(G1CollectedHeap *g1h) {
+  size_t cur_used_bytes = g1h->used();
+  size_t recal_used_bytes = g1h->recalculate_used();
+  assert(cur_used_bytes == recal_used_bytes,
+         "Used(%zu) is not same as recalculated used(%zu).",
+         cur_used_bytes,
+         recal_used_bytes);
+}
+#endif
+
 inline bool G1STWIsAliveClosure::do_object_b(oop p) {
   // An object is reachable if it is outside the collection set and not a
   // humongous candidate, or is inside and copied.
