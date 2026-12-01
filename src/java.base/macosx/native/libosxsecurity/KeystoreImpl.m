@@ -134,7 +134,11 @@ static OSStatus completeCertChain(
      * root cert DB.
      */
     subjCerts = CFArrayCreateMutable(NULL, 1, &kCFTypeArrayCallBacks);
-    CFArraySetValueAtIndex(subjCerts, 0, certRef);
+    if (subjCerts == NULL) {
+        CFRelease(certArray);
+        return memFullErr;
+    }
+    CFArrayAppendValue(subjCerts, certRef);
 
     /* the array owns the subject cert ref now */
     CFRelease(certRef);
