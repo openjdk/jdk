@@ -972,12 +972,13 @@ bool os::Machine::free_memory(physical_memory_size_type& value) {
 }
 
 bool os::win32::available_memory(physical_memory_size_type& value) {
+  const physical_memory_size_type total = physical_memory();
+  const physical_memory_size_type cache = reclaimable_file_cache(total);
+
   if (!free_memory(value)) {
     return false;
   }
 
-  const physical_memory_size_type total = physical_memory();
-  const physical_memory_size_type cache = reclaimable_file_cache(total);
   if (value <= total) {
     value += MIN2(cache, total - value);
   }
