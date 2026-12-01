@@ -33,11 +33,10 @@ import sun.jvm.hotspot.types.TypeDataBase;
 import sun.jvm.hotspot.utilities.Observable;
 import sun.jvm.hotspot.utilities.Observer;
 
-// Mirror for ShenandoahAllocator. Holds the three per-partition allocators by value (mutator,
-// collector, old-collector), each a striped array of cached CAS alloc regions. Its sole purpose
-// in the SA is to let ShenandoahHeap.used() iterate only the bounded stripe slots (at most
-// 3 * MAX_ALLOC_REGIONS) to compute the alloc-region accounting correction, rather than walking
-// every heap region.
+// Mirror for ShenandoahAllocator. Holds the mutator, collector and old-collector allocators by
+// value, each a striped array of cached CAS alloc regions. It exists so that ShenandoahHeap.used()
+// can compute the alloc-region accounting correction from the bounded stripe slots instead of
+// walking every heap region.
 public class ShenandoahAllocator extends VMObject {
     private static long mutatorAllocatorOffset;
     private static long collectorAllocatorOffset;
@@ -54,7 +53,7 @@ public class ShenandoahAllocator extends VMObject {
     private static synchronized void initialize(TypeDataBase db) {
         Type type = db.lookupType("ShenandoahAllocator");
         // The partition allocators are embedded by value, so resolve their byte offsets and
-        // construct the mirror at addr+offset (the per-value sub-object idiom used elsewhere in SA).
+        // construct each mirror at addr+offset.
         mutatorAllocatorOffset      = type.getField("_mutator_alloc").getOffset();
         collectorAllocatorOffset    = type.getField("_collector_alloc").getOffset();
         oldCollectorAllocatorOffset = type.getField("_old_collector_alloc").getOffset();
@@ -68,9 +67,8 @@ public class ShenandoahAllocator extends VMObject {
         return VMObjectFactory.newObject(ShenandoahPartitionAllocator.class, addr.addOffsetTo(offset));
     }
 
-    // Sum, across all three partitions' stripe slots, of the bytes pre-charged to used at reserve
-    // time but not yet consumed. Mirrors ShenandoahAllocator::remnant_bytes over every
-    // partition. O(number of stripe slots), independent of the heap's region count.
+    // Bytes pre-charged to used at reserve time but not yet consumed, summed over the stripe slots
+    // of all three partitions. Mirrors ShenandoahAllocator::remnant_bytes.
     public long remnantBytes() {
         return partitionAllocator(mutatorAllocatorOffset).remnantBytes()
              + partitionAllocator(collectorAllocatorOffset).remnantBytes()

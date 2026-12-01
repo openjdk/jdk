@@ -69,7 +69,7 @@ private:
   Atomic<HeapWord*> _invisible_root;
   Atomic<size_t> _invisible_root_word_size;
 
-  // Stable per-thread round-robin ticket; consumers mask it into their own range independently.
+  // Stable per-thread round-robin ticket. Consumers mask it into their own range.
   static Atomic<uint32_t> _next_round_robin_probe;
   uint32_t _round_robin_probe;
   bool _round_robin_probe_initialized;

@@ -387,8 +387,8 @@ class ShenandoahCalculateRegionStatsClosure : public ShenandoahHeapRegionClosure
 private:
   size_t _used, _committed, _garbage, _regions, _humongous_waste, _trashed_regions, _trashed_used;
   size_t _region_size_bytes, _min_free_size;
-  // When true, count active CAS alloc regions as fully used (matching the partition's pre-charged
-  // raw used), avoiding top() reads that race with concurrent allocation off-safepoint.
+  // When true, count active CAS alloc regions as fully used, matching the partition's
+  // pre-charged raw used. Avoids top() reads that race with allocation off-safepoint.
   bool _count_alloc_regions_as_full;
 public:
   explicit ShenandoahCalculateRegionStatsClosure(bool count_alloc_regions_as_full = false) :
@@ -402,7 +402,7 @@ public:
 
   void heap_region_do(ShenandoahHeapRegion* r) override {
     if (_count_alloc_regions_as_full && r->is_atomic_alloc_region()) {
-      // Off-safepoint: count whole region as used; free() races with allocation.
+      // Off-safepoint, so count the whole region as used because free() races with allocation.
       _used += _region_size_bytes;
       _garbage += _region_size_bytes - r->get_live_data_bytes();
     } else if (r->is_cset() || r->is_trash()) {
@@ -492,7 +492,7 @@ class ShenandoahGenerationStatsClosure : public ShenandoahHeapRegionClosure {
                   byte_size_in_proper_unit(stats.used()),       proper_unit_for_byte_size(stats.used()));
   }
 
-  // Safepoint callers: compare against the read-time-corrected generation->used().
+  // For safepoint callers, compare against the read-time-corrected generation->used().
   static void validate_usage(const bool adjust_for_padding, const bool adjust_for_trash,
                              const char* label, ShenandoahGeneration* generation, ShenandoahCalculateRegionStatsClosure& stats) {
     validate_usage(adjust_for_padding, adjust_for_trash, label, generation, stats, generation->used());
@@ -1574,8 +1574,8 @@ void ShenandoahVerifier::verify_rem_set_before_update_ref() {
 }
 
 void ShenandoahVerifier::verify_before_rebuilding_free_set() {
-  // Not at a safepoint: count active CAS alloc regions as fully used and compare against the raw
-  // (uncorrected) freeset used totals so neither side races with concurrent CAS top bumps.
+  // Not at a safepoint, so count active CAS alloc regions as fully used and compare against the
+  // raw freeset used totals. Neither side then races with concurrent CAS top bumps.
   ShenandoahFreeSet* free_set = _heap->free_set();
   ShenandoahGenerationStatsClosure cl(true /* count_alloc_regions_as_full */);
   _heap->heap_region_iterate(&cl);

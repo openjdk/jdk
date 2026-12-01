@@ -138,40 +138,35 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Spawns many concurrent allocator threads and verifies:
- *   - no crashes / assertion failures under sustained CAS contention
- *   - every worker completed its allocation loop and recorded a non-trivial tally
- *     (a sanity net against a silently broken or optimized-away run)
+ * Spawns many concurrent allocator threads and checks that none crash or trip an assertion under
+ * sustained CAS contention, and that every worker finished its allocation loop with a non-trivial
+ * tally. The real correctness check is +ShenandoahVerify, which runs throughout, so heap
+ * corruption or accounting drift surfaces as a verification failure.
  *
- * The primary correctness check is +ShenandoahVerify, which runs throughout
- * so any heap corruption or accounting drift surfaces as a verification failure.
- *
- * Intentionally conservative on thread count and duration so CI slow boxes
- * don't trip OutOfMemoryError when allocation rate outpaces GC throughput
- * with +ShenandoahVerify enabled.
+ * Thread count and duration are deliberately modest so that slow CI hosts do not hit
+ * OutOfMemoryError when the allocation rate outruns GC throughput under +ShenandoahVerify.
  */
 public class TestCASAllocContention {
 
-    // Wall-clock budget per run. Kept short so the test fits in default jtreg timeout
-    // and so allocation rate doesn't blow past what GC can reclaim on slow CI hosts.
+    // Wall-clock budget per run, kept short so the test fits the default jtreg timeout and does
+    // not allocate faster than GC can reclaim on slow CI hosts.
     static final long DURATION_NANOS = 5L * 1_000_000_000L;
 
-    // Object sizes; TLAB allocations unless run with -XX:-UseTLAB, which covers the shared path.
+    // Object sizes. These are TLAB allocations unless run with -XX:-UseTLAB.
     static final int[] SIZES = { 16, 64, 256, 1024 };
 
-    // Cap threads so GC can keep up on small heaps. We want contention on the
-    // CAS allocator's slot array, not an allocation-vs-GC race.
+    // Cap threads so GC can keep up on small heaps. We want contention on the allocator's slot
+    // array, not an allocation versus GC race.
     static final int MAX_THREADS = 8;
 
-    // Per-worker retention slot, kept live so each worker's rolling window isn't DCE'd.
-    // One slot per worker (rather than a single shared field) so the retention pressure
-    // the comment below claims actually holds across all workers concurrently.
+    // Per-worker retention slot, kept live so each worker's rolling window is not optimized away.
+    // One slot per worker rather than a shared field, so the retention pressure holds across all
+    // workers at once.
     static Object[] sinks;
 
-    // First unexpected throwable raised by any worker (e.g. OutOfMemoryError when the
-    // allocation rate outpaces GC on a slow CI host). Captured and rethrown from main so
-    // the real failure surfaces as itself instead of being masked by the "contention was
-    // not sustained" check, which would otherwise fire because the worker never completed.
+    // First unexpected throwable raised by any worker, most likely OutOfMemoryError on a slow CI
+    // host. Rethrown from main so the real failure surfaces instead of the "contention was not
+    // sustained" check, which would otherwise fire because the worker never completed.
     static volatile Throwable workerError;
 
     public static void main(String[] args) throws Exception {
@@ -183,9 +178,8 @@ public class TestCASAllocContention {
         CountDownLatch doneGate = new CountDownLatch(nThreads);
         AtomicLong totalAllocs = new AtomicLong();
         AtomicLong totalBytes = new AtomicLong();
-        // Number of workers that ran their full allocation loop and published their
-        // tallies. Any worker that exits early (e.g. interrupted before recording)
-        // fails to increment this, so we can assert below that every worker finished.
+        // Workers that ran the full allocation loop and published their tallies. A worker that
+        // exits early never increments this, so the assert below catches it.
         AtomicLong completedWorkers = new AtomicLong();
 
         sinks = new Object[nThreads];
@@ -199,35 +193,34 @@ public class TestCASAllocContention {
                     long bytes = 0;
                     long deadline = System.nanoTime() + DURATION_NANOS;
                     int sizeIdx = id % SIZES.length;
-                    // Small rolling window: keeps some retention to exercise the
-                    // collector's CAS alloc path but caps live set.
+                    // Small rolling window, enough retention to exercise the collector's CAS
+                    // alloc path without growing the live set.
                     Object[] window = new Object[4];
                     int wIdx = 0;
                     while (System.nanoTime() < deadline) {
                         int sz = SIZES[sizeIdx];
                         byte[] obj = new byte[sz];
-                        // Write something so the allocation isn't DCE'd.
+                        // Write something so the allocation is not optimized away.
                         obj[0] = (byte) allocs;
                         obj[sz - 1] = (byte) id;
                         window[wIdx] = obj;
                         wIdx = (wIdx + 1) & 3;
                         allocs++;
                         bytes += sz;
-                        // Rotate sizes so a single thread covers the mix over time.
+                        // Rotate sizes so one thread covers the whole mix over time.
                         if ((allocs & 0xff) == 0) {
                             sizeIdx = (sizeIdx + 1) % SIZES.length;
                         }
                     }
-                    sinks[id] = window;  // publish so window isn't DCE'd
+                    sinks[id] = window;  // publish so window is not optimized away
                     totalAllocs.addAndGet(allocs);
                     totalBytes.addAndGet(bytes);
                     completedWorkers.incrementAndGet();
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                 } catch (Throwable t) {
-                    // Record the first real failure (e.g. OutOfMemoryError) so main can
-                    // rethrow it as the actual cause rather than masking it behind the
-                    // "contention was not sustained" completion check.
+                    // Record the first real failure so main can rethrow it as the actual cause
+                    // rather than masking it behind the completion check.
                     workerError = t;
                 } finally {
                     doneGate.countDown();
@@ -247,27 +240,25 @@ public class TestCASAllocContention {
         System.out.println("Total bytes across threads:  " + bytes);
         System.out.println("Workers completed:           " + completed + "/" + nThreads);
 
-        // If any worker died with an unexpected throwable (most plausibly OutOfMemoryError when
-        // a slow CI host can't keep up with the allocation rate), report that as the real cause
-        // rather than letting the completion check below misattribute it to lost contention.
+        // If a worker died with an unexpected throwable, most plausibly OutOfMemoryError on a
+        // slow CI host, report that rather than letting the check below blame lost contention.
         if (workerError != null) {
             throw new IllegalStateException("Worker thread failed during allocation", workerError);
         }
 
-        // The primary correctness check is +ShenandoahVerify, which runs throughout and
-        // fails the test on any heap corruption or accounting drift under CAS contention. The
-        // assertions below are a secondary sanity net: they catch a silently broken run (every
-        // worker bailing out early, or the allocation loop being optimized away) that would
-        // otherwise let the test pass without actually exercising the allocator.
+        // +ShenandoahVerify runs throughout and fails the test on heap corruption or accounting
+        // drift. The asserts below only catch a silently broken run, where every worker bails out
+        // early or the allocation loop is optimized away, which would pass without exercising the
+        // allocator at all.
 
-        // Every worker must have completed its loop and published its tally; an early exit
-        // (e.g. interruption) means we did not actually sustain contention for the full run.
+        // Every worker must have completed its loop and published its tally. An early exit means
+        // contention was not sustained for the full run.
         if (completed != nThreads) {
             throw new IllegalStateException("Only " + completed + " of " + nThreads
                                             + " workers completed; contention was not sustained");
         }
-        // Smallest object size, allocated once per worker, is the floor on total bytes. A real
-        // multi-second run allocates orders of magnitude more, so this just rejects a no-op run.
+        // One smallest object per worker is the floor on total bytes. A real multi-second run
+        // allocates far more, so this only rejects a no-op run.
         long minExpectedBytes = (long) nThreads * SIZES[0];
         if (bytes < minExpectedBytes) {
             throw new IllegalStateException("Recorded " + bytes + " bytes, expected at least "

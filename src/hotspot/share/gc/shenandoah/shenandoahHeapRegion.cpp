@@ -390,8 +390,8 @@ void ShenandoahHeapRegion::reset_alloc_metadata() {
 }
 
 size_t ShenandoahHeapRegion::get_shared_allocs() const {
-  // Saturating: lab counters lag top during active CAS allocation, so lab total
-  // can momentarily exceed used(). Clamp to avoid unsigned underflow.
+  // Lab counters lag top during active CAS allocation, so the lab total can momentarily exceed
+  // used(). Clamp to avoid unsigned underflow.
   size_t lab_allocs = (_tlab_allocs + _gclab_allocs + _plab_allocs) * HeapWordSize;
   size_t u = used();
   return u > lab_allocs ? u - lab_allocs : 0;

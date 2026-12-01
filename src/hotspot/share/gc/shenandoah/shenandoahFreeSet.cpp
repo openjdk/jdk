@@ -278,9 +278,9 @@ size_t ShenandoahFreeSet::retire_region(ShenandoahFreeSetPartitionId partition, 
   return _partitions.retire_from_partition(partition, idx, used_bytes);
 }
 
-// Compensates for CAS alloc-region pre-charge. Saturates at 0 because the two values are
-// sampled at different times without the heap lock, so a concurrent region swap can
-// transiently make remnant_bytes exceed the stale precharged_used snapshot.
+// Compensates for the CAS alloc-region pre-charge. Saturates at 0 because the two values are
+// sampled at different times without the heap lock, so a concurrent region swap can make
+// remnant_bytes exceed a stale precharged_used snapshot.
 size_t ShenandoahFreeSet::net_used(size_t precharged_used, size_t remnant_bytes) {
   return precharged_used > remnant_bytes ? precharged_used - remnant_bytes : 0;
 }
@@ -340,7 +340,7 @@ size_t ShenandoahFreeSet::old_collector_available_locked() const {
 
 void ShenandoahFreeSet::unretire_alloc_region(ShenandoahFreeSetPartitionId partition, ShenandoahHeapRegion* r) {
   shenandoah_assert_heaplocked();
-  // Reverse retire_region()'s pre-charge: give back the unconsumed free capacity.
+  // Reverse retire_region()'s pre-charge by giving back the unconsumed free capacity.
   size_t free_bytes = r->free();
   assert(free_bytes >= ShenandoahHeap::plab_min_size() * HeapWordSize, "Only unretire regions still worth allocating from");
   _partitions.decrease_used(partition, free_bytes);
@@ -1145,9 +1145,9 @@ void ShenandoahRegionPartitions::assert_bounds() {
   for (idx_t i = 0; i < _max; i++) {
     ShenandoahFreeSetPartitionId partition = membership(i);
     ShenandoahHeapRegion* r = ShenandoahHeap::heap()->get_region(i);
-    // Read the active-alloc flag (acquire) BEFORE capacity: if active, we account for the
-    // whole region; otherwise the acquire also makes the retired _top visible. Reversing the
-    // order would let a concurrent CAS retirement pair stale capacity with the retired flag.
+    // Read the active-alloc flag (acquire) before capacity. An active region is accounted in
+    // full, and otherwise the acquire makes the retired _top visible. The reverse order would
+    // let a concurrent CAS retirement pair stale capacity with the retired flag.
     const bool is_active_alloc = r->is_atomic_alloc_region();
     size_t capacity = _free_set->alloc_capacity(i);
     switch (partition) {
@@ -1925,8 +1925,8 @@ size_t ShenandoahFreeSet::find_regions_with_alloc_capacity(size_t &young_trashed
       last_old_region = idx;
     }
     if (region->is_atomic_alloc_region()) {
-      // Active mutator CAS alloc region kept live across the rebuild: stays NotFree, its full
-      // capacity is pre-charged to used. Read-time accessors correct for the remnant.
+      // Active mutator CAS alloc region, kept live across the rebuild. It stays NotFree with its
+      // full capacity pre-charged to used, and read-time accessors correct for the remnant.
       assert(region->is_young() && !region->is_trash(), "Active alloc region must be young and non-trash");
       mutator_used += region_size_bytes;
       total_mutator_regions++;
@@ -2398,8 +2398,8 @@ void ShenandoahFreeSet::prepare_to_rebuild(size_t &young_trashed_regions, size_t
   shenandoah_assert_heaplocked();
   assert(rebuild_lock() != nullptr, "sanity");
   rebuild_lock()->lock(false);
-  // Release collector alloc regions; mutator alloc regions are kept live across the rebuild
-  // so application threads retain their lock-free fast path.
+  // Release collector alloc regions. Mutator alloc regions stay live across the rebuild so
+  // application threads keep their lock-free fast path.
   _heap->allocator()->release_collector_alloc_regions();
   // This resets all state information, removing all regions from all sets.
   clear();
@@ -2503,7 +2503,7 @@ void ShenandoahFreeSet::compute_young_and_old_reserves(size_t young_trashed_regi
   old_available += old_trashed_regions * region_size_bytes;
   young_unaffiliated_regions += young_trashed_regions;
 
-  // Raw used: stable while mutators CAS allocate, and alloc-region remnant can't be reserved.
+  // Raw used stays stable while mutators CAS allocate, and the remnant cannot be reserved.
   const size_t young_used = young_used_raw();
   assert(young_capacity >= young_used, "Young capacity (%zu) must exceed used (%zu)", young_capacity, young_used);
 
@@ -2604,7 +2604,7 @@ size_t ShenandoahFreeSet::reserve_regions(size_t to_reserve, size_t to_reserve_o
     idx_t idx = i - 1;
     ShenandoahHeapRegion* r = _heap->get_region(idx);
     if (r->is_atomic_alloc_region()) {
-      // Active mutator CAS alloc region: NotFree, fully pre-charged -- skip.
+      // Skip active mutator CAS alloc regions, which are NotFree and fully pre-charged.
       assert(_partitions.membership(idx) == ShenandoahFreeSetPartitionId::NotFree, "Active alloc region must be NotFree");
       continue;
     }

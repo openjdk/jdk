@@ -33,10 +33,9 @@ typedef ShenandoahPartitionAllocator<ShenandoahFreeSetPartitionId::Mutator>     
 typedef ShenandoahPartitionAllocator<ShenandoahFreeSetPartitionId::Collector>    ShenandoahCollectorAllocator;
 typedef ShenandoahPartitionAllocator<ShenandoahFreeSetPartitionId::OldCollector> ShenandoahOldCollectorAllocator;
 
-// ShenandoahAllocator is the single entry point for memory allocations. Humongous
-// requests are served directly via ShenandoahFreeSet under the heap lock; all other
-// requests are routed to the appropriate per-partition CAS allocator (mutator,
-// collector, or old-collector).
+// ShenandoahAllocator is the single entry point for memory allocations. Humongous requests go
+// straight to ShenandoahFreeSet under the heap lock. Everything else is routed to the mutator,
+// collector or old-collector CAS allocator.
 class ShenandoahAllocator : public CHeapObj<mtGC> {
   friend class VMStructs;
 private:
@@ -48,9 +47,7 @@ private:
 public:
   ShenandoahAllocator(ShenandoahFreeSet* free_set);
 
-  // Allocate memory from heap for a request. Humongous requests are served directly via
-  // ShenandoahFreeSet; all other requests are routed to the mutator, collector, or
-  // old-collector partition allocator based on request type.
+  // Allocate memory for a request, routing it by request type.
   // Returns nullptr if the request cannot be satisfied. Sets in_new_region to indicate
   // whether the returned address is the first allocation in a freshly acquired region.
   HeapWord* allocate(ShenandoahAllocRequest& req, bool& in_new_region);

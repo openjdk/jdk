@@ -616,7 +616,7 @@ private:
 
   // Reserve regions from PARTITION for striped CAS allocation, each with at least min_free_words
   // free. Regions are retired (pre-charged) and partition totals recomputed once for the whole
-  // batch. next_slot() returns the slot to fill next, or nullptr to stop reserving; install()
+  // batch. next_slot() returns the slot to fill next, or nullptr to stop reserving. install()
   // takes delivery of a retired and activated region. Caller must hold the heap lock.
   template<ShenandoahFreeSetPartitionId PARTITION, typename NextSlotFn, typename InstallFn>
   void reserve_alloc_regions(size_t min_free_words, NextSlotFn next_slot, InstallFn install);
@@ -667,14 +667,14 @@ public:
   size_t alloc_capacity(ShenandoahHeapRegion *r) const;
   size_t alloc_capacity(size_t idx) const;
 
-  // Saturating precharged_used - remnant_bytes; see the comment on the net accessors in the .cpp.
+  // Saturating precharged_used minus remnant_bytes. See the net accessors in the .cpp.
   static size_t net_used(size_t precharged_used, size_t remnant_bytes);
 
-  // Raw used totals including the full CAS alloc-region pre-charge; stable under heap lock.
+  // Raw used totals, including the full CAS alloc-region pre-charge. Stable under the heap lock.
   size_t young_used_raw() const { return _total_young_used; }
   size_t old_used_raw() const   { return _total_old_used; }
   size_t global_used_raw() const { return _total_global_used; }
-  // Mutator available excluding alloc-region remnant. Caller must hold heap lock.
+  // Mutator available, excluding the alloc-region remnant. Caller must hold the heap lock.
   size_t available_locked_raw() const { return _partitions.available_in(ShenandoahFreeSetPartitionId::Mutator); }
 
   // Return bytes used by old

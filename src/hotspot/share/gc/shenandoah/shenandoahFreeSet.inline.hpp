@@ -113,7 +113,7 @@ void ShenandoahFreeSet::reserve_alloc_regions(size_t min_free_words, NextSlotFn 
   const size_t min_free_bytes = min_free_words * HeapWordSize;
 
   uint32_t reserved_count = 0;
-  // Number of empty regions consumed from PARTITION; the empty-region count is adjusted once below.
+  // Empty regions consumed from PARTITION. The empty-region count is adjusted once below.
   size_t emptied_regions = 0;
 
   auto reserve_from = [&](auto& iterator) {
@@ -132,7 +132,7 @@ void ShenandoahFreeSet::reserve_alloc_regions(size_t min_free_words, NextSlotFn 
       if (alloc_capacity(r) < min_free_bytes) {
         continue;
       }
-      // Empty count is availability-based, not state-based; decrement independently of is_empty() below.
+      // Empty count is availability-based, so decrement it independently of is_empty() below.
       if (alloc_capacity(r) == _partitions.region_size_bytes()) {
         emptied_regions++;
       }
@@ -145,7 +145,7 @@ void ShenandoahFreeSet::reserve_alloc_regions(size_t min_free_words, NextSlotFn 
           _heap->old_generation()->clear_cards_for(r);
         }
       }
-      // Retire from the partition now; defer the partition-total recompute to the batch end.
+      // Retire from the partition now and defer the partition-total recompute to the batch end.
       _partitions.retire_from_partition(PARTITION, idx, r->used());
       // Activate before assert_bounds().
       r->set_active_alloc_region(PARTITION != ShenandoahFreeSetPartitionId::Mutator);

@@ -68,8 +68,8 @@ public class TestAllocRegionsOptions {
     }
 
     private static void testOutOfRangeRejection() throws Exception {
-        // The flags are declared range(1, 32); 0 and anything above 32 are rejected by
-        // the flag machinery itself.
+        // The flags are declared range(1, 32), so 0 and anything above 32 are rejected by the
+        // flag machinery itself.
         for (String flag : FLAGS) {
             for (int bad : new int[]{0, 64}) {
                 OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
@@ -101,7 +101,7 @@ public class TestAllocRegionsOptions {
     }
 
     private static void testEffectiveCounts() throws Exception {
-        // Defaults are hardcoded (mutator=8, collector=4, old collector=2) and are not
+        // Defaults are hardcoded at mutator 8, collector 4 and old collector 2. They are not
         // derived from CPU count or heap size, so heap size does not change them.
         assertEffectiveCount(8, 4, 2, "-Xmx256m");
         assertEffectiveCount(8, 4, 2, "-Xmx2g", "-XX:ShenandoahRegionSize=256K");

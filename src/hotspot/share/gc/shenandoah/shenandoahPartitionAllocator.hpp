@@ -35,9 +35,9 @@
 // One slot of the alloc region stripe, nullptr while it awaits replenishment.
 using ShenandoahAllocRegionSlot = Atomic<ShenandoahHeapRegion*>;
 
-// Per-partition lock-free allocator. Maintains a stripe of cached "alloc regions"; threads
-// bump-allocate via CAS on their slot's region. When a slot is exhausted the heap-locked
-// slow path replenishes it from the free set.
+// Per-partition lock-free allocator. It keeps a stripe of cached "alloc regions" that threads
+// bump-allocate from with CAS. When a slot is exhausted the heap-locked slow path replenishes
+// it from the free set.
 template<ShenandoahFreeSetPartitionId PARTITION>
 class ShenandoahPartitionAllocator : public CHeapObj<mtGC> {
   friend class VMStructs;

@@ -110,18 +110,18 @@ HeapWord* ShenandoahPartitionAllocator<PARTITION>::allocate(ShenandoahAllocReque
   uint32_t const slot = alloc_region_slot(thread);
 
   uint32_t slots_ready_to_replenish = 0;
-  // Fast path: lock-free CAS bump, try all alloc regions starting from this thread's slot.
+  // Fast path, a lock-free CAS bump over all slots starting from this thread's own.
   HeapWord* obj = try_allocate_in_alloc_regions<false>(req, in_new_region, slot, _alloc_region_count, slots_ready_to_replenish);
   if (obj != nullptr) {
     return obj;
   }
 
-  // All slots exhausted or empty — enter slow path to batch replenish.
+  // Every slot is empty or exhausted, so take the slow path and replenish.
   {
     ShenandoahHeap* const heap = ShenandoahHeap::heap();
     ShenandoahHeapLocker heap_locker(heap->lock(), req.is_mutator_alloc());
 
-    // Another thread may have replenished while we waited for the lock; rescan the slots.
+    // Another thread may have replenished while we waited for the lock, so rescan the slots.
     slots_ready_to_replenish = 0;
     obj = try_allocate_in_alloc_regions<true>(req, in_new_region, slot, _alloc_region_count, slots_ready_to_replenish);
     if (obj != nullptr) {
@@ -151,7 +151,7 @@ HeapWord* ShenandoahPartitionAllocator<PARTITION>::allocate(ShenandoahAllocReque
 
     ShenandoahHeapRegion* alloc_region = nullptr;
     if (slots_ready_to_replenish == 0 || replenished > 0) {
-      // All slots still have capacity but none could satisfy this request — try a fresh region.
+      // Every slot still has capacity but none fits this request, so take a fresh region.
       alloc_region = _free_set->find_region_for_alloc<PARTITION>((req.is_lab_alloc() ? req.min_size() : req.size()), in_new_region);
     }
     if constexpr (PARTITION != ShenandoahFreeSetPartitionId::Mutator) {
@@ -318,9 +318,9 @@ void ShenandoahPartitionAllocator<PARTITION>::reserve_alloc_regions() {
 }
 
 // Returning a region with at least PLAB::min_size() free to the free set is only safe when no
-// thread can still allocate from it through a stale reference (e.g. at a safepoint, or for
-// collector regions once evacuation is off and all threads have observed it). Callers must not
-// release alloc regions otherwise; exhausted regions are uninstalled on the allocation path.
+// thread can still allocate from it through a stale reference, so at a safepoint, or for
+// collector regions once evacuation is off and all threads have observed it. Callers must not
+// release alloc regions otherwise. Exhausted regions are uninstalled on the allocation path.
 template<ShenandoahFreeSetPartitionId PARTITION>
 void ShenandoahPartitionAllocator<PARTITION>::release_alloc_region(uint32_t slot) {
   shenandoah_assert_heaplocked();

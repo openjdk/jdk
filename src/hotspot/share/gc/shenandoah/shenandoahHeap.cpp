@@ -1024,8 +1024,7 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
 template<bool IS_MUTATOR>
 HeapWord* ShenandoahHeap::allocate_memory_work(ShenandoahAllocRequest& req, bool& in_new_region) {
   assert(IS_MUTATOR == req.is_mutator_alloc(), "Sanity");
-  // Reserve promotion budget atomically before allocating;
-  // refunded below if the allocation itself fails.
+  // Reserve the promotion budget before allocating. Refunded below if the allocation fails.
   if (!IS_MUTATOR && req.is_promotion() && !old_generation()->try_expend_promoted(req.size() << LogHeapWordSize)) {
     return nullptr;
   }

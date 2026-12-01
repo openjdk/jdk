@@ -93,10 +93,10 @@ public class ShenandoahHeap extends CollectedHeap {
     public long used() {
         Address globalFreeSetAddress = globalFreeSet.getValue(addr);
         ShenandoahFreeSet freeset = VMObjectFactory.newObject(ShenandoahFreeSet.class, globalFreeSetAddress);
-        // The free set pre-charges each active CAS alloc region's remaining capacity as used; subtract
-        // the unconsumed remnant of the allocator's cached alloc regions, as ShenandoahFreeSet::global_used()
-        // does. Saturating, since raw used and the remnant are not read atomically. The allocator may not
-        // be installed yet (e.g. a core captured during VM initialization).
+        // The free set pre-charges each active CAS alloc region's remaining capacity as used, so
+        // subtract the unconsumed remnant the way ShenandoahFreeSet::global_used() does. Saturating,
+        // because raw used and the remnant are not read atomically. The allocator may not be
+        // installed yet, as in a core captured during VM initialization.
         long rawUsed = freeset.used();
         ShenandoahAllocator allocator = allocator();
         long correction = allocator == null ? 0 : allocator.remnantBytes();

@@ -35,7 +35,7 @@ inline uint32_t ShenandoahStripedCounter::current_stripe() const {
     return 0u;
   }
   if (!UseShenandoahGC) {
-    // Fallback for gtests: ShenandoahThreadLocalData unavailable.
+    // Fallback for gtests, where ShenandoahThreadLocalData is unavailable.
     const uintptr_t t = (uintptr_t) Thread::current();
     return (uint32_t) ((t ^ (t >> 20) ^ (t >> 9)) & _stripe_mask);
   }

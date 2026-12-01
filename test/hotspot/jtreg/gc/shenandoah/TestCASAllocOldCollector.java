@@ -62,12 +62,10 @@
  */
 
 /**
- * Exercises the OldCollector CAS alloc-region path by creating promotion pressure in
- * generational Shenandoah. Objects are allocated and retained long enough to survive
- * young-gen collections, forcing promotion into old-gen via the PLAB/shared-gc CAS path.
- *
- * The primary correctness check is +ShenandoahVerify, which validates heap accounting
- * and region state after every GC phase boundary.
+ * Exercises the OldCollector CAS alloc-region path by creating promotion pressure in generational
+ * Shenandoah. Objects are retained long enough to survive young collections, which forces
+ * promotion into old gen through the PLAB and shared-gc CAS path. The real correctness check is
+ * +ShenandoahVerify, which validates heap accounting and region state at every GC phase boundary.
  */
 public class TestCASAllocOldCollector {
     // Long-lived objects that survive young GC and get promoted to old gen.
@@ -77,8 +75,8 @@ public class TestCASAllocOldCollector {
     static volatile Object sink;
 
     public static void main(String[] args) throws Exception {
-        // Tenured array: objects here survive long enough to be promoted.
-        // Size chosen so promotion pressure is meaningful but doesn't OOM.
+        // Tenured array, holding objects long enough for them to be promoted. Sized so promotion
+        // pressure is meaningful without running out of memory.
         tenured = new Object[4096];
         int tenuredIdx = 0;
 
@@ -89,26 +87,26 @@ public class TestCASAllocOldCollector {
         System.out.println("Generating promotion pressure: target " + (targetBytes / (1024*1024)) + " MB allocation");
 
         while (totalBytes < targetBytes) {
-            // Some objects go into the tenured set (will survive and be promoted)
+            // Some objects go into the tenured set, where they survive and are promoted.
             byte[] obj = new byte[1024];
             obj[0] = (byte) tenuredIdx;
             if (tenuredIdx < tenured.length) {
                 tenured[tenuredIdx] = obj;
             } else {
-                // Rotate: replace old tenured objects so old-gen also gets collected eventually
+                // Replace old tenured objects so that old gen is eventually collected too.
                 tenured[tenuredIdx % tenured.length] = obj;
             }
             tenuredIdx++;
             totalBytes += 1024;
 
-            // Additional short-lived garbage to accelerate young GC
+            // Extra short-lived garbage to accelerate young GC.
             if ((tenuredIdx & 0xF) == 0) {
                 sink = new byte[4096];
                 totalBytes += 4096;
             }
         }
 
-        // Force a full cycle to exercise old-gen collection with promoted objects
+        // Force a full cycle to exercise old-gen collection with promoted objects.
         System.gc();
 
         System.out.println("Done: allocated " + (totalBytes / (1024*1024)) + " MB, "

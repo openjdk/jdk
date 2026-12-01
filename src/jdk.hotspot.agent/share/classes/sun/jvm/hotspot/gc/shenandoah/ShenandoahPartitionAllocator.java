@@ -34,10 +34,9 @@ import sun.jvm.hotspot.types.TypeDataBase;
 import sun.jvm.hotspot.utilities.Observable;
 import sun.jvm.hotspot.utilities.Observer;
 
-// Mirror for ShenandoahPartitionAllocator<PARTITION>. Caches a striped array of alloc regions
-// (_alloc_regions[_alloc_region_count], each an Atomic<ShenandoahHeapRegion*>); a thread bumps a
-// region's _top lock-free. All three template instantiations (mutator, collector,
-// old-collector) share an identical layout, so a single SA mirror reads any of them.
+// Mirror for ShenandoahPartitionAllocator<PARTITION>, which caches a striped array of alloc
+// regions that threads bump lock-free. All three template instantiations share an identical
+// layout, so one SA mirror reads any of them.
 public class ShenandoahPartitionAllocator extends VMObject {
     private static CIntegerField allocRegionCountField;
     private static long          allocRegionsBaseOffset;
@@ -53,11 +52,11 @@ public class ShenandoahPartitionAllocator extends VMObject {
     }
 
     private static synchronized void initialize(TypeDataBase db) {
-        // The three template instantiations have identical layout; the mutator typedef stands in.
+        // The three template instantiations have identical layout, so the mutator typedef stands in.
         Type type = db.lookupType("ShenandoahMutatorPartitionAllocator");
         allocRegionCountField  = type.getCIntegerField("_alloc_region_count");
         allocRegionsBaseOffset = type.getField("_alloc_regions[0]").getOffset();
-        // Each slot is an Atomic<ShenandoahHeapRegion*>, whose storage is a single pointer.
+        // Each slot is an Atomic<ShenandoahHeapRegion*>, stored as a single pointer.
         allocRegionPtrSize = VM.getVM().getAddressSize();
         plabMinSizeField = db.lookupType("ShenandoahHeap").getCIntegerField("_plab_min_size");
     }
@@ -70,8 +69,8 @@ public class ShenandoahPartitionAllocator extends VMObject {
         return allocRegionCountField.getValue(addr);
     }
 
-    // Mirrors ShenandoahPartitionAllocator::remnant_bytes: sum of end - top over cached regions,
-    // skipping remnants below PLAB min size. O(slot count).
+    // Mirrors ShenandoahPartitionAllocator::remnant_bytes, summing the free bytes of the cached
+    // regions and skipping remnants below PLAB min size.
     public long remnantBytes() {
         long minFreeBytes = plabMinSizeField.getValue() * VM.getVM().getHeapWordSize();
         long total = 0;

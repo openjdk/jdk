@@ -737,8 +737,8 @@ private:
   HeapWord* allocate_from_gclab_slow(Thread* thread, size_t size);
   HeapWord* allocate_new_gclab(size_t min_size, size_t word_size, size_t* actual_size);
 
-  // Cached PLAB min/max in words; avoids repeated out-of-line PLAB::min_size()
-  // calls on the allocation hot path. Set once in initialize().
+  // PLAB min/max in words, cached to keep PLAB::min_size() off the allocation hot path.
+  // Set once in initialize().
   static size_t _plab_min_size;
   static size_t _plab_max_size;
 

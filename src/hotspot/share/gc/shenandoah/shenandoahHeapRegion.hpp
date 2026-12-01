@@ -256,7 +256,7 @@ private:
   HeapWord* const _end;
   uint32_t const _index;
 
-  // Role while the region is an active CAS alloc region; read on the barrier fast path.
+  // Role while the region is an active CAS alloc region. Read on the barrier fast path.
   enum AllocRegionType {
     _not_alloc_region,
     _mutator_alloc_region,
@@ -298,7 +298,7 @@ private:
 
   Atomic<HeapWord*> _update_watermark;
 
-  // Bumped with CAS while the region is an active CAS alloc region. A CAS alloc region is never
+  // Bumped with CAS while the region is an active CAS alloc region. Such a region is never
   // allocated from once it has less than PLAB::min_size() free, so an exhausted region can be
   // released off-safepoint even though threads may still hold a stale reference to it.
   HeapWord* volatile _top;
@@ -315,8 +315,8 @@ private:
   // Used to indicate that the region is being recycled; see try_recycle*()
   Atomic<bool> _recycling;
 
-  // Top when the region was activated as a CAS alloc region.
-  // It's written under the heap lock at activation, and read and cleared by whichever thread wins the slot CAS.
+  // Top when the region was activated as a CAS alloc region. Written under the heap lock at
+  // activation, then read and cleared by whichever thread wins the slot CAS.
   Atomic<HeapWord*> _top_at_alloc_region_activation;
   // Shared (non-LAB) CAS alloc words in the current activation, only maintained with UseTLAB.
   Atomic<size_t> _shared_cas_alloc_words;
