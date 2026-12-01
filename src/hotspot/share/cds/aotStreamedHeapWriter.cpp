@@ -133,12 +133,12 @@ void AOTStreamedHeapWriter::order_source_objs(GrowableArrayCHeap<oop, mtClassSha
 
   // For each interned string, record the string of each corresponding value
   ResizeableHashTable<oop, oop, AnyObj::C_HEAP, mtClassShared,
-                     AOTHeap::oop_address_hash> interned_string_values(8, max_table_capacity);
+                     AOTHeap::oop_address_hash> value_array_to_interned_string(8, max_table_capacity);
   for (int i = 0; i < _source_objs->length(); ++i) {
     oop obj = _source_objs->at(i);
     if (AOTHeap::is_interned_string(obj)) {
       oop value = java_lang_String::value(obj);
-      interned_string_values.put(value, obj);
+      value_array_to_interned_string.put(value, obj);
     }
   }
 
@@ -163,11 +163,13 @@ void AOTStreamedHeapWriter::order_source_objs(GrowableArrayCHeap<oop, mtClassSha
         continue;
       }
 
-      oop* interned_string = interned_string_values.get(obj);
+      oop* interned_string = value_array_to_interned_string.get(obj);
       if (interned_string != nullptr) {
-        // We are sharing a reference to the value of an interned string. Make sure
-        // the interned String is processed in the same batch by iterative materialization.
-        // We don't need to push the value; it will get pushed by the interned string.
+        // <obj> is the value array of an interned string, which hasn't beed visited yet.
+        // Visit the interned string now, so that it will have a dfs_order that's one less
+        // than <obj>.  <obj> will be pushed later when we process the interned string.
+        assert(*(_dfs_order_table->get(cast_from_oop<void*>(*interned_string))) == -1,
+               "we can come here only if the interned string hasn't been visited");
         dfs_stack.push(*interned_string);
         continue;
       }
