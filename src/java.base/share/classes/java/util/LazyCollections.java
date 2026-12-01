@@ -201,6 +201,7 @@ final class LazyCollections {
     private static final class LazyMap<K, V>
             extends AbstractLazyMap<K, V> {
 
+        private final K[] keys;
         // Use an unmodifiable map with known entries that are @Stable. Lookups through this map can be folded because
         // it is created using Map.ofEntries. This allows us to avoid creating a separate hashing function.
         private final Map<K, Integer> indexMapper;
@@ -208,11 +209,15 @@ final class LazyCollections {
         public LazyMap(Set<K> keys, Function<? super K, ? extends V> computingFunction) {
             @SuppressWarnings("unchecked")
             final Entry<K, Integer>[] entries = (Entry<K, Integer>[]) new Entry<?, ?>[keys.size()];
+            final K[] keysArray = newGenericArray(keys.size());
             int i = 0;
             for (K k : keys) {
-                entries[i] = Map.entry(k, i++);
+                entries[i] = Map.entry(k, i);
+                keysArray[i] = k;
+                i++;
             }
             this.indexMapper = Map.ofEntries(entries);
+            this.keys = keysArray;
             super(keys, i, i, computingFunction);
         }
 
@@ -221,8 +226,7 @@ final class LazyCollections {
         public V getOrDefault(Object key, V defaultValue) {
             final Integer index = indexMapper.get(key);
             if (index != null) {
-                @SuppressWarnings("unchecked")
-                final K k = (K) key;
+                final K k = this.keys[index];
                 return orElseCompute(k, index);
             }
             return defaultValue;

@@ -24,6 +24,7 @@
 /* @test
  * @summary Basic tests for lazy map methods
  * @enablePreview
+ * @bug 8398559
  * @modules java.base/java.util:+open
  * @run junit LazyMapTest
  */
@@ -725,6 +726,20 @@ final class LazyMapTest {
         assertEquals(MyEnum.BAR.ordinal(), mapEnum.get(MyEnum.BAR));
         // Make sure class is checked, not just `ordinal()`
         assertNull(mapEnum.get(MySecondEnum.QUX));
+    }
+
+    @Test
+    void getUsesStoredKey() {
+        record Candidate(int ordinal) {}
+
+        Candidate candidate = new Candidate(0);
+        Map<Candidate, Candidate> map = Map.ofLazy(
+                Set.of(candidate),
+                c -> c
+        );
+
+        Candidate lookup = new Candidate(0);
+        assertSame(candidate, map.get(lookup));
     }
 
     // Support constructs

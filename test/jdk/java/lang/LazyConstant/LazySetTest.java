@@ -24,6 +24,7 @@
 /* @test
  * @summary Basic tests for lazy set methods
  * @enablePreview
+ * @bug 8398559
  * @modules java.base/java.util:+open
  * @run junit LazySetTest
  */
@@ -452,6 +453,23 @@ final class LazySetTest {
         final var overridden = Value.THIRTEEN;
         Set<Value> enumMap = Set.ofLazy(EnumSet.of(overridden), PREDICATE);
         assertEquals(PREDICATE.test(overridden), enumMap.contains(overridden), enumMap.toString());
+    }
+
+    @Test
+    void containsUsesStoredCandidate() {
+        record Candidate(int ordinal) {}
+
+        Candidate candidate = new Candidate(0);
+        Set<Candidate> set = Set.ofLazy(
+                Set.of(candidate),
+                // The predicate should be called with the candidate from the set, not the lookup argument
+                c -> c == candidate
+        );
+
+        Candidate lookup = new Candidate(0);
+
+        assertTrue(set.contains(lookup), "The lookup argument should not be used for the predicate");
+        assertEquals(1, set.size());
     }
 
     // Support constructs
