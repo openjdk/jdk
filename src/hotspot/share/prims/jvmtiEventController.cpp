@@ -1244,7 +1244,7 @@ JvmtiEventController::vm_death() {
   const double start = os::elapsedTime();
   const double max_wait_time = 60;
   // The first time we see the callback count for other threads reach zero we know all actual
-  // callbacks are complete. The count could rise again, but those "callbacks"
+  // callbacks on other threads are complete. The count could rise again, but those "callbacks"
   // will immediately see `execution_finished()` and return (dropping the count).
   // The callbacks executing on the current thread can't complete and no need to wait for them.
   while (in_callback_count() > _current_thread_in_callback_count) {
