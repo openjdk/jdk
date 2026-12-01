@@ -772,7 +772,8 @@ public class ForkJoinPool extends AbstractExecutorService
      * adding to per-task overhead.  For CountedCompleters, the
      * analogous method helpComplete doesn't need stealer-tracking,
      * but requires a similar (but simpler) check of completion
-     * chains.
+     * chains. Both are limited to MAX_DEPENDENCE steps to avoid
+     * becoming stuck under circular dependecies.
      *
      * In either case, searches can fail to locate stealers when
      * stalls delay recording sources or issuing subtasks. We avoid
@@ -1100,6 +1101,7 @@ public class ForkJoinPool extends AbstractExecutorService
     static final int IDLE             = 1 << 16;  // phase seqlock/version count
     static final int MAX_CONSEC_STEALS= 1 << 16;  // bound consecutive steals to same source
     static final int MIN_QUEUES_SIZE  = 1 << 4;   // ensure external slots
+    static final int MAX_DEPENDENCE   = 1 << 10;  // bound helping joins and completions
 
     /*
      * Bits and masks for ctl and bounds are packed with 4 16 bit subfields:
@@ -1529,7 +1531,7 @@ public class ForkJoinPool extends AbstractExecutorService
                     if (!((o = U.getReference(a, k)) instanceof CountedCompleter))
                         break;
                     CountedCompleter<?> t = (CountedCompleter<?>)o, f = t;
-                    for (int steps = INITIAL_QUEUE_CAPACITY;;) {
+                    for (int steps = MAX_DEPENDENCE;;) {
                         if (f == task)
                             break;
                         if ((f = f.completer) == null || --steps == 0)
@@ -2465,7 +2467,7 @@ public class ForkJoinPool extends AbstractExecutorService
                         if ((polls & 0x7) == 0 && (s = task.status) < 0)
                             break outer;
                         if ((q = qs[qid = r & (n - 1)]) != null) {
-                            for (int v = sq = q.source, d = INITIAL_QUEUE_CAPACITY;;) {
+                            for (int v = sq = q.source, d = MAX_DEPENDENCE;;) {
                                 WorkQueue p;
                                 if (v == wid) {
                                     eligible = true;
@@ -2566,7 +2568,7 @@ public class ForkJoinPool extends AbstractExecutorService
                             else if (o instanceof CountedCompleter) {
                                 CountedCompleter<?> t = (CountedCompleter<?>)o, f = t;
                                 boolean eligible;
-                                for (int steps = INITIAL_QUEUE_CAPACITY;;) {
+                                for (int steps = MAX_DEPENDENCE;;) {
                                     if (f == task) {
                                         eligible = true;
                                         break;
