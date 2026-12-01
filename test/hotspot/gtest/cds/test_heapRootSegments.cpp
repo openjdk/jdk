@@ -27,6 +27,8 @@
 #include "cds/archiveUtils.hpp"
 #include "unittest.hpp"
 
+#if INCLUDE_CDS_JAVA_HEAP
+
 class HeapRootSegmentsTest {
 public:
   constexpr static int MIN_GC_REGION_ALIGNMENT = AOTMappedHeapWriter::MIN_GC_REGION_ALIGNMENT;
@@ -37,7 +39,7 @@ public:
 
   // If there is a gap to be filled at the end of an AOT heap region, the gap must be at least this
   // number of bytes.
-  static int min_filler_bytes() {
+  static size_t min_filler_bytes() {
     return AOTMappedHeapWriter::filler_array_byte_size(0);
   }
 
@@ -99,9 +101,11 @@ TEST_VM(HeapRootSegmentsTest, gap_sizes) {
         size_t remainder = heap_region_size - segment_byte_size;
         if (remainder != 0) {
           // If we have a gap, it must be at least min_filler_bytes
-          ASSERT_GE(remainder, checked_cast<size_t>(HeapRootSegmentsTest::min_filler_bytes()));
+          ASSERT_GE(remainder, HeapRootSegmentsTest::min_filler_bytes());
         }
       }
     }
   }
 }
+
+#endif // INCLUDE_CDS_JAVA_HEAP
