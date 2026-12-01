@@ -83,7 +83,7 @@ opclass vmemA(indirect, vmemA_indOffI4, vmemA_indOffL4);
 // 4 bit signed offset -- for narrowing int to byte store
 operand vmemA_immLOffset4_ItoB() %{
   predicate(Address::offset_ok_for_sve_immed(n->get_long(), 4,
-            Matcher::scalable_vector_reg_size(T_INT)));
+            type2aelembytes(T_BYTE) * Matcher::scalable_vector_reg_size(T_INT)));
   match(ConL);
   op_cost(0);
   format %{ %}
@@ -108,7 +108,7 @@ opclass vmemA_ItoB(indirect, vmemA_indOffL4_ItoB);
 // 4 bit signed offset -- for narrowing int to short store
 operand vmemA_immLOffset4_ItoS() %{
   predicate(Address::offset_ok_for_sve_immed(n->get_long(), 4,
-            Matcher::scalable_vector_reg_size(T_SHORT)));
+            type2aelembytes(T_SHORT) * Matcher::scalable_vector_reg_size(T_INT)));
   match(ConL);
   op_cost(0);
   format %{ %}
