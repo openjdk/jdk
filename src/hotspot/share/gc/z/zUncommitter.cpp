@@ -380,7 +380,7 @@ size_t ZUncommitter::uncommit() {
       return 0;
     }
 
-    // We flush out and uncommit chunks at a time (~0.8% of the max capacity,
+    // We flush out and uncommit chunks at a time (~0.8% of the current capacity,
     // but at least one granule and at most 256M), in case demand for memory
     // increases while we are uncommitting.
     const size_t capacity = _partition->_capacity;

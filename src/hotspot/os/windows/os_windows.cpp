@@ -868,8 +868,11 @@ static double nanos_per_count; // NANOSECS_PER_SEC / performance_frequency
 static PlatformMutex* file_cache_lock = nullptr;
 static HQUERY file_cache_query = nullptr;
 static HCOUNTER file_cache_counter = nullptr;
+static bool file_cache_query_initialized = false;
 
 static void initialize_file_cache_query() {
+  precond(!file_cache_query_initialized);
+  file_cache_query_initialized = true;
   if (PdhDll::PdhAttach()) {
     HQUERY query = nullptr;
     HCOUNTER counter = nullptr;
@@ -878,12 +881,13 @@ static void initialize_file_cache_query() {
                                      0, &counter) == ERROR_SUCCESS) {
       file_cache_query = query;
       file_cache_counter = counter;
-    } else {
-      if (query != nullptr) {
-        PdhDll::PdhCloseQuery(query);
-      }
+      return;
+    }
+    if (query != nullptr) {
+      PdhDll::PdhCloseQuery(query);
     }
   }
+  PdhDll::PdhDetach();
 }
 
 static void close_file_cache_query() {
@@ -895,6 +899,7 @@ static void close_file_cache_query() {
     PdhDll::PdhCloseQuery(file_cache_query);
     file_cache_query = nullptr;
     file_cache_counter = nullptr;
+    PdhDll::PdhDetach();
   }
   lock->unlock();
 }
@@ -908,7 +913,7 @@ static size_t reclaimable_file_cache(uint64_t total_physical) {
 
   lock->lock();
 
-  if (file_cache_query == nullptr) {
+  if (!file_cache_query_initialized) {
     initialize_file_cache_query();
   }
 
