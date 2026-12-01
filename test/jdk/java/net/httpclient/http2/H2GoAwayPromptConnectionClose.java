@@ -264,7 +264,7 @@ class H2GoAwayPromptConnectionClose {
             var publisherTasks = new CopyOnWriteArrayList<CompletableFuture<Void>>();
             // completed when connTerminationLatch is released
             var closeObserved = new CompletableFuture<Void>();
-            // A delayed body publisher which will delay invonking onSubscribe
+            // A delayed body publisher which will delay invoking onSubscribe
             // on its subscriber until the connTerminationLatch has been released,
             // and all response body bytes have been obtained
             final DelayedBodyPublisher publisher = new DelayedBodyPublisher(

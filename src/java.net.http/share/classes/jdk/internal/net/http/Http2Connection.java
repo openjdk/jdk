@@ -943,8 +943,17 @@ class Http2Connection implements Closeable {
      * identifiers; those initiated by the server MUST use even-numbered
      * stream identifiers.
      */
-    private static final boolean isServerInitiatedStream(int streamid) {
-        return (streamid & 0x1) == 0;
+    private static boolean isServerInitiatedStream(int streamid) {
+        return (streamid & 0x01) == 0;
+    }
+
+    /**
+     * Streams initiated by a client MUST use odd-numbered stream
+     * identifiers; those initiated by the server MUST use even-numbered
+     * stream identifiers.
+     */
+    private static boolean isClientInitiatedStream(int streamid) {
+        return (streamid & 0x01) == 0x01;
     }
 
     /**
@@ -990,7 +999,7 @@ class Http2Connection implements Closeable {
 
             Stream<?> stream = getStream(streamid);
             var nextstreamid = this.nextstreamid;
-            if (stream == null && (streamid & 0x01) == 0x01 && streamid >= nextstreamid) {
+            if (stream == null && isClientInitiatedStream(streamid) && streamid >= nextstreamid) {
                 String protocolError = String.format(
                         "received a frame for a non existing streamid(%s) >= nextstreamid(%s)",
                         streamid, nextstreamid);
@@ -1162,11 +1171,13 @@ class Http2Connection implements Closeable {
         throws IOException
     {
         int promisedStreamid = pp.getPromisedStream();
-        if ((promisedStreamid & 0x01) != 0x00) {
+        if (!isServerInitiatedStream(promisedStreamid)) {
+            // the promised stream must be server-initiated
             throw new ProtocolException("Received PUSH_PROMISE for stream " + promisedStreamid);
         }
         int streamId = pp.streamid();
-        if ((streamId & 0x01) != 0x01) {
+        if (!isClientInitiatedStream(streamId)) {
+            // the push promise must be sent on a client-initiated stream
             throw new ProtocolException("Received PUSH_PROMISE on stream " + streamId);
         }
         // always decode the headers as they may affect connection-level HPACK
@@ -1647,7 +1658,7 @@ class Http2Connection implements Closeable {
         // increment the reference count on the HttpClientImpl
         // to prevent the SelectorManager thread from exiting until
         // the stream is closed.
-        final boolean clientStream = (streamid & 0x01) == 0x01;
+        final boolean clientStream = isClientInitiatedStream(streamid);
         stateLock.lock();
         boolean goAway;
         try {
