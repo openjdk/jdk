@@ -5966,7 +5966,7 @@ void MacroAssembler::load_byte_map_base(Register reg) {
 void MacroAssembler::load_aotrc_address(Register reg, address a) {
 #if INCLUDE_CDS
   assert(AOTRuntimeConstants::contains(a), "address out of range for data area");
-  if (AOTCodeCache::is_on_for_dump()) {
+  if (ciEnv::current()->is_aot_compile()) {
     // all aotrc field addresses should be registered in the AOTCodeCache address table
     lea(reg, ExternalAddress(a));
   } else {
@@ -6211,7 +6211,7 @@ address MacroAssembler::arrays_equals(Register a1, Register a2, Register tmp3,
          "start offset must be 8-byte-aligned or be the klass offset");
   assert(base_offset != start_offset, "must include the length field");
   extra_length = extra_length / elem_size; // We count in elements, not bytes.
-  int stubBytesThreshold = 3 * 64 + (UseSIMDForArrayEquals ? 0 : 16);
+  const int stubBytesThreshold = 96; // 8 compared inline + 8 alignment + 80-byte loop iteration
 
   assert(elem_size == 1 || elem_size == 2, "must be char or byte");
   assert_different_registers(a1, a2, result, cnt1, rscratch1, rscratch2);
@@ -6324,7 +6324,7 @@ address MacroAssembler::arrays_equals(Register a1, Register a2, Register tmp3,
     cmp(cnt1, (u1)elem_per_word);
     br(LE, SHORT); // short or same
     ldr(tmp3, Address(pre(a1, start_offset)));
-    subs(zr, cnt1, stubBytesThreshold);
+    subs(zr, cnt1, stubBytesThreshold >> log_elem_size);
     br(GE, STUB);
     ldr(tmp4, Address(pre(a2, start_offset)));
     sub(tmp5, zr, cnt1, LSL, 3 + log_elem_size);
@@ -6375,10 +6375,6 @@ address MacroAssembler::arrays_equals(Register a1, Register a2, Register tmp3,
     }
     b(DONE);
 
-    // (a1 != null && a2 == null) || (a1 != null && a2 != null && a1 == a2)
-    // so, if a2 == null => return false(0), else return true, so we can return a2
-    mov(result, a2);
-    b(DONE);
     bind(SHORT);
     sub(tmp5, zr, cnt1, LSL, 3 + log_elem_size);
     ldr(tmp3, Address(a1, start_offset));
@@ -7104,6 +7100,7 @@ void MacroAssembler::verified_entry(Compile* C, int sp_inc, bool do_stack_bang) 
 
 int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_interpreter) {
   assert(ValueTypeReturnedAsFields, "Value types should never be returned as fields");
+  assert(vk == nullptr || !from_interpreter, "Interpreter passes only nullptr for vk");
   // A value type might be returned. If fields are in registers we
   // need to allocate a value type instance and initialize it with
   // the value of the fields.
@@ -7165,7 +7162,7 @@ int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_i
     }
     // 3. Initialize its fields with a value class specific handler
     if (vk != nullptr) {
-      if (AOTCodeCache::is_on_for_dump()) {
+      if (ciEnv::current()->is_aot_compile()) {
         // in AOT compiled code call the pack handler indirectly via
         // the klass. The handler's blob does not currently get saved
         // to the archive. So, a direct call to the handler address
