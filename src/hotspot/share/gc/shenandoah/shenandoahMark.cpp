@@ -59,9 +59,8 @@ ShenandoahMark::ShenandoahMark(ShenandoahGeneration* generation, bool bootstrapp
 }
 
 template<ShenandoahGenerationType GENERATION, bool CANCELLABLE>
-void ShenandoahMark::mark_loop(uint worker_id, TaskTerminator* terminator) {
+void ShenandoahMark::mark_loop(uint worker_id, ShenandoahTaskTerminator* terminator) {
   ShenandoahLiveData* ld = _heap->get_liveness_cache(worker_id);
-
   if (_string_dedup) {
     StringDedup::Requests req;
     if (UseCompressedOops) {
@@ -80,18 +79,18 @@ void ShenandoahMark::mark_loop(uint worker_id, TaskTerminator* terminator) {
   _heap->flush_liveness_cache(worker_id);
 }
 
-template void ShenandoahMark::mark_loop<NON_GEN, true>(uint worker_id, TaskTerminator* terminator);
-template void ShenandoahMark::mark_loop<GLOBAL,  true>(uint worker_id, TaskTerminator* terminator);
-template void ShenandoahMark::mark_loop<YOUNG,   true>(uint worker_id, TaskTerminator* terminator);
-template void ShenandoahMark::mark_loop<OLD,     true>(uint worker_id, TaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<NON_GEN, true>(uint worker_id, ShenandoahTaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<GLOBAL,  true>(uint worker_id, ShenandoahTaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<YOUNG,   true>(uint worker_id, ShenandoahTaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<OLD,     true>(uint worker_id, ShenandoahTaskTerminator* terminator);
 
-template void ShenandoahMark::mark_loop<NON_GEN, false>(uint worker_id, TaskTerminator* terminator);
-template void ShenandoahMark::mark_loop<GLOBAL,  false>(uint worker_id, TaskTerminator* terminator);
-template void ShenandoahMark::mark_loop<YOUNG,   false>(uint worker_id, TaskTerminator* terminator);
-template void ShenandoahMark::mark_loop<OLD,     false>(uint worker_id, TaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<NON_GEN, false>(uint worker_id, ShenandoahTaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<GLOBAL,  false>(uint worker_id, ShenandoahTaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<YOUNG,   false>(uint worker_id, ShenandoahTaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<OLD,     false>(uint worker_id, ShenandoahTaskTerminator* terminator);
 
 template <class T>
-void ShenandoahMark::scan_remset(uint worker_id, ShenandoahObjToScanQueue* q, T* cl) {
+void ShenandoahMark::scan_remset(uint worker_id, ShenandoahTaskQueue* q, T* cl) {
   ShenandoahRegionChunk assignment;
   if (_remembered_set_scanner.next(&assignment)) {
     ShenandoahReferenceProcessor* rp = _generation->ref_processor();
@@ -103,18 +102,19 @@ void ShenandoahMark::scan_remset(uint worker_id, ShenandoahObjToScanQueue* q, T*
 }
 
 template <class OT, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
-void ShenandoahMark::mark_loop_work(uint worker_id, TaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req) {
+void ShenandoahMark::mark_loop_work(uint worker_id, ShenandoahTaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req) {
   assert(_generation->type() == GENERATION, "Sanity: %d != %d", _generation->type(), GENERATION);
 
   const uintx stride = ShenandoahMarkLoopStride;
 
-  ShenandoahObjToScanQueueSet* queues = task_queues();
-  ShenandoahObjToScanQueue* q = get_queue(worker_id);
+  ShenandoahHeap* heap = ShenandoahHeap::heap();
+  ShenandoahTaskQueueSet* qs = task_queues();
+  ShenandoahTaskQueue* q = get_queue(worker_id);
 
   // The perspective on old queues is different for marking closure and SATB closure.
   // Marking closure wants to put things on old queue when bootstrapping only.
-  ShenandoahObjToScanQueue* old_q = _bootstrapping ? get_old_queue(worker_id) : nullptr;
-  ShenandoahObjToScanQueue* old_q_satb = get_old_queue(worker_id);
+  ShenandoahTaskQueue* old_q = _bootstrapping ? get_old_queue(worker_id) : nullptr;
+  ShenandoahTaskQueue* old_q_satb = get_old_queue(worker_id);
 
   SATBMarkQueueSet& satb_mq_set = ShenandoahBarrierSet::satb_mark_queue_set();
   ShenandoahSATBBufferClosure<GENERATION> drain_satb(q, old_q_satb);
@@ -125,40 +125,45 @@ void ShenandoahMark::mark_loop_work(uint worker_id, TaskTerminator* terminator, 
   MarkClosure cl(q, rp, old_q);
   rp->set_mark_closure(worker_id, &cl);
 
-  ShenandoahMarkTask t;
+  ShenandoahTask t;
 
   while (true) {
-    if (CANCELLABLE && _heap->check_cancelled_gc_and_yield()) {
-      return;
+    if (CANCELLABLE && heap->check_cancelled_gc_and_yield()) {
+      break;
     }
 
+    // SATB buffers need to be drained promptly, to avoid buildup.
     while (satb_mq_set.completed_buffers_num() > 0) {
       satb_mq_set.apply_closure_to_completed_buffer(&drain_satb);
     }
 
-    bool no_work = true;
+    bool has_work = false;
     if (GENERATION == YOUNG && _remembered_set_scanner.has_next()) {
       // This counts as work even if the remset scan did not put any oops in our queue.
       // We want to enter termination only when remset is fully scanned.
-      scan_remset(worker_id, q, &cl);
-      no_work = false;
+      if (qs->is_starving()) {
+        scan_remset(worker_id, q, &cl);
+      }
+      has_work = true;
     }
 
     for (uint i = 0; i < stride; i++) {
-      if (q->pop(t) || queues->steal(worker_id, t)) {
+      if (q->pop(t)) {
         do_task<MarkClosure, OT, GENERATION, STRING_DEDUP>(q, &cl, live_data, req, &t, worker_id);
-        no_work = false;
+        has_work = true;
       } else {
         break;
       }
     }
 
-    if (no_work) {
-      // No work encountered in current stride, try to terminate.
-      // Need to leave the STS here otherwise it might block safepoints.
-      SuspendibleThreadSetLeaver stsl(CANCELLABLE);
-      ShenandoahTerminatorTerminator tt(_heap);
-      if (terminator->offer_termination(&tt)) return;
+    if (has_work) {
+      // Share some of our work to feed other workers.
+      while (qs->is_starving() && q->share());
+    } else {
+      // Try to terminate.
+      if (terminator->offer_termination(CANCELLABLE)) {
+        break;
+      }
     }
   }
 }

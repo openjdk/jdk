@@ -1321,6 +1321,7 @@ void ShenandoahConcurrentGC::op_reset_after_collect() {
   } else {
     _generation->reset_mark_bitmap<false>();
   }
+  generation()->trim_queues();
 }
 
 bool ShenandoahConcurrentGC::check_cancellation_and_abort() {

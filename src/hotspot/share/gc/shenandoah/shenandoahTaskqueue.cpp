@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2016, 2021, Red Hat, Inc. All rights reserved.
+ * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,136 +24,269 @@
  */
 
 
+#include "gc/shared/suspendibleThreadSet.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.inline.hpp"
 #include "logging/log.hpp"
-#include "logging/logStream.hpp"
-#include "memory/resourceArea.hpp"
-#include "utilities/stack.inline.hpp"
+#include "memory/memoryReserver.hpp"
+#include "runtime/os.hpp"
+#include "utilities/align.hpp"
 
-void ShenandoahObjToScanQueueSet::clear() {
-  uint size = GenericTaskQueueSet<ShenandoahObjToScanQueue, mtGC>::size();
-  for (uint index = 0; index < size; index ++) {
-    ShenandoahObjToScanQueue* q = queue(index);
-    assert(q != nullptr, "Sanity");
-    q->clear();
+bool ShenandoahTaskQueueStack::is_empty() {
+  return _top == 0;
+}
+
+void ShenandoahTaskQueueStack::clear() {
+  _top = 0;
+}
+
+ShenandoahTaskQueue::ShenandoahTaskQueue(ShenandoahTaskQueueSet* qs) :
+  _stack_top(0), _stack_tasks(nullptr), _qs(qs) {
+  attach(_qs->pick_free());
+}
+
+ShenandoahTaskQueue::~ShenandoahTaskQueue() {
+  _stack->clear();
+  _qs->mark_free(_stack);
+}
+
+bool ShenandoahTaskQueue::is_empty() {
+  return _stack_top == 0;
+}
+
+void ShenandoahTaskQueue::clear() {
+  _stack_top = 0;
+  _stack->clear();
+}
+
+void ShenandoahTaskQueue::flush() {
+  bool empty = is_empty();
+  detach();
+  if (!empty) {
+    _qs->mark_shared(_stack);
+  } else {
+    _qs->mark_free(_stack);
+  }
+  attach(_qs->pick_free());
+}
+
+void ShenandoahTaskQueue::push_slow(ShenandoahTask task) {
+  // Local push rejected, our stack is full.
+  // Split out work from our stack and push locally.
+  bool share_succ = share();
+  assert(share_succ, "Must succeed");
+  bool push_succ = ShenandoahTaskQueueStack::push(_stack_tasks, _stack_top, task);
+  assert(push_succ, "Must succeed");
+}
+
+bool ShenandoahTaskQueue::pop_slow(ShenandoahTask& task) {
+  // Local pop rejected, our stack is empty.
+  // Look for shared work and toss our stack to free list.
+  auto stack = _qs->pick_shared();
+  if (stack == nullptr) {
+    return false;
+  }
+  detach();
+  _qs->mark_free(_stack);
+  attach(stack);
+  bool pop_succ = ShenandoahTaskQueueStack::pop(_stack_tasks, _stack_top, task);
+  assert(pop_succ, "Must succeed");
+  return pop_succ;
+}
+
+void ShenandoahTaskQueue::share_slow() {
+  // Slice the top of our stack, keep it to ourselves.
+  // Toss the bottom of the stack to shared.
+  detach();
+  auto top_stack = _qs->pick_free();
+  _stack->slice_top(top_stack);
+  _qs->mark_shared(_stack);
+  attach(top_stack);
+}
+
+ShenandoahTaskQueueSegment* ShenandoahTaskQueueSegment::create() {
+  size_t bytes = size_in_bytes();
+  ReservedSpace rs = MemoryReserver::reserve(bytes, os::vm_allocation_granularity(), os::vm_page_size(), mtGC);
+  if (!rs.is_reserved()) {
+    vm_exit_out_of_memory(bytes, OOM_MMAP_ERROR, "Cannot reserve task queue segment");
+  }
+  os::commit_memory_or_exit(rs.base(), rs.size(), !ExecMem, "Cannot commit task queue segment");
+  return new (rs.base()) ShenandoahTaskQueueSegment(rs);
+}
+
+void ShenandoahTaskQueueSegment::destroy(ShenandoahTaskQueueSegment* seg) {
+  ReservedSpace rs = seg->_rs;
+  seg->~ShenandoahTaskQueueSegment();
+  MemoryReserver::release(rs);
+}
+
+size_t ShenandoahTaskQueueSegment::size_in_bytes() {
+  return align_up(sizeof(ShenandoahTaskQueueSegment), os::vm_allocation_granularity());
+}
+
+ShenandoahTaskQueueSegment::ShenandoahTaskQueueSegment(ReservedSpace& rs) :
+  _free_bm(right_n_bits<uint64_t>(SEGMENT_SIZE)), _shared_bm(0), _next(nullptr), _rs(rs) {
+  for (size_t i = 0; i < SEGMENT_SIZE; i++) {
+    new (&_stacks[i]) ShenandoahTaskQueueStack(this);
   }
 }
 
-bool ShenandoahObjToScanQueueSet::is_empty() {
-  uint size = GenericTaskQueueSet<ShenandoahObjToScanQueue, mtGC>::size();
-  for (uint index = 0; index < size; index ++) {
-    ShenandoahObjToScanQueue* q = queue(index);
+void ShenandoahTaskQueueSegment::clear() {
+  uint64_t shared = _shared_bm.load_relaxed();
+  for (int i = 0; i < SEGMENT_SIZE; i++) {
+    if ((shared & nth_bit<uint64_t>(i)) != 0) {
+      _stacks[i].clear();
+    }
+  }
+  _shared_bm.store_relaxed(0);
+  _free_bm.or_then_fetch(shared, memory_order_relaxed);
+}
+
+bool ShenandoahTaskQueueSegment::is_fully_free() const {
+  return _shared_bm.load_relaxed() == 0 &&
+         _free_bm.load_relaxed() == right_n_bits<uint64_t>(SEGMENT_SIZE);
+}
+
+ShenandoahTaskQueueSet::ShenandoahTaskQueueSet(uint queue_count) :
+  _queue_count(queue_count), _num_segments(0), _peak_segments(0), _shared_count(0) {
+  assert(queue_count > 0, "At least one queue");
+  _active_workers.store_relaxed(queue_count);
+
+  size_t bytes = align_up(_queue_count * TQ_GRANULE, os::vm_allocation_granularity());
+  _queues_rs = MemoryReserver::reserve(bytes, os::vm_allocation_granularity(), os::vm_page_size(), mtGC);
+  if (!_queues_rs.is_reserved()) {
+    vm_exit_out_of_memory(bytes, OOM_MMAP_ERROR, "Cannot reserve task queue set");
+  }
+  os::commit_memory_or_exit(_queues_rs.base(), _queues_rs.size(), !ExecMem, "Cannot commit task queue set");
+
+  for (uint i = 0; i < _queue_count; i++) {
+    new (queue(i)) ShenandoahTaskQueue(this);
+  }
+}
+
+ShenandoahTaskQueueSet::~ShenandoahTaskQueueSet() {
+  for (uint i = 0; i < _queue_count; i++) {
+    queue(i)->~ShenandoahTaskQueue();
+  }
+  MemoryReserver::release(_queues_rs);
+
+  ShenandoahTaskQueueSegment* cur = _segments_head.load_acquire();
+  while (cur != nullptr) {
+    ShenandoahTaskQueueSegment* next = cur->next();
+    ShenandoahTaskQueueSegment::destroy(cur);
+    cur = next;
+  }
+}
+
+bool ShenandoahTaskQueueSet::is_empty() {
+  for (uint i = 0; i < _queue_count; i++) {
+    ShenandoahTaskQueue* q = queue(i);
     assert(q != nullptr, "Sanity");
     if (!q->is_empty()) {
       return false;
     }
   }
-  return true;
+  return has_no_shared_work();
 }
 
-void ShenandoahObjToScanQueueSet::rebalance(size_t target_queues) {
-  assert(target_queues > 0 && target_queues <= size(), "Should be in bounds: %zu", target_queues);
-
-  // Figure out the population target.
-  size_t total = 0;
-  for (uint i = 0; i < GenericTaskQueueSet::size(); i++) {
-    ShenandoahObjToScanQueue* q = queue(i);
+void ShenandoahTaskQueueSet::clear() {
+  for (uint i = 0; i < _queue_count; i++) {
+    ShenandoahTaskQueue* q = queue(i);
     assert(q != nullptr, "Sanity");
-    total += q->full_size();
+    q->clear();
   }
-  if (total == 0) {
-    // Nothing to do.
+
+  ShenandoahTaskQueueSegment* cur = _segments_head.load_acquire();
+  while (cur != nullptr) {
+    cur->clear();
+    cur = cur->next();
+  }
+  _shared_count.store_relaxed(0);
+}
+
+void ShenandoahTaskQueueSet::trim() {
+  assert(is_empty(), "Only safe when queue is quiescent/empty");
+
+  size_t num_segments = _num_segments.load_relaxed();
+  if (num_segments == 0) {
     return;
   }
 
-  size_t target_size = total / target_queues;
-
-  // Redistribute the work between queues.
-  // Do two passes to make sure all queues had a chance to push and pop.
-  Stack<ShenandoahMarkTask, mtGC> ts;
-  ShenandoahMarkTask t;
-
-  for (int p = 0; p < 2; p++) {
-    for (uint i = 0; i < GenericTaskQueueSet::size(); i++) {
-      ShenandoahObjToScanQueue* q = queue(i);
-
-      // Push and pop targets relative to expected average size.
-      size_t q_size = q->full_size();
-      size_t to_pop  = (q_size > target_size) ? (q_size - target_size) : 0;
-      size_t to_push = (q_size < target_size) ? MIN2(ts.size(), target_size - q_size) : 0;
-
-      if (i >= target_queues) {
-        // Queue must be emptied out.
-        to_pop = q_size;
-        to_push = 0;
-      }
-
-      for (size_t c = 0; c < to_pop; c++) {
-        bool succ = q->pop(t);
-        assert(succ, "Must succeed");
-        ts.push(t);
-      }
-      assert(q->full_size() <= target_size,
-             "After pops, queue size (%zu) must fit the target (%zu)",
-             q->full_size(), target_size);
-
-      for (size_t c = 0; c < to_push; c++) {
-        assert(!ts.is_empty(), "Must not be empty");
-        bool succ = q->push(ts.pop());
-        assert(succ, "Must succeed");
-      }
-    }
+  // Make queues reacquire their chunks from the head.
+  for (uint i = 0; i < _queue_count; i++) {
+    queue(i)->flush();
   }
 
-  // Round-robin the remaining elements.
-  assert(ts.size() <= target_queues,
-        "Only a small tail (%zu) should remain for %zu queues",
-        ts.size(), target_queues);
-  uint rr_idx = 0;
-  while (!ts.is_empty()) {
-    queue(rr_idx)->push(ts.pop());
-    if (++rr_idx >= target_queues) {
-      rr_idx = 0;
-    }
-  }
+  // Simple hysteresis: trim to half the excess segments.
+  size_t min_for_queues = _queue_count / ShenandoahTaskQueueSegment::SEGMENT_SIZE + 1;
+  size_t peak = _peak_segments.load_relaxed();
+  size_t keep = MAX2((peak + num_segments) / 2, min_for_queues);
+  _peak_segments.store_relaxed(0);
 
-  // Every queue is now balanced population-wise. Balance the split between overflow
-  // stack and local queue. This exposes tasks to work-stealing. Avoid filling out
-  // the local queue completely: leave some space for local pushes.
-  for (uint i = 0; i < target_queues; i++) {
-    ShenandoahObjToScanQueue* q = queue(i);
-    size_t q_limit = q->capacity() / 4 * 3;
-    size_t q_free  = (q_limit > q->size()) ? (q_limit - q->size()) : 0;
-    size_t to_balance = MIN2<size_t>(q->overflow_stack()->size(), q_free);
-    for (size_t c = 0; c < to_balance; c++) {
-      bool succ_pop = q->pop_overflow(t);
-      assert(succ_pop, "Must succeed");
-      bool succ_push = q->push(t);
-      assert(succ_push, "Must succeed");
-    }
-  }
-
-#ifdef ASSERT
-  // Final checks.
-  assert(ts.is_empty(), "Must be empty");
-  size_t total_after = 0;
-  for (uint i = 0; i < GenericTaskQueueSet::size(); i++) {
-    ShenandoahObjToScanQueue* q = queue(i);
-    if (i < target_queues) {
-      size_t full_size = q->full_size();
-      assert((target_size <= full_size + 1) && (full_size <= target_size + 1),
-             "Queue size (%zu) is off the target (%zu)",
-              full_size, target_size);
-      total_after += full_size;
+  // Delete free segments.
+  ShenandoahTaskQueueSegment* prev = nullptr;
+  ShenandoahTaskQueueSegment* cur = _segments_head.load_acquire();
+  while (num_segments > keep && cur != nullptr) {
+    ShenandoahTaskQueueSegment* next = cur->next();
+    if (cur->is_fully_free()) {
+      if (prev == nullptr) {
+        _segments_head.release_store(next);
+      } else {
+        prev->set_next(next);
+      }
+      ShenandoahTaskQueueSegment::destroy(cur);
+      num_segments--;
     } else {
-      assert(q->is_empty(), "Queue must be empty");
+      prev = cur;
     }
+    cur = next;
   }
-  assert(total == total_after, "Lost elements: %zu vs %zu", total, total_after);
-#endif
+  size_t trimmed = _num_segments.load_relaxed() - num_segments;
+  _num_segments.release_store(num_segments);
+
+  log_info(gc, ergo)("Task queues: %zu segments trimmed, %zu (%zuK) segments remain",
+    trimmed, num_segments, num_segments * ShenandoahTaskQueueSegment::size_in_bytes() / K);
 }
 
-bool ShenandoahTerminatorTerminator::should_exit_termination() {
-  return _heap->cancelled_gc();
+void ShenandoahTaskQueueSet::rebalance(uint active_workers) {
+  for (uint i = 0; i < _queue_count; i++) {
+    ShenandoahTaskQueue* q = queue(i);
+    assert(q != nullptr, "Sanity");
+    q->flush();
+  }
+  _active_workers.store_relaxed(active_workers);
+}
+
+ShenandoahTaskTerminator::ShenandoahTaskTerminator(int workers, ShenandoahTaskQueueSet *queues) :
+  _heap(ShenandoahHeap::heap()), _queues(queues), _active_workers(workers) {}
+
+bool ShenandoahTaskTerminator::offer_termination(bool cancellable) {
+  _active_workers.fetch_then_sub((size_t)1, memory_order_seq_cst);
+
+  size_t spins = 0;
+  size_t sleep_ns = 1;
+  while (true) {
+    if (_active_workers.load_acquire() == 0) {
+      // Consensus: everyone terminated
+      assert(_queues->has_no_shared_work(), "No more shared work");
+      return true;
+    }
+    if (cancellable && _heap->cancelled_gc()) {
+      // Requested cancellation
+      return true;
+    }
+    if (_queues->has_shared_work()) {
+      // New work appeared, no termination
+      _active_workers.fetch_then_add((size_t)1, memory_order_seq_cst);
+      return false;
+    }
+    if (++spins > MAX_SPINS) {
+      // Need to leave the STS here otherwise it might block safepoints
+      SuspendibleThreadSetLeaver stsl(cancellable);
+      os::naked_short_nanosleep(sleep_ns);
+      sleep_ns = MIN2(sleep_ns * 2, MAX_SLEEP_NS);
+    } else {
+      SpinPause();
+    }
+  }
 }
