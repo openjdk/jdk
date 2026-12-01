@@ -443,16 +443,6 @@ void LoadFlattenedArrayStub::emit_code(LIR_Assembler* ce) {
   Unimplemented();
 }
 
-// Implementation of StoreFlatNonatomicFieldStub
-
-StoreFlatNonAtomicFieldStub::StoreFlatNonAtomicFieldStub(LIR_Opr dest, LIR_Opr src, LIR_Opr field_entry, CodeEmitInfo* info) {
-  Unimplemented();
-}
-
-void StoreFlatNonAtomicFieldStub::emit_code(LIR_Assembler* ce) {
-  Unimplemented();
-}
-
 // Implementation of StoreFlattenedArrayStub
 
 StoreFlattenedArrayStub::StoreFlattenedArrayStub(LIR_Opr array, LIR_Opr index, LIR_Opr value, CodeEmitInfo* info) {

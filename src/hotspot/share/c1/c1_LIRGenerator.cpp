@@ -1671,7 +1671,7 @@ void LIRGenerator::do_StoreField(StoreField* x) {
   }
 #endif
 
-  bool uses_flat_store_runtime_stub = field->is_flat() && !field->is_atomic();
+  const bool uses_flat_store_runtime_stub = field->is_flat() && !field->is_atomic() && !field->is_null_free();
   if (x->needs_null_check() &&
       (needs_patching ||
        MacroAssembler::needs_explicit_null_check(x->offset()))) {
@@ -1696,10 +1696,13 @@ void LIRGenerator::do_StoreField(StoreField* x) {
     ciValueKlass* vk = field->type()->as_value_klass();
 
     if (!field->is_atomic()) {
+      assert(!field->is_null_free(), "non-atomic and null free writes are handled by HIR");
+      assert(uses_flat_store_runtime_stub, "mismatch between earlier check and this branch");
       if (compilation()->env()->is_aot_compile()) {
         bailout("non-atomic nullable flat field runtime store requires field-entry relocation");
         return;
       }
+
       ValueStack* state = x->state_before();
       address entry = state->scope()->method()->resolved_field_entry_at_bci(state->bci());
       if (entry == nullptr) {
@@ -1708,13 +1711,19 @@ void LIRGenerator::do_StoreField(StoreField* x) {
       }
       LIR_Opr field_entry = new_pointer_register();
       __ move(LIR_OprFact::intptrConst(entry), field_entry);
-      // The stub requires three arguments, but a store normally only requires two. So, we extend the
-      // reserved argument area.
-      frame_map()->update_reserved_argument_area_size(3 * BytesPerWord);
-      CodeStub* stub = new StoreFlatNonAtomicFieldStub(object.result(), value.result(), field_entry,
-                                                       state_for(x, state));
-      __ jump(stub);
-      __ branch_destination(stub->continuation());
+
+      BasicTypeList sig;
+      sig.append(T_OBJECT); // destination
+      sig.append(T_OBJECT); // source
+      sig.append(LP64_ONLY(T_LONG) NOT_LP64(T_INT)); // ResolvedFieldEntry*
+      LIR_OprList* args = new LIR_OprList();
+      args->append(object.result());
+      args->append(value.result());
+      args->append(field_entry);
+
+      call_runtime(&sig, args,
+             CAST_FROM_FN_PTR(address, Runtime1::store_flat_nonatomic_nullable_field),
+             voidType, nullptr);
     } else {
       // ZGC does not support embedded oops in atomic flat fields.
       assert(!vk->contains_oops() || !UseZGC, "ZGC does not support embedded oops in flat fields");

@@ -35,7 +35,7 @@
 class StubAssembler;
 
 // The Runtime1 holds all assembly stubs and VM
-// runtime routines needed by code code generated
+// runtime routines needed by code generated
 // by the Compiler1.
 
 class StubAssemblerCodeGenClosure: public Closure {
@@ -104,6 +104,9 @@ static void init_AOTAddressTable(GrowableArray<address>& external_addresses);
                                        Register arg1 = noreg, Register arg2 = noreg, Register arg3 = noreg);
 
   // runtime entry points
+public:
+  static void store_flat_nonatomic_nullable_field(oopDesc* destination, oopDesc* source, ResolvedFieldEntry* entry);
+private:
   static void new_instance    (JavaThread* current, Klass* klass);
   static void new_type_array  (JavaThread* current, Klass* klass, jint length);
   static void new_object_array(JavaThread* current, Klass* klass, jint length);
@@ -111,7 +114,6 @@ static void init_AOTAddressTable(GrowableArray<address>& external_addresses);
   static void new_multi_array (JavaThread* current, Klass* klass, int rank, jint* dims);
   static void load_flat_array(JavaThread* current, flatArrayOopDesc* array, int index);
   static void store_flat_array(JavaThread* current, flatArrayOopDesc* array, int index, oopDesc* value);
-  static void store_flat_nonatomic_field(JavaThread* current, oopDesc* destination, oopDesc* source, ResolvedFieldEntry* entry);
   static int  substitutability_check(JavaThread* current, oopDesc* left, oopDesc* right);
   static void buffer_value_args(JavaThread* current, Method* method);
   static void buffer_value_args_no_receiver(JavaThread* current, Method* method);

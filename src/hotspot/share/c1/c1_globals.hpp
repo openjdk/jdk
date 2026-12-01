@@ -215,7 +215,7 @@
   develop(bool, CountLinearScan, false,                                     \
           "collect statistic counters during LinearScan")                   \
                                                                             \
-  product_pd(bool, C1UseNonAtomicFlatFieldStoreRuntime, DIAGNOSTIC,        \
+  product(bool, C1UseNonAtomicFlatFieldStoreRuntime, true, DIAGNOSTIC,      \
           "Allow runtime calls for nullable non-atomic flat field stores")  \
                                                                             \
   product(bool, C1UseNonAtomicFlatFieldStoreRuntimeALot, false, DIAGNOSTIC, \

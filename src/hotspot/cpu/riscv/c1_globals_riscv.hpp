@@ -58,6 +58,4 @@ define_pd_global(bool, UseTypeProfile,               false);
 define_pd_global(bool, OptimizeSinglePrecision,      true );
 define_pd_global(bool, CSEArrayLength,               false);
 
-define_pd_global(bool, C1UseNonAtomicFlatFieldStoreRuntime, false);
-
 #endif // CPU_RISCV_C1_GLOBALS_RISCV_HPP

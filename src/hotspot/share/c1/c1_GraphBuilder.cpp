@@ -2142,13 +2142,6 @@ void GraphBuilder::access_field(Bytecodes::Code code) {
       break;
     }
     case Bytecodes::_putfield: {
-      bool is_non_atomic_non_null_free = field->is_flat() && !field->is_atomic() && !field->is_null_free();
-      if (C1UseNonAtomicFlatFieldStoreRuntime && is_non_atomic_non_null_free &&
-          (C1UseNonAtomicFlatFieldStoreRuntimeALot || !field->type()->as_value_klass()->has_null_reset_value())) {
-        // The current slow path traps to the runtime, which may cause a safepoint.
-        // Retain the state for deoptimization
-        state_before = copy_state_before();
-      }
       Value val = pop(type);
       obj = apop();
       if (state_before == nullptr) {
@@ -2196,8 +2189,7 @@ void GraphBuilder::access_field(Bytecodes::Code code) {
             null_checks.needs_dst = false;
           }
           if (C1UseNonAtomicFlatFieldStoreRuntimeALot || !value_klass->has_null_reset_value()) {
-            // Only respect the user option if the platform supports the stub
-            if (!pd_C1UseNonAtomicFlatFieldStoreRuntime || !C1UseNonAtomicFlatFieldStoreRuntime) {
+            if (!C1UseNonAtomicFlatFieldStoreRuntime) {
               bailout("runtime support for nullable non-atomic flat field stores is disabled or not available");
               return;
             }

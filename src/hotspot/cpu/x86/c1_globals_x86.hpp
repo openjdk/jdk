@@ -57,6 +57,4 @@ define_pd_global(bool, UseTypeProfile,                 false);
 define_pd_global(bool, OptimizeSinglePrecision,        true );
 define_pd_global(bool, CSEArrayLength,                 false);
 
-define_pd_global(bool, C1UseNonAtomicFlatFieldStoreRuntime, true);
-
 #endif // CPU_X86_C1_GLOBALS_X86_HPP

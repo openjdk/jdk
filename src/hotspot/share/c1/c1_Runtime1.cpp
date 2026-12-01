@@ -308,9 +308,6 @@ bool Runtime1::generate_blob_for(BufferBlob* buffer_blob, StubId id) {
 #ifdef ASSERT
   // Make sure that stubs that need oopmaps have them
   switch (id) {
-  case StubId::c1_store_flat_nonatomic_field_id:
-    expect_oop_map = pd_C1UseNonAtomicFlatFieldStoreRuntime;
-    break;
     // These stubs don't need to have an oopmap
   case StubId::c1_dtrace_object_alloc_id:
   case StubId::c1_slow_subtype_check_id:
@@ -390,6 +387,7 @@ const char* Runtime1::name_for_address(address entry) {
   FUNCTION_CASE(entry, os::javaTimeMillis);
   FUNCTION_CASE(entry, os::javaTimeNanos);
   FUNCTION_CASE(entry, SharedRuntime::OSR_migration_end);
+  FUNCTION_CASE(entry, Runtime1::store_flat_nonatomic_nullable_field);
   FUNCTION_CASE(entry, SharedRuntime::d2f);
   FUNCTION_CASE(entry, SharedRuntime::d2i);
   FUNCTION_CASE(entry, SharedRuntime::d2l);
@@ -619,11 +617,10 @@ JRT_ENTRY(void, Runtime1::store_flat_array(JavaThread* current, flatArrayOopDesc
   }
 JRT_END
 
-JRT_ENTRY(void, Runtime1::store_flat_nonatomic_field(JavaThread* current,
-                                                   oopDesc* destination, oopDesc* source,
-                                                   ResolvedFieldEntry* entry))
+JRT_LEAF(void, Runtime1::store_flat_nonatomic_nullable_field(oopDesc* destination, oopDesc* source,
+                                                             ResolvedFieldEntry* entry))
   FlatFieldPayload payload(instanceOop(destination), entry);
-  payload.write(valueOop(source), CHECK);
+  payload.write_without_nullability_check(valueOop(source));
 JRT_END
 
 JRT_ENTRY(int, Runtime1::substitutability_check(JavaThread* current, oopDesc* left, oopDesc* right))
