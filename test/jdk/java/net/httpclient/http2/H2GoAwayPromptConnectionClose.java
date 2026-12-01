@@ -79,7 +79,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /*
  * @test
- * @bug 8385131 8394607 8396058
+ * @bug 8385131 8394607 8396058 8398571
  * @summary Verifies that if the HttpClient receives a GOAWAY frame on an HTTP/2 connection,
  *          then the HttpClient terminates the connection as promptly as appropriate instead
  *          of relying on the idle connection management to do so. Also verifies that if
