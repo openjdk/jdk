@@ -823,11 +823,11 @@ void PhaseCFG::adjust_register_pressure(Node* n, Block* block, intptr_t* recalc_
     // if none, this live range ends and we can adjust register pressure
     if (lrg_ends) {
       if (finalize_mode) {
-        _regalloc->lower_pressure(block, 0, lrg_src, nullptr, _regalloc->_sched_int_pressure, _regalloc->_sched_float_pressure);
-        _regalloc->lower_mask_pressure(lrg_src, _regalloc->_sched_mask_pressure, 0);
+        _regalloc->lower_scheduler_pressure(block, 0, lrg_src, _regalloc->_sched_int_pressure,
+                                            _regalloc->_sched_float_pressure,_regalloc->_sched_mask_pressure);
       } else {
-        _regalloc->lower_pressure(block, 0, lrg_src, nullptr, _regalloc->_scratch_int_pressure, _regalloc->_scratch_float_pressure);
-        _regalloc->lower_mask_pressure(lrg_src, _regalloc->_scratch_mask_pressure, 0);
+        _regalloc->lower_scheduler_pressure(block, 0, lrg_src, _regalloc->_scratch_int_pressure,
+                                            _regalloc->_scratch_float_pressure, _regalloc->_scratch_mask_pressure);
       }
     }
   }
@@ -839,8 +839,8 @@ void PhaseCFG::adjust_register_pressure(Node* n, Block* block, intptr_t* recalc_
   if (dst != 0) {
     LRG& lrg_dst = _regalloc->lrgs(dst);
     if (finalize_mode) {
-      _regalloc->raise_pressure(block, lrg_dst, _regalloc->_sched_int_pressure, _regalloc->_sched_float_pressure);
-      _regalloc->raise_mask_pressure(lrg_dst, _regalloc->_sched_mask_pressure);
+      _regalloc->raise_scheduler_pressure(block, lrg_dst, _regalloc->_sched_int_pressure, _regalloc->_sched_float_pressure,
+                                          _regalloc->_sched_mask_pressure);
       // check to see if we fall over the register pressure cliff here
       if (_regalloc->_sched_int_pressure.current_pressure() > _regalloc->_sched_int_pressure.high_pressure_limit()) {
         _scheduling_for_pressure = true;
@@ -854,8 +854,8 @@ void PhaseCFG::adjust_register_pressure(Node* n, Block* block, intptr_t* recalc_
         _scheduling_for_pressure = false;
       }
     } else {
-      _regalloc->raise_pressure(block, lrg_dst, _regalloc->_scratch_int_pressure, _regalloc->_scratch_float_pressure);
-      _regalloc->raise_mask_pressure(lrg_dst, _regalloc->_scratch_mask_pressure);
+      _regalloc->raise_scheduler_pressure(block, lrg_dst, _regalloc->_scratch_int_pressure, _regalloc->_scratch_float_pressure,
+                                          _regalloc->_scratch_mask_pressure);
     }
   }
 }

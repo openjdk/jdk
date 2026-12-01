@@ -426,7 +426,6 @@ uint PhaseChaitin::count_int_pressure(IndexSet* liveout) {
     LRG& lrg = lrgs(lidx);
     if (lrg.mask_is_nonempty_and_up() &&
         !lrg.is_float_or_vector() &&
-        !is_mask_lrg(lrg) &&
         (lrg.mask().overlap(*Matcher::idealreg2regmask[Op_RegI]) ||
          (Matcher::has_predicated_vectors() &&
           lrg.mask().overlap(*Matcher::idealreg2regmask[Op_RegVectMask])))) {
@@ -463,11 +462,10 @@ void PhaseChaitin::lower_pressure(Block* b, uint location, LRG& lrg, IndexSet* l
     if (lrg.is_float_or_vector()) {
       float_pressure.lower(lrg, location);
     } else {
-      // Do not count the SP and flag registers and mask registers
+      // Do not count the SP and flag registers
       const RegMask& r = lrg.mask();
       if (r.overlap(*Matcher::idealreg2regmask[Op_RegI]) ||
            (Matcher::has_predicated_vectors() &&
-            !OptoRegSchedulingMask &&
             r.overlap(*Matcher::idealreg2regmask[Op_RegVectMask]))) {
         int_pressure.lower(lrg, location);
       }
@@ -521,11 +519,10 @@ void PhaseChaitin::raise_pressure(Block* b, LRG& lrg, Pressure& int_pressure, Pr
     if (lrg.is_float_or_vector()) {
       float_pressure.raise(lrg);
     } else {
-      // Do not count the SP and flag registers and mask registers
+      // Do not count the SP and flag registers
       const RegMask& rm = lrg.mask();
       if (rm.overlap(*Matcher::idealreg2regmask[Op_RegI]) ||
            (Matcher::has_predicated_vectors() &&
-            !OptoRegSchedulingMask &&
             rm.overlap(*Matcher::idealreg2regmask[Op_RegVectMask]))) {
         int_pressure.raise(lrg);
       }
@@ -570,8 +567,7 @@ void PhaseChaitin::compute_entry_block_pressure(Block* b) {
     uint lid = elements.next();
     while (lid != 0) {
       LRG &lrg = lrgs(lid);
-      raise_pressure(b, lrg, _sched_int_pressure, _sched_float_pressure);
-      raise_mask_pressure(lrg, _sched_mask_pressure);
+      raise_scheduler_pressure(b, lrg, _sched_int_pressure, _sched_float_pressure, _sched_mask_pressure);
       lid = elements.next();
     }
   }
@@ -585,8 +581,7 @@ void PhaseChaitin::compute_entry_block_pressure(Block* b) {
         // instance of a phi to account for a single value
         if (_cfg.get_block_for_node(phi_in) == b) {
           LRG& lrg = lrgs(phi_in->_idx);
-          raise_pressure(b, lrg, _sched_int_pressure, _sched_float_pressure);
-          raise_mask_pressure(lrg, _sched_mask_pressure);
+          raise_scheduler_pressure(b, lrg, _sched_int_pressure, _sched_float_pressure, _sched_mask_pressure);
           break;
         }
       }
@@ -613,8 +608,7 @@ void PhaseChaitin::compute_exit_block_pressure(Block* b) {
     uint lid = elements.next();
     while (lid != 0) {
       LRG &lrg = lrgs(lid);
-      raise_pressure(b, lrg, _sched_int_pressure, _sched_float_pressure);
-      raise_mask_pressure(lrg, _sched_mask_pressure);
+      raise_scheduler_pressure(b, lrg, _sched_int_pressure, _sched_float_pressure, _sched_mask_pressure);
       lid = elements.next();
     }
   }

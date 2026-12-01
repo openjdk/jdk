@@ -685,16 +685,21 @@ public:
            !lrg.mask().overlap(*Matcher::idealreg2regmask[Op_RegI]) &&
            lrg.mask().overlap(*Matcher::idealreg2regmask[Op_RegVectMask]);
   }
-  void raise_mask_pressure(LRG& lrg, Pressure& mask_pressure) {
+  void raise_scheduler_pressure(Block* b, LRG& lrg, Pressure& int_pressure, Pressure& float_pressure, Pressure& mask_pressure) {
     if (is_mask_lrg(lrg)) {
       mask_pressure.raise(lrg);
+    } else {
+      raise_pressure(b, lrg, int_pressure, float_pressure);
     }
   }
-  void lower_mask_pressure(LRG& lrg, Pressure& mask_pressure, uint location) {
+  void lower_scheduler_pressure(Block* b, uint location, LRG& lrg, Pressure& int_pressure, Pressure& float_pressure, Pressure& mask_pressure) {
     if (is_mask_lrg(lrg)) {
       mask_pressure.lower(lrg, location);
+    } else {
+      lower_pressure(b, location, lrg, nullptr, int_pressure, float_pressure);
     }
   }
+
   void compute_entry_block_pressure(Block* b);
   void compute_exit_block_pressure(Block* b);
   void print_pressure_info(Pressure& pressure, const char *str);
