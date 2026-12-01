@@ -451,7 +451,7 @@ HeapWord* SerialHeap::satisfy_failed_allocation(size_t size, bool is_tlab) {
   size_t old_capacity_at_collection_start = _old_gen->capacity();
 
   // If young-gen can handle this allocation, attempt young-gc firstly.
-  bool should_run_young_gc = is_tlab || size <= _young_gen->eden()->capacity();
+  bool should_run_young_gc = is_tlab || (size * HeapWordSize) <= _young_gen->eden()->capacity();
   bool ran_full_gc = collect_at_safepoint(!should_run_young_gc, old_capacity_at_collection_start);
 
   if (!ran_full_gc && should_upgrade_to_full_collection(old_capacity_at_collection_start)) {

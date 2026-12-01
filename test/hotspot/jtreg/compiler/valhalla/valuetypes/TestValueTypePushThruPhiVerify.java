@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -21,16 +21,31 @@
  * questions.
  */
 
-// key: compiler.err.unconditional.pattern.and.both.boolean.values
-// key: compiler.note.preview.filename
-// key: compiler.note.preview.recompile
-// options: --enable-preview --source ${jdk.version}
-public class UnconditionalPatternAndBothBoolean {
-    private int test(boolean sel) {
-        return switch (sel) {
-            case true -> 1;
-            case false -> 2;
-            case boolean b -> 3;
-        };
+import java.util.Optional;
+
+/*
+ * @test
+ * @bug 8394981
+ * @summary [Valhalla] C2: assert(after.size() + vts_to_skip == _nodes_from_phi.size()) failed
+ * @enablePreview
+ * @run main/othervm -Xbatch -XX:+UnlockExperimentalVMOptions -XX:+UnlockDiagnosticVMOptions
+ *                   -XX:PerMethodTrapLimit=0 -XX:PerMethodSpecTrapLimit=0 -XX:+StressIGVN
+ *                   -XX:+StressIncrementalInlining ${test.main.class}
+ * @run main ${test.main.class}
+ */
+
+public class TestValueTypePushThruPhiVerify {
+    static Optional<String> other() {
+        return Optional.of("42");
+    }
+
+    static Optional<String> test() {
+        return Optional.ofNullable("43").or(TestValueTypePushThruPhiVerify::other);
+    }
+
+    public static void main(String[] args) {
+        for (int i = 0; i < 50_000; i++) {
+            test();
+        }
     }
 }

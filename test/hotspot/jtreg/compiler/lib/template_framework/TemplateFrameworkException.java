@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -20,20 +20,17 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
-/*
- * @test
- * @bug 8336781
- * @summary Erroneous exhaustivity check with boolean switch
- * @enablePreview
- * @compile -XDshould-stop.at=FLOW T8336781.java
+
+package compiler.lib.template_framework;
+
+/**
+ * This exception is thrown when something goes wrong during Template
+ * rendering, or in the use of any of its static methods.
+ * It most likely indicates a wrong use of the Templates.
  */
-public class T8336781 {
-    public static void test() {
-        Boolean bool = null;
-        var _ = switch (bool) {
-            case null -> "nothing";
-            case true -> "something true";
-            case false -> "something false";
-        };
+@SuppressWarnings("serial")
+public class TemplateFrameworkException extends RuntimeException {
+    TemplateFrameworkException(String message) {
+        super("Exception in Template Framework:" + System.lineSeparator() + message);
     }
 }

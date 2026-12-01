@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -21,29 +21,13 @@
  * questions.
  */
 
-/*
- * @test
- * @summary Verify constant locals used in binding patterns are materialized in temps
- * @enablePreview
- * @compile PrimitiveInstanceOfConstantLocalVerifyError.java
- * @compile -g:none PrimitiveInstanceOfConstantLocalVerifyError.java
- * @run main PrimitiveInstanceOfConstantLocalVerifyError
- */
+// key: compiler.misc.not.applicable.types
+// key: compiler.err.prob.found.req
 
-public class PrimitiveInstanceOfConstantLocalVerifyError {
-    void run() {
-        final int x = 42;
-        if (!(x instanceof byte b) || b != 42) {
-            throw new AssertionError("primitive pattern failed");
+class NotApplicableTypes {
+    void t(int i) {
+        switch (i) {
+            case Integer j -> {}
         }
-
-        final String s = "hi";
-        if (!(s instanceof CharSequence cs) || !cs.toString().equals("hi")) {
-            throw new AssertionError("reference pattern failed");
-        }
-    }
-
-    public static void main(String[] args) {
-        new PrimitiveInstanceOfConstantLocalVerifyError().run();
     }
 }

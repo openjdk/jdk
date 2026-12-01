@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -20,30 +20,42 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+
 /*
  * @test
- * @bug 8345474
- * @summary Translation for instanceof is not triggered when patterns are not used in the compilation unit
- * @enablePreview
- * @compile T8345474.java
- * @run main T8345474
+ * @bug 8396914
+ * @summary C2: assert(is_OuterStripMinedLoop()) failed: invalid node class: IfTrue
+ * @run main/othervm -Xbatch -XX:-TieredCompilation -XX:CompileCommand=compileonly,${test.main.class}.* ${test.main.class}
+ * @run main ${test.main.class}
  */
-import java.util.List;
 
-public class T8345474 {
+
+public class TestLSMDeadSafePoint {
+    static int test(int size) {
+        int[] arr = new int[size];
+        int res = 0;
+        int n = -7;
+        short s = 2124;
+        for (int i = 62; i > 8; --i) {
+            res -= 5;
+            n /= s;
+        }
+        byte acc = 0;
+        for (int i = 3; i < 5; ++i) {
+            for (int j = 1; j < 8; j++) {
+                acc += s;
+                try {
+                    res = 8 / n;
+                    arr[i] = 0;
+                } catch (ArithmeticException a_e) { }
+            }
+        }
+        return res + acc;
+    }
+
     public static void main(String[] args) {
-        erasureInstanceofTypeComparisonOperator();
-    }
-
-    public static void erasureInstanceofTypeComparisonOperator() {
-        List<Short> ls = List.of((short) 42);
-
-        assertTrue(ls.get(0) instanceof int);
-    }
-
-    static void assertTrue(boolean actual) {
-        if (!actual) {
-            throw new AssertionError("Expected: true, but got false");
+        for (int i = 0; i < 20_000; i++) {
+          test(0);
         }
     }
 }
