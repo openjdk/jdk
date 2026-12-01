@@ -603,21 +603,11 @@ HeapRootSegments::HeapRootSegments(int roots_count, size_t max_size_in_bytes,
 
   // We must align the size of the refArrayOop so that we never leave a gap that's smaller than
   // the smallest filler object used by AOTMappedHeapWriter::maybe_fill_gc_region_gap().
-  _roots_count = roots_count;
-  for (;;) {
-    _count = (_roots_count + _max_size_in_elems - 1) / _max_size_in_elems;
-
-    precond(_count > 0);
-    size_t last_seg_idx = _count - 1;
-    size_t last_seg_bytes = size_in_bytes(last_seg_idx);
-    assert(last_seg_bytes <= _max_size_in_bytes, "must be");
-
-    if (is_aligned(_max_size_in_bytes - last_seg_bytes, array_size_alignment)) {
-      return;
-    } else {
-      _roots_count++; // append unused root and try again
-    }
-  }
+  _count = (roots_count + _max_size_in_elems - 1) / _max_size_in_elems;
+  const size_t used_bytes = _count * checked_cast<size_t>(refArrayOopDesc::base_offset_in_bytes()) +
+                             checked_cast<size_t>(roots_count) * heapOopSize;
+  const size_t pad_bytes = align_up(used_bytes, array_size_alignment) - used_bytes;
+  _roots_count = roots_count + checked_cast<int>(pad_bytes / heapOopSize);
 }
 
 size_t HeapRootSegments::size_in_bytes(size_t seg_idx) {

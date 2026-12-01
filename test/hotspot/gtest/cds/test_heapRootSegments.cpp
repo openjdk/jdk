@@ -71,6 +71,7 @@ TEST_VM(HeapRootSegmentsTest, last_segment_is_full) {
   HeapRootSegments seg2 = HeapRootSegmentsTest::make_segments(max_elems * 2);
   ASSERT_EQ(seg2.count(), size_t(2));
   ASSERT_EQ(seg2.size_in_elems(0), max_elems);
+  ASSERT_EQ(seg2.size_in_elems(1), max_elems);
 }
 
 TEST_VM(HeapRootSegmentsTest, gap_sizes) {
