@@ -35,6 +35,7 @@
 #include "services/diagnosticArgument.hpp"
 #include "services/diagnosticFramework.hpp"
 #include "services/management.hpp"
+#include "utilities/growableArray.hpp"
 #include "utilities/ostream.hpp"
 
 #include <ctype.h>
@@ -307,7 +308,9 @@ void JfrRedactedEvents::emit_initial_system_properties(bool log) {
   if (_initial_system_properties == nullptr) {
     ensure_initialized();
     _initial_system_properties = make_array<StringKeyValue*>(0);
-    for (SystemProperty* p = Arguments::system_properties(); p != nullptr; p = p->next()) {
+    for (GrowableArrayIterator<SystemProperty*> it = Arguments::system_properties()->begin();
+         it != Arguments::system_properties()->end(); ++it) {
+      SystemProperty* p = *it;
       if (!p->internal()) {
         const char* value = p->value();
         if (strcmp(p->key(), "sun.java.command") == 0) {

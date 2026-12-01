@@ -381,14 +381,14 @@ static const char* find_any_unsupported_module_option() {
   };
 
   assert(ARRAY_SIZE(unsupported_module_properties) == ARRAY_SIZE(unsupported_module_options), "must be");
-  SystemProperty* sp = Arguments::system_properties();
-  while (sp != nullptr) {
+  for (GrowableArrayIterator<SystemProperty*> it = Arguments::system_properties()->begin();
+       it != Arguments::system_properties()->end(); ++it) {
+    SystemProperty* sp = *it;
     for (uint i = 0; i < ARRAY_SIZE(unsupported_module_properties); i++) {
       if (strcmp(sp->key(), unsupported_module_properties[i]) == 0) {
         return unsupported_module_options[i];
       }
     }
-    sp = sp->next();
   }
 
   return nullptr; // not found
