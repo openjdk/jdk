@@ -34,6 +34,7 @@ import jdk.test.whitebox.WhiteBox;
  * @summary Tests that upgrades to full gc occur properly or not depending on the
  *          type of garbage collection if the old gen is expanded.
  * @requires vm.gc.Serial
+ * @requires vm.flagless
  * @library /test/lib
  * @modules java.base/jdk.internal.misc
  * @build jdk.test.whitebox.WhiteBox
