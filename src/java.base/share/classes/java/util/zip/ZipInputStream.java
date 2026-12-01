@@ -524,7 +524,13 @@ public class ZipInputStream extends InflaterInputStream implements ZipConstants 
             throw (ZipException) new ZipException(
                     "invalid LOC header (bad entry name)").initCause(ex);
         }
-        ZipEntry e = createZipEntry(entryName);
+        ZipEntry e;
+        try {
+            e = createZipEntry(entryName);
+        } catch (IllegalArgumentException ex) {
+            throw (ZipException) new ZipException(
+                    "invalid LOC header (bad entry name)").initCause(ex);
+        }
         // now get the remaining fields for the entry
         if ((flag & 1) == 1) {
             throw new ZipException("encrypted ZIP entry not supported");
