@@ -2345,11 +2345,11 @@ public final class URI
 
             // Looking at "." or ".." ?
             if ((path.charAt(p) == '.')
-                    && ((p == end)
+                && ((p == end)
                     || ((path.charAt(p + 1) == '/')
-                    || ((path.charAt(p + 1) == '.')
-                    && ((p + 1 == end)
-                    || (path.charAt(p + 2) == '/')))))) {
+                        || ((path.charAt(p + 1) == '.')
+                            && ((p + 1 == end)
+                                || (path.charAt(p + 2) == '/')))))) {
                 normal = false;
             }
             ns++;
@@ -2500,8 +2500,8 @@ public final class URI
                         dots = 1;
                         break;
                     } else if ((path[p + 1] == '.')
-                            && ((p + 1 == end)
-                            || (path[p + 2] == SEG_MARKER))) {
+                               && ((p + 1 == end)
+                                   || (path[p + 2] == SEG_MARKER))) {
                         dots = 2;
                         break;
                     }
