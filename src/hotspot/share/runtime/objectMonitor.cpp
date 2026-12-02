@@ -1526,6 +1526,9 @@ void ObjectMonitor::exit_epilog(JavaThread* current, ObjectWaiter* Wakee) {
   // 4. ST _owner = nullptr
   // 5. unpark(wakee)
   // 6. drop usage of wakee's park event
+  //
+  // Note that 1 and 6 are not needed for virtual threads, since they use
+  // a shared immortal ParkEvent.
 
   oop vthread = nullptr;
   ParkEvent * Trigger;
@@ -1540,7 +1543,7 @@ void ObjectMonitor::exit_epilog(JavaThread* current, ObjectWaiter* Wakee) {
     assert_not_at_safepoint();
     vthread = Wakee->vthread();
     assert(vthread != nullptr, "");
-    // The vthread park event is immortal, so no need to retain its usage.
+    // The vthread park event is shared and immortal, so no need to retain its usage.
     Trigger = ObjectMonitor::vthread_unparker_ParkEvent();
     set_successor(vthread);
   }

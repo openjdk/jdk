@@ -110,9 +110,10 @@ class Parker : public PlatformParker {
 // Only the "associated" thread can block (park) on the ParkEvent, although
 // any other thread can unpark it using a live park event. The usage counter
 // (retain usage) is one such mechanism to keep the park event live during the
-// unpark operation. Using a ThreadsListHandle (TLH) is another. But, since a
-// TLH can not protect a non-Java thread waiting on a raw monitor, we don't
-// use TLH, only usage counting.
+// unpark operation. Using a ThreadsListHandle (TLH), as is used in
+// JavaThread::interrupt(), is another. But, since a TLH cannot protect a
+// non-Java thread waiting on a raw monitor, those cases relays on usage
+// counting.
 //
 // Park() is allowed to return spuriously. In fact park-unpark is really just
 // an optimization to avoid unbounded spinning and surrender the CPU to be a
@@ -158,14 +159,14 @@ class ParkEvent : public PlatformEvent {
     ParkEvent *retain_usage() {
       assert(_canary == _canary_live_park_event, _canary_assert_msg);
       int old = _in_use_cnt.fetch_then_add(1);
-      assert(old > 0, "Can not retain a non-used (%d) ParkEvent", old);
+      assert(old > 0, "Cannot retain a non-used (%d) ParkEvent", old);
       return this;
     }
 
     void drop_usage() {
       assert(_canary == _canary_live_park_event, _canary_assert_msg);
       int remain = this->_in_use_cnt.sub_then_fetch(1);
-      assert(remain >= 0, "Can not drop usage of a non-used (%d) ParkEvent", remain);
+      assert(remain >= 0, "Cannot drop usage of a non-used (%d) ParkEvent", remain);
       if (remain == 0) {
         delete this;
       }
