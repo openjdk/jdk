@@ -366,10 +366,10 @@ class TestStringDeduplicationTools {
 
     private static class InternedTest {
         public static void main(String[] args) {
-            // This test verifies that interned strings are always
-            // deduplicated when being interned, and never after
-            // being interned.
-
+            // This test verifies that interned strings are at some point
+            // deduplicated and installed into the dedup table, and that
+            // the interned strings are never deduplicated with some other
+            // value array.
             System.out.println("Begin: InternedTest");
 
             final int ageThreshold = Integer.parseUnsignedInt(args[0]);
