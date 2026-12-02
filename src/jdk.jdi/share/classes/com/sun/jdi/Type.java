@@ -81,7 +81,7 @@ package com.sun.jdi;
  * </TABLE>
  * <p>
  * The {@code void} type is mirrored by {@link VoidType}, which directly
- * extends {@code Type} and is not a subinterface of {@link PrimitiveType}. 
+ * extends {@code Type} and is not a subinterface of {@link PrimitiveType}.
  * <TABLE class="plain">
  * <CAPTION>Subinterfaces of {@link ReferenceType}</CAPTION>
  * <THEAD style="background-color:#EEEEFF; text-align:left">
