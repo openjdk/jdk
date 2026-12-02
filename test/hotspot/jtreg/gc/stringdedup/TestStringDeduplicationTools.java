@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2014, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -198,7 +198,7 @@ class TestStringDeduplicationTools {
         }
     }
 
-    private static boolean waitForDeduplicationBoolean(String s1, String s2) {
+    private static boolean tryWaitForDeduplication(String s1, String s2) {
         boolean first = true;
         int timeout = 10000;     // 10sec in ms
         int iterationWait = 100; // 100ms
@@ -220,7 +220,7 @@ class TestStringDeduplicationTools {
     }
 
     private static void waitForDeduplication(String s1, String s2) {
-        if (!waitForDeduplicationBoolean(s1, s2)) {
+        if (!tryWaitForDeduplication(s1, s2)) {
             throw new RuntimeException("Deduplication has not occurred");
         }
     }
@@ -429,7 +429,7 @@ class TestStringDeduplicationTools {
 
                 forceDeduplication(ageThreshold, FullGC);
 
-                if (waitForDeduplicationBoolean(dupString3, internedString)) {
+                if (tryWaitForDeduplication(dupString3, internedString)) {
                     // Succeeded
                     break;
                 }
