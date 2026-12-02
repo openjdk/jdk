@@ -519,7 +519,7 @@ public class AllocationMergesTests {
                 value = p.x * p.y;
             }
         } catch (RuntimeException ignore) {
-            // Fallthrough. It does not catch OOME - alloocation should be scalarized
+            // Fallthrough. It does not catch OOME - allocation should be scalarized
         }
         dummy();
         return p == null ? -1 : value;
@@ -570,13 +570,13 @@ public class AllocationMergesTests {
         int value = 0;
         if (cond) {
             try {
-                p = new Point(x, y); // protected
+                p = new ProtectedPoint(x, y); // protected
                 value = p.x;
             } catch (OutOfMemoryError ignore) {
                 // p remains null
             }
         } else {
-            p = new Point(y, x); // not protected
+            p = new UnprotectedPoint(y, x); // not protected
             value = p.x;
         }
         dummy();
@@ -584,7 +584,8 @@ public class AllocationMergesTests {
     }
 
     @Test
-    @IR(counts = { IRNode.ALLOC, "1" })
+    @IR(counts = { IRNode.ALLOC, "1", IRNode.ALLOC_OF, "ProtectedPoint", "1" },
+        failOn = { IRNode.ALLOC_OF, "UnprotectedPoint" })
     int testOOMEHandlerWithAllocationMergeAndSafepoint_C2(boolean cond, int x, int y) {
         return testOOMEHandlerWithAllocationMergeAndSafepoint(cond, x, y);
     }
@@ -1595,6 +1596,18 @@ public class AllocationMergesTests {
             if (!(o instanceof Point)) return false;
             Point p = (Point) o;
             return (p.x == x) && (p.y == y);
+        }
+    }
+
+    static class ProtectedPoint extends Point {
+        ProtectedPoint(int x, int y) {
+            super(x, y);
+        }
+    }
+
+    static class UnprotectedPoint extends Point {
+        UnprotectedPoint(int x, int y) {
+            super(x, y);
         }
     }
 
