@@ -75,7 +75,10 @@ ShenandoahGenerationalEvacuationTask::ShenandoahGenerationalEvacuationTask(Shena
 }
 
 void ShenandoahGenerationalEvacuationTask::work(uint worker_id) {
-  ShenandoahCumulativeTimingsTracker timer(ShenandoahPhaseTimings::conc_evac, ShenandoahPhaseTimings::Work, worker_id);
+  ShenandoahPhaseTimings::Phase phase = _only_promote_regions ?
+    ShenandoahPhaseTimings::complete_abbreviated_promote_in_place :
+    ShenandoahPhaseTimings::conc_evac;
+  ShenandoahCumulativeTimingsTracker timer(phase, ShenandoahPhaseTimings::Work, worker_id);
   ShenandoahConcurrentEvacuator cl(_heap);
   ShenandoahInPlacePromoter promoter(_heap);
   bool can_evacuate = true;

@@ -56,7 +56,7 @@ public:
 
   void work(uint worker_id) {
     ShenandoahConcurrentWorkerSession worker_session(worker_id);
-    _cm->mark_loop(worker_id, _terminator, GENERATION, true /*cancellable*/);
+    _cm->mark_loop<GENERATION, /* cancellable = */ true>(worker_id, _terminator);
   }
 };
 
@@ -73,7 +73,7 @@ public:
   void work(uint worker_id) {
     ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::finish_mark, ShenandoahPhaseTimings::Work, worker_id, true);
     ShenandoahParallelWorkerSession worker_session(worker_id);
-    _cm->mark_loop(worker_id, _terminator, GENERATION, false /*not cancellable*/);
+    _cm->mark_loop<GENERATION, /* cancellable = */ false>(worker_id, _terminator);
     assert(_cm->task_queues()->is_empty(), "Should be empty");
   }
 };
