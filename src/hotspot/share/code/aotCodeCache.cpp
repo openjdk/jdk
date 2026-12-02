@@ -29,7 +29,6 @@
 #include "cds/aotMetaspace.hpp"
 #include "cds/cds_globals.hpp"
 #include "cds/cdsConfig.hpp"
-#include "cds/filemap.hpp"
 #include "ci/ciEnv.hpp"
 #include "ci/ciMethod.hpp"
 #include "ci/ciUtilities.inline.hpp"
@@ -960,21 +959,6 @@ void log_config_values(T saved, T current, const char* name) {
 }
 
 bool AOTCodeCache::Config::verify() const {
-  // Output aot cache config and actual jvm config to compare
-  // this will allow you to create two files with the configuration
-  // and make an easy diff between them
-  FileMapInfo* mapinfo = FileMapInfo::static_input_archive();
-  if (mapinfo != nullptr) {
-    if (log_is_enabled(Info, aot, setting, required)) {
-      LogStreamHandle(Info, aot, setting, required) cache_config_out;
-
-      mapinfo->print(&cache_config_out, true, false);
-    }
-    if (log_is_enabled(Info, aot, setting, selected)) {
-      LogStreamHandle(Info, aot, setting, selected) os_config_out;
-      mapinfo->print(&os_config_out, true, true);
-    }
-  }
   // Tests for config options which might affect validity of adapters,
   // stubs or nmethods. Currently we take a pessemistic stand and
   // drop the whole cache if any of these are changed.

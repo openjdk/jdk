@@ -25,6 +25,7 @@
 #ifndef SHARE_CODE_AOTCODECACHE_HPP
 #define SHARE_CODE_AOTCODECACHE_HPP
 
+#include "cds/filemap.hpp"
 #include "gc/shared/collectedHeap.hpp"
 #include "memory/allocation.hpp"
 #include "nmt/memTag.hpp"
@@ -811,6 +812,22 @@ protected:
                           size_t low_limit,
                           const char* section_name) const;
     bool verify_config(AOTCodeCache* cache) const { // Called after Universe initialized
+      // Output aot cache config and actual jvm config to compare
+      // this will allow you to create two files with the configuration
+      // and make an easy diff between them
+      FileMapInfo* mapinfo = FileMapInfo::static_input_archive();
+      if (mapinfo != nullptr) {
+        if (log_is_enabled(Info, aot, setting, required)) {
+          LogStreamHandle(Info, aot, setting, required) cache_config_out;
+
+          mapinfo->print(&cache_config_out, true, false);
+        }
+        if (log_is_enabled(Info, aot, setting, selected)) {
+          LogStreamHandle(Info, aot, setting, selected) os_config_out;
+          mapinfo->print(&os_config_out, true, true);
+        }
+      }
+
       // check CPU features before checking flags that may be
       // auto-configured in response to them
       if (!verify_cpu_features(cache)) {
