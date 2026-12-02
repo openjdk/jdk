@@ -838,7 +838,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
             int cfs_len = response_cfs.size();
             for (int i = 0; i < cfs_len; i++) {
                 cf = response_cfs.get(i);
-                if (!cf.isDone() && !expectTimeoutRaised()) {
+                if (!cf.isDone()) {
                     if (Log.trace()) {
                         Log.logTrace("Completing response (streamid={0}): {1}",
                                 streamId(), cf);
@@ -846,14 +846,6 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
                     if (debug.on())
                         debug.log("Completing responseCF(%d) with response headers", i);
                     response_cfs.remove(cf);
-                    cf.complete(resp);
-                    return;
-                } else if (expectTimeoutRaised()) {
-                    Log.logTrace("Completing response (streamid={0}): {1}",
-                            streamId(), cf);
-                    if (debug.on())
-                        debug.log("Completing responseCF(%d) with response headers", i);
-                    // The Request will be removed in getResponseAsync()
                     cf.complete(resp);
                     return;
                 } // else we found the previous response: just leave it alone.

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -497,10 +497,7 @@ final class Exchange<T> {
                         if (debug.on())
                             debug.log("Setting ExpectTimeoutRaised and sending request body");
                         exchImpl.setExpectTimeoutRaised();
-                        CompletableFuture<Response> cf = startSendingBody(parentExecutor);
-                        cf = wrapForUpgrade(cf);
-                        cf = wrapForLog(cf);
-                        return cf;
+                        return sendBodyAndAwaitFinalResponse();
                     }
 
                     Log.logResponse(r1::toString);
@@ -509,10 +506,7 @@ final class Exchange<T> {
                         nonFinalResponses.incrementAndGet();
                         Log.logTrace("Received 100-Continue: sending body");
                         if (debug.on()) debug.log("Received 100-Continue for %s", r1);
-                        CompletableFuture<Response> cf = startSendingBody(parentExecutor);
-                        cf = wrapForUpgrade(cf);
-                        cf = wrapForLog(cf);
-                        return cf;
+                        return sendBodyAndAwaitFinalResponse();
                     } else {
                         Log.logTrace("Expectation failed: Received {0}",
                                 rcode);
@@ -534,26 +528,29 @@ final class Exchange<T> {
     private CompletableFuture<Response> sendRequestBody(ExchangeImpl<T> ex) {
         assert !request.expectContinue();
         if (debug.on()) debug.log("sendRequestBody");
+        return sendBodyAndAwaitFinalResponse();
+    }
+
+    private CompletableFuture<Response> sendBodyAndAwaitFinalResponse() {
         CompletableFuture<Response> cf = startSendingBody(parentExecutor);
         cf = wrapForUpgrade(cf);
         // after 101 is handled we check for other 1xx responses
         cf = cf.thenCompose(this::ignore1xxResponse);
-        cf = wrapForLog(cf);
-        return cf;
+        return wrapForLog(cf);
     }
 
     /**
-     * Checks whether the passed Response has a status code between 102 and 199 (both inclusive).
-     * If so, then that {@code Response} is considered intermediate informational response and is
-     * ignored by the client. This method then creates a new {@link CompletableFuture} which
-     * completes when a subsequent response is sent by the server. Such newly constructed
-     * {@link CompletableFuture} will not complete till a "final" response (one which doesn't have
-     * a response code between 102 and 199 inclusive) is sent by the server. The returned
-     * {@link CompletableFuture} is thus capable of handling multiple subsequent intermediate
-     * informational responses from the server.
+     * Checks whether the passed Response is an interim informational response, that is,
+     * a response with a status code between 100 and 199 (both inclusive), other than 101.
+     * If so, then that {@code Response} is ignored by the client. This method then creates
+     * a new {@link CompletableFuture} which completes when a subsequent response is sent by
+     * the server. Such newly constructed {@link CompletableFuture} will not complete till a
+     * "final" response is sent by the server. The returned {@link CompletableFuture} is thus
+     * capable of handling multiple subsequent intermediate informational responses from the
+     * server.
      * <p>
-     * If the passed Response doesn't have a status code between 102 and 199 (both inclusive) then
-     * this method immediately returns back a completed {@link CompletableFuture} with the passed
+     * If the passed Response is not an interim informational response, then this method
+     * immediately returns back a completed {@link CompletableFuture} with the passed
      * {@code Response}.
      * </p>
      *
@@ -563,17 +560,16 @@ final class Exchange<T> {
     private CompletableFuture<Response> ignore1xxResponse(final Response rsp) {
         final int statusCode = rsp.statusCode();
         // we ignore any response code which is 1xx.
-        // For 100 (with the request configured to expect-continue) and 101, we handle it
-        // specifically as defined in the RFC-9110, outside of this method.
-        // As noted in RFC-9110, section 15.2.1, if response code is 100 and if the request wasn't
-        // configured with expectContinue, then we ignore the 100 response and wait for the final
-        // response (just like any other 1xx response).
+        // For 101, we handle it specifically as defined in the RFC-9110, outside of this method.
+        // This method is only called once the request body is being sent. As noted in RFC-9110,
+        // section 15.2.1, a 100 response is then interim, whether or not the request was
+        // configured with expectContinue, so we ignore it and wait for the final response
+        // (just like any other 1xx response).
         // Any other response code between 102 and 199 (both inclusive) aren't specified in the
         // "HTTP semantics" RFC-9110. The spec states that these 1xx response codes are informational
         // and interim and the client can choose to ignore them and continue to wait for the
         // final response (headers)
-        if ((statusCode >= 102 && statusCode <= 199)
-                || (statusCode == 100 && !request.expectContinue)) {
+        if (statusCode >= 100 && statusCode <= 199 && statusCode != 101) {
             Log.logTrace("Ignoring (1xx informational) response code {0}", rsp.statusCode());
             if (debug.on()) {
                 debug.log("Ignoring (1xx informational) response code "
