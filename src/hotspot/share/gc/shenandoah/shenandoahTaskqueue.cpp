@@ -35,31 +35,9 @@ void ShenandoahTaskQueueStack::clear() {
   _top = 0;
 }
 
-void ShenandoahTaskQueueStack::print(const char* prefix) {
-  ResourceMark rm;
-  LogTarget(Info, gc) lt;
-  LogStream ls(&lt);
-
-  ls.print_cr("%s stack: " PTR_FORMAT ", %zu elems", prefix, p2i(this), _top);
-  const char* prev = nullptr;
-  size_t prev_idx = 0;
-  for (size_t i = 0; i < _top; i++) {
-    const char* cur = _tasks[i].obj()->klass()->external_name();
-    if (prev == nullptr) {
-      prev = cur;
-      prev_idx = i;
-    } else if (strcmp(cur, prev) != 0) {
-      ls.print_cr(" %3zu ... %3zu: %s", prev_idx, i - 1, cur);
-      prev = cur;
-      prev_idx = i;
-    }
-  }
-  ls.print_cr(" %3zu ... %3zu: %s", prev_idx, _top - 1, prev);
-}
-
 ShenandoahTaskQueue::ShenandoahTaskQueue(ShenandoahTaskQueueSet* qs) :
-  _qs(qs) {
-  _stack = _qs->pick_free();
+  _stack_top(0), _stack_tasks(nullptr), _qs(qs) {
+  attach(_qs->pick_free());
 }
 
 ShenandoahTaskQueue::~ShenandoahTaskQueue() {
@@ -68,25 +46,52 @@ ShenandoahTaskQueue::~ShenandoahTaskQueue() {
 }
 
 bool ShenandoahTaskQueue::is_empty() {
-  return _stack->is_empty();
+  return _stack_top == 0;
 }
 
 void ShenandoahTaskQueue::clear() {
+  _stack_top = 0;
   _stack->clear();
 }
 
 void ShenandoahTaskQueue::flush_to_shared() {
-  if (!_stack->is_empty()) {
+  if (!is_empty()) {
+    detach();
     _qs->mark_shared(_stack);
-    _stack = _qs->pick_free();
+    attach(_qs->pick_free());
   }
 }
 
 void ShenandoahTaskQueue::compact() {
-  if (_stack->is_empty()) {
+  if (is_empty()) {
+    detach();
     _qs->mark_free(_stack);
-    _stack = _qs->pick_free();
+    attach(_qs->pick_free());
   }
+}
+
+void ShenandoahTaskQueue::push_slow(ShenandoahTask task) {
+  // Local push rejected, our stack is full.
+  // Split out work from our stack and push locally.
+  bool share_succ = share_work();
+  assert(share_succ, "Must succeed");
+  assert(_stack_top < ShenandoahTaskQueueStack::MAX_SIZE, "Must be");
+  _stack_tasks[_stack_top++] = task;
+}
+
+bool ShenandoahTaskQueue::pop_slow(ShenandoahTask& task) {
+  // Local pop rejected, our stack is empty.
+  // Look for shared work and toss our stack to free list.
+  auto stack = _qs->pick_shared();
+  if (stack == nullptr) {
+    return false;
+  }
+  detach();
+  _qs->mark_free(_stack);
+  attach(stack);
+  assert(_stack_top > 0, "Must be");
+  task = _stack_tasks[--_stack_top];
+  return true;
 }
 
 ShenandoahTaskQueueSegment* ShenandoahTaskQueueSegment::create() {

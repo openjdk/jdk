@@ -29,22 +29,6 @@
 
 #include "gc/shenandoah/shenandoahTaskqueue.hpp"
 
-bool ShenandoahTaskQueueStack::push(ShenandoahTask t) {
-  if (_top < MAX_SIZE) {
-    _tasks[_top++] = t;
-    return true;
-  }
-  return false;
-}
-
-bool ShenandoahTaskQueueStack::pop(ShenandoahTask& t) {
-  if (_top > 0) {
-    t = _tasks[--_top];
-    return true;
-  }
-  return false;
-}
-
 inline void ShenandoahTaskQueueStack::slice_top(ShenandoahTaskQueueStack* to_stack) {
   assert(is_sliceable(), "Filtered by caller");
   assert(to_stack->is_empty(), "Must be empty");
@@ -54,54 +38,45 @@ inline void ShenandoahTaskQueueStack::slice_top(ShenandoahTaskQueueStack* to_sta
   memcpy(to_stack->_tasks, &_tasks[_top], slice * sizeof(ShenandoahTask));
 }
 
-inline bool ShenandoahTaskQueueStack::is_sliceable() {
-  return _top >= MIN_SIZE * 2;
-}
-
-void ShenandoahTaskQueue::push(ShenandoahTask task) {
-  if (_stack->push(task)) {
-    return;
-  }
-
-  // Local push rejected, our stack is full.
-  // Split out work from our stack and continue.
-  bool share_succ = share_work();
-  assert(share_succ, "Must succeed");
-  bool push_succ = _stack->push(task);
-  assert(push_succ, "Must succeed");
-}
-
-bool ShenandoahTaskQueue::pop(ShenandoahTask& task) {
-  if (_stack->pop(task)) {
-    return true;
-  }
-
-  // Local pop rejected, our stack is empty.
-  // Look for shared work and toss our stack to free list.
-  auto stack = _qs->pick_shared();
-  if (stack == nullptr) {
-    return false;
-  }
-
-  _qs->mark_free(_stack);
+inline void ShenandoahTaskQueue::attach(ShenandoahTaskQueueStack* stack) {
   _stack = stack;
+  _stack_tasks = stack->tasks();
+  _stack_top = stack->top();
+}
 
-  bool pop_succ = _stack->pop(task);
-  assert(pop_succ, "Must succeed");
-  return pop_succ;
+inline void ShenandoahTaskQueue::detach() {
+  _stack->set_top(_stack_top);
+}
+
+inline void ShenandoahTaskQueue::push(ShenandoahTask task) {
+  if (_stack_top < ShenandoahTaskQueueStack::MAX_SIZE) {
+    _stack_tasks[_stack_top++] = task;
+  } else {
+    push_slow(task);
+  }
+}
+
+inline bool ShenandoahTaskQueue::pop(ShenandoahTask &task) {
+  if (_stack_top > 0) {
+    task = _stack_tasks[--_stack_top];
+    return true;
+  } else {
+    return pop_slow(task);
+  }
 }
 
 inline bool ShenandoahTaskQueue::share_work() {
-  if (!_stack->is_sliceable()) {
+  if (_stack_top < ShenandoahTaskQueueStack::MIN_SIZE * 2) {
     return false;
   }
 
   // Slice the top of our stack, keep it to ourselves.
   // Toss the bottom of the stack to shared.
+  detach();
   auto top_stack = _qs->pick_free();
   _stack->slice_top(top_stack);
   _qs->mark_shared(_stack);
-  _stack = top_stack;
+  attach(top_stack);
   return true;
 }
 

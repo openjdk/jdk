@@ -217,6 +217,50 @@ public:
 #endif
 
 class ShenandoahTaskQueueSegment;
+class ShenandoahTaskQueueStack;
+
+// TaskQueue is the external interface: worker threads use push/pop from it,
+// and the rest is wired up automatically.
+//
+class ShenandoahTaskQueue : public CHeapObj<mtGC> {
+  shenandoah_padding(0);
+
+  // Cached stack fields, used on hot path.
+  size_t _stack_top;
+  ShenandoahTask* _stack_tasks;
+
+  // Current stack
+  ShenandoahTaskQueueStack* _stack;
+
+  // The whole queue set
+  ShenandoahTaskQueueSet* const _qs;
+
+  shenandoah_padding(1);
+
+  NOINLINE void push_slow(ShenandoahTask task);
+  NOINLINE bool pop_slow(ShenandoahTask& task);
+
+  inline void attach(ShenandoahTaskQueueStack* stack);
+  inline void detach();
+
+public:
+  ShenandoahTaskQueue(ShenandoahTaskQueueSet* qs);
+  ~ShenandoahTaskQueue();
+
+  ALWAYSINLINE
+  void push(ShenandoahTask task);
+
+  ALWAYSINLINE
+  bool pop(ShenandoahTask& task);
+
+  void flush_to_shared();
+  void compact();
+  void clear();
+
+  bool is_empty();
+
+  bool share_work();
+};
 
 // Stack is the unit of load balancing.
 //
@@ -241,25 +285,21 @@ public:
   ShenandoahTaskQueueStack() : _segment(nullptr), _index(SIZE_MAX), _top(SIZE_MAX) {}
   ShenandoahTaskQueueStack(ShenandoahTaskQueueSegment* segment, size_t index) : _segment(segment), _index(index), _top(0) {}
 
-  ALWAYSINLINE
-  bool push(ShenandoahTask t);
-
-  ALWAYSINLINE
-  bool pop(ShenandoahTask& t);
-
   bool is_empty();
   void clear();
 
   ShenandoahTaskQueueSegment* segment() { return _segment; }
-  size_t index() { return _index; }
+  size_t index()                        { return _index; }
+  ShenandoahTask* tasks()               { return &_tasks[0]; }
+  size_t top()                          { return _top; }
+  void set_top(size_t top)              { _top = top; }
 
-  bool is_sliceable();
+  bool is_sliceable() { return _top >= MIN_SIZE * 2; }
   void slice_top(ShenandoahTaskQueueStack* to_stack);
-
-  void print(const char* prefix);
 };
 
 static_assert(sizeof(ShenandoahTaskQueueStack) == ShenandoahTaskQueueStack::TARGET_FOOTPRINT);
+
 
 // Segment is the unit of allocation.
 //
@@ -306,33 +346,6 @@ private:
   ShenandoahTaskQueueSegment(ReservedSpace& rs);
 };
 
-// TaskQueue is the external interface: worker threads use push/pop from it,
-// and the rest is wired up automatically.
-//
-class ShenandoahTaskQueue : public CHeapObj<mtGC> {
-  shenandoah_padding(0);
-  ShenandoahTaskQueueStack* _stack;
-  ShenandoahTaskQueueSet* const _qs;
-  shenandoah_padding(1);
-
-public:
-  ShenandoahTaskQueue(ShenandoahTaskQueueSet* qs);
-  ~ShenandoahTaskQueue();
-
-  ALWAYSINLINE
-  void push(ShenandoahTask task);
-
-  ALWAYSINLINE
-  bool pop(ShenandoahTask& task);
-
-  void flush_to_shared();
-  void compact();
-  void clear();
-
-  bool is_empty();
-
-  bool share_work();
-};
 
 class ShenandoahTaskQueueSet : public CHeapObj<mtGC> {
   ShenandoahTaskQueue** _queues;
