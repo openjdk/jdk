@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -21,14 +21,31 @@
  * questions.
  */
 
-// key: compiler.misc.feature.primitive.patterns
-// key: compiler.warn.preview.feature.use.plural
-// as of Valhalla, j.l.Record is a preview class:
-// key: compiler.warn.preview.feature.use.classfile
-// options: --enable-preview -source ${jdk.version} -Xlint:preview
+import java.util.Optional;
 
-class PrimitivePatternMatching {
-    boolean m(Object o) {
-        return o instanceof int s;
+/*
+ * @test
+ * @bug 8394981
+ * @summary [Valhalla] C2: assert(after.size() + vts_to_skip == _nodes_from_phi.size()) failed
+ * @enablePreview
+ * @run main/othervm -Xbatch -XX:+UnlockExperimentalVMOptions -XX:+UnlockDiagnosticVMOptions
+ *                   -XX:PerMethodTrapLimit=0 -XX:PerMethodSpecTrapLimit=0 -XX:+StressIGVN
+ *                   -XX:+StressIncrementalInlining ${test.main.class}
+ * @run main ${test.main.class}
+ */
+
+public class TestValueTypePushThruPhiVerify {
+    static Optional<String> other() {
+        return Optional.of("42");
+    }
+
+    static Optional<String> test() {
+        return Optional.ofNullable("43").or(TestValueTypePushThruPhiVerify::other);
+    }
+
+    public static void main(String[] args) {
+        for (int i = 0; i < 50_000; i++) {
+            test();
+        }
     }
 }

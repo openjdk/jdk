@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2019, Red Hat, Inc. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -19,29 +19,25 @@
  * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
  * or visit www.oracle.com if you need additional information or have any
  * questions.
- *
  */
-
-#ifndef SHARE_GC_SHENANDOAH_HEURISTICS_SHENANDOAHSTATICHEURISTICS_HPP
-#define SHARE_GC_SHENANDOAH_HEURISTICS_SHENANDOAHSTATICHEURISTICS_HPP
-
-#include "gc/shenandoah/heuristics/shenandoahHeuristics.hpp"
 
 /*
- * The static heuristic will trigger cycles if the available memory falls
- * below ShenandoahMinFreeThreshold percentage of total capacity. This
- * heuristic will attempt to evacuation any region with any garbage.
+ * @test
+ * @summary Verify constant locals used in binding patterns are materialized in temps
+ * @compile ConstantLocalPatternVerifyError.java
+ * @compile -g:none ConstantLocalPatternVerifyError.java
+ * @run main ConstantLocalPatternVerifyError
  */
-class ShenandoahStaticHeuristics : public ShenandoahHeuristics {
-public:
-  explicit ShenandoahStaticHeuristics(ShenandoahSpaceInfo* space_info);
 
-  bool should_start_gc() override;
+public class ConstantLocalPatternVerifyError {
+    void run() {
+        final String s = "hi";
+        if (!(s instanceof CharSequence cs) || !cs.toString().equals("hi")) {
+            throw new AssertionError("reference pattern failed");
+        }
+    }
 
-protected:
-  void choose_collection_set_from_regiondata(ShenandoahCollectionSet* cset,
-                                             RegionData* data, size_t size,
-                                             size_t free) override;
-};
-
-#endif // SHARE_GC_SHENANDOAH_HEURISTICS_SHENANDOAHSTATICHEURISTICS_HPP
+    public static void main(String[] args) {
+        new ConstantLocalPatternVerifyError().run();
+    }
+}

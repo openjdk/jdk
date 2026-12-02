@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -21,34 +21,15 @@
  * questions.
  */
 
-/*
- * @test
- * @bug 8332463
- * @summary Byte conditional pattern case element dominates short constant case element
- * @compile/fail/ref=T8332463a.out -XDrawDiagnostics --enable-preview --source ${jdk.version} T8332463a.java
+package compiler.lib.template_framework;
+
+/**
+ * This exception is thrown when there is an internal error in the Template
+ * Framework.
  */
-public class T8332463a {
-    public int test2() {
-        Byte i = (byte) 42;
-        return switch (i) {
-            case Byte ib  -> 1;
-            case short s  -> 2; // dominated
-        };
-    }
-
-    public int test4() {
-        int i = 42;
-        return switch (i) {
-            case Integer ib -> 1;
-            case byte ip    -> 2; // dominated
-        };
-    }
-
-    public int test3() {
-        int i = 42;
-        return switch (i) {
-            case Integer ib -> 1;
-            case (byte) 0   -> 2; // dominated
-        };
+@SuppressWarnings("serial")
+public class InternalTemplateFrameworkException extends RuntimeException {
+    public InternalTemplateFrameworkException(String message) {
+        super("Internal exception in Template Framework, please file a bug:" + System.lineSeparator() + message);
     }
 }

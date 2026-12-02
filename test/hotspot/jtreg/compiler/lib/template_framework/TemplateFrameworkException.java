@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -21,29 +21,16 @@
  * questions.
  */
 
-/*
- * @test
- * @summary Verify constant locals used in binding patterns are materialized in temps
- * @enablePreview
- * @compile PrimitiveInstanceOfConstantLocalVerifyError.java
- * @compile -g:none PrimitiveInstanceOfConstantLocalVerifyError.java
- * @run main PrimitiveInstanceOfConstantLocalVerifyError
+package compiler.lib.template_framework;
+
+/**
+ * This exception is thrown when something goes wrong during Template
+ * rendering, or in the use of any of its static methods.
+ * It most likely indicates a wrong use of the Templates.
  */
-
-public class PrimitiveInstanceOfConstantLocalVerifyError {
-    void run() {
-        final int x = 42;
-        if (!(x instanceof byte b) || b != 42) {
-            throw new AssertionError("primitive pattern failed");
-        }
-
-        final String s = "hi";
-        if (!(s instanceof CharSequence cs) || !cs.toString().equals("hi")) {
-            throw new AssertionError("reference pattern failed");
-        }
-    }
-
-    public static void main(String[] args) {
-        new PrimitiveInstanceOfConstantLocalVerifyError().run();
+@SuppressWarnings("serial")
+public class TemplateFrameworkException extends RuntimeException {
+    TemplateFrameworkException(String message) {
+        super("Exception in Template Framework:" + System.lineSeparator() + message);
     }
 }
