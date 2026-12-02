@@ -53,6 +53,7 @@ public class TestNullAddress {
 
         @Override
         public SocketAddress getRemoteSocketAddress() {
+            // Return an address that is unresolved, so getAddress() returns null
             return InetSocketAddress.createUnresolved("unresolv.able", 42);
         }
     }
