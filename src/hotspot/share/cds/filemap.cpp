@@ -413,22 +413,21 @@ void FileMapHeader::print(outputStream* st, bool output_for_diff, bool actual_jv
     st->print_cr("- requested_base_address:                   " INTPTR_FORMAT, p2i(_requested_base_address));
     st->print_cr("- mapped_base_address:                      " INTPTR_FORMAT, p2i(_mapped_base_address));
 
-    st->print_cr("- object_streaming_mode:                    %d", _object_streaming_mode);
-    st->print_cr("- mapped_heap_header");
-    st->print_cr("  - root_segments");
-    st->print_cr("    - roots_count:                          %d", _mapped_heap_header.root_segments().roots_count());
-    st->print_cr("    - base_offset:                          0x%zx", _mapped_heap_header.root_segments().base_offset());
-    st->print_cr("    - count:                                %zu", _mapped_heap_header.root_segments().count());
-    st->print_cr("    - max_size_elems:                       %d", _mapped_heap_header.root_segments().max_size_in_elems());
-    st->print_cr("    - max_size_bytes:                       %zu", _mapped_heap_header.root_segments().max_size_in_bytes());
-    st->print_cr("  - oopmap_start_pos:                       %zu", _mapped_heap_header.oopmap_start_pos());
-    st->print_cr("  - oopmap_ptrmap_pos:                      %zu", _mapped_heap_header.ptrmap_start_pos());
-    st->print_cr("- streamed_heap_header");
-    st->print_cr("  - forwarding_offset:                      %zu", _streamed_heap_header.forwarding_offset());
-    st->print_cr("  - roots_offset:                           %zu", _streamed_heap_header.roots_offset());
-    st->print_cr("  - num_roots:                              %zu", _streamed_heap_header.num_roots());
-    st->print_cr("  - root_highest_object_index_table_offset: %zu", _streamed_heap_header.root_highest_object_index_table_offset());
-    st->print_cr("  - num_archived_objects:                   %zu", _streamed_heap_header.num_archived_objects());
+  st->print_cr("- object_streaming_mode:                    %d", _object_streaming_mode);
+  st->print_cr("- mapped_heap_header");
+  st->print_cr("  - root_segments");
+  st->print_cr("    - roots_count:                          %d", _mapped_heap_header.root_segments().roots_count());
+  st->print_cr("    - count:                                %zu", _mapped_heap_header.root_segments().count());
+  st->print_cr("    - max_size_elems:                       %d", _mapped_heap_header.root_segments().max_size_in_elems());
+  st->print_cr("    - max_size_bytes:                       %zu", _mapped_heap_header.root_segments().max_size_in_bytes());
+  st->print_cr("  - oopmap_start_pos:                       %zu", _mapped_heap_header.oopmap_start_pos());
+  st->print_cr("  - oopmap_ptrmap_pos:                      %zu", _mapped_heap_header.ptrmap_start_pos());
+  st->print_cr("- streamed_heap_header");
+  st->print_cr("  - forwarding_offset:                      %zu", _streamed_heap_header.forwarding_offset());
+  st->print_cr("  - roots_offset:                           %zu", _streamed_heap_header.roots_offset());
+  st->print_cr("  - num_roots:                              %zu", _streamed_heap_header.num_roots());
+  st->print_cr("  - root_highest_object_index_table_offset: %zu", _streamed_heap_header.root_highest_object_index_table_offset());
+  st->print_cr("  - num_archived_objects:                   %zu", _streamed_heap_header.num_archived_objects());
 
     st->print_cr("- _rw_ptrmap_start_pos:                     %zu", _rw_ptrmap_start_pos);
     st->print_cr("- _ro_ptrmap_start_pos:                     %zu", _ro_ptrmap_start_pos);
@@ -2079,10 +2078,9 @@ bool FileMapHeader::validate() {
                                             CDSConfig::type_of_archive_being_loaded());
       return false;
     }
-    aot_log_warning(aot)("Archived non-system classes are disabled because the "
+    aot_log_warning(aot)("Archived application classes are disabled because the "
             "java.system.class.loader property is specified (value = \"%s\"). "
-            "To use archived non-system classes, this property must not be set", prop);
-    _has_platform_or_app_classes = false;
+            "To use archived application classes, this property must not be set", prop);
   }
 
 
@@ -2210,7 +2208,7 @@ ClassPathEntry* FileMapInfo::get_classpath_entry_for_jvmti(int i, TRAPS) {
 }
 
 ClassFileStream* FileMapInfo::open_stream_for_jvmti(InstanceKlass* ik, Handle class_loader, TRAPS) {
-  int path_index = ik->shared_classpath_index();
+  int path_index = AOTClassLocationConfig::get_path_index(ik);
   assert(path_index >= 0, "should be called for shared built-in classes only");
   assert(path_index < AOTClassLocationConfig::runtime()->length(), "sanity");
 

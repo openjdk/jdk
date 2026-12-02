@@ -29,7 +29,6 @@
 #include "classfile/javaClasses.hpp"
 #include "classfile/systemDictionary.hpp"
 #include "classfile/vmIntrinsics.hpp"
-#include "code/aotCodeCache.hpp"
 #include "compiler/compileLog.hpp"
 #include "gc/shared/barrierSet.hpp"
 #include "gc/shared/c2/barrierSetC2.hpp"
@@ -1123,7 +1122,7 @@ bool LoadNode::is_immutable_value(Node* adr) {
 //----------------------------LoadNode::make-----------------------------------
 // Polymorphic factory method:
 Node* LoadNode::make(PhaseGVN& gvn, Node* ctl, Node* mem, Node* adr, const TypePtr* adr_type, const Type* rt, BasicType bt, MemOrd mo,
-                     ControlDependency control_dependency, bool require_atomic_access, bool unaligned, bool mismatched, bool unsafe, uint8_t barrier_data) {
+                     ControlDependency control_dependency, bool require_atomic_access, bool unaligned, bool mismatched, bool unsafe, uint8_t barrier_data, bool has_embedded_oops) {
   Compile* C = gvn.C;
   assert(adr->is_top() || C->get_alias_index(gvn.type(adr)->as_ptr(), true) == C->get_alias_index(adr_type, true), "adr and adr_type must agree");
 
@@ -1139,6 +1138,8 @@ Node* LoadNode::make(PhaseGVN& gvn, Node* ctl, Node* mem, Node* adr, const TypeP
           // oop will be recorded in oop map if load crosses safepoint
           rt->is_oopptr() || is_immutable_value(adr),
           "raw memory operations should have control edge");
+  assert(!has_embedded_oops || bt == T_LONG, "Loads with embedded oops are T_LONG");
+
   LoadNode* load = nullptr;
   switch (bt) {
   case T_BOOLEAN: load = new LoadUBNode(ctl, mem, adr, adr_type, rt->as_int(),  mo, control_dependency); break;
@@ -1146,10 +1147,17 @@ Node* LoadNode::make(PhaseGVN& gvn, Node* ctl, Node* mem, Node* adr, const TypeP
   case T_INT:     load = new LoadINode (ctl, mem, adr, adr_type, rt->as_int(),  mo, control_dependency); break;
   case T_CHAR:    load = new LoadUSNode(ctl, mem, adr, adr_type, rt->as_int(),  mo, control_dependency); break;
   case T_SHORT:   load = new LoadSNode (ctl, mem, adr, adr_type, rt->as_int(),  mo, control_dependency); break;
-  case T_LONG:    load = new LoadLNode (ctl, mem, adr, adr_type, rt->as_long(), mo, control_dependency, require_atomic_access); break;
   case T_FLOAT:   load = new LoadFNode (ctl, mem, adr, adr_type, rt,            mo, control_dependency); break;
   case T_DOUBLE:  load = new LoadDNode (ctl, mem, adr, adr_type, rt,            mo, control_dependency, require_atomic_access); break;
   case T_ADDRESS: load = new LoadPNode (ctl, mem, adr, adr_type, rt->as_ptr(),  mo, control_dependency); break;
+  case T_LONG: {
+    if (has_embedded_oops) {
+      load = new LoadLWithNarrowOopsNode(ctl, mem, adr, adr_type, mo, control_dependency);
+    } else {
+      load = new LoadLNode (ctl, mem, adr, adr_type, rt->as_long(), mo, control_dependency, require_atomic_access);
+    }
+    break;
+  }
   case T_ARRAY:
   case T_OBJECT:
   case T_NARROWOOP:
@@ -1887,8 +1895,10 @@ bool LoadNode::can_split_through_phi_base(PhaseGVN* phase) {
 // Split instance or boxed field load through Phi.
 Node* LoadNode::split_through_phi(PhaseGVN* phase, bool ignore_missing_instance_id) {
   if (req() > 3) {
-    assert(is_LoadVector() && Opcode() != Op_LoadVector, "load has too many inputs");
-    // LoadVector subclasses such as LoadVectorMasked have extra inputs that the logic below doesn't take into account
+    assert(Opcode() == Op_LoadLWithNarrowOops ||
+           (is_LoadVector() && Opcode() != Op_LoadVector), "load has too many inputs");
+    // LoadVector subclasses such as LoadVectorMasked and LoadLWithNarrowOops
+    // have extra inputs that the logic below doesn't take into account
     return nullptr;
   }
   Node* mem     = in(Memory);
@@ -2266,7 +2276,7 @@ const Type*
 LoadNode::load_array_final_field(const TypeKlassPtr *tkls,
                                  ciKlass* klass) const {
   assert(!UseCompactObjectHeaders ||
-         AOTCodeCache::is_on_for_dump() ||
+         Compile::current()->is_aot_compile() ||
          tkls->offset() != in_bytes(Klass::prototype_header_offset()),
          "must not happen");
 
@@ -2491,7 +2501,7 @@ const Type* LoadNode::Value(PhaseGVN* phase) const {
       }
       // Class encoding and some class's values may change between runs.
       // Force loading them when AOT code is generated.
-      if (!AOTCodeCache::is_on_for_dump()) {
+      if (!C->is_aot_compile()) {
         if (UseCompactObjectHeaders && tkls->offset() == in_bytes(Klass::prototype_header_offset())) {
           // The field is Klass::_prototype_header. Return its (constant) value.
           assert(this->Opcode() == Op_LoadX, "must load a proper type from _prototype_header");
@@ -3099,7 +3109,7 @@ Node* LoadRangeNode::Identity(PhaseGVN* phase) {
 //=============================================================================
 //---------------------------StoreNode::make-----------------------------------
 // Polymorphic factory method:
-StoreNode* StoreNode::make(PhaseGVN& gvn, Node* ctl, Node* mem, Node* adr, const TypePtr* adr_type, Node* val, BasicType bt, MemOrd mo, bool require_atomic_access, bool store_special) {
+StoreNode* StoreNode::make(PhaseGVN& gvn, Node* ctl, Node* mem, Node* adr, const TypePtr* adr_type, Node* val, BasicType bt, MemOrd mo, bool require_atomic_access, bool has_embedded_oops) {
   assert((mo == unordered || mo == release), "unexpected");
   Compile* C = gvn.C;
   assert(adr_type == nullptr || adr->is_top() || C->get_alias_index(gvn.type(adr)->as_ptr()) == C->get_alias_index(adr_type), "adr and adr_type must agree");
@@ -3113,8 +3123,8 @@ StoreNode* StoreNode::make(PhaseGVN& gvn, Node* ctl, Node* mem, Node* adr, const
   case T_CHAR:
   case T_SHORT:   return new StoreCNode(ctl, mem, adr, adr_type, val, mo);
   case T_LONG: {
-    if (store_special) {
-      return new StoreLSpecialNode(ctl, mem, adr, adr_type, val, mo);
+    if (has_embedded_oops) {
+      return new StoreLWithNarrowOopsNode(ctl, mem, adr, adr_type, val, mo);
     }
     return new StoreLNode(ctl, mem, adr, adr_type, val, mo, require_atomic_access);
   }
