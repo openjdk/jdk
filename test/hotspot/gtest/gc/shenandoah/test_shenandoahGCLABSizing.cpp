@@ -29,11 +29,11 @@ const double EVAC_WASTE = 1.2;
 const size_t MAX_PLAB = (256 * K) / HeapWordSize;
 
 TEST(ShenandoahGCLABSizing, worst_less_than_budget) {
-  // Evac bytes = 100 MB
-  // Waste = 20 MB
-  // Budget = 10 MB
+  // Evac bytes = 41 MB
+  // Waste = 8.2 MB
+  // Budget = 4.1 MB
   // Worst = 4 MB
-  bool should_start_max = ShenandoahHeap::worker_gclab_starts_at_max(100 * M, WORKERS, EVAC_WASTE, MAX_PLAB);
+  bool should_start_max = ShenandoahHeap::worker_gclab_starts_at_max(41 * M, WORKERS, EVAC_WASTE, MAX_PLAB);
   EXPECT_TRUE(should_start_max);
 }
 
@@ -49,11 +49,11 @@ TEST(ShenandoahGCLABSizing, worst_equals_budget) {
 }
 
 TEST(ShenandoahGCLABSizing, worst_greater_than_budget) {
-  // Evac bytes = 5 MB
-  // Waste = 1 MB
-  // Budget = 0.5 MB
+  // Evac bytes = 39 MB
+  // Waste = 7.8 MB
+  // Budget = 3.9 MB
   // Worst = 4 MB
-  bool should_start_max = ShenandoahHeap::worker_gclab_starts_at_max(5 * M, WORKERS, EVAC_WASTE, MAX_PLAB);
+  bool should_start_max = ShenandoahHeap::worker_gclab_starts_at_max(39 * M, WORKERS, EVAC_WASTE, MAX_PLAB);
   EXPECT_FALSE(should_start_max);
 }
 

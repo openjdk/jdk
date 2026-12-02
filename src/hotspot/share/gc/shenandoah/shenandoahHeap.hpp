@@ -850,7 +850,7 @@ public:
   static bool worker_gclab_starts_at_max(size_t young_evac_bytes,
                                          uint max_workers,
                                          double evac_waste,
-                                         size_t gclab_max_size);
+                                         size_t gclab_max_size_words);
 
 // ---------- Helper functions
 //
