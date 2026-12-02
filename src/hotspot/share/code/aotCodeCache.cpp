@@ -872,29 +872,83 @@ bool AOTCodeCache::Header::verify_cpu_features(AOTCodeCache* cache) const {
 
 // Special case, print "GC = ..." to be more understandable.
 inline void log_config_mismatch(CollectedHeap::Name saved, CollectedHeap::Name current, const char* name/*unused*/) {
+  ResourceMark rm;
+  if (log_is_enabled(Info, aot, setting, required)) {
+    LogStreamHandle(Info, aot, setting, required) cache_config_out;
+    cache_config_out.print_cr("- %s                    %s", name, GCConfig::hs_err_name(saved));
+  }
+  if (log_is_enabled(Info, aot, setting, selected)) {
+    LogStreamHandle(Info, aot, setting, selected) os_config_out;
+    os_config_out.print_cr("- %s                    %s", name, GCConfig::hs_err_name(current));
+  }
   load_failure_log().print_cr("AOT Code Cache disabled: it was created with GC = \"%s\" vs current \"%s\"",
                               GCConfig::hs_err_name(saved), GCConfig::hs_err_name(current));
 }
 
 inline void log_config_mismatch(bool saved, bool current, const char* name) {
+  ResourceMark rm;
+  if (log_is_enabled(Info, aot, setting, required)) {
+    LogStreamHandle(Info, aot, setting, required) cache_config_out;
+    cache_config_out.print_cr("- %s                    %hhd", name, saved);
+  }
+  if (log_is_enabled(Info, aot, setting, selected)) {
+    LogStreamHandle(Info, aot, setting, selected) os_config_out;
+    os_config_out.print_cr("- %s                    %hdd", name, current);
+  }
   load_failure_log().print_cr(AOTCODECACHE_DISABLED_MSG "%s vs current %s", name,
                               saved ? "true" : "false", current ? "true" : "false");
 }
 
 inline void log_config_mismatch(int saved, int current, const char* name) {
+  ResourceMark rm;
+  if (log_is_enabled(Info, aot, setting, required)) {
+    LogStreamHandle(Info, aot, setting, required) cache_config_out;
+    cache_config_out.print_cr("- %s                    %d", name, saved);
+  }
+  if (log_is_enabled(Info, aot, setting, selected)) {
+    LogStreamHandle(Info, aot, setting, selected) os_config_out;
+    os_config_out.print_cr("- %s                    %d", name, current);
+  }
   load_failure_log().print_cr(AOTCODECACHE_DISABLED_MSG "%d vs current %d", name, saved, current);
 }
 
 inline void log_config_mismatch(uint saved, uint current, const char* name) {
+  ResourceMark rm;
+  if (log_is_enabled(Info, aot, setting, required)) {
+    LogStreamHandle(Info, aot, setting, required) cache_config_out;
+    cache_config_out.print_cr("- %s                    %d", name, saved);
+  }
+  if (log_is_enabled(Info, aot, setting, selected)) {
+    LogStreamHandle(Info, aot, setting, selected) os_config_out;
+    os_config_out.print_cr("- %s                    %d", name, current);
+  }
   load_failure_log().print_cr(AOTCODECACHE_DISABLED_MSG "%u vs current %u", name, saved, current);
 }
 
 #ifdef _LP64
 inline void log_config_mismatch(intx saved, intx current, const char* name) {
+  ResourceMark rm;
+  if (log_is_enabled(Info, aot, setting, required)) {
+    LogStreamHandle(Info, aot, setting, required) cache_config_out;
+    cache_config_out.print_cr("- %s                    %ld", name, saved);
+  }
+  if (log_is_enabled(Info, aot, setting, selected)) {
+    LogStreamHandle(Info, aot, setting, selected) os_config_out;
+    os_config_out.print_cr("- %s                    %ld", name, current);
+  }
   load_failure_log().print_cr(AOTCODECACHE_DISABLED_MSG "%zd vs current %zd", name, saved, current);
 }
 
 inline void log_config_mismatch(uintx saved, uintx current, const char* name) {
+  ResourceMark rm;
+  if (log_is_enabled(Info, aot, setting, required)) {
+    LogStreamHandle(Info, aot, setting, required) cache_config_out;
+    cache_config_out.print_cr("- %s                    %lu", name, saved);
+  }
+  if (log_is_enabled(Info, aot, setting, selected)) {
+    LogStreamHandle(Info, aot, setting, selected) os_config_out;
+    os_config_out.print_cr("- %s                    %lu", name, current);
+  }
   load_failure_log().print_cr(AOTCODECACHE_DISABLED_MSG "%zu vs current %zu", name, saved, current);
 }
 #endif
