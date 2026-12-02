@@ -3657,7 +3657,7 @@ RegSet MacroAssembler::call_clobbered_gp_registers() {
   regs += RegSet::of(rsi, rdi);
 #endif
   regs += RegSet::range(r8, r11);
-  if (asm_features().use_apx()) {
+  if (UseAPX) {
 #ifdef _WINDOWS
     // On Windows, r30 and r31 are nonvolatile per the x64 ABI.
     regs += RegSet::range(r16, r29);
