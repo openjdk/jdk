@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -29,7 +29,7 @@ import java.lang.invoke.MethodHandles;
 
 /**
  * @test
- * @bug 8330153
+ * @bug 8330153 8398810
  * @summary Example test that illustrates the use of the IR test framework for
  *          verification of late-expanded GC barriers.
  * @library /test/lib /
@@ -65,6 +65,9 @@ public class GCBarrierIRExample {
     }
 
     @Test
+    // Ensure sufficient warmup iterations for interpreter profiling with tiered
+    // compilation disabled.
+    @Warmup(5000)
     // IR rules can be used to verify collector-specific barrier info (in this
     // case, that a ZGC barrier corresponds to a strong OOP reference). Barrier
     // info can only be verified after matching, e.g. at the FINAL_CODE phase.
