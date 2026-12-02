@@ -112,7 +112,7 @@ class Parker : public PlatformParker {
 // (retain usage) is one such mechanism to keep the park event live during the
 // unpark operation. Using a ThreadsListHandle (TLH), as is used in
 // JavaThread::interrupt(), is another. But, since a TLH cannot protect a
-// non-Java thread waiting on a raw monitor, those cases relays on usage
+// non-Java thread waiting on a raw monitor, those cases relay on usage
 // counting.
 //
 // Park() is allowed to return spuriously. In fact park-unpark is really just
