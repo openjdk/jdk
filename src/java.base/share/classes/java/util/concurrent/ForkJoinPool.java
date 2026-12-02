@@ -4670,8 +4670,7 @@ public class ForkJoinPool extends AbstractExecutorService
                 }
                 @Override
                 public void randomSubmit(ForkJoinPool pool, ForkJoinTask<?> task, boolean lazy) {
-                    // replace with randomSubmit when FJP updated
-                    pool.externalSubmit(task);
+                    pool.randomSubmit(task, lazy);
                 }
             });
         defaultForkJoinWorkerThreadFactory =
