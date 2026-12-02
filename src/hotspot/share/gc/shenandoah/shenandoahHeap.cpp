@@ -1797,7 +1797,7 @@ void ShenandoahHeap::update_humongous_budget(size_t max_requested_region_count) 
 
   humongous_budget += _total_humongous_region_count_requested_since_gc_end.load_relaxed();
   _humongous_budget_region_count.store_relaxed(humongous_budget);
-  _humongous_budget_request_size.store_relaxed(max_requested_region_count);
+  _max_humongous_budget_request_region_count.store_relaxed(max_requested_region_count);
 }
 
 void ShenandoahHeap::on_cycle_end(ShenandoahGeneration* generation) {
@@ -1847,8 +1847,7 @@ void ShenandoahHeap::on_cycle_end(ShenandoahGeneration* generation) {
           _humongous_alloc_backoff_epochs_left.store_relaxed(0);
           _humongous_alloc_targeted_backoff_epoch.store_relaxed(0);
         } else {
-          // The humongous gc didn't make progress
-          // The backoff epoch is already 0 since only 0 backoff can trigger gc. Backoff more
+          // The humongous gc didn't make progress, back off
           size_t curr_backoff_epoch = _humongous_alloc_targeted_backoff_epoch.load_relaxed();
           size_t next_backoff_epoch = curr_backoff_epoch == 0 ? 1 : MIN2(curr_backoff_epoch * 2, (size_t)humongous_backoff_max_epochs);
           _humongous_alloc_targeted_backoff_epoch.store_relaxed(next_backoff_epoch);

@@ -261,7 +261,9 @@ bool ShenandoahAdaptiveHeuristics::trigger_for_humongous(double anticipated_gc_d
   bool trigger = false;
 
   const size_t max_requested = heap->max_humongous_region_count_requested_since_gc_end();
-  if (max_requested > heap->humongous_budget_request_size()) {
+  if (max_requested > heap->max_humongous_budget_request_region_count()) {
+    // refresh the budget if the max requested region count since last gc is greater
+    // than the max recorded in the recent finished gc epochs
     ShenandoahHeapLocker locker(heap->lock());
     heap->update_humongous_budget(max_requested);
   }
@@ -270,7 +272,7 @@ bool ShenandoahAdaptiveHeuristics::trigger_for_humongous(double anticipated_gc_d
   const size_t humongous_requested = heap->total_humongous_region_count_requested_since_gc_end();
   const size_t humongous_budget_curr = (humongous_budget_since_gc_end > humongous_requested ? humongous_budget_since_gc_end - humongous_requested : 0) * ShenandoahHeapRegion::region_size_bytes();
 
-  if (humongous_regions_under_budget(humongous_budget_curr)) {
+  if (humongous_budget_cannot_max_request(humongous_budget_curr)) {
     trigger = true;
   } else if (heap->humongous_alloc_backoff_epochs_left() == 0) {
     const ShenandoahAnticipatedConsumption humongous_consumption =
@@ -287,14 +289,14 @@ bool ShenandoahAdaptiveHeuristics::trigger_for_humongous(double anticipated_gc_d
   return trigger;
 }
 
-bool ShenandoahAdaptiveHeuristics::humongous_regions_under_budget(size_t max_humongous_budget_byte) {
+bool ShenandoahAdaptiveHeuristics::humongous_budget_cannot_max_request(size_t max_humongous_budget_byte) {
   const size_t max_requested_regions = ShenandoahHeap::heap()->max_humongous_region_count_requested_since_gc_end();
   if (max_requested_regions == 0) {
     return false;
   }
 
   const size_t demand_in_byte = max_requested_regions * ShenandoahHeapRegion::region_size_bytes();
-  if (max_humongous_budget_byte <= demand_in_byte) { // needs to be equal in case regular objects are assigned into the regions
+  if (max_humongous_budget_byte <= demand_in_byte) { // less or EQUAL: in case regular objects are assigned into humongous regions as it's running
     log_trigger("Humongous budget: " PROPERFMT ", below or equal to the predicted humongous demand region size: " PROPERFMT,
                 PROPERFMTARGS(max_humongous_budget_byte), PROPERFMTARGS(demand_in_byte));
     accept_trigger_with_type(OTHER);

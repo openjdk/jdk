@@ -118,6 +118,10 @@ public:
   virtual bool is_thread_safe() { return false; }
 };
 
+// A data structure for recording past humongous requests.
+// It's used to predict the future allocation pattern and
+// estimate if the current heap can accomodate the requests
+// if allocation continues in the same pattern
 class ShenandoahHumongousAllocationHistory {
   struct Epoch {
     size_t max_requested_region_count;
@@ -267,16 +271,21 @@ private:
 
   ShenandoahAllocationRate _alloc_rate;
   ShenandoahAllocationRate _humongous_alloc_rate;
+  // region count of a single humongous allocation request since the last gc end
   Atomic<size_t> _max_humongous_region_count_requested_since_gc_end;
+  // total region count of all humongous allocation request since the last gc end
   Atomic<size_t> _total_humongous_region_count_requested_since_gc_end;
   Atomic<bool> _humongous_alloc_failure_risk_high;
+  // if the just triggered gc was triggered because of humongous
   Atomic<bool> _humongous_triggered_gc;
+  // region count of all empty regions that are larger than or equal to 2 regions
   Atomic<size_t> _empty_humongous_region_count_at_trigger;
+  // when a gc triggered by humongous objects is not effective, how many gc epochs it targets to back off
   Atomic<size_t> _humongous_alloc_targeted_backoff_epoch;
   Atomic<size_t> _humongous_alloc_backoff_epochs_left;
   static const uint humongous_backoff_max_epochs = 16;
   Atomic<size_t> _humongous_budget_region_count;
-  Atomic<size_t> _humongous_budget_request_size; // request size (regions) the budget was computed for
+  Atomic<size_t> _max_humongous_budget_request_region_count; // request size (regions) the budget was computed for
   ShenandoahHumongousAllocationHistory _humongous_allocation_history;
   ShenandoahDecayAllocRate _alloc_rate_decay;
   ShenandoahDecayAllocRate _humongous_alloc_rate_decay;
@@ -319,8 +328,8 @@ public:
     return _humongous_budget_region_count.load_relaxed();
   }
 
-  size_t humongous_budget_request_size() const {
-    return _humongous_budget_request_size.load_relaxed();
+  size_t max_humongous_budget_request_region_count() const {
+    return _max_humongous_budget_request_region_count.load_relaxed();
   }
 
   void update_humongous_budget(size_t k);
