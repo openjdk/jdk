@@ -432,21 +432,13 @@ void FileMapHeader::print(outputStream* st, bool output_for_diff, bool actual_jv
     st->print_cr("- _rw_ptrmap_start_pos:                     %zu", _rw_ptrmap_start_pos);
     st->print_cr("- _ro_ptrmap_start_pos:                     %zu", _ro_ptrmap_start_pos);
   }
-  st->print_cr("- has_full_module_graph                     %d", actual_jvm_setting ? CDSConfig::is_using_full_module_graph() : _has_full_module_graph);
+  // Can't call CDSConfig::is_using_full_module_graph() here as it requires Universe::_collectedHeap to be initialized
+  // which may not yet be initialized. For now avoid printing has_full_module_graph value.
+  // st->print_cr("- has_full_module_graph                     %d", actual_jvm_setting ? CDSConfig::is_using_full_module_graph() : _has_full_module_graph);
   st->print_cr("- has_valhalla_patched_classes              %d", actual_jvm_setting ? Arguments::is_valhalla_enabled() : _has_valhalla_patched_classes);
   _must_match.print(st, actual_jvm_setting);
   if (!output_for_diff) {
     st->print_cr("- has_aot_linked_classes                    %d", _has_aot_linked_classes);
-  }
-  stringStream ss;
-  void* cpu_features = archived_cpu_features();
-  if (cpu_features != nullptr) {
-    VM_Version::get_cpu_features_name(cpu_features, ss);
-    stringStream ss_jvm;
-    void* cpu_features_jvm = NEW_RESOURCE_ARRAY(char, VM_Version::cpu_features_size());
-    VM_Version::cpu_features_for_aot_cache(cpu_features_jvm);
-    VM_Version::get_cpu_features_name(cpu_features_jvm, ss_jvm);
-    st->print_cr("- cpu features:                             %s", actual_jvm_setting ? ss_jvm.as_string() : ss.as_string());
   }
   st->print_cr("- type_profile_level:                       %u", actual_jvm_setting ? TypeProfileLevel : _type_profile_level);
   st->print_cr("- type_profile_args_limit:                  %d", actual_jvm_setting ? TypeProfileArgsLimit : _type_profile_args_limit);
@@ -2157,6 +2149,18 @@ bool FileMapHeader::check_enable_preview() const {
 }
 
 bool FileMapInfo::validate_header() {
+  // Output aot cache config and actual jvm config to compare
+  // this will allow you to create two files with the configuration
+  // and make an easy diff between them
+  if (log_is_enabled(Info, aot, setting, required)) {
+    LogStreamHandle(Info, aot, setting, required) cache_config_out;
+    print(&cache_config_out, true, false);
+  }
+  if (log_is_enabled(Info, aot, setting, selected)) {
+    LogStreamHandle(Info, aot, setting, selected) os_config_out;
+    print(&os_config_out, true, true);
+  }
+
   if (!header()->validate()) {
     return false;
   }
