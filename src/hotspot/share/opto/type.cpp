@@ -5999,7 +5999,6 @@ bool TypeAryKlassPtr::can_be_abstract_flat_array() const {
 
 bool TypeAryKlassPtr::maybe_flat_array_with_oops() const {
   if (is_not_flat()) {
-    // Not flat -> don't care.
     return false;
   }
 
@@ -6089,7 +6088,6 @@ bool TypeAryPtr::can_be_abstract_flat_array() const {
 
 bool TypeAryPtr::maybe_flat_array_with_oops() const {
   if (is_not_flat()) {
-    // Not flat -> don't care.
     return false;
   }
 
