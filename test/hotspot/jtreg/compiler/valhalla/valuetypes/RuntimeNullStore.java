@@ -34,14 +34,17 @@ import compiler.lib.ir_framework.Run;
 import compiler.lib.ir_framework.Scenario;
 import compiler.lib.ir_framework.Test;
 import compiler.lib.ir_framework.ForceInline;
+import compiler.lib.ir_framework.RunInfo;
 
 import compiler.valhalla.valuetypes.ValueTypes;
+
 
 /*
  * @test
  * @summary Test C1 runtime stores to nullable non-atomic flat fields
  * @requires vm.flagless
  * @requires vm.compiler1.enabled
+ * @requires os.arch != "arm"
  * @library /test/lib /
  * @modules java.base/jdk.internal.misc
  *          java.base/jdk.internal.vm.annotation
@@ -53,6 +56,9 @@ import compiler.valhalla.valuetypes.ValueTypes;
 
 @LooselyConsistentValue
 value class FlatNonAtomicClass {
+    static {
+        RuntimeNullStore.payloadInitialized = true;
+    }
     // Four longs cannot use an atomic flat layout.
     public long a, b, c, d;
 
@@ -65,6 +71,8 @@ value class FlatNonAtomicClass {
 }
 
 public class RuntimeNullStore {
+    static boolean payloadInitialized;
+
     static class Holder {
         // Strict init final required for the field's layout to be non-atomic flat
         @StrictInit
@@ -86,13 +94,25 @@ public class RuntimeNullStore {
     }
 
     @Run(test = "test")
-    public void test_verifier() throws NoSuchFieldException {
+    public void test_verifier(RunInfo info) throws NoSuchFieldException {
         // The value field in Holder must be flattened for this test
         // to work.
         var field = Holder.class.getDeclaredField("value");
         Unsafe unsafe = Unsafe.getUnsafe();
         Asserts.assertTrue(unsafe.isFlatField(field));
         Asserts.assertTrue(unsafe.hasNullMarker(field));
+
+        if (Boolean.getBoolean("test.uninitializedPayload")) {
+            Asserts.assertFalse(payloadInitialized, "Payload initialized before store");
+            if (!info.isWarmUp()) {
+                Asserts.assertTrue(info.isTestCompiledAtLevel(CompLevel.C1_SIMPLE),
+                                   "Expected test to be compiled at C1 level 1");
+            }
+            Holder holder = test(null);
+            Asserts.assertFalse(payloadInitialized, "Null store initialized the payload");
+            Asserts.assertNull(holder.value);
+            return;
+        }
 
         // We construct the value and check that it seems to work
         FlatNonAtomicClass expected = new FlatNonAtomicClass(0L, 1L, 2L, 4L);
@@ -111,9 +131,9 @@ public class RuntimeNullStore {
 
     public static void main(String[] args) throws Exception {
         Scenario[] scenarios = {
-            new Scenario(0,
-                "-XX:+TieredCompilation",
-                "-XX:TieredStopAtLevel=1")
+            new Scenario(0, "-XX:+C1UseNonAtomicFlatFieldStoreRuntimeALot"),
+            new Scenario(1, "-XX:-C1UseNonAtomicFlatFieldStoreRuntimeALot",
+                "-Dtest.uninitializedPayload=true")
         };
         ValueTypes.getFramework()
             .addScenarios(scenarios)
@@ -124,10 +144,11 @@ public class RuntimeNullStore {
                 "--add-exports",
                 "java.base/jdk.internal.misc=ALL-UNNAMED",
                 "-XX:+UnlockDiagnosticVMOptions",
+                "-XX:+TieredCompilation",
+                "-XX:TieredStopAtLevel=1",
                 "-XX:+UseFieldFlattening",
                 "-XX:+UseNullableNonAtomicValueFlattening",
-                "-XX:+C1UseNonAtomicFlatFieldStoreRuntime",
-                "-XX:+C1UseNonAtomicFlatFieldStoreRuntimeALot")
+                "-XX:+C1UseNonAtomicFlatFieldStoreRuntime")
             .start();
     }
 

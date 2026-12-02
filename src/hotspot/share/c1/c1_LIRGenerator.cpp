@@ -1674,13 +1674,11 @@ void LIRGenerator::do_StoreField(StoreField* x) {
   const bool uses_flat_store_runtime_stub = field->is_flat() && !field->is_atomic() && !field->is_null_free();
   if (x->needs_null_check() &&
       (needs_patching ||
-       MacroAssembler::needs_explicit_null_check(x->offset()))) {
-    // Emit an explicit null check because the offset is too large.
+       MacroAssembler::needs_explicit_null_check(x->offset()) ||
+       uses_flat_store_runtime_stub)) {
+    // Either the offset is too large, or we're about to emit a runtime call which assumes a non-null receiver.
     // If the class is not loaded and the object is null, we need to deoptimize to throw a
     // NoClassDefFoundError in the interpreter instead of an implicit NPE from compiled code.
-    __ null_check(object.result(), new CodeEmitInfo(info), /* deoptimize */ needs_patching);
-  } else if (uses_flat_store_runtime_stub && x->needs_null_check()) {
-    // We're about to emit a runtime call which assumes a non-null receiver
     __ null_check(object.result(), new CodeEmitInfo(info), /* deoptimize */ needs_patching);
   }
 
