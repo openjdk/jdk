@@ -63,8 +63,7 @@ import com.sun.jdi.event.ModificationWatchpointEvent;
  * </TABLE></BLOCKQUOTE>
  * <P>
  * The following tables illustrate which subinterfaces of Value
- * are used to mirror values in the target VM --
- 
+ * are used to mirror values in the target VM -- 
  * <TABLE class="plain">
  * <CAPTION>Subinterfaces of {@link PrimitiveValue}</CAPTION>
  * <THEAD style="background-color:#EEEEFF; text-align:left">
