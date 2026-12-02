@@ -524,6 +524,9 @@
           "Log cumulative card stats every so many remembered set or "      \
           "update refs scans")                                              \
                                                                             \
+  product(bool, ShenandoahHeuristicsHumongousTrigger, true, EXPERIMENTAL,   \
+          "Trigger GC more often if humongous allocations are common")      \
+                                                                            \
   product(double, ShenandoahHeuristicsHumongousGcCycleRecencyWeight,        \
                                                          0.8, EXPERIMENTAL, \
           "Recency weight for heuristics evaluating humongous allocations " \

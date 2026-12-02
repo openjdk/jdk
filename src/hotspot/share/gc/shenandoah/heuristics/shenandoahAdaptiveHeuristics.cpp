@@ -248,7 +248,7 @@ bool ShenandoahAdaptiveHeuristics::should_start_gc() {
     return true;
   }
 
-  if (trigger_for_humongous(anticipated_gc_duration)) {
+  if (ShenandoahHeuristicsHumongousTrigger && trigger_for_humongous(anticipated_gc_duration)) {
     ShenandoahHeap::heap()->record_humongous_triggered_gc();
     return true;
   }
