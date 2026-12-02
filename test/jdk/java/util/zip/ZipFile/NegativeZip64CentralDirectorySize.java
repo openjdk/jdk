@@ -26,7 +26,7 @@
  * @bug 8398553
  * @summary Reject negative ZIP64 central directory sizes and offsets
  * @modules jdk.zipfs
- * @run junit NegativeZip64CentralDirectorySize
+ * @run junit ${test.main.class}
  */
 
 import java.io.IOException;
@@ -40,7 +40,6 @@ import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -72,9 +71,6 @@ public class NegativeZip64CentralDirectorySize {
 
     private static final String ERROR =
             "invalid END header (negative central directory size or offset)";
-
-    @TempDir
-    Path tempDir;
 
     private static byte[] archive(boolean negativeOffset) {
         byte[] zipArray = new byte[END_OFFSET + ZipEntry.ENDHDR];
@@ -113,15 +109,18 @@ public class NegativeZip64CentralDirectorySize {
         return zipArray;
     }
 
-    private Path createArchive(boolean negativeOffset) throws IOException {
+    private static Path createArchive(boolean negativeOffset)
+            throws IOException {
         return Files.write(
-                tempDir.resolve("negative-zip64.zip"),
+                Path.of("negative-zip64.zip"),
                 archive(negativeOffset));
     }
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    public void zipFile(boolean negativeOffset) throws IOException {
+    public void testZipFile(boolean negativeOffset) throws IOException {
+        // Verify ZipFile rejects negative ZIP64 central directory
+        // sizes and offsets with IOException.
         Path path = createArchive(negativeOffset);
 
         IOException ex = assertThrows(IOException.class, () -> {
@@ -133,7 +132,7 @@ public class NegativeZip64CentralDirectorySize {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    public void jarFile(boolean negativeOffset) throws IOException {
+    public void testJarFile(boolean negativeOffset) throws IOException {
         Path path = createArchive(negativeOffset);
 
         IOException ex = assertThrows(IOException.class, () -> {
@@ -145,7 +144,7 @@ public class NegativeZip64CentralDirectorySize {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    public void zipFileSystem(boolean negativeOffset) throws IOException {
+    public void testZipFileSystem(boolean negativeOffset) throws IOException {
         Path path = createArchive(negativeOffset);
 
         IOException ex = assertThrows(IOException.class, () -> {
