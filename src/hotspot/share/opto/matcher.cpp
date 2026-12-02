@@ -2774,7 +2774,7 @@ void Matcher::specialize_generic_vector_operands() {
 }
 
 uint Matcher::mask_pressure_limit() {
-  if (!OptoRegSchedulingMask || !Matcher::has_predicated_vectors()) {
+  if (!OptoRegScheduling || !Matcher::has_predicated_vectors()) {
     return 0;
   }
   const RegMask* rm = idealreg2regmask[Op_RegVectMask];

@@ -678,7 +678,7 @@ public:
 
   // Mask pressure is checked on platforms with mask registers only.
   bool is_mask_lrg(LRG& lrg) const {
-    return OptoRegSchedulingMask &&
+    return OptoRegScheduling &&
            _sched_mask_pressure.high_pressure_limit() > 0 &&
            lrg.mask_is_nonempty_and_up() &&
            !lrg.is_float_or_vector() &&
