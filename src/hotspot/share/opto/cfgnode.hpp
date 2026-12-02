@@ -166,6 +166,8 @@ class PhiNode : public TypeNode {
   const int _inst_index;  // Alias index of the instance memory slice.
   // Array elements references have the same alias_idx but different offset.
   const int _inst_offset; // Offset of the instance memory slice.
+  // Accesses at the same offset may still differ in width or type (e.g. mismatched accesses).
+  const BasicType _inst_bt; // BasicType of the access whose value this Phi represents.
 
   // Bottom memory Phis are peculiar. Their address type, TypePtr::BOTTOM, suggests that they
   // represent the complete memory state, but that is not always true. Bottom memory Phis can
@@ -341,13 +343,15 @@ public:
            const int imid = -1,
            const int iid = TypeOopPtr::InstanceTop,
            const int iidx = Compile::AliasIdxTop,
-           const int ioffs = Type::OffsetTop )
+           const int ioffs = Type::OffsetTop,
+           const BasicType ibt = T_ILLEGAL )
     : TypeNode(t,r->req()),
       _adr_type(at),
       _inst_mem_id(imid),
       _inst_id(iid),
       _inst_index(iidx),
       _inst_offset(ioffs),
+      _inst_bt(ibt),
       _excluded_idx(nullptr)
   {
     init_class_id(Class_Phi);
@@ -397,12 +401,14 @@ public:
   int inst_id()     const { return _inst_id; }
   int inst_index()  const { return _inst_index; }
   int inst_offset() const { return _inst_offset; }
-  bool is_same_inst_field(const Type* tp, int mem_id, int id, int index, int offset) {
+  BasicType inst_bt() const { return _inst_bt; }
+  bool is_same_inst_field(const Type* tp, int mem_id, int id, int index, int offset, BasicType bt) {
     return type()->basic_type() == tp->basic_type() &&
            inst_mem_id() == mem_id &&
            inst_id()     == id     &&
            inst_index()  == index  &&
            inst_offset() == offset &&
+           inst_bt()     == bt     &&
            type()->higher_equal(tp);
   }
 
