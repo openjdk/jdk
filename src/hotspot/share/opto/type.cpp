@@ -6008,6 +6008,7 @@ bool TypeAryKlassPtr::maybe_flat_array_with_oops() const {
     // We could have merged a primitive type array with a flat array or an inexact object array. The type system tracks
     // this as an array pointer with bottom element type for which we don't know whether it's flat or not. We must
     // conservatively assume that it could contain embedded oops.
+    assert(can_be_abstract_flat_array(), "can be an abstract flat array");
     return true;
   }
 
@@ -6099,6 +6100,7 @@ bool TypeAryPtr::maybe_flat_array_with_oops() const {
     // We could have merged a primitive type array with a flat array or an inexact object array. The type system tracks
     // this as an array pointer with bottom element type for which we don't know whether it's flat or not. We must
     // conservatively assume that it could contain embedded oops.
+    assert(can_be_abstract_flat_array(), "can be an abstract flat array");
     return true;
   }
 
