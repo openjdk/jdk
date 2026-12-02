@@ -58,6 +58,7 @@ public class ScalarReplacementWithHandlerTests {
 
     @Run(test = {"testAllocationWithOOMEHandler_C2",
                  "testAllocationWithVMEHandler_C2",
+                 "testAllocationWithRTEHandler_C2",
                  "testArrayWithThrowable_C2",
                  "testAllocationWithoutHandler_C2",
                  "testArrayWithoutHandler_C2",
@@ -72,6 +73,7 @@ public class ScalarReplacementWithHandlerTests {
 
         Asserts.assertEQ(testAllocationWithOOMEHandler_Interp(x, y), testAllocationWithOOMEHandler_C2(x, y));
         Asserts.assertEQ(testAllocationWithVMEHandler_Interp(x, y),  testAllocationWithVMEHandler_C2(x, y));
+        Asserts.assertEQ(testAllocationWithRTEHandler_Interp(x, y),  testAllocationWithRTEHandler_C2(x, y));
         Asserts.assertEQ(testArrayWithThrowable_Interp(x, y),        testArrayWithThrowable_C2(x, y));
         Asserts.assertEQ(testAllocationWithoutHandler_Interp(x, y),  testAllocationWithoutHandler_C2(x, y));
         Asserts.assertEQ(testArrayWithoutHandler_Interp(x, y),       testArrayWithoutHandler_C2(x, y));
@@ -131,6 +133,31 @@ public class ScalarReplacementWithHandlerTests {
     @DontCompile
     int testAllocationWithVMEHandler_Interp(int x, int y) {
         return testAllocationWithVMEHandler(x, y);
+    }
+
+    // -------------------------------------------------------------------------
+
+    @ForceInline
+    int testAllocationWithRTEHandler(int x, int y) {
+        Point p;
+        try {
+            p = new Point(x, y);
+        } catch (RuntimeException ignore) {
+            // RTE does not catch OOME - allocation should be scalarized
+            return -1;
+        }
+        deoptPoint();
+        return p.x + p.y;
+    }
+
+    @Test
+    @IR(counts = { IRNode.ALLOC, "0" })
+    int testAllocationWithRTEHandler_C2(int x, int y) {
+        return testAllocationWithRTEHandler(x, y);
+    }
+    @DontCompile
+    int testAllocationWithRTEHandler_Interp(int x, int y) {
+        return testAllocationWithRTEHandler(x, y);
     }
 
     // -------------------------------------------------------------------------

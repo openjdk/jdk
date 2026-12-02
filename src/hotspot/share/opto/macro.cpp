@@ -746,7 +746,7 @@ Node* PhaseMacroExpand::value_type_from_mem(ciValueKlass* vk, const TypeAryPtr* 
 // an OOME handler, popping the affected (inlined) frames
 // by the deoptimizer would bypass such handler. Don't scalarize
 // such allocations.
-bool PhaseMacroExpand::allocation_oome_is_caught(AllocateNode* alloc, ciEnv* env) {
+bool PhaseMacroExpand::allocation_oome_may_be_caught(AllocateNode* alloc, ciEnv* env) {
   for (JVMState* jvms = alloc->jvms(); jvms != nullptr; jvms = jvms->caller()) {
     // InvocationEntryBci = -1 may represent method entry JVMState.
     // No exception handler can cover this pseudo-BCI.
@@ -927,7 +927,7 @@ bool PhaseMacroExpand::can_eliminate_allocation(PhaseIterGVN* igvn, AllocateNode
   }
 
   if (can_eliminate && safepoints != nullptr && safepoints->size() > 0 &&
-      allocation_oome_is_caught(alloc, igvn->C->env())) {
+      allocation_oome_may_be_caught(alloc, igvn->C->env())) {
     NOT_PRODUCT(fail_eliminate = "Allocation is protected by OOME handler";)
     can_eliminate = false;
   }

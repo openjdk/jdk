@@ -616,10 +616,10 @@ private:
   // -------------------------------------------
   // Methods related to Reduce Allocation Merges
   static bool has_non_reducible_merge(const FieldNode* field, const Unique_Node_List<PhiNode>& reducible_merges);
-  PhiNode* create_selector(PhiNode* ophi) const;
+  PhiNode* create_selector(PhiNode* ophi, const bool has_sfp_uses) const;
   void updates_after_load_split(Node* data_phi, Node* previous_load, GrowableArray<Node *>  &alloc_worklist);
   Node* split_castpp_load_through_phi(Node* curr_addp, Node* curr_load, Node* region, GrowableArray<Node*>* bases_for_loads, GrowableArray<Node *>  &alloc_worklist);
-  void reset_scalar_replaceable_entries(PhiNode* ophi);
+  void reset_scalar_replaceable_entries(PhiNode* ophi, const bool has_sfp_uses);
   bool has_reducible_merge_base(AddPNode* n, Unique_Node_List<PhiNode>& reducible_merges) const;
   Node* specialize_cmp(Node* base, Node* curr_ctrl);
   Node* specialize_castpp(Node* castpp, Node* base, Node* current_control);
@@ -634,8 +634,8 @@ private:
   void reduce_phi_on_field_access(Node* previous_addp, GrowableArray<Node *>  &alloc_worklist);
   void reduce_phi_on_castpp_field_load(CastPPNode* castpp, GrowableArray<Node*> &alloc_worklist);
   void reduce_phi_on_cmp(Node* cmp);
-  bool reduce_phi_on_safepoints(PhiNode* ophi);
-  bool reduce_phi_on_safepoints_helper(Node* ophi, Node* cast, Node* selector, const Unique_Node_List<SafePointNode>& safepoints) const;
+  bool reduce_phi_on_safepoints(PhiNode* ophi, const bool has_sfp_uses);
+  bool reduce_phi_on_safepoints_helper(Node* ophi, Node* cast, Node* selector, const Unique_Node_List<SafePointNode>& safepoints, const bool has_sfp_uses) const;
   void reduce_phi(PhiNode* ophi, GrowableArray<Node*> &alloc_worklist);
 #ifdef ASSERT
   void verify_ram_after_reduce_phi(const Unique_Node_List<PhiNode>& reducible_merges, const Unique_Node_List<const PhiNode>& reduced_merges);
