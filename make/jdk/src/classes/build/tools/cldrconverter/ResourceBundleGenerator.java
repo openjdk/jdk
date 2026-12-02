@@ -25,10 +25,17 @@
 
 package build.tools.cldrconverter;
 
+import static build.tools.cldrconverter.CLDRConverter.EXEMPLAR_CITY_PREFIX;
+import static build.tools.cldrconverter.CLDRConverter.LIKELY_SCRIPT_PREFIX;
+import static build.tools.cldrconverter.CLDRConverter.METAZONE_DSTOFFSETS;
+import static build.tools.cldrconverter.CLDRConverter.METAZONE_ID_PREFIX;
+import static build.tools.cldrconverter.CLDRConverter.PARENT_LOCALE_PREFIX;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Formatter;
 import java.util.HashSet;
 import java.util.HashMap;
@@ -39,6 +46,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.stream.Collectors;
+import static java.util.ResourceBundle.Control;
 
 class ResourceBundleGenerator implements BundleGenerator {
     // preferred timezones - keeping compatibility with JDK1.1 3 letter abbreviations
@@ -69,6 +77,9 @@ class ResourceBundleGenerator implements BundleGenerator {
     // For duplicated values
     private static final String META_VALUE_PREFIX = "metaValue_";
 
+    // locales in the base module
+    private final Set<Locale> baseModuleLocales = new HashSet<>();
+
     @Override
     public void generateBundle(String packageName, String baseName, String localeID,
                                Map<String, ?> map, BundleType type) throws IOException {
@@ -80,8 +91,15 @@ class ResourceBundleGenerator implements BundleGenerator {
             return;
         }
 
-        // Assume that non-base resources go into jdk.localedata
-        if (!CLDRConverter.isBaseModule) {
+        if (CLDRConverter.isBaseModule) {
+            if (!localeID.equals("root")) {
+                baseModuleLocales.addAll(
+                    Control.getControl(Control.FORMAT_DEFAULT)
+                        .getCandidateLocales("",
+                            Locale.forLanguageTag(CLDRConverter.toLanguageTag(localeID))));
+            }
+        } else {
+            // Assume that non-base resources go into jdk.localedata
             dirName = dirName + File.separator + "ext";
             packageName = packageName + ".ext";
         }
@@ -101,8 +119,8 @@ class ResourceBundleGenerator implements BundleGenerator {
             fmt = new Formatter();
             Set<String> metaKeys = new HashSet<>();
             for (String key : map.keySet()) {
-                if (key.startsWith(CLDRConverter.METAZONE_ID_PREFIX)) {
-                    String meta = key.substring(CLDRConverter.METAZONE_ID_PREFIX.length());
+                if (key.startsWith(METAZONE_ID_PREFIX)) {
+                    String meta = key.substring(METAZONE_ID_PREFIX.length());
                     if (map.get(key) instanceof String[] value) {
                         fmt.format("        final String[] %s = new String[] {\n", CLDRConverter.escape(meta));
                         for (String s : value) {
@@ -123,7 +141,7 @@ class ResourceBundleGenerator implements BundleGenerator {
                 if (map.containsKey(preferred)) {
                     newMap.put(preferred, map.remove(preferred));
                 } else if (("GMT".equals(preferred) || "UTC".equals(preferred)) &&
-                           metaKeys.contains(CLDRConverter.METAZONE_ID_PREFIX+preferred)) {
+                           metaKeys.contains(METAZONE_ID_PREFIX+preferred)) {
                     newMap.put(preferred, preferred);
                 }
             }
@@ -184,8 +202,8 @@ class ResourceBundleGenerator implements BundleGenerator {
                 } else if (value instanceof String valStr) {
                     var escapedVal = CLDRConverter.escape(valStr);
                     if (type == BundleType.TIMEZONE &&
-                        !(key.startsWith(CLDRConverter.EXEMPLAR_CITY_PREFIX) ||
-                          key.startsWith(CLDRConverter.METAZONE_DSTOFFSET_PREFIX)) ||
+                        !(key.startsWith(EXEMPLAR_CITY_PREFIX) ||
+                          key.startsWith(METAZONE_DSTOFFSETS)) ||
                         valStr.startsWith(META_VALUE_PREFIX)) {
                         out.printf("            { \"%s\", %s },\n", keyStr, escapedVal);
                     } else {
@@ -284,6 +302,7 @@ class ResourceBundleGenerator implements BundleGenerator {
                 import java.util.HashMap;
                 import java.util.Locale;
                 import java.util.Map;
+                import java.util.Set;
                 import sun.util.locale.provider.LocaleDataMetaInfo;
                 import sun.util.locale.provider.LocaleProviderAdapter;
 
@@ -296,17 +315,18 @@ class ResourceBundleGenerator implements BundleGenerator {
                 out.printf("""
                         private static final Map<Locale, String[]> parentLocalesMap = HashMap.newHashMap(%d);
                         private static final Map<String, String> languageAliasMap = HashMap.newHashMap(%d);
+                        private static final Set<Locale> baseModuleLocales;
                         static final boolean nonlikelyScript = %s; // package access from CLDRLocaleProviderAdapter
 
                         static {
                     """.formatted(
-                        metaInfo.keySet().stream().filter(k -> k.startsWith(CLDRConverter.PARENT_LOCALE_PREFIX)).count(),
+                        metaInfo.keySet().stream().filter(k -> k.startsWith(PARENT_LOCALE_PREFIX)).count(),
                         CLDRConverter.handlerSupplMeta.getLanguageAliasData().size(),
                         Boolean.valueOf(CLDRConverter.nonlikelyScript)));
 
                 for (String key : metaInfo.keySet()) {
-                    if (key.startsWith(CLDRConverter.PARENT_LOCALE_PREFIX)) {
-                        String parentTag = key.substring(CLDRConverter.PARENT_LOCALE_PREFIX.length());
+                    if (key.startsWith(PARENT_LOCALE_PREFIX)) {
+                        String parentTag = key.substring(PARENT_LOCALE_PREFIX.length());
                         if ("root".equals(parentTag)) {
                             out.printf("        parentLocalesMap.put(Locale.ROOT,\n");
                         } else {
@@ -322,7 +342,23 @@ class ResourceBundleGenerator implements BundleGenerator {
                 CLDRConverter.handlerSupplMeta.getLanguageAliasData().forEach((key, value) -> {
                     out.printf("        languageAliasMap.put(\"%s\", \"%s\");\n", CLDRConverter.escape(key), CLDRConverter.escape(value));
                 });
-                out.printf("    }\n\n");
+                out.println();
+
+                // for baseModuleLocales
+                out.printf("        baseModuleLocales = Set.of(\n");
+                out.printf("            %s",
+                    baseModuleLocales.stream()
+                        .map(Locale::toLanguageTag)
+                        .sorted(Comparator.comparing(l -> l.equals("und") ? "" : l))
+                        .map(l -> switch(l) {
+                                case "und"   -> "Locale.ROOT";
+                                case "en"    -> "Locale.ENGLISH";
+                                case "en-US" -> "Locale.US";
+                                default      -> "Locale.forLanguageTag(\"" + l + "\")";
+                            })
+                        .collect(Collectors.joining(",\n            ")));
+                out.printf("\n        );");
+                out.println("\n    }\n");
 
                 // end of static initializer block.
 
@@ -334,7 +370,7 @@ class ResourceBundleGenerator implements BundleGenerator {
 
                                    static {
                            """, CLDRConverter.handlerTimeZone.getData().size(),
-                                metaInfo.keySet().stream().filter(k -> k.startsWith(CLDRConverter.LIKELY_SCRIPT_PREFIX)).count());
+                                metaInfo.keySet().stream().filter(k -> k.startsWith(LIKELY_SCRIPT_PREFIX)).count());
                 CLDRConverter.handlerTimeZone.getData().entrySet().stream()
                     .forEach(e -> {
                         String[] ids = ((String)e.getValue()).split("\\s");
@@ -349,10 +385,10 @@ class ResourceBundleGenerator implements BundleGenerator {
 
                 // for likelyScript map
                 for (String key : metaInfo.keySet()) {
-                    if (key.startsWith(CLDRConverter.LIKELY_SCRIPT_PREFIX)) {
+                    if (key.startsWith(LIKELY_SCRIPT_PREFIX)) {
                         // ensure spaces at the begin/end for delimiting purposes
                         out.printf("            likelyScriptMap.put(\"%s\", \"%s\");\n",
-                                CLDRConverter.escape(key.substring(CLDRConverter.LIKELY_SCRIPT_PREFIX.length())),
+                                CLDRConverter.escape(key.substring(LIKELY_SCRIPT_PREFIX.length())),
                                 " " + metaInfo.get(key).stream()
                                     .map(l -> CLDRConverter.escape(l)).collect(Collectors.joining(" ")) + " ");
                     }
@@ -389,6 +425,10 @@ class ResourceBundleGenerator implements BundleGenerator {
 
                     public Map<Locale, String[]> parentLocales() {
                         return parentLocalesMap;
+                    }
+
+                    public Set<Locale> baseModuleLocales() {
+                        return baseModuleLocales;
                     }
 
                     // package access from CLDRLocaleProviderAdapter

@@ -773,7 +773,8 @@ public class BasicProgressBarUI extends ProgressBarUI {
                 } else {
                     g.drawRect(b.left, b.top, barRectWidth, barRectHeight);
                     if (cellSpacing == 0 && amountFull > 0) {
-                        g.fillRect(barRectWidth + b.left, b.top, amountFull, barRectHeight);
+                        g.fillRect(b.left + barRectWidth - amountFull,
+                                   b.top, amountFull, barRectHeight);
                     } else {
                         for (int i = 0; i < barRectWidth; i += cellLength + cellSpacing) {
                             g.fillRect( barRectWidth + b.left + i, b.top,
@@ -1163,24 +1164,6 @@ public class BasicProgressBarUI extends ProgressBarUI {
         repaintInterval = DefaultLookup.getInt(progressBar,
                 this, "ProgressBar.repaintInterval", 50);
         return repaintInterval;
-    }
-
-    /**
-     * Returns the number of milliseconds per animation cycle.
-     * This value is meaningful
-     * only if the progress bar is in indeterminate mode.
-     * The cycle time is used by the default indeterminate progress bar
-     * painting code when determining
-     * how far to move the bouncing box per frame.
-     * The cycle time is specified by
-     * the "ProgressBar.cycleTime" UI default
-     * and adjusted, if necessary,
-     * by the initIndeterminateDefaults method.
-     *
-     * @return  the cycle time, in milliseconds
-     */
-    private int getCycleTime() {
-        return cycleTime;
     }
 
     private int initCycleTime() {

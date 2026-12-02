@@ -41,16 +41,18 @@ class ShenandoahMarkingContext;
 // maintained by task queues, mark bitmap and SATB buffers (concurrent mark)
 class ShenandoahMark: public StackObj {
 protected:
+  ShenandoahHeap* const _heap;
   ShenandoahGeneration* const _generation;
   ShenandoahObjToScanQueueSet* const _task_queues;
   ShenandoahObjToScanQueueSet* const _old_gen_task_queues;
   bool const _string_dedup;
+  bool const _bootstrapping;
 
 protected:
-  ShenandoahMark(ShenandoahGeneration* generation);
+  ShenandoahMark(ShenandoahGeneration* generation, bool bootstrapping);
 
 public:
-  template<class T, ShenandoahGenerationType GENERATION>
+  template<class T, ShenandoahGenerationType GENERATION, bool REDIRTY>
   ALWAYSINLINE
   static void mark_through_ref(T* p, ShenandoahObjToScanQueue* q, ShenandoahObjToScanQueue* old_q, ShenandoahMarkingContext* const mark_context, bool weak);
 
@@ -72,17 +74,17 @@ public:
 private:
 // ---------- Marking loop and tasks
 
-  template <class T, ShenandoahGenerationType GENERATION, bool STRING_DEDUP>
+  template <class T, class OT, ShenandoahGenerationType GENERATION, bool STRING_DEDUP>
   ALWAYSINLINE
   static void do_task(ShenandoahObjToScanQueue* q, T* cl, ShenandoahLiveData* live_data, StringDedup::Requests* const req, ShenandoahMarkTask* task, uint worker_id);
 
-  template <class T>
+  template <class T, class OT>
   ALWAYSINLINE
   static void do_chunked_array_start(ShenandoahObjToScanQueue* q, T* cl, oop array, Klass* klass, bool weak);
 
-  template <class T>
+  template <class T, class OT>
   ALWAYSINLINE
-  static void do_chunked_array(ShenandoahObjToScanQueue* q, T* cl, oop array, int chunk, int pow, bool weak);
+  static void do_chunked_array(ShenandoahObjToScanQueue* q, T* cl, oop array, Klass* klass, int chunk, int pow, bool weak);
 
   template <ShenandoahGenerationType GENERATION>
   ALWAYSINLINE
@@ -96,26 +98,20 @@ private:
   ALWAYSINLINE
   static void mark_non_generational_ref(T *p, ShenandoahObjToScanQueue* q, ShenandoahMarkingContext* const mark_context, bool weak);
 
+  template <class T>
   ALWAYSINLINE
-  static void mark_ref(ShenandoahObjToScanQueue* q, ShenandoahMarkingContext* const mark_context, bool weak, oop obj);
+  static void mark_ref(T* p, ShenandoahObjToScanQueue* q, ShenandoahMarkingContext* const mark_context, bool weak, oop obj);
 
   ALWAYSINLINE
   static void dedup_string(oop obj, StringDedup::Requests* const req);
 
-  template <ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
-  void mark_loop_prework(uint worker_id, TaskTerminator *terminator, StringDedup::Requests* const req, bool update_refs);
-
-  template <class T, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
+  template <class OT, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
   NOINLINE // Main hot loop, start inlining from here
-  void mark_loop_work(T* cl, ShenandoahLiveData* live_data, uint worker_id, TaskTerminator *t, StringDedup::Requests* const req);
+  void mark_loop_work(uint worker_id, TaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req);
 
 protected:
-  template<bool CANCELLABLE, bool STRING_DEDUP>
-  void mark_loop(uint worker_id, TaskTerminator* terminator, ShenandoahGenerationType generation_type,
-                StringDedup::Requests* const req);
-
-  void mark_loop(uint worker_id, TaskTerminator* terminator, ShenandoahGenerationType generation_type,
-                 bool cancellable);
+  template<ShenandoahGenerationType GENERATION, bool CANCELLABLE>
+  void mark_loop(uint worker_id, TaskTerminator* terminator);
 };
 
 #endif // SHARE_GC_SHENANDOAH_SHENANDOAHMARK_HPP

@@ -547,7 +547,6 @@ void AwtToolkit::InitTouchKeyboardExeFilePath() {
 
         // Verify that a file with the path 'm_touchKbrdExeFilePath' exists.
         DWORD fileAttrs = ::GetFileAttributes(m_touchKbrdExeFilePath);
-        DWORD err = ::GetLastError();
         if ((fileAttrs == INVALID_FILE_ATTRIBUTES) ||
             (fileAttrs & FILE_ATTRIBUTE_DIRECTORY)) {
             delete[] m_touchKbrdExeFilePath;
@@ -1878,7 +1877,6 @@ BOOL AwtToolkit::PreProcessKeyMsg(AwtComponent* p, MSG& msg)
 }
 
 void *AwtToolkit::SyncCall(void *(*ftn)(void *), void *param) {
-    JNIEnv *env = (JNIEnv *)JNU_GetEnv(jvm, JNI_VERSION_1_2);
     if (!IsMainThread()) {
         CriticalSection::Lock l(GetSyncCS());
         return (*ftn)(param);
@@ -1888,7 +1886,6 @@ void *AwtToolkit::SyncCall(void *(*ftn)(void *), void *param) {
 }
 
 void AwtToolkit::SyncCall(void (*ftn)(void *), void *param) {
-    JNIEnv *env = (JNIEnv *)JNU_GetEnv(jvm, JNI_VERSION_1_2);
     if (!IsMainThread()) {
         CriticalSection::Lock l(GetSyncCS());
         (*ftn)(param);
@@ -1898,7 +1895,6 @@ void AwtToolkit::SyncCall(void (*ftn)(void *), void *param) {
 }
 
 void *AwtToolkit::SyncCall(void *(*ftn)(void)) {
-    JNIEnv *env = (JNIEnv *)JNU_GetEnv(jvm, JNI_VERSION_1_2);
     if (!IsMainThread()) {
         CriticalSection::Lock l(GetSyncCS());
         return (*ftn)();
@@ -1908,7 +1904,6 @@ void *AwtToolkit::SyncCall(void *(*ftn)(void)) {
 }
 
 void AwtToolkit::SyncCall(void (*ftn)(void)) {
-    JNIEnv *env = (JNIEnv *)JNU_GetEnv(jvm, JNI_VERSION_1_2);
     if (!IsMainThread()) {
         CriticalSection::Lock l(GetSyncCS());
         (*ftn)();
@@ -2846,41 +2841,6 @@ Java_sun_awt_windows_WToolkit_isDynamicLayoutSupportedNative(JNIEnv *env,
     return (jboolean) AwtToolkit::GetInstance().IsDynamicLayoutSupported();
 
     CATCH_BAD_ALLOC_RET(FALSE);
-}
-
-/*
- * Class:     sun_awt_windows_WToolkit
- * Method:    printWindowsVersion
- * Signature: ()Ljava/lang/String;
- */
-JNIEXPORT jstring JNICALL
-Java_sun_awt_windows_WToolkit_getWindowsVersion(JNIEnv *env, jclass cls)
-{
-    TRY;
-
-    WCHAR szVer[128];
-
-    DWORD version = ::GetVersion();
-    swprintf(szVer, 128, L"0x%x = %ld", version, version);
-    int l = lstrlen(szVer);
-
-    if (IS_WIN2000) {
-        if (IS_WINXP) {
-            if (IS_WINVISTA) {
-                swprintf(szVer + l, 128, L" (Windows Vista)");
-            } else {
-                swprintf(szVer + l, 128, L" (Windows XP)");
-            }
-        } else {
-            swprintf(szVer + l, 128, L" (Windows 2000)");
-        }
-    } else {
-        swprintf(szVer + l, 128, L" (Unknown)");
-    }
-
-    return JNU_NewStringPlatform(env, szVer);
-
-    CATCH_BAD_ALLOC_RET(NULL);
 }
 
 JNIEXPORT void JNICALL

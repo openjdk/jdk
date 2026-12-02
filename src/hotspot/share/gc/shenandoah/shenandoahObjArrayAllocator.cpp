@@ -31,6 +31,7 @@
 #include "memory/universe.hpp"
 #include "oops/arrayKlass.hpp"
 #include "oops/arrayOop.hpp"
+#include "oops/flatArrayKlass.hpp"
 #include "runtime/interfaceSupport.inline.hpp"
 #include "utilities/copy.hpp"
 #include "utilities/globalDefinitions.hpp"
@@ -50,7 +51,9 @@ oop ShenandoahObjArrayAllocator::initialize(HeapWord* mem) const {
 
   // Fast path: delegate to base class for small arrays or no-zero case.
   // In no-zero case(_do_zero is false), the content of the array won't be zeroed, therefore no need to fall into slow-path.
-  if (!_do_zero || _word_size <= THRESHOLD) {
+  // For flat arrays containing oops, we cannot fill the array efficiently.
+  if (!_do_zero || _word_size <= THRESHOLD ||
+      (_klass->is_flatArray_klass() && FlatArrayKlass::cast(_klass)->contains_oops())) {
     return ObjArrayAllocator::initialize(mem);
   }
 
@@ -71,7 +74,10 @@ oop ShenandoahObjArrayAllocator::initialize(HeapWord* mem) const {
   // Always initialize the mem with primitive array first so GC won't look into the elements in the array.
   // For obj array, the header will be corrected to object array after clearing the memory.
   Klass* filling_klass = _klass;
-  const bool is_ref_type = is_reference_type(element_type);
+
+  assert(!_klass->is_flatArray_klass() || !FlatArrayKlass::cast(_klass)->contains_oops(),
+         "Flat arrays containing oops are not supported");
+  const bool is_ref_type = (element_type != T_FLAT_ELEMENT) && is_reference_type(element_type);
 
   if (is_ref_type) {
     filling_klass = LP64_ONLY(UseCompressedOops ? Universe::intArrayKlass() : Universe::longArrayKlass()) NOT_LP64(Universe::intArrayKlass());

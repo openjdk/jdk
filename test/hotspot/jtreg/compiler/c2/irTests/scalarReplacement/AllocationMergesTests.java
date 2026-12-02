@@ -43,7 +43,6 @@ public class AllocationMergesTests {
 
         Scenario scenario0 = new Scenario(0, "-XX:+UnlockDiagnosticVMOptions",
                                              "-XX:+ReduceAllocationMerges",
-                                             "-XX:+TraceReduceAllocationMerges",
                                              "-XX:+DeoptimizeALot",
                                              "-XX:+UseCompressedOops",
                                              "-XX:CompileCommand=inline,*::charAt*",
@@ -54,7 +53,6 @@ public class AllocationMergesTests {
 
         Scenario scenario1 = new Scenario(2, "-XX:+UnlockDiagnosticVMOptions",
                                              "-XX:+ReduceAllocationMerges",
-                                             "-XX:+TraceReduceAllocationMerges",
                                              "-XX:+DeoptimizeALot",
                                              "-XX:-UseCompressedOops",
                                              "-XX:CompileCommand=inline,*::charAt*",
@@ -65,7 +63,6 @@ public class AllocationMergesTests {
 
         Scenario scenario2 = new Scenario(3, "-XX:+UnlockDiagnosticVMOptions",
                                              "-XX:+ReduceAllocationMerges",
-                                             "-XX:+TraceReduceAllocationMerges",
                                              "-XX:+DeoptimizeALot",
                                              "-XX:+UseCompressedOops",
                                              "-XX:-OptimizePtrCompare",
@@ -802,11 +799,7 @@ public class AllocationMergesTests {
     }
 
     @Test
-    @IR(counts = { IRNode.ALLOC, "2" }, applyIf = {"UseCompressedOops", "true"} )
-    @IR(failOn = { IRNode.ALLOC }, applyIf = {"UseCompressedOops", "false"} )
-    // The two Picture objects will be removed. The nested Point objects won't
-    // be removed, if CompressedOops is enabled, because the Phi merging them will
-    // have a DecodeN user - which currently isn't supported.
+    @IR(failOn = { IRNode.ALLOC })
     int testNestedObjectsNoEscapeObject_C2(boolean cond, int x, int y) { return testNestedObjectsNoEscapeObject(cond, x, y); }
 
     @DontCompile
