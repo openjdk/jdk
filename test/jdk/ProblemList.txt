@@ -319,6 +319,8 @@ java/awt/GraphicsDevice/DisplayModes/UnknownRefrshRateTest.java 8286436 macosx-a
 java/awt/image/multiresolution/MultiresolutionIconTest.java 8291979 linux-x64,windows-all
 java/awt/event/SequencedEvent/MultipleContextsFunctionalTest.java 8305061 macosx-x64
 sun/java2d/DirectX/OnScreenRenderingResizeTest/OnScreenRenderingResizeTest.java 8301177 linux-x64
+java/awt/Focus/ActivateFocusTest.java 8391069 linux-x64
+java/awt/Component/ComponentLeakTest/ComponentLeakTest.java 8394322 macosx-aarch64
 
 # Several tests which fail on some hidpi systems/macosx12-aarch64 system
 java/awt/Window/8159168/SetShapeTest.java 8274106 macosx-aarch64
@@ -530,7 +532,6 @@ javax/swing/plaf/synth/7158712/bug7158712.java 8324782 macosx-all
 # jdk_jdi
 
 com/sun/jdi/InvokeHangTest.java                                 8218463 linux-all
-com/sun/jdi/valhalla/CtorDebuggingTest.java                     8395763 generic-all
 
 ############################################################################
 
@@ -555,6 +556,7 @@ sun/tools/jstatd/TestJstatdRmiPort.java                         8251259,8293577 
 
 # jdk_other
 
+jdk/incubator/json/TestJsonNumber.java                          8398482 generic-all
 jdk/incubator/vector/ShortMaxVectorTests.java                   8306592 generic-i586
 jdk/incubator/vector/LoadJsvmlTest.java                         8305390 windows-x64
 
@@ -567,6 +569,7 @@ jdk/jfr/event/oldobject/TestShenandoah.java                     8342951 generic-
 jdk/jfr/event/runtime/TestResidentSetSizeEvent.java             8309846 aix-ppc64
 jdk/jfr/jvm/TestWaste.java                                      8371630 generic-all
 jdk/jfr/event/oldobject/TestZ.java                              8375615 generic-all
+jdk/jfr/event/oldobject/TestEmergencyDumpAtOOM.java             8385942 linux-all
 
 ############################################################################
 
