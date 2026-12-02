@@ -840,7 +840,7 @@ void AOTCodeCache::Header::log_cpu_features() const {
     print_cpu_features(&aot_settings_log, /* actual_jvm_setting */ false);
   }
   if (log_is_enabled(Info, aot, setting, selected)) {
-    LogStreamHandle(Info, aot, setting, required) jvm_settings_log;
+    LogStreamHandle(Info, aot, setting, selected) jvm_settings_log;
     print_cpu_features(&jvm_settings_log, /* actual_jvm_setting */ true);
   }
 }
