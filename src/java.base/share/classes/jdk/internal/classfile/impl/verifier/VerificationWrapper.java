@@ -156,7 +156,7 @@ public final class VerificationWrapper {
         byte[] stackMapTableRawData() {
             var attro = c.findAttribute(Attributes.stackMapTable());
             return attro.map(attr -> ((BoundAttribute) attr).contents()).orElse(null);
-        } 
+        }
         boolean isOverpass() {
             return m.flags().has(AccessFlag.BRIDGE) && m.flags().has(AccessFlag.SYNTHETIC);
         }
