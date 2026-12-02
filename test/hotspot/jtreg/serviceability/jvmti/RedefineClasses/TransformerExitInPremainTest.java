@@ -35,10 +35,12 @@
 import jdk.test.lib.process.ProcessTools;
 import jdk.test.lib.helpers.ClassFileInstaller;
 
+import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.security.ProtectionDomain;
 
 public class TransformerExitInPremainTest {
 
@@ -74,12 +76,30 @@ public class TransformerExitInPremainTest {
 
     public static class Agent {
 
-        public static void premain(String agentArgs, Instrumentation inst) {
-            System.exit(0);
+        public static void premain(String agentArgs, Instrumentation inst) throws Exception {
+            inst.addTransformer(new ClassFileTransformer() {
+                @Override
+                public byte[] transform(ClassLoader loader, String name,
+                                        Class<?> classBeingRedefined,
+                                        ProtectionDomain protectionDomain,
+                                        byte[] bytes) {
+                    if ("Dummy".equals(name)) {
+                        // The JVMTI callback chain is:
+                        // VMInit
+                        // --> ClassFileLoadHook
+                        System.exit(0);
+                    }
+                    return null;
+                }
+            });
+            Class.forName("Dummy");
+            throw new RuntimeException("Should exit in transform()");
         }
 
         public static void main(String[] args) throws Exception {
-            throw new RuntimeException("Should exit in premain()");
+            throw new RuntimeException("Should exit in premain()/transform()");
         }
     }
 }
+
+class Dummy {}
