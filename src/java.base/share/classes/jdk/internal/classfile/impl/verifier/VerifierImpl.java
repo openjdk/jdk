@@ -262,7 +262,7 @@ public final class VerifierImpl {
         log_info("Verifying class %s with new format", _klass.thisClassName());
         var errors = new ArrayList<VerifyError>();
         for (VerificationWrapper.MethodWrapper m : _klass.methods()) {
-            if (m.isNative() || m.isAbstract() || m.isBridge()) {
+            if (m.isNative() || m.isAbstract() || m.isOverpass()) {
                 continue;
             }
             verify_method(m, errors);

@@ -158,6 +158,10 @@ public final class VerificationWrapper {
             return attro.map(attr -> ((BoundAttribute) attr).contents()).orElse(null);
         }
 
+	boolean isOverpass() {
+	    return m.flags().has(AccessFlag.BRIDGE) && m.flags().has(AccessFlag.SYNTHETIC);
+	}
+
     }
 
     static class ConstantPoolWrapper {
