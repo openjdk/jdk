@@ -218,11 +218,14 @@ public:
 
 class ShenandoahTaskQueueSegment;
 class ShenandoahTaskQueueStack;
+class ShenandoahTaskQueueSet;
 
 // TaskQueue is the external interface: worker threads use push/pop from it,
 // and the rest is wired up automatically.
 //
 class ShenandoahTaskQueue : public CHeapObj<mtGC> {
+  friend class ShenandoahTaskQueueSet;
+
   shenandoah_padding(0);
 
   // Cached stack fields, used on hot path.
@@ -243,23 +246,27 @@ class ShenandoahTaskQueue : public CHeapObj<mtGC> {
   inline void attach(ShenandoahTaskQueueStack* stack);
   inline void detach();
 
-public:
   ShenandoahTaskQueue(ShenandoahTaskQueueSet* qs);
   ~ShenandoahTaskQueue();
 
+public:
   ALWAYSINLINE
   void push(ShenandoahTask task);
 
   ALWAYSINLINE
   bool pop(ShenandoahTask& task);
 
-  void flush_to_shared();
-  void compact();
+  // Share part of the current work.
+  bool share();
+
+  // Flush the queue to its default state. Existing work would be shared.
+  void flush();
+
+  // Clear the queue, dropping all elements.
   void clear();
 
+  // Checks if local queue is empty. Does not check the existence of shared work.
   bool is_empty();
-
-  bool share_work();
 };
 
 // Stack is the unit of load balancing.
@@ -271,6 +278,8 @@ public:
 //
 class ShenandoahTaskQueueStack {
   friend class ShenandoahTaskQueue;
+  friend class ShenandoahTaskQueueSegment;
+  friend class ShenandoahTaskQueueSet;
 
   static const int TARGET_FOOTPRINT = 4096;
   static const int MAX_SIZE = (TARGET_FOOTPRINT - sizeof(size_t) * 2 - sizeof(ShenandoahTaskQueueSegment*)) / sizeof(ShenandoahTask);
@@ -290,7 +299,6 @@ class ShenandoahTaskQueueStack {
   ALWAYSINLINE
   static bool is_sliceable(size_t top) { return top >= MIN_SIZE * 2; }
 
-public:
   ShenandoahTaskQueueStack() : _segment(nullptr), _index(SIZE_MAX), _top(SIZE_MAX) {}
   ShenandoahTaskQueueStack(ShenandoahTaskQueueSegment* segment, size_t index) : _segment(segment), _index(index), _top(0) {}
 
@@ -314,7 +322,8 @@ public:
 // that describe the stack state.
 //
 class ShenandoahTaskQueueSegment {
-public:
+  friend class ShenandoahTaskQueueSet;
+
   static const int SEGMENT_SIZE = 64;
 
   static_assert(is_power_of_2(sizeof(ShenandoahTaskQueueStack)), "False-sharing avoidance");
@@ -345,32 +354,29 @@ public:
 
   void clear();
 
-  void set_next(ShenandoahTaskQueueSegment * next) { _next = next; }
+  ShenandoahTaskQueueSegment* next() { return _next; }
+  void set_next(ShenandoahTaskQueueSegment* next) { _next = next; }
 
-  ShenandoahTaskQueueSegment * next() { return _next; }
-
-private:
   ShenandoahTaskQueueSegment(ReservedSpace& rs);
 };
 
 
 class ShenandoahTaskQueueSet : public CHeapObj<mtGC> {
+  friend class ShenandoahTaskQueue;
+
   ShenandoahTaskQueue** _queues;
   size_t _queue_count;
 
+  shenandoah_padding(0);
   Atomic<ShenandoahTaskQueueSegment*> _segments_head;
   Atomic<size_t> _num_segments;
-  Atomic<size_t> _peak_segments;
-
-  shenandoah_padding(0);
-  Atomic<size_t> _shared_count;
   shenandoah_padding(1);
+  Atomic<size_t> _peak_segments;
+  shenandoah_padding(2);
+  Atomic<size_t> _shared_count;
+  shenandoah_padding(3);
 
   inline void try_grow(ShenandoahTaskQueueSegment* seen_head);
-
-public:
-  ShenandoahTaskQueueSet(uint queue_count);
-  ~ShenandoahTaskQueueSet();
 
   inline ShenandoahTaskQueueStack* pick_shared();
   inline ShenandoahTaskQueueStack* pick_free();
@@ -378,16 +384,20 @@ public:
   inline void mark_shared(ShenandoahTaskQueueStack* stack);
   inline void mark_free(ShenandoahTaskQueueStack* stack);
 
+public:
+  ShenandoahTaskQueueSet(uint queue_count);
+  ~ShenandoahTaskQueueSet();
+
   ShenandoahTaskQueue* queue(uint i) {
     return _queues[i];
   }
 
   bool is_empty();
-  inline bool is_shared_empty();
-  inline size_t shared_count();
+  inline bool has_shared_work();
+  inline bool has_no_shared_work();
 
   void clear();
-  void flush_to_shared();
+  void restart();
   void trim();
 };
 
@@ -397,8 +407,11 @@ class ShenandoahTaskTerminator {
 
   ShenandoahHeap* _heap;
   ShenandoahTaskQueueSet* _queues;
-  Atomic<size_t> _active_workers;
   size_t _total_workers;
+
+  shenandoah_padding(0);
+  Atomic<size_t> _active_workers;
+  shenandoah_padding(1);
 
 public:
   ShenandoahTaskTerminator(int workers, ShenandoahTaskQueueSet* queues);

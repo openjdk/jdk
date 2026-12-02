@@ -168,7 +168,7 @@ void ShenandoahConcurrentMark::concurrent_mark() {
   ShenandoahHeap* const heap = ShenandoahHeap::heap();
   WorkerThreads* workers = heap->workers();
   uint nworkers = workers->active_workers();
-  task_queues()->flush_to_shared();
+  task_queues()->restart();
 
   ShenandoahGenerationType gen_type = _generation->type();
 
@@ -263,7 +263,7 @@ void ShenandoahConcurrentMark::finish_mark_work() {
     ShenandoahGCPhase phase(ShenandoahPhaseTimings::finish_mark);
 
     uint nworkers = heap->workers()->active_workers();
-    task_queues()->flush_to_shared();
+    task_queues()->restart();
     ShenandoahTaskTerminator terminator(nworkers, task_queues());
 
     switch (_generation->type()) {

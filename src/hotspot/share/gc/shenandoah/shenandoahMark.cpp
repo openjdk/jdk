@@ -108,7 +108,7 @@ void ShenandoahMark::mark_loop_work(uint worker_id, ShenandoahTaskTerminator* te
   const uintx stride = ShenandoahMarkLoopStride;
 
   ShenandoahHeap* heap = ShenandoahHeap::heap();
-  ShenandoahTaskQueueSet* queues = task_queues();
+  ShenandoahTaskQueueSet* qs = task_queues();
   ShenandoahTaskQueue* q = get_queue(worker_id);
 
   // The perspective on old queues is different for marking closure and SATB closure.
@@ -143,7 +143,7 @@ void ShenandoahMark::mark_loop_work(uint worker_id, ShenandoahTaskTerminator* te
     if ((GENERATION == YOUNG) && _remembered_set_scanner.has_next()) {
       // This counts as work even if the remset scan did not put any oops in our queue.
       // We want to enter termination only when remset is fully scanned.
-      if (q->is_empty() && queues->is_shared_empty()) {
+      if (qs->has_no_shared_work()) {
         scan_remset(worker_id, q, &cl);
       }
       no_work = false;
@@ -164,12 +164,8 @@ void ShenandoahMark::mark_loop_work(uint worker_id, ShenandoahTaskTerminator* te
         break;
       }
     } else {
-      // Share some of our work if there are possible active workers that are running dry.
-      for (size_t i = queues->shared_count(); i < active_workers - 1; i++) {
-        if (!q->share_work()) {
-          break;
-        }
-      }
+      // Share some of our work to feed other workers.
+      while (qs->has_no_shared_work() && q->share());
     }
   }
 }

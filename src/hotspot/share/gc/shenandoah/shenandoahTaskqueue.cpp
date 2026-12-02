@@ -54,26 +54,21 @@ void ShenandoahTaskQueue::clear() {
   _stack->clear();
 }
 
-void ShenandoahTaskQueue::flush_to_shared() {
-  if (!is_empty()) {
-    detach();
+void ShenandoahTaskQueue::flush() {
+  bool empty = is_empty();
+  detach();
+  if (!empty) {
     _qs->mark_shared(_stack);
-    attach(_qs->pick_free());
-  }
-}
-
-void ShenandoahTaskQueue::compact() {
-  if (is_empty()) {
-    detach();
+  } else {
     _qs->mark_free(_stack);
-    attach(_qs->pick_free());
   }
+  attach(_qs->pick_free());
 }
 
 void ShenandoahTaskQueue::push_slow(ShenandoahTask task) {
   // Local push rejected, our stack is full.
   // Split out work from our stack and push locally.
-  bool share_succ = share_work();
+  bool share_succ = share();
   assert(share_succ, "Must succeed");
   bool push_succ = ShenandoahTaskQueueStack::push(_stack_tasks, _stack_top, task);
   assert(push_succ, "Must succeed");
@@ -164,7 +159,7 @@ bool ShenandoahTaskQueueSet::is_empty() {
       return false;
     }
   }
-  return is_shared_empty();
+  return has_no_shared_work();
 }
 
 void ShenandoahTaskQueueSet::clear() {
@@ -190,7 +185,7 @@ void ShenandoahTaskQueueSet::trim() {
 
   // Make queues reacquire their chunks from the head.
   for (uint i = 0; i < _queue_count; i++) {
-    queue(i)->compact();
+    queue(i)->flush();
   }
 
   // Simple hysteresis: trim to half the excess segments.
@@ -222,16 +217,16 @@ void ShenandoahTaskQueueSet::trim() {
   log_info(gc)("Task queues: %zu segments trimmed, %zu (%zuK) segments remain", trimmed, num_segments, num_segments * sizeof(ShenandoahTaskQueueSegment) / K);
 }
 
-void ShenandoahTaskQueueSet::flush_to_shared() {
+void ShenandoahTaskQueueSet::restart() {
   for (uint i = 0; i < _queue_count; i++) {
     ShenandoahTaskQueue* q = queue(i);
     assert(q != nullptr, "Sanity");
-    q->flush_to_shared();
+    q->flush();
   }
 }
 
 ShenandoahTaskTerminator::ShenandoahTaskTerminator(int workers, ShenandoahTaskQueueSet *queues) :
-  _heap(ShenandoahHeap::heap()), _queues(queues), _active_workers(workers), _total_workers(workers) {}
+  _heap(ShenandoahHeap::heap()), _queues(queues), _total_workers(workers), _active_workers(workers) {}
 
 bool ShenandoahTaskTerminator::offer_termination(bool cancellable) {
   _active_workers.fetch_then_sub((size_t)1, memory_order_seq_cst);
@@ -241,14 +236,14 @@ bool ShenandoahTaskTerminator::offer_termination(bool cancellable) {
   while (true) {
     if (_active_workers.load_acquire() == 0) {
       // Consensus: everyone terminated
-      assert(_queues->is_shared_empty(), "No more shared work");
+      assert(_queues->has_no_shared_work(), "No more shared work");
       return true;
     }
     if (cancellable && _heap->cancelled_gc()) {
       // Requested cancellation.
       return true;
     }
-    if (!_queues->is_shared_empty()) {
+    if (_queues->has_shared_work()) {
       // New work appeared, no termination
       _active_workers.fetch_then_add((size_t)1, memory_order_seq_cst);
       return false;

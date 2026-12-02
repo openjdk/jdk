@@ -78,7 +78,7 @@ inline bool ShenandoahTaskQueue::pop(ShenandoahTask &task) {
   return pop_slow(task);
 }
 
-inline bool ShenandoahTaskQueue::share_work() {
+inline bool ShenandoahTaskQueue::share() {
   if (!ShenandoahTaskQueueStack::is_sliceable(_stack_top)) {
     return false;
   }
@@ -97,7 +97,7 @@ inline ShenandoahTaskQueueStack* ShenandoahTaskQueueSegment::pick(Atomic<uint64_
   uint64_t cur = bm->load_relaxed();
   while (cur != 0) {
     int idx = reverse ? (BitsPerWord - 1 - count_leading_zeros(cur)) : count_trailing_zeros(cur);
-    uint64_t prev = bm->compare_exchange(cur, cur & ~nth_bit(idx), memory_order_seq_cst);
+    uint64_t prev = bm->compare_exchange(cur, cur & ~nth_bit(idx), memory_order_acquire);
     if (prev == cur) {
       return &_stacks[idx];
     }
@@ -129,12 +129,12 @@ void ShenandoahTaskQueueSegment::mark_free(ShenandoahTaskQueueStack* stack) {
   mark(stack, &_free_bm);
 }
 
-inline bool ShenandoahTaskQueueSet::is_shared_empty() {
-  return _shared_count.load_relaxed() == 0;
+inline bool ShenandoahTaskQueueSet::has_shared_work() {
+  return _shared_count.load_relaxed() != 0;
 }
 
-inline size_t ShenandoahTaskQueueSet::shared_count() {
-  return _shared_count.load_relaxed();
+inline bool ShenandoahTaskQueueSet::has_no_shared_work() {
+  return _shared_count.load_relaxed() == 0;
 }
 
 inline ShenandoahTaskQueueStack* ShenandoahTaskQueueSet::pick_shared() {

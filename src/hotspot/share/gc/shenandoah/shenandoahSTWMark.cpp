@@ -88,7 +88,7 @@ void ShenandoahSTWMark::mark() {
 
   start_mark();
 
-  task_queues()->flush_to_shared();
+  task_queues()->restart();
 
   {
     assert(_generation->is_global(), "Only full gc uses STW mark, generation must be global");

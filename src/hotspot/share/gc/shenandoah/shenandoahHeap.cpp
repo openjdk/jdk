@@ -1980,8 +1980,8 @@ private:
 
         if (stride++ > 1000) {
           stride = 0;
-          if (_terminator.has_waiters() && _task_queues->is_shared_empty()) {
-            q->share_work();
+          if (_terminator.has_waiters() && _task_queues->has_no_shared_work()) {
+            q->share();
           }
         }
       }
