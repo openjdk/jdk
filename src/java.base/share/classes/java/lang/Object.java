@@ -44,6 +44,12 @@ import jdk.internal.vm.annotation.IntrinsicCandidate;
  *          <p>
  *          When preview features are disabled, all classes are identity classes and
  *          all objects are identity objects.
+ *          <p>
+ *          <em>Identity</em> refers to a property of an object, determined when
+ *          it is created, that distinguishes it from every other object in the
+ *          system. Each creation event of an identity object (e.g., via
+ *          {@code new Foo()}) produces a distinct object, while the creation of
+ *          a value object ({@code new Val(1, 2)}) may not.
  *
  *          <h3><a id="comparing-objects">Comparing objects</a></h3>
  *          <p>
@@ -54,12 +60,12 @@ import jdk.internal.vm.annotation.IntrinsicCandidate;
  *          operator tests that objects are <em>indistinguishable</em>&mdash;that
  *          is, it tests that there is no observable difference between the two.
  *          For identity objects, this is a test that the two references refer
- *          to an object that was created by a single creation event, like the
- *          evaluation of a class instance creation expression. For value
- *          objects, this is a test that the referenced objects are instances of
- *          the same class and have the same instance field values (where "the
- *          same" refers to identical primitive values or to indistiguishable
- *          references, applying this definition recursively).
+ *          to an object with the same identity (in other words, an object that
+ *          was created by a single creation event, like {@code new Foo()}). For
+ *          value objects, this is a test that the referenced objects are
+ *          instances of the same class and have the same instance field values
+ *          (where "the same" refers to identical primitive values or to
+ *          indistiguishable references, applying this definition recursively).
  *          <p>
  *          In contrast, the {@code equals} method tests that objects model the
  *          same value or entity, as determined by a class author. The default
@@ -87,9 +93,9 @@ import jdk.internal.vm.annotation.IntrinsicCandidate;
  *          lower-level operation intended for specialized use cases.
  *
  *          <h3><a id="identity-sensitive-behaviors">Identity-sensitive behaviors</a></h3>
- *          Because value objects lack object identity, in addition to their
- *          unique handling by the {@code ==} operator, value objects do not
- *          support certain identity-sensitive behaviors.
+ *          Because value objects lack identity, in addition to their unique
+ *          handling by the {@code ==} operator, value objects do not support
+ *          certain identity-sensitive behaviors.
  *          <p>
  *          It is not possible to synchronize on a value object. An attempt to {@code
  *          synchronize} on a value object causes {@link IdentityException} to be thrown.
