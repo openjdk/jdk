@@ -297,7 +297,7 @@ source %{
         // writing this, there is no SVE2 machine available with length_in_bytes > 8 and
         // length_in_bytes < MaxVectorSize to test this operation on (for example - there isn't an
         // SVE2 machine available with MaxVectorSize = 32 to test a case with length_in_bytes = 16).
-        if (UseSVE == 2 && length_in_bytes > 8 && length_in_bytes < MaxVectorSize) {
+        if (UseSVE >= 2 && length_in_bytes > 8 && length_in_bytes < MaxVectorSize) {
           return false;
         }
         break;
@@ -891,7 +891,7 @@ instruct vmulL_$1_neon(vReg dst, vReg src1, vReg src2, vReg tmp1, vReg tmp2) %{
 VMUL_L_NEON(int,  smullv)
 VMUL_L_NEON(uint, umullv)
 instruct vmulL_sve(vReg dst_src1, vReg src2) %{
-  predicate(UseSVE == 1 || (UseSVE == 2 && !n->as_MulVL()->has_int_inputs() &&
+  predicate(UseSVE == 1 || (UseSVE >= 2 && !n->as_MulVL()->has_int_inputs() &&
             !n->as_MulVL()->has_uint_inputs()));
   match(Set dst_src1 (MulVL dst_src1 src2));
   format %{ "vmulL_sve $dst_src1, $dst_src1, $src2" %}
@@ -905,7 +905,7 @@ dnl VMUL_L_SVE2($1,     $2        )
 dnl VMUL_L_SVE2(kind,   sve2_insn )
 define(`VMUL_L_SVE2', `dnl
 instruct vmulL_$1_sve2(vReg dst, vReg src1, vReg src2) %{
-  predicate(UseSVE == 2 && n->as_MulVL()->has_$1_inputs());
+  predicate(UseSVE >= 2 && n->as_MulVL()->has_$1_inputs());
   match(Set dst (MulVL src1 src2));
   format %{ "vmulL_$1_sve2 $dst, $src1, $src2" %}
   ins_encode %{
@@ -1076,7 +1076,7 @@ instruct veor3_neon(vReg dst, vReg src1, vReg src2, vReg src3) %{
 %}
 
 instruct veor3_sve(vReg dst_src1, vReg src2, vReg src3) %{
-  predicate(UseSVE == 2 && !VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n)));
+  predicate(UseSVE >= 2 && !VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n)));
   match(Set dst_src1 (XorV dst_src1 (XorV src2 src3)));
   format %{ "veor3_sve $dst_src1, $dst_src1, $src2, $src3" %}
   ins_encode %{
@@ -1213,7 +1213,7 @@ dnl VECTOR_SATURATING_PREDICATE($1,     $2, $3     )
 dnl VECTOR_SATURATING_PREDICATE(prefix, op, op_name)
 define(`VECTOR_SATURATING_PREDICATE', `
 instruct v$1$2_masked(vReg dst_src1, vReg src2, pRegGov pg) %{
-  predicate(UseSVE == 2 && ifelse($1, sq, `!',`')n->as_SaturatingVector()->is_unsigned());
+  predicate(UseSVE >= 2 && ifelse($1, sq, `!',`')n->as_SaturatingVector()->is_unsigned());
   match(Set dst_src1 ($3 (Binary dst_src1 src2) pg));
   format %{ "v$1$2_masked $dst_src1, $pg, $dst_src1, $src2" %}
   ins_encode %{
@@ -4985,7 +4985,7 @@ instruct vbitwise_blend_neon_sve1(vReg src1, vReg src2, vReg dst_src3) %{
 %}
 
 instruct vbitwise_blend_sve2(vReg src1, vReg dst_src2, vReg src3) %{
-  predicate(UseSVE == 2);
+  predicate(UseSVE >= 2);
   match(Set dst_src2 (VectorBitwiseBlend (Binary src1 dst_src2) src3));
   format %{ "vbitwise_blend_sve2 $src1, $dst_src2, $src3" %}
   ins_encode %{
@@ -5582,7 +5582,7 @@ instruct vexpand_neon(vReg dst, vReg src, vReg mask, vReg tmp1, vReg tmp2) %{
 %}
 
 instruct vexpand_sve(vReg dst, vReg src, pRegGov pg, vReg tmp1, vReg tmp2) %{
-  predicate(UseSVE == 1 || (UseSVE == 2 && type2aelembytes(Matcher::vector_element_basic_type(n)) < 4));
+  predicate(UseSVE == 1 || (UseSVE >= 2 && type2aelembytes(Matcher::vector_element_basic_type(n)) < 4));
   match(Set dst (ExpandV src pg));
   effect(TEMP_DEF dst, TEMP tmp1, TEMP tmp2);
   format %{ "vexpand_sve $dst, $src, $pg\t# KILL $tmp1, $tmp2" %}
@@ -5596,7 +5596,7 @@ instruct vexpand_sve(vReg dst, vReg src, pRegGov pg, vReg tmp1, vReg tmp2) %{
 %}
 
 instruct vexpand_sve2_SD(vReg dst, vReg src, pRegGov pg) %{
-  predicate(UseSVE == 2 && type2aelembytes(Matcher::vector_element_basic_type(n)) >= 4);
+  predicate(UseSVE >= 2 && type2aelembytes(Matcher::vector_element_basic_type(n)) >= 4);
   match(Set dst (ExpandV src pg));
   effect(TEMP_DEF dst);
   format %{ "vexpand_sve2_SD $dst, $src, $pg" %}
