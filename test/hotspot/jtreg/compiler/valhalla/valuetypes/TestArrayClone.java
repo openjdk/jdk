@@ -26,7 +26,7 @@
 /*
  * @test id=default
  * @bug 8398696
- * @summary Test correctness of arraycopy intrinsic.
+ * @summary Test correctness of array clone intrinsic.
  * @library /test/lib /
  * @requires vm.flagless
  * @enablePreview
