@@ -5981,6 +5981,23 @@ bool TypeAryKlassPtr::can_be_value_array() const {
   return _elem->is_instklassptr() && _elem->as_instklassptr()->_klass->can_be_value_klass();
 }
 
+bool TypeAryKlassPtr::can_be_abstract_flat_array() const {
+  const bool maybe_flat = !is_not_flat();
+  return maybe_flat && !elem()->as_instklassptr()->instance_klass()->is_value_klass();
+}
+
+bool TypeAryKlassPtr::flat_element_may_contain_oops() const {
+  if (is_not_flat()) {
+    // Not flat -> don't care.
+    return false;
+  }
+  if (can_be_abstract_flat_array()) {
+    // Abstract value class array -> maybe contains oops.
+    return true;
+  }
+  return elem()->as_instklassptr()->instance_klass()->as_value_klass()->contains_oops();
+}
+
 bool TypeInstPtr::can_be_value_array() const {
   return _klass->equals(ciEnv::current()->Object_klass()) && TypeAryPtr::_array_interfaces->contains(_interfaces);
 }
@@ -6027,6 +6044,29 @@ bool TypeAryPtr::has_compatible_arraycopy_layout(const TypeAryPtr* other) const 
   }
   // Otherwise, we don't have more information and must assume incompatibility.
   return false;
+}
+
+bool TypeAryPtr::can_be_abstract_flat_array() const {
+  const bool maybe_flat = !is_not_flat();
+
+  // Could have a compressed oop wrapped inside TypeNarrowOop. Normalize it before checking is_valueklassptr() which
+  // would always return false for TypeNarrowOop otherwise.
+  const TypeOopPtr* normalized_elem_type = elem()->make_oopptr();
+  return maybe_flat &&
+         (normalized_elem_type == nullptr || // Cannot prove it's a concrete value class
+          !normalized_elem_type->is_valueklassptr());
+}
+
+bool TypeAryPtr::flat_element_may_contain_oops() const {
+  if (is_not_flat()) {
+    // Not flat -> don't care.
+    return false;
+  }
+  if (can_be_abstract_flat_array()) {
+    // Abstract value class array -> maybe contains oops.
+    return true;
+  }
+  return elem()->value_klass()->contains_oops();
 }
 
 const TypeAryKlassPtr *TypeAryKlassPtr::make(PTR ptr, const Type* elem, ciKlass* k, Offset offset, bool not_flat, bool not_null_free, bool flat, bool null_free, bool atomic, bool refined_type) {
