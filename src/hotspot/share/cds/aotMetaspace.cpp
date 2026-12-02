@@ -2198,24 +2198,6 @@ MapArchiveResult AOTMetaspace::map_archive(FileMapInfo* mapinfo, char* mapped_ba
     return MAP_ARCHIVE_OTHER_FAILURE;
   }
 
-  if (!mapinfo->validate_class_location()) {
-    unmap_archive(mapinfo);
-    return MAP_ARCHIVE_OTHER_FAILURE;
-  }
-
-  if (mapinfo->is_static()) {
-    // Currently, only static archive uses early serialized data.
-    char* buffer = mapinfo->early_serialized_data();
-    intptr_t* array = (intptr_t*)buffer;
-    ReadClosure rc(&array, (address)mapped_base_address);
-    early_serialize(&rc);
-  }
-
-  if (!mapinfo->validate_aot_class_linking()) {
-    unmap_archive(mapinfo);
-    return MAP_ARCHIVE_OTHER_FAILURE;
-  }
-
   mapinfo->set_is_mapped(true);
   return MAP_ARCHIVE_SUCCESS;
 }

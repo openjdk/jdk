@@ -2137,6 +2137,19 @@ bool FileMapInfo::validate_aot_cache_settings() {
   if (!header()->validate_settings()) {
     return false;
   }
+  if (!validate_class_location()) {
+    return false;
+  }
+  if (is_static()) {
+    // Currently, only static archive uses early serialized data.
+    char* buffer = early_serialized_data();
+    intptr_t* array = (intptr_t*)buffer;
+    ReadClosure rc(&array, (address)mapped_base());
+    AOTMetaspace::early_serialize(&rc);
+  }
+  if (!validate_aot_class_linking()) {
+    return false;
+  }
   return true;
 }
 
