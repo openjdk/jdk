@@ -32,19 +32,21 @@
 #include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahGenerationType.hpp"
 #include "gc/shenandoah/shenandoahHeap.hpp"
+#include "gc/shenandoah/shenandoahScanRemembered.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.hpp"
 
 class ShenandoahMarkingContext;
 
 // Base class for mark
 // Mark class does not maintain states. Instead, mark states are
-// maintained by task queues, mark bitmap and SATB buffers (concurrent mark)
+// maintained by task queues, mark bitmap and SATB buffers (concurrent mark) and rset chunk iterators
 class ShenandoahMark: public StackObj {
 protected:
   ShenandoahHeap* const _heap;
   ShenandoahGeneration* const _generation;
   ShenandoahObjToScanQueueSet* const _task_queues;
   ShenandoahObjToScanQueueSet* const _old_gen_task_queues;
+  ShenandoahRegionChunkIterator _remembered_set_scanner;
   bool const _string_dedup;
   bool const _bootstrapping;
 
@@ -104,6 +106,10 @@ private:
 
   ALWAYSINLINE
   static void dedup_string(oop obj, StringDedup::Requests* const req);
+
+  template <class T>
+  NOINLINE // Called per large chunk, do not inline into hot loop
+  void scan_remset(uint worker_id, ShenandoahObjToScanQueue* q, T* cl);
 
   template <class OT, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
   NOINLINE // Main hot loop, start inlining from here
