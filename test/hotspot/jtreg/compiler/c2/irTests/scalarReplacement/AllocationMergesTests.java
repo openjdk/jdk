@@ -484,17 +484,18 @@ public class AllocationMergesTests {
     @ForceInline
     int testOOMEHandlerWithNullMergeAndSafepoint(boolean cond, int x, int y) {
         Point p = null;
-        int value = 0;
         try {
             if (cond) {
                 p = new Point(y, x);
-                value = p.x * p.y;
             }
         } catch (OutOfMemoryError ignore) {
             // Fallthrough to get p == null on OOME
         }
-        dummy();
-        return p == null ? 0 : value;
+        if (p == null) {
+            return 0;
+        }
+        dummy(); // Safepoint uses the not-null CastPP(phi)
+        return p.x * p.y;
     }
 
     @Test

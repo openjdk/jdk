@@ -135,7 +135,7 @@ void ConnectionGraph::do_analysis(Compile *C, PhaseIterGVN *igvn) {
   C->print_method(PHASE_AFTER_EA, 2);
 }
 
-bool phi_has_safepoint_uses(PhiNode* phi) {
+static bool phi_has_safepoint_uses(PhiNode* phi) {
   for (uint i = 0; i < phi->outcnt(); i++) {
     Node* use = phi->raw_out(i);
     if (use->is_SafePoint()) {
@@ -527,7 +527,7 @@ bool ConnectionGraph::compute_escape() {
   return has_non_escaping_obj;
 }
 
-bool can_scalarize_phi_input(PhiNode* phi, bool has_sfp_uses, JavaObjectNode* input) {
+static bool can_scalarize_phi_input(PhiNode* phi, bool has_sfp_uses, JavaObjectNode* input) {
   if (!input->scalar_replaceable()) {
     return false;
   }
