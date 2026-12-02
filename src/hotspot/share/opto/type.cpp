@@ -6047,14 +6047,21 @@ bool TypeAryPtr::has_compatible_arraycopy_layout(const TypeAryPtr* other) const 
 }
 
 bool TypeAryPtr::can_be_abstract_flat_array() const {
-  const bool maybe_flat = !is_not_flat();
+  if (is_not_flat()) {
+    // Could also be an array pointer merged two primitive type arrays for which we know that they are not flat.
+    return false;
+  }
 
-  // Could have a compressed oop wrapped inside TypeNarrowOop. Normalize it before checking is_valueklassptr() which
-  // would always return false for TypeNarrowOop otherwise.
+  // We could have a compressed oop wrapped inside a TypeNarrowOop. Normalize it before checking is_valueklassptr()
+  // which would always return false for TypeNarrowOop otherwise.
   const TypeOopPtr* normalized_elem_type = elem()->make_oopptr();
-  return maybe_flat &&
-         (normalized_elem_type == nullptr || // Cannot prove it's a concrete value class
-          !normalized_elem_type->is_valueklassptr());
+  if (normalized_elem_type == nullptr) {
+    // We could have merged a primitive type array with a flat array or an inexact object array. The type system tracks
+    // this an array pointer with bottom element type for which we don't know whether it's flat or not. We must
+    // conservatively assume that it could be an abstract flat array.
+    return true;
+  }
+  return !normalized_elem_type->is_valueklassptr();
 }
 
 bool TypeAryPtr::flat_element_may_contain_oops() const {
