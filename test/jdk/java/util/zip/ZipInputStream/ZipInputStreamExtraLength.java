@@ -77,7 +77,7 @@ public class ZipInputStreamExtraLength {
         ZipException ex = assertThrows(ZipException.class, () -> {
             try (ZipInputStream in = new ZipInputStream(
                     new ByteArrayInputStream(
-                            createLOCHeader(0, extraLength)))) {
+                            createLOCHeader(1, extraLength)))) {
                 in.getNextEntry();
             }
         });
@@ -88,7 +88,7 @@ public class ZipInputStreamExtraLength {
     @ParameterizedTest
     @ValueSource(ints = {65490, 65535})
     public void oversizedExtraFieldZipInputStream(int extraLength) {
-        // Process a LOC with an oversized extra field and no entry name.
+        // Process a LOC with an oversized extra field.
         expectZipException(extraLength);
     }
 
@@ -98,7 +98,7 @@ public class ZipInputStreamExtraLength {
         ZipException ex = assertThrows(ZipException.class, () -> {
             try (JarInputStream in = new JarInputStream(
                     new ByteArrayInputStream(
-                            createLOCHeader(0, 65490)), false)) {
+                            createLOCHeader(1, 65490)), false)) {
             }
         });
 
@@ -130,11 +130,11 @@ public class ZipInputStreamExtraLength {
     public void validExtraField() throws Exception {
         // A LOC with a valid extra field must produce a ZipEntry.
         try (ZipInputStream in = new ZipInputStream(
-                new ByteArrayInputStream(createLOCHeader(0, 100)))) {
+                new ByteArrayInputStream(createLOCHeader(1, 100)))) {
             ZipEntry entry = in.getNextEntry();
 
             assertNotNull(entry);
-            assertEquals("", entry.getName());
+            assertEquals("a", entry.getName());
         }
     }
 }
