@@ -5982,20 +5982,42 @@ bool TypeAryKlassPtr::can_be_value_array() const {
 }
 
 bool TypeAryKlassPtr::can_be_abstract_flat_array() const {
-  const bool maybe_flat = !is_not_flat();
-  return maybe_flat && !elem()->as_instklassptr()->instance_klass()->is_value_klass();
+  if (is_not_flat()) {
+    // Could also be an array pointer merging two primitive type arrays for which we know that they are not flat.
+    return false;
+  }
+
+  const TypeInstKlassPtr* elem_type = elem()->isa_instklassptr();
+  if (elem_type == nullptr) {
+    // We could have merged a primitive type array with a flat array or an inexact object array. The type system tracks
+    // this as an array pointer with bottom element type for which we don't know whether it's flat or not. We must
+    // conservatively assume that it could be an abstract flat array.
+    return true;
+  }
+  return !elem_type->instance_klass()->is_value_klass();
 }
 
-bool TypeAryKlassPtr::flat_element_may_contain_oops() const {
+bool TypeAryKlassPtr::maybe_flat_array_with_oops() const {
   if (is_not_flat()) {
     // Not flat -> don't care.
     return false;
   }
-  if (can_be_abstract_flat_array()) {
-    // Abstract value class array -> maybe contains oops.
+
+  const TypeInstKlassPtr* elem_type = elem()->isa_instklassptr();
+  if (elem_type == nullptr) {
+    // We could have merged a primitive type array with a flat array or an inexact object array. The type system tracks
+    // this as an array pointer with bottom element type for which we don't know whether it's flat or not. We must
+    // conservatively assume that it could contain embedded oops.
     return true;
   }
-  return elem()->as_instklassptr()->instance_klass()->as_value_klass()->contains_oops();
+
+  if (!elem_type->instance_klass()->is_value_klass()) {
+    // We conservatively assume that a subclass could contain oops.
+    assert(can_be_abstract_flat_array(), "can be an abstract flat array");
+    return true;
+  }
+
+  return elem_type->instance_klass()->as_value_klass()->contains_oops();
 }
 
 bool TypeInstPtr::can_be_value_array() const {
@@ -6064,16 +6086,29 @@ bool TypeAryPtr::can_be_abstract_flat_array() const {
   return !normalized_elem_type->is_valueklassptr();
 }
 
-bool TypeAryPtr::flat_element_may_contain_oops() const {
+bool TypeAryPtr::maybe_flat_array_with_oops() const {
   if (is_not_flat()) {
     // Not flat -> don't care.
     return false;
   }
-  if (can_be_abstract_flat_array()) {
-    // Abstract value class array -> maybe contains oops.
+
+  // We could have a compressed oop wrapped inside a TypeNarrowOop. Normalize it before checking is_valueklassptr()
+  // which would always return false for TypeNarrowOop otherwise.
+  const TypeOopPtr* elem_type = elem()->make_oopptr();
+  if (elem_type == nullptr) {
+    // We could have merged a primitive type array with a flat array or an inexact object array. The type system tracks
+    // this as an array pointer with bottom element type for which we don't know whether it's flat or not. We must
+    // conservatively assume that it could contain embedded oops.
     return true;
   }
-  return elem()->value_klass()->contains_oops();
+
+  if (!elem_type->is_valueklassptr()) {
+    // We conservatively assume that a subclass could contain oops.
+    assert(can_be_abstract_flat_array(), "can be an abstract flat array");
+    return true;
+  }
+
+  return elem_type->value_klass()->contains_oops();
 }
 
 const TypeAryKlassPtr *TypeAryKlassPtr::make(PTR ptr, const Type* elem, ciKlass* k, Offset offset, bool not_flat, bool not_null_free, bool flat, bool null_free, bool atomic, bool refined_type) {

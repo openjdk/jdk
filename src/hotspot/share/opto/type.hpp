@@ -1864,7 +1864,7 @@ public:
   virtual bool can_be_value_array() const;
   bool has_compatible_arraycopy_layout(const TypeAryPtr* other) const;
   bool can_be_abstract_flat_array() const;
-  bool flat_element_may_contain_oops() const;
+  bool maybe_flat_array_with_oops() const;
 
   // Convenience common pre-built types.
   static const TypeAryPtr* BOTTOM;
@@ -2185,7 +2185,7 @@ public:
   bool is_refined_type()  const { return _refined_type; }
   virtual bool can_be_value_array() const;
   bool can_be_abstract_flat_array() const;
-  bool flat_element_may_contain_oops() const;
+  bool maybe_flat_array_with_oops() const;
 
   // Convenience common pre-built types.
   static const TypeAryKlassPtr* OBJECT_ARRAY;         // Not-null object array klass

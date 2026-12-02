@@ -5409,7 +5409,7 @@ bool LibraryCallKit::should_bail_out_on_non_ref_arrays(const TypeAryPtr* src_typ
     return false;
   }
 
-  if (src_type->flat_element_may_contain_oops() || dest_ary_klass_type->flat_element_may_contain_oops()) {
+  if (src_type->maybe_flat_array_with_oops() || dest_ary_klass_type->maybe_flat_array_with_oops()) {
     return true;
   }
 
@@ -6284,7 +6284,7 @@ bool LibraryCallKit::should_emit_flat_array_guard_for_clone(const TypeOopPtr* ob
     // at runtime. The non-flat array will choose the T_OBJECT copy in that case.
     return true;
   }
-  return ary_ptr->flat_element_may_contain_oops(); // We don't have a stub that handles embedded oops correctly
+  return ary_ptr->maybe_flat_array_with_oops(); // We don't have a stub that handles embedded oops correctly
 }
 
 //------------------------inline_native_clone----------------------------
