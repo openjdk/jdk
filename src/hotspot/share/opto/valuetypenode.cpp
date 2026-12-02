@@ -1388,9 +1388,16 @@ static bool replace_allocation(PhaseIterGVN* igvn, AllocateNode* alloc_res, Node
   // of the dominating allocation (due to its now extended lifetime), breaks
   // escape state monotonicity (see AllocateNode::set_escape_state), and could
   // subsequently invalidate earlier optimizations that depend on the dominating
-  // allocation's more permissive previous escape state.
+  // allocation's more permissive previous escape state. We always permit
+  // replacement, even with unknown escape state of the dominating allocation,
+  // in two cases:
+  // - Escape analysis has not yet started (we know that dominating allocations
+  //   are GlobalEscape, even if we can't directly see them).
+  // - The buffer allocation is NoEscape (impossible for any dominating
+  //   allocation to have a better escape state).
   AllocateNode* alloc_dom = AllocateNode::Ideal_allocation(dom);
-  if (alloc_dom == nullptr || alloc_res->escape_state() > alloc_dom->escape_state()) {
+  if (igvn->C->escape_analysis_started() && !alloc_res->is_non_escaping() &&
+      (alloc_dom == nullptr || alloc_res->escape_state() > alloc_dom->escape_state())) {
     return false;
   }
 
