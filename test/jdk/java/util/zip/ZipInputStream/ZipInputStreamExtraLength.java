@@ -24,7 +24,7 @@
 /**
  * @test
  * @bug 8398547
- * @summary Reject oversized LOC extra fields with ZipException
+ * @summary Reject oversized LOC name and extra fields with ZipException
  * @run junit ZipInputStreamExtraLength
  */
 
@@ -38,6 +38,8 @@ import java.util.zip.ZipException;
 import java.util.zip.ZipInputStream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -46,21 +48,27 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class ZipInputStreamExtraLength {
 
-    private static final int LOC_HEADER_SIZE = 30;
-
-    private static byte[] localHeader(int nameLength, int extraLength) {
-        byte[] zipArray = new byte[LOC_HEADER_SIZE + nameLength + extraLength];
+    private static byte[] createLOCHeader(int nameLength, int extraLength) {
+        byte[] zipArray = new byte[
+                ZipEntry.LOCHDR + nameLength + extraLength];
         ByteBuffer header = ByteBuffer.wrap(zipArray)
                 .order(ByteOrder.LITTLE_ENDIAN);
 
-        header.putInt(0, 0x04034b50);
-        header.putShort(4, (short) 20);
-        header.putShort(8, (short) ZipEntry.STORED);
-        header.putShort(26, (short) nameLength);
-        header.putShort(28, (short) extraLength);
+        /*
+         * Create only a LOC record, not a complete ZIP archive.
+         * All unspecified fields are zero.
+         */
+        header.putInt(0, (int) ZipEntry.LOCSIG);
 
-        Arrays.fill(zipArray, LOC_HEADER_SIZE,
-                LOC_HEADER_SIZE + nameLength, (byte) 'a');
+        // Version needed: 2.0; general purpose bit flags: 0 (none).
+        header.putShort(ZipEntry.LOCVER, (short) 20);
+        header.putShort(ZipEntry.LOCFLG, (short) 0);
+        header.putShort(ZipEntry.LOCHOW, (short) ZipEntry.STORED);
+        header.putShort(ZipEntry.LOCNAM, (short) nameLength);
+        header.putShort(ZipEntry.LOCEXT, (short) extraLength);
+
+        Arrays.fill(zipArray, ZipEntry.LOCHDR,
+                ZipEntry.LOCHDR + nameLength, (byte) 'a');
 
         return zipArray;
     }
@@ -68,7 +76,8 @@ public class ZipInputStreamExtraLength {
     private static void expectZipException(int extraLength) {
         ZipException ex = assertThrows(ZipException.class, () -> {
             try (ZipInputStream in = new ZipInputStream(
-                    new ByteArrayInputStream(localHeader(0, extraLength)))) {
+                    new ByteArrayInputStream(
+                            createLOCHeader(0, extraLength)))) {
                 in.getNextEntry();
             }
         });
@@ -76,17 +85,20 @@ public class ZipInputStreamExtraLength {
         assertInstanceOf(IllegalArgumentException.class, ex.getCause());
     }
 
-    @Test
-    public void oversizedExtraFieldZipInputStream() {
-        expectZipException(65490);
-        expectZipException(65535);
+    @ParameterizedTest
+    @ValueSource(ints = {65490, 65535})
+    public void oversizedExtraFieldZipInputStream(int extraLength) {
+        // Process a LOC with an oversized extra field and no entry name.
+        expectZipException(extraLength);
     }
 
     @Test
     public void oversizedExtraFieldJarInputStream() {
+        // JarInputStream processes the first LOC during construction.
         ZipException ex = assertThrows(ZipException.class, () -> {
             try (JarInputStream in = new JarInputStream(
-                    new ByteArrayInputStream(localHeader(0, 65490)), false)) {
+                    new ByteArrayInputStream(
+                            createLOCHeader(0, 65490)), false)) {
             }
         });
 
@@ -95,8 +107,8 @@ public class ZipInputStreamExtraLength {
 
     @Test
     public void oversizedNameWithoutExtraField() {
-        // 46-byte CEN header + 65490-byte name exceeds 65535 bytes.
-        byte[] header = localHeader(65490, 0);
+        // CEN header (46) + name (65490) exceeds 65535 bytes.
+        byte[] header = createLOCHeader(65490, 0);
 
         ZipException zipEx = assertThrows(ZipException.class, () -> {
             try (ZipInputStream in = new ZipInputStream(
@@ -116,8 +128,9 @@ public class ZipInputStreamExtraLength {
 
     @Test
     public void validExtraField() throws Exception {
+        // A LOC with a valid extra field must produce a ZipEntry.
         try (ZipInputStream in = new ZipInputStream(
-                new ByteArrayInputStream(localHeader(0, 100)))) {
+                new ByteArrayInputStream(createLOCHeader(0, 100)))) {
             ZipEntry entry = in.getNextEntry();
 
             assertNotNull(entry);
