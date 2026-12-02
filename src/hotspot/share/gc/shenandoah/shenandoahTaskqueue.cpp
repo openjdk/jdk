@@ -75,8 +75,8 @@ void ShenandoahTaskQueue::push_slow(ShenandoahTask task) {
   // Split out work from our stack and push locally.
   bool share_succ = share_work();
   assert(share_succ, "Must succeed");
-  assert(_stack_top < ShenandoahTaskQueueStack::MAX_SIZE, "Must be");
-  _stack_tasks[_stack_top++] = task;
+  bool push_succ = ShenandoahTaskQueueStack::push(_stack_tasks, _stack_top, task);
+  assert(push_succ, "Must succeed");
 }
 
 bool ShenandoahTaskQueue::pop_slow(ShenandoahTask& task) {
@@ -89,9 +89,9 @@ bool ShenandoahTaskQueue::pop_slow(ShenandoahTask& task) {
   detach();
   _qs->mark_free(_stack);
   attach(stack);
-  assert(_stack_top > 0, "Must be");
-  task = _stack_tasks[--_stack_top];
-  return true;
+  bool pop_succ = ShenandoahTaskQueueStack::pop(_stack_tasks, _stack_top, task);
+  assert(pop_succ, "Must succeed");
+  return pop_succ;
 }
 
 ShenandoahTaskQueueSegment* ShenandoahTaskQueueSegment::create() {

@@ -38,6 +38,22 @@ inline void ShenandoahTaskQueueStack::slice_top(ShenandoahTaskQueueStack* to_sta
   memcpy(to_stack->_tasks, &_tasks[_top], slice * sizeof(ShenandoahTask));
 }
 
+inline bool ShenandoahTaskQueueStack::push(ShenandoahTask* tasks, size_t& top, ShenandoahTask task) {
+  if (top < MAX_SIZE) {
+    tasks[top++] = task;
+    return true;
+  }
+  return false;
+}
+
+inline bool ShenandoahTaskQueueStack::pop(ShenandoahTask* tasks, size_t& top, ShenandoahTask& task) {
+  if (top > 0) {
+    task = tasks[--top];
+    return true;
+  }
+  return false;
+}
+
 inline void ShenandoahTaskQueue::attach(ShenandoahTaskQueueStack* stack) {
   _stack = stack;
   _stack_tasks = stack->tasks();
@@ -49,24 +65,21 @@ inline void ShenandoahTaskQueue::detach() {
 }
 
 inline void ShenandoahTaskQueue::push(ShenandoahTask task) {
-  if (_stack_top < ShenandoahTaskQueueStack::MAX_SIZE) {
-    _stack_tasks[_stack_top++] = task;
-  } else {
-    push_slow(task);
+  if (ShenandoahTaskQueueStack::push(_stack_tasks, _stack_top, task)) {
+    return;
   }
+  push_slow(task);
 }
 
 inline bool ShenandoahTaskQueue::pop(ShenandoahTask &task) {
-  if (_stack_top > 0) {
-    task = _stack_tasks[--_stack_top];
+  if (ShenandoahTaskQueueStack::pop(_stack_tasks, _stack_top, task)) {
     return true;
-  } else {
-    return pop_slow(task);
   }
+  return pop_slow(task);
 }
 
 inline bool ShenandoahTaskQueue::share_work() {
-  if (_stack_top < ShenandoahTaskQueueStack::MIN_SIZE * 2) {
+  if (!ShenandoahTaskQueueStack::is_sliceable(_stack_top)) {
     return false;
   }
 

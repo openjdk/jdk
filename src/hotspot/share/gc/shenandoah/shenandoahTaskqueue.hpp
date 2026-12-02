@@ -270,16 +270,25 @@ public:
 //   free:   not in use by any thread, has no tasks
 //
 class ShenandoahTaskQueueStack {
-public:
+  friend class ShenandoahTaskQueue;
+
   static const int TARGET_FOOTPRINT = 4096;
   static const int MAX_SIZE = (TARGET_FOOTPRINT - sizeof(size_t) * 2 - sizeof(ShenandoahTaskQueueSegment*)) / sizeof(ShenandoahTask);
   static const int MIN_SIZE = 1;
 
-private:
   ShenandoahTaskQueueSegment* _segment;
   size_t _index;
   size_t _top;
   ShenandoahTask _tasks[MAX_SIZE];
+
+  ALWAYSINLINE
+  static bool push(ShenandoahTask* tasks, size_t& top, ShenandoahTask task);
+
+  ALWAYSINLINE
+  static bool pop(ShenandoahTask* tasks, size_t& top, ShenandoahTask& task);
+
+  ALWAYSINLINE
+  static bool is_sliceable(size_t top) { return top >= MIN_SIZE * 2; }
 
 public:
   ShenandoahTaskQueueStack() : _segment(nullptr), _index(SIZE_MAX), _top(SIZE_MAX) {}
@@ -294,11 +303,9 @@ public:
   size_t top()                          { return _top; }
   void set_top(size_t top)              { _top = top; }
 
-  bool is_sliceable() { return _top >= MIN_SIZE * 2; }
+  bool is_sliceable() { return is_sliceable(_top); }
   void slice_top(ShenandoahTaskQueueStack* to_stack);
 };
-
-static_assert(sizeof(ShenandoahTaskQueueStack) == ShenandoahTaskQueueStack::TARGET_FOOTPRINT);
 
 
 // Segment is the unit of allocation.
