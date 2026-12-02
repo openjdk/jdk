@@ -30,8 +30,8 @@
 #include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahMark.inline.hpp"
 #include "gc/shenandoah/shenandoahReferenceProcessor.hpp"
+#include "gc/shenandoah/shenandoahScanRemembered.inline.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.inline.hpp"
-#include "gc/shenandoah/shenandoahUtils.hpp"
 #include "gc/shenandoah/shenandoahVerifier.hpp"
 
 void ShenandoahMark::start_mark() {
@@ -53,6 +53,7 @@ ShenandoahMark::ShenandoahMark(ShenandoahGeneration* generation, bool bootstrapp
   _generation(generation),
   _task_queues(generation->task_queues()),
   _old_gen_task_queues(generation->old_gen_task_queues()),
+  _remembered_set_scanner(ShenandoahHeap::heap()),
   _string_dedup(StringDedup::is_enabled()),
   _bootstrapping(bootstrapping) {
 }
@@ -89,6 +90,18 @@ template void ShenandoahMark::mark_loop<GLOBAL,  false>(uint worker_id, TaskTerm
 template void ShenandoahMark::mark_loop<YOUNG,   false>(uint worker_id, TaskTerminator* terminator);
 template void ShenandoahMark::mark_loop<OLD,     false>(uint worker_id, TaskTerminator* terminator);
 
+template <class T>
+void ShenandoahMark::scan_remset(uint worker_id, ShenandoahObjToScanQueue* q, T* cl) {
+  ShenandoahRegionChunk assignment;
+  if (_remembered_set_scanner.next(&assignment)) {
+    ShenandoahReferenceProcessor* rp = _generation->ref_processor();
+    ShenandoahRedirtyCardsMarkClosure rset_cl(q, rp);
+    rp->set_mark_closure(worker_id, &rset_cl);
+    _heap->old_generation()->card_scan()->process_chunk_for_mark(assignment, &rset_cl, worker_id);
+    rp->set_mark_closure(worker_id, cl);
+  }
+}
+
 template <class OT, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
 void ShenandoahMark::mark_loop_work(uint worker_id, TaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req) {
   assert(_generation->type() == GENERATION, "Sanity: %d != %d", _generation->type(), GENERATION);
@@ -124,6 +137,13 @@ void ShenandoahMark::mark_loop_work(uint worker_id, TaskTerminator* terminator, 
     }
 
     bool no_work = true;
+    if (GENERATION == YOUNG && _remembered_set_scanner.has_next()) {
+      // This counts as work even if the remset scan did not put any oops in our queue.
+      // We want to enter termination only when remset is fully scanned.
+      scan_remset(worker_id, q, &cl);
+      no_work = false;
+    }
+
     for (uint i = 0; i < stride; i++) {
       if (q->pop(t) || queues->steal(worker_id, t)) {
         do_task<MarkClosure, OT, GENERATION, STRING_DEDUP>(q, &cl, live_data, req, &t, worker_id);
