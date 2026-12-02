@@ -626,4 +626,28 @@ class VerifierSelfTest {
 
         assertEquals(List.of(), ClassFile.of().verify(bytes));
     }
+
+    @Test
+    void testBridgeMethodIsVerified() {
+        ClassDesc classDesc = ClassDesc.of("TestBridgeClass");
+        byte[] bytes = ClassFile.of().build(classDesc, cb -> {
+            cb.withMethod("<init>", MethodTypeDesc.of(ConstantDescs.CD_void), ClassFile.ACC_PUBLIC, mb -> {
+                mb.withCode(cob -> {
+                    cob.aload(0);
+                    cob.invokespecial(ConstantDescs.CD_Object, "<init>", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.return_();
+                });
+            });
+            cb.withMethod("badBridge", MethodTypeDesc.of(ConstantDescs.CD_void),ClassFile.ACC_PUBLIC | ClassFile.ACC_BRIDGE | ClassFile.ACC_SYNTHETIC, mb -> {
+                mb.withCode(cob -> {
+                
+                });
+            });
+        });
+
+        List<VerifyError> errors = ClassFile.of().verify(bytes);
+        if (errors.isEmpty()) {
+            throw new AssertionError("Expected verification error for ACC_BRIDGE method with invalid bytecode, but verifier skipped it");
+        }
+    }
 }
