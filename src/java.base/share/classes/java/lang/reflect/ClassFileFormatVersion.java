@@ -88,7 +88,12 @@ public enum ClassFileFormatVersion {
      *  21: no changes
      *  22: no changes
      *  23: no changes
-     *  24: no changes
+     *  24: no changes; (JEP 494 Module Import Declarations in 2nd Preview)
+     *  25: JEP 511: Module Import Declarations (ACC_TRANSITIVE may be set on
+     *      the requires entry for java.base)
+     *  26: no changes
+     *  27: no changes
+     *  28: no changes; (JEP 401 in preview, JEP 539 in preview)
      */
 
     /**

@@ -26,7 +26,9 @@
  * @summary Test that YMM and ZMM registers are correctly dumped in hs_err for different UseAVX settings
  * @library /test/lib
  * @requires os.family == "linux" & os.arch == "amd64"
+ * @requires vm.cpu.features ~= ".*avx.*"
  * @requires vm.debug == true
+ * @requires vm.flagless
  * @modules java.base/jdk.internal.misc
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox

@@ -23,7 +23,7 @@
  */
 
 #include "cds/cdsConfig.hpp"
-#include "classfile/javaClasses.hpp"
+#include "classfile/javaStackTraceClasses.hpp"
 #include "jfr/dcmd/jfrDcmds.hpp"
 #include "jfr/instrumentation/jfrJvmtiAgent.hpp"
 #include "jfr/jni/jfrJavaSupport.hpp"
@@ -258,7 +258,6 @@ static bool _created = false;
 // Non-protected initializations assume single-threaded setup.
 //
 bool JfrRecorder::create(bool simulate_failure) {
-  assert(!is_disabled(), "invariant");
   assert(!is_created(), "invariant");
   if (!is_enabled()) {
     enable();

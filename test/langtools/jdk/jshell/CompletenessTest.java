@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -229,6 +229,19 @@ public class CompletenessTest extends KullaTesting {
         "void t(int i) { int v = switch (i) { case 0 -> throw new IllegalStateException();",
     };
 
+    static final String[] empty = new String[] {
+        "    ",
+        "/*comment*/",
+        "/**/",
+        "//",
+    };
+
+    static final String[] prefix = new String[] {
+        "/**comment*/",
+        "/***/",
+        "///comment",
+    };
+
     static final String[] unknown = new String[] {
         "new ;",
         "\"",
@@ -259,6 +272,7 @@ public class CompletenessTest extends KullaTesting {
                 break;
 
             case EMPTY:
+            case PREFIX:
             case COMPLETE:
             case UNKNOWN:
                 augSrc = source;
@@ -299,6 +313,16 @@ public class CompletenessTest extends KullaTesting {
     @Test
     public void test_definitely_incomplete() {
         assertStatus(definitely_incomplete, DEFINITELY_INCOMPLETE);
+    }
+
+    @Test
+    public void test_prefix() {
+        assertStatus(prefix, PREFIX);
+    }
+
+    @Test
+    public void test_empty() {
+        assertStatus(empty, EMPTY);
     }
 
     @Test
@@ -408,6 +432,5 @@ public class CompletenessTest extends KullaTesting {
     @Test
     public void testInstanceOf() {
         assertStatus("i instanceof Integer", COMPLETE, "i instanceof Integer");
-        assertStatus("i instanceof int", COMPLETE, "i instanceof int");
     }
 }

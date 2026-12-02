@@ -95,7 +95,6 @@ import com.sun.tools.javac.resources.CompilerProperties.Warnings;
 import static com.sun.tools.javac.code.TypeTag.CLASS;
 import static com.sun.tools.javac.main.Option.*;
 import com.sun.tools.javac.tree.JCTree.JCBindingPattern;
-import com.sun.tools.javac.tree.JCTree.JCInstanceOf;
 import static com.sun.tools.javac.util.JCDiagnostic.DiagnosticFlag.*;
 
 import static javax.tools.StandardLocation.CLASS_OUTPUT;
@@ -441,7 +440,7 @@ public class JavaCompiler {
         devVerbose    = options.isSet("dev");
         processPcks   = options.isSet("process.packages");
         werrorNonLint = options.isSet(WERROR) || options.isSet(WERROR_CUSTOM, Option.LINT_CUSTOM_ALL);
-        werrorLint    = options.getLintCategoriesOf(WERROR, LintCategory::newEmptySet);
+        werrorLint    = options.getLintCategoriesOf(WERROR, LintCategory::newEmptySet, () -> EnumSet.allOf(LintCategory.class));
 
         verboseCompilePolicy = options.isSet("verboseCompilePolicy");
 
@@ -1596,13 +1595,6 @@ public class JavaCompiler {
             public void visitBindingPattern(JCBindingPattern tree) {
                 hasPatterns = true;
                 super.visitBindingPattern(tree);
-            }
-            @Override
-            public void visitTypeTest(JCInstanceOf tree) {
-                if (tree.pattern.type.isPrimitive()) {
-                    hasPatterns = true;
-                }
-                super.visitTypeTest(tree);
             }
             @Override
             public void visitRecordPattern(JCRecordPattern that) {

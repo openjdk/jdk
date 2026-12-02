@@ -23,17 +23,17 @@
  */
 
 #include "cds/aotClassLocation.hpp"
+#include "cds/aotHeap.hpp"
+#include "cds/aotModules.hpp"
+#include "cds/aotSystemDictionary.hpp"
 #include "cds/archiveBuilder.hpp"
 #include "cds/archiveUtils.hpp"
 #include "cds/cdsConfig.hpp"
-#include "cds/heapShared.hpp"
 #include "classfile/classLoader.hpp"
 #include "classfile/classLoaderData.inline.hpp"
-#include "classfile/classLoaderDataShared.hpp"
 #include "classfile/javaClasses.inline.hpp"
 #include "classfile/moduleEntry.hpp"
 #include "classfile/systemDictionary.hpp"
-#include "classfile/systemDictionaryShared.hpp"
 #include "jni.h"
 #include "logging/log.hpp"
 #include "logging/logStream.hpp"
@@ -63,10 +63,16 @@ void ModuleEntry::set_location(Symbol* location) {
   if (location != nullptr) {
     location->increment_refcount();
     CDS_ONLY(if (CDSConfig::is_using_archive()) {
-        _shared_path_index = AOTClassLocationConfig::runtime()->get_module_shared_path_index(_location);
+        _aot_class_location_id = AOTClassLocationConfig::runtime()->get_module_location_id(_location);
       });
   }
 }
+
+void ModuleEntry::set_is_patched() {
+  _is_patched = true;
+  CDS_ONLY(_aot_class_location_id = AOTClassLocationID::INVALID); // Mark all AOT classes in this module invisible.
+}
+
 
 // Return true if the module's version should be displayed in error messages,
 // logging, etc.
@@ -269,7 +275,7 @@ ModuleEntry::ModuleEntry(Handle module_handle,
     _reads(nullptr),
     _version(nullptr),
     _location(nullptr),
-    CDS_ONLY(_shared_path_index(-1) COMMA)
+    CDS_ONLY(_aot_class_location_id(AOTClassLocationID::INVALID) COMMA)
     _can_read_all_unnamed(false),
     _has_default_read_edges(false),
     _must_walk_reads(false),
@@ -319,7 +325,7 @@ ModuleEntry* ModuleEntry::create_unnamed_module(ClassLoaderData* cld) {
   oop module = java_lang_ClassLoader::unnamedModule(cld->class_loader());
 
 #if INCLUDE_CDS_JAVA_HEAP
-  ModuleEntry* archived_unnamed_module = ClassLoaderDataShared::archived_unnamed_module(cld);
+  ModuleEntry* archived_unnamed_module = AOTModules::archived_unnamed_module(cld);
   if (archived_unnamed_module != nullptr) {
     archived_unnamed_module->load_from_archive(cld);
     archived_unnamed_module->restore_archived_oops(cld);
@@ -344,7 +350,7 @@ ModuleEntry* ModuleEntry::create_unnamed_module(ClassLoaderData* cld) {
 
 ModuleEntry* ModuleEntry::create_boot_unnamed_module(ClassLoaderData* cld) {
 #if INCLUDE_CDS_JAVA_HEAP
-  ModuleEntry* archived_unnamed_module = ClassLoaderDataShared::archived_boot_unnamed_module();
+  ModuleEntry* archived_unnamed_module = AOTModules::archived_boot_unnamed_module();
   if (archived_unnamed_module != nullptr) {
     archived_unnamed_module->load_from_archive(cld);
     // It's too early to call archived_unnamed_module->restore_archived_oops(cld).
@@ -409,18 +415,18 @@ void ModuleEntry::metaspace_pointers_do(MetaspaceClosure* it) {
 
 #if INCLUDE_CDS_JAVA_HEAP
 bool ModuleEntry::should_be_archived() const {
-  return SystemDictionaryShared::is_builtin_loader(loader_data());
+  return AOTSystemDictionary::is_builtin_loader(loader_data());
 }
 
 void ModuleEntry::remove_unshareable_info() {
-  _archived_module_index = HeapShared::append_root(module_oop());
+  _archived_module_index = AOTHeap::append_root(module_oop());
 
   if (_reads != nullptr) {
     _reads->set_in_aot_cache();
   }
 
   // Clear handles and restore at run time. Handles cannot be archived.
-  if (CDSConfig::is_dumping_final_static_archive()) {
+  if (CDSConfig::is_dumping_aot_cache()) {
     OopHandle null_handle;
     _shared_pd = null_handle;
   } else {
@@ -433,28 +439,28 @@ void ModuleEntry::remove_unshareable_info() {
   _loader_data = nullptr;  // re-init at runtime
   if (name() != nullptr) {
     Symbol* src_location = ArchiveBuilder::current()->get_source_addr(_location);
-    _shared_path_index = AOTClassLocationConfig::dumptime()->get_module_shared_path_index(src_location);
+    _aot_class_location_id = AOTClassLocationConfig::dumptime()->get_module_location_id(src_location);
   } else {
-    // _shared_path_index is used only by SystemDictionary::is_shared_class_visible_impl()
+    // _aot_class_location_id is used only by SystemDictionary::is_shared_class_visible_impl()
     // for checking classes in named modules.
-    _shared_path_index = -1;
+    _aot_class_location_id = AOTClassLocationID::INVALID;
   }
   JFR_ONLY(set_trace_id(0);) // re-init at runtime
 }
 
 void ModuleEntry::load_from_archive(ClassLoaderData* loader_data) {
-  assert(CDSConfig::is_using_archive(), "runtime only");
+  assert(CDSConfig::is_using_full_module_graph(), "runtime only");
   set_loader_data(loader_data);
   JFR_ONLY(INIT_ID(this);)
 }
 
 void ModuleEntry::preload_archived_oops() {
-  (void)HeapShared::get_root(_archived_module_index, false /* clear */);
+  (void)AOTHeap::get_root(_archived_module_index, false /* clear */);
 }
 
 void ModuleEntry::restore_archived_oops(ClassLoaderData* loader_data) {
-  assert(CDSConfig::is_using_archive(), "runtime only");
-  Handle module_handle(Thread::current(), HeapShared::get_root(_archived_module_index, /*clear=*/true));
+  assert(CDSConfig::is_using_full_module_graph(), "runtime only");
+  Handle module_handle(Thread::current(), AOTHeap::get_root(_archived_module_index, /*clear=*/true));
   assert(module_handle.not_null(), "huh");
   set_module_handle(loader_data->add_handle(module_handle));
 
@@ -474,8 +480,8 @@ void ModuleEntry::restore_archived_oops(ClassLoaderData* loader_data) {
 }
 
 void ModuleEntry::clear_archived_oops() {
-  assert(CDSConfig::is_using_archive(), "runtime only");
-  HeapShared::clear_root(_archived_module_index);
+  assert(CDSConfig::is_using_archive() && !CDSConfig::is_using_full_module_graph(), "runtime only");
+  AOTHeap::clear_root(_archived_module_index);
 }
 
 static int compare_module_by_name(ModuleEntry* a, ModuleEntry* b) {
@@ -509,7 +515,7 @@ Array<ModuleEntry*>* ModuleEntryTable::build_aot_table(ClassLoaderData* loader_d
 
 void ModuleEntryTable::load_archived_entries(ClassLoaderData* loader_data,
                                              Array<ModuleEntry*>* archived_modules) {
-  assert(CDSConfig::is_using_archive(), "runtime only");
+  assert(CDSConfig::is_using_full_module_graph(), "runtime only");
 
   for (int i = 0; i < archived_modules->length(); i++) {
     ModuleEntry* archived_entry = archived_modules->at(i);
@@ -519,7 +525,7 @@ void ModuleEntryTable::load_archived_entries(ClassLoaderData* loader_data,
 }
 
 void ModuleEntryTable::restore_archived_oops(ClassLoaderData* loader_data, Array<ModuleEntry*>* archived_modules) {
-  assert(CDSConfig::is_using_archive(), "runtime only");
+  assert(CDSConfig::is_using_full_module_graph(), "runtime only");
   for (int i = 0; i < archived_modules->length(); i++) {
     ModuleEntry* archived_entry = archived_modules->at(i);
     archived_entry->restore_archived_oops(loader_data);
@@ -617,18 +623,7 @@ void ModuleEntryTable::patch_javabase_entries(JavaThread* current, Handle module
   for (int i = 0; i < list_length; i++) {
     Klass* k = list->at(i);
     assert(k->is_klass(), "List should only hold classes");
-#ifndef PRODUCT
-    if (HeapShared::is_a_test_class_in_unnamed_module(k)) {
-      // We allow -XX:ArchiveHeapTestClass to archive additional classes
-      // into the CDS heap, but these must be in the unnamed module.
-      ModuleEntry* unnamed_module = ClassLoaderData::the_null_class_loader_data()->unnamed_module();
-      Handle unnamed_module_handle(current, unnamed_module->module_oop());
-      java_lang_Class::fixup_module_field(k, unnamed_module_handle);
-    } else
-#endif
-    {
-      java_lang_Class::fixup_module_field(k, module_handle);
-    }
+    java_lang_Class::fixup_module_field(k, module_handle);
     k->class_loader_data()->dec_keep_alive_ref_count();
   }
 
