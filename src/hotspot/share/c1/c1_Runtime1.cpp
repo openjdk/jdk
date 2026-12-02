@@ -617,9 +617,9 @@ JRT_ENTRY(void, Runtime1::store_flat_array(JavaThread* current, flatArrayOopDesc
   }
 JRT_END
 
-JRT_LEAF(void, Runtime1::store_flat_nonatomic_nullable_field(oopDesc* destination, oopDesc* source,
-                                                             ResolvedFieldEntry* entry))
-  FlatFieldPayload payload(instanceOop(destination), entry);
+JRT_LEAF(void, Runtime1::store_flat_nonatomic_nullable_field(oopDesc* destination, oopDesc* source, int offset, ValueKlass* vk))
+  FlatValuePayload payload = FlatValuePayload::construct_from_parts(destination, offset, vk,
+                                                                    FlatLayout(LayoutKind::NULLABLE_NON_ATOMIC_FLAT));
   payload.write_without_nullability_check(valueOop(source));
 JRT_END
 

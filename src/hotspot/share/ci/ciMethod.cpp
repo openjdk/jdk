@@ -946,17 +946,6 @@ ciField* ciMethod::get_field_at_bci(int bci, bool &will_link) {
 }
 
 // ------------------------------------------------------------------
-// ciMethod::resolved_field_entry_at_bci
-address ciMethod::resolved_field_entry_at_bci(int bci) {
-  VM_ENTRY_MARK;
-  ciBytecodeStream iter(this);
-  iter.reset_to_bci(bci);
-  iter.next();
-  ResolvedFieldEntry* entry = get_Method()->constants()->resolved_field_entry_at(iter.get_field_index());
-  return entry->is_resolved(iter.cur_bc()) ? reinterpret_cast<address>(entry) : nullptr;
-}
-
-// ------------------------------------------------------------------
 // ciMethod::get_method_at_bci
 ciMethod* ciMethod::get_method_at_bci(int bci, bool &will_link, ciSignature* *declared_signature) {
   ciBytecodeStream iter(this);

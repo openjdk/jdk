@@ -1697,27 +1697,27 @@ void LIRGenerator::do_StoreField(StoreField* x) {
       assert(!field->is_null_free(), "non-atomic and null free writes are handled by HIR");
       assert(uses_flat_store_runtime_stub, "mismatch between earlier check and this branch");
       if (compilation()->env()->is_aot_compile()) {
-        bailout("non-atomic nullable flat field runtime store requires field-entry relocation");
+        bailout("AOT does not support non-atomic nullable flat field runtime store at this time");
         return;
       }
 
-      ValueStack* state = x->state_before();
-      address entry = state->scope()->method()->resolved_field_entry_at_bci(state->bci());
-      if (entry == nullptr) {
-        bailout("unresolved non-atomic flat field runtime store");
-        return;
-      }
-      LIR_Opr field_entry = new_pointer_register();
-      __ move(LIR_OprFact::intptrConst(entry), field_entry);
+      LIR_Opr klass_reg = new_register(T_METADATA);
+      __ metadata2reg(vk->constant_encoding(), klass_reg);
+
+      LIR_Opr offset_reg = new_register(T_INT);
+      __ move(LIR_OprFact::intConst(x->offset()), offset_reg);
+
 
       BasicTypeList sig;
-      sig.append(T_OBJECT); // destination
-      sig.append(T_OBJECT); // source
-      sig.append(LP64_ONLY(T_LONG) NOT_LP64(T_INT)); // ResolvedFieldEntry*
+      sig.append(T_OBJECT);   // destination
+      sig.append(T_OBJECT);   // source
+      sig.append(T_INT);      // offset
+      sig.append(T_METADATA); // ValueKlass*
       LIR_OprList* args = new LIR_OprList();
       args->append(object.result());
       args->append(value.result());
-      args->append(field_entry);
+      args->append(offset_reg);
+      args->append(klass_reg);
 
       call_runtime(&sig, args,
              CAST_FROM_FN_PTR(address, Runtime1::store_flat_nonatomic_nullable_field),
