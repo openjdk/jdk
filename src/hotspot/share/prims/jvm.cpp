@@ -345,9 +345,7 @@ JVM_ENTRY(jobjectArray, JVM_GetProperties(JNIEnv *env))
   objArrayOop r = oopFactory::new_objArray(ik, (count + fixedCount) * 2, CHECK_NULL);
   objArrayHandle result_h(THREAD, r);
 
-  for (GrowableArrayIterator<SystemProperty*> it = Arguments::system_properties()->begin();
-       it != Arguments::system_properties()->end(); ++it) {
-    SystemProperty* p = *it;
+  for (SystemProperty* p : *Arguments::system_properties()) {
     const char * key = p->key();
     if (strcmp(key, "sun.nio.MaxDirectMemorySize") != 0) {
         const char * value = p->value();
