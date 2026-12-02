@@ -1601,7 +1601,7 @@ Node* LoadNode::Identity(PhaseGVN* phase) {
   // Search for an existing data phi which was generated before for the same
   // instance's field to avoid infinite generation of phis in a loop.
   Node *region = mem->in(0);
-  if (is_instance_field_load_with_local_phi(region) && !is_mismatched_access()) {
+  if (is_instance_field_load_with_local_phi(region)) {
     const TypeOopPtr* addr_t = in(Address)->bottom_type()->as_oopptr();
     int this_index  = phase->C->get_alias_index(addr_t);
     int this_offset = addr_t->offset();
