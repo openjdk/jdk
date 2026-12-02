@@ -26,11 +26,11 @@
  * @bug 8397474
  * @summary C2 corrupts Arrays.copyOf results with compact object headers
  * @run main/othervm -Xbatch -XX:+UseCompactObjectHeaders
- *                   -XX:CompileCommand=compileonly,compiler.arraycopy.TestCopyOfGrowZeroShrink::test
- *                   compiler.arraycopy.TestCopyOfGrowZeroShrink
+ *                   -XX:CompileCommand=compileonly,compiler.arraycopy.TestCopyOfGrowZeroShrink::test*
+ *                   ${test.main.class}
  * @run main/othervm -Xbatch -XX:-UseCompactObjectHeaders
- *                   -XX:CompileCommand=compileonly,compiler.arraycopy.TestCopyOfGrowZeroShrink::test
- *                   compiler.arraycopy.TestCopyOfGrowZeroShrink
+ *                   -XX:CompileCommand=compileonly,compiler.arraycopy.TestCopyOfGrowZeroShrink::test*
+ *                   ${test.main.class}
  */
 
 package compiler.arraycopy;
@@ -40,6 +40,7 @@ import java.util.Arrays;
 public class TestCopyOfGrowZeroShrink {
     static byte[] SRC = new byte[32];
     static int END = 33;
+    static byte sink;
 
     static {
         for (int i = 0; i < SRC.length; i++) SRC[i] = (byte) (i + 1);
@@ -54,6 +55,15 @@ public class TestCopyOfGrowZeroShrink {
         return first8;
     }
 
+    static byte[] testOffset4() {
+        byte[] b = Arrays.copyOf(SRC, 33);
+        for (int i = 32; i < END; i++) b[i] = 0;
+        byte[] c = new byte[32];
+        System.arraycopy(b, 4, c, 4, 28);
+        sink = c[4];
+        return c;
+    }
+
     static String bytes(long x) {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < 8; i++) sb.append(i == 0 ? "" : ", ").append((byte) (x >>> (8 * i)));
@@ -62,11 +72,19 @@ public class TestCopyOfGrowZeroShrink {
 
     public static void main(String[] args) {
         long expected = test();
+        byte[] expectedArr = testOffset4();
         for (int iter = 1; iter < 100_000; iter++) {
             long got = test();
             if (got != expected) {
-                throw new RuntimeException("FAIL at iteration " + iter + ": expected "
+                throw new RuntimeException("test: FAIL at iteration " + iter + ": expected "
                         + bytes(expected) + " got " + bytes(got));
+            }
+            byte[] gotArr = testOffset4();
+            int idx = Arrays.mismatch(expectedArr, gotArr);
+            if (idx >= 0) {
+                throw new RuntimeException("testOffset4: FAIL at iteration " + iter
+                        + ", first mismatch at index " + idx + ": expected "
+                        + Arrays.toString(expectedArr) + " got " + Arrays.toString(gotArr));
             }
         }
     }
