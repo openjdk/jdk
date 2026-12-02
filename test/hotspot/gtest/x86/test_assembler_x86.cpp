@@ -67,7 +67,7 @@ static void asm_check(const uint8_t* emitted, size_t emitted_size, const uint8_t
                       const unsigned int* inst_lens, const char* inst_strs[], const bool* inst_enabled,
                       size_t num_insts) {
   ResourceMark rm;
-  // The offsets act as sliding pointers into their streams: 
+  // The offsets act as sliding pointers into their streams:
   // expected_offset moves past every instruction, while emitted_offset moves only when enabled.
   size_t emitted_offset = 0;
   size_t expected_offset = 0;
