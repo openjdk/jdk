@@ -125,11 +125,10 @@ class UnparkQueuing {
      * Waits for a thread to reach a given state.
      */
     private static void await(Thread thread, Thread.State expectedState) throws Exception {
-        Thread.State state = thread.getState();
-        while (state != expectedState) {
+        Thread.State state;
+        while ((state = thread.getState()) != expectedState) {
             assertTrue(state != Thread.State.TERMINATED, "Thread has terminated");
             Thread.sleep(10);
-            state = thread.getState();
         }
     }
 

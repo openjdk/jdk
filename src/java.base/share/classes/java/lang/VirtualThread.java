@@ -400,8 +400,8 @@ final class VirtualThread extends BaseVirtualThread {
     private void lazySubmitRunContinuation() {
         ForkJoinPool pool;
         if (currentThread() instanceof CarrierThread ct
-                && ct.getQueuedTaskCount() == 0
-                && (pool = ct.getPool()) == scheduler) {
+                && (pool = ct.getPool()) == scheduler
+                && ct.getQueuedTaskCount() == 0) {
             try {
                 pool.lazySubmit(ForkJoinTask.adapt(runContinuation));
             } catch (RejectedExecutionException ree) {

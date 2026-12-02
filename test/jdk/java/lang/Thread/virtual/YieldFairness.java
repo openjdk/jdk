@@ -83,7 +83,7 @@ public class YieldFairness {
                             task.yieldCount = yc;
                         }
                         task.result = value;
-                        task.finishTime = System.nanoTime();
+                        task.finishTime = System.nanoTime(); // happens-before join returns
                     } finally {
                         phaser.arriveAndDeregister();
                     }

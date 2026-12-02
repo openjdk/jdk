@@ -2987,7 +2987,7 @@ public class ForkJoinPool extends AbstractExecutorService
      */
     static int getSurplusQueuedTaskCount() {
         ForkJoinPool pool; WorkQueue q;
-        if (((JLA.currentCarrierThread()) instanceof ForkJoinWorkerThread wt) &&
+        if ((JLA.currentCarrierThread() instanceof ForkJoinWorkerThread wt) &&
             (pool = wt.pool) != null &&
             (q = wt.workQueue) != null) {
             int n = q.queueSize();
