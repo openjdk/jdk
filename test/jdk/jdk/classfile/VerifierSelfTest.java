@@ -640,11 +640,9 @@ class VerifierSelfTest {
             });
             cb.withMethod("badBridge", MethodTypeDesc.of(ConstantDescs.CD_void),ClassFile.ACC_PUBLIC | ClassFile.ACC_BRIDGE | ClassFile.ACC_SYNTHETIC, mb -> {
                 mb.withCode(cob -> {
-                
                 });
             });
         });
-
         List<VerifyError> errors = ClassFile.of().verify(bytes);
         if (errors.isEmpty()) {
             throw new AssertionError("Expected verification error for ACC_BRIDGE method with invalid bytecode, but verifier skipped it");
