@@ -168,39 +168,41 @@ void AOTMustMatchFlags::print(outputStream* st) const {
 #undef PRINT_AOT_MUST_MATCH_FLAG
 }
 
-// Fill in the fileMapInfo structure with data about this VM instance.
+// Fill in the FileMapInfo structure with data about this VM instance.
 
-// This method copies the vm version info into header_version.  If the version is too
+// This method copies the JVM identifier string into ident_buffer.  If the identifier is too
 // long then a truncated version, which has a hash code appended to it, is copied.
 //
-// Using a template enables this method to verify that header_version is an array of
+// Using a template enables this method to verify that ident_buffer is an array of
 // length JVM_IDENT_MAX.  This ensures that the code that writes to the CDS file and
 // the code that reads the CDS file will both use the same size buffer.  Hence, will
 // use identical truncation.  This is necessary for matching of truncated versions.
-template <int N> static void get_header_version(char (&header_version) [N]) {
-  assert(N == JVM_IDENT_MAX, "Bad header_version size");
+template <int N> static void get_jvm_ident(char (&ident_buffer) [N]) {
+  assert(N == JVM_IDENT_MAX, "Bad buffer size");
 
-  const char *vm_version = VM_Version::internal_vm_info_string();
-  const int version_len = (int)strlen(vm_version);
+  // This could be called before VM_Version_init(), but it's safe to do because
+  // the following is a constant string.
+  const char *jvm_ident = VM_Version::internal_vm_info_string();
+  const int jvm_ident_len = (int)strlen(jvm_ident);
 
-  memset(header_version, 0, JVM_IDENT_MAX);
+  memset(ident_buffer, 0, JVM_IDENT_MAX);
 
-  if (version_len < (JVM_IDENT_MAX-1)) {
-    strcpy(header_version, vm_version);
+  if (jvm_ident_len < (JVM_IDENT_MAX-1)) {
+    strcpy(ident_buffer, jvm_ident);
 
   } else {
     // Get the hash value.  Use a static seed because the hash needs to return the same
     // value over multiple jvm invocations.
-    uint32_t hash = AltHashing::halfsiphash_32(8191, (const uint8_t*)vm_version, version_len);
+    uint32_t hash = AltHashing::halfsiphash_32(8191, (const uint8_t*)jvm_ident, jvm_ident_len);
 
     // Truncate the ident, saving room for the 8 hex character hash value.
-    strncpy(header_version, vm_version, JVM_IDENT_MAX-9);
+    strncpy(ident_buffer, jvm_ident, JVM_IDENT_MAX-9);
 
     // Append the hash code as eight hex digits.
-    os::snprintf_checked(&header_version[JVM_IDENT_MAX-9], 9, "%08x", hash);
+    os::snprintf_checked(&ident_buffer[JVM_IDENT_MAX-9], 9, "%08x", hash);
   }
 
-  assert(header_version[JVM_IDENT_MAX-1] == 0, "must be");
+  assert(ident_buffer[JVM_IDENT_MAX-1] == 0, "must be");
 }
 
 FileMapInfo::FileMapInfo(const char* full_path, bool is_static) :
@@ -344,7 +346,7 @@ void FileMapHeader::populate(FileMapInfo *info, size_t core_region_alignment,
   // invoked with.
 
   // JVM version string ... changes on each build.
-  get_header_version(_jvm_ident);
+  get_jvm_ident(_jvm_ident);
 
   _verify_local = BytecodeVerificationLocal;
   _verify_remote = BytecodeVerificationRemote;
@@ -795,7 +797,7 @@ bool FileMapInfo::init_from_file(int fd) {
   }
 
   char expected_ident[JVM_IDENT_MAX];
-  get_header_version(expected_ident);
+  get_jvm_ident(expected_ident);
   if (strncmp(actual_ident, expected_ident, JVM_IDENT_MAX-1) != 0) {
     aot_log_info(aot)("_jvm_ident expected: %s", expected_ident);
     aot_log_info(aot)("             actual: %s", actual_ident);
@@ -804,7 +806,7 @@ bool FileMapInfo::init_from_file(int fd) {
     return false;
   }
 
-  if (!_is_static && !DynamicArchive::validate(this)) {
+  if (!_is_static && !DynamicArchive::validate_base_archive_dependencies(this)) {
     return false;
   }
 
@@ -1888,15 +1890,12 @@ FileMapInfo* FileMapInfo::_dynamic_input_archive = nullptr;
 FileMapInfo* FileMapInfo::_output_archive = nullptr;
 bool FileMapInfo::_memory_mapping_failed = false;
 
-// Open the shared archive file, read and validate the header
-// information (version, boot classpath, etc.). If initialization
-// fails, shared spaces are disabled and the file is closed.
-//
-// Validation of the archive is done in two steps:
-//
-// [1] validate_header() - done here.
-// [2] validate_shared_path_table - this is done later, because the table is in the RO
-//     region of the archive, which is not mapped yet.
+// This function initializes this->header() and checks (among other things)
+// that it was created with the exact same JVM build as the current JVM (by
+// checking this->header()->jvm_ident()). This ensure that the JVM
+// can reliably read the fields of this->header().
+// Only the file header is initialized. Other parts of the archive will be
+// loaded later along with more validations.
 bool FileMapInfo::open_as_input() {
   assert(CDSConfig::is_using_archive(), "UseSharedSpaces expected.");
   assert(Arguments::has_jimage(), "The shared archive file cannot be used with an exploded module build.");

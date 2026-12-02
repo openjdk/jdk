@@ -2315,7 +2315,7 @@ void AOTMetaspace::initialize_shared_spaces() {
     if (AOTHeap::is_loading() && AOTHeap::is_loading_mapping_mode()) {
       tty->print_cr("Number of shared strings: %zu", StringTable::shared_entry_count());
     }
-    tty->print_cr("VM version: %s\r\n", static_mapinfo->vm_version());
+    tty->print_cr("VM version: %s\r\n", static_mapinfo->jvm_ident());
     if (_archive_loading_failed) {
       tty->print_cr("archive is invalid");
       vm_exit(1);

@@ -504,7 +504,7 @@ public:
 
   void print(outputStream* st) const;
 
-  const char* vm_version() {
+  const char* jvm_ident() {
     return header()->jvm_ident();
   }
   bool  can_use_heap_region();
