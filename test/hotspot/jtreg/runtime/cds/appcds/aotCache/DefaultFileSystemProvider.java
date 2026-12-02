@@ -24,13 +24,13 @@
 
 /*
  * @test
- * @summary To avoid running user-defined providers in the assembly run, 
+ * @summary To avoid running user-defined providers in the assembly run,
  *          Properties with keys "((java)|(jdk)|(sun)).*[.]spi[.].*" should be ignored in the assembly run
  * @bug 8382093
  * @requires vm.cds.supports.aot.class.linking
  * @library /test/lib /test/jdk/java/nio/file/spi/
  * @build testfsp/* DefaultFileSystemProvider
- * @run driver jdk.test.lib.helpers.ClassFileInstaller -jar app.jar 
+ * @run driver jdk.test.lib.helpers.ClassFileInstaller -jar app.jar
  *                 DefaultFileSystemProviderApp
  *                 testfsp.TestProvider$TestFileSystem
  *                 testfsp.TestProvider$TestPath$1
@@ -50,7 +50,7 @@ public class DefaultFileSystemProvider {
                        "-Djava.foobar.spi.Foobar=Foobar", // should warn and ignore
                        "-Djdk.foobar.spi.Foobar=Foobar",  // should warn and ignore
                        "-Dsun.foobar.spi.Foobar=Foobar",  // should warn and ignore
- 
+
                        "-Dxjava.foofoo.spi.Foofoo=Foofoo",// keep
                        "-Dxjdk.foofoo.spi.Foofoo=Foofoo", // keep
                        "-Dxsun.foofoo.spi.Foofoo=Foofoo", // keep
