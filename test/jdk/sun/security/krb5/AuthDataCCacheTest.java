@@ -26,7 +26,7 @@
  * @summary AuthorizationData.writeAuth must write the count before entries
  * @modules java.security.jgss/sun.security.krb5
  *          java.security.jgss/sun.security.krb5.internal
- *          java.security.jgss/sun.security.krb5.internal.ccache
+ *          java.security.jgss/sun.security.krb5.internal.ccache:+open
  * @run main/othervm AuthDataCCacheTest
  */
 import sun.security.krb5.internal.AuthorizationData;
@@ -53,7 +53,9 @@ public class AuthDataCCacheTest {
         // 3. Read back from ccache
         ByteArrayInputStream bais = new ByteArrayInputStream(baos.toByteArray());
         CCacheInputStream cis = new CCacheInputStream(bais);
-        AuthorizationDataEntry[] readBack = cis.readAuth();
+	Method readAuthMethod = CCacheInputStream.class.getDeclaredMethod("readAuth");
+	readAuthMethod.setAccessible(true);
+        AuthorizationDataEntry[] readBack = (AuthorizationDataEntry[]) readAuthMethod.invoke(cis);
 
         // 4. Verify
         if (readBack == null || readBack.length != entries.length) {
@@ -61,7 +63,7 @@ public class AuthDataCCacheTest {
                 + ", got " + (readBack == null ? "null" : readBack.length));
         }
         for (int i = 0; i < entries.length; i++) {
-            if (readBack[i].getType() != entries[i].getType()) {
+            if (readBack[i].adType() != entries[i].adType()) {
                 throw new RuntimeException("Type mismatch at " + i);
             }
         }
