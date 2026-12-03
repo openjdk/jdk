@@ -93,7 +93,7 @@ public:
 
 ShenandoahConcurrentGC::ShenandoahConcurrentGC(ShenandoahController* controller, ShenandoahGeneration* generation, bool do_old_gc_bootstrap) :
   ShenandoahGC(generation),
-  _mark(generation),
+  _mark(generation, do_old_gc_bootstrap),
   _controller(controller),
   _abbreviated(false),
   _do_old_gc_bootstrap(do_old_gc_bootstrap) {
@@ -1343,6 +1343,7 @@ void ShenandoahConcurrentGC::op_reset_after_collect() {
     if (!_do_old_gc_bootstrap && !heap->is_concurrent_old_mark_in_progress()) {
       heap->young_generation()->reset_mark_bitmap<false>();
     }
+    heap->old_generation()->card_scan()->mark_read_table_as_clean();
   } else {
     _generation->reset_mark_bitmap<false>();
   }

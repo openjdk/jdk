@@ -29,6 +29,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 
+import jdk.jfr.internal.JVM;
 import jdk.jfr.internal.LogLevel;
 import jdk.jfr.internal.LogTag;
 import jdk.jfr.internal.Logger;
@@ -62,7 +63,18 @@ public class DCmdView extends AbstractDCmd {
         String view = parser.getOption("view");
         if (view.startsWith("memory-leaks")) {
             // Make sure old object sample event is part of data.
-            OldObjectSample.emit(0);
+            Thread thread = Thread.currentThread();
+            boolean excluded = JVM.isExcluded(thread);
+            if (excluded) {
+                JVM.include(thread);
+            }
+            try {
+                OldObjectSample.emit(0);
+            } finally {
+                if (excluded) {
+                    JVM.exclude(thread);
+                }
+            }
             Utils.waitFlush(10_000);
             configuration.endTime = Instant.now();
         }
