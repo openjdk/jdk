@@ -24,6 +24,7 @@
 /*
  * @test id=normal
  * @bug 8353851
+ * @key randomness
  * @summary Tests that control flow in LIR is recognized by the register allocator
  * @library /test/lib /
  * @enablePreview
@@ -33,6 +34,7 @@
 /*
  * @test id=stress
  * @bug 8353851
+ * @key randomness
  * @summary Tests that control flow in LIR is recognized by the register allocator
  * @library /test/lib /
  * @requires vm.compiler1.enabled
