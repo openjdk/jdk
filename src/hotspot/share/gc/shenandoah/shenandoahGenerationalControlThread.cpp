@@ -525,6 +525,8 @@ void ShenandoahGenerationalControlThread::service_stw_full_cycle(GCCause::Cause 
 }
 
 bool ShenandoahGenerationalControlThread::request_concurrent_gc(ShenandoahGeneration* generation) {
+  assert (is_vm_created(), "Cannot request concurrent GC while VM is initializing");
+
   if (_heap->cancelled_gc()) {
     // Ignore subsequent requests from the heuristics
     log_debug(gc, thread)("Reject request for concurrent gc: gc_requested: %s, gc_cancelled: %s",

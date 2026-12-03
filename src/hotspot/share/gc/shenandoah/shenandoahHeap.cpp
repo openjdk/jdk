@@ -1010,6 +1010,14 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
             req.type_string(), requested, actual);
   }
 
+  if (result == nullptr && !is_vm_created()) {
+    if (SafepointSynchronize::is_at_safepoint()) {
+      oom_at_safepoint_during_initialization();
+    } else {
+      safepoint_and_oom_during_initialization();
+    }
+  }
+
   return result;
 }
 

@@ -134,12 +134,14 @@ void ShenandoahRegulatorThread::regulator_sleep() {
 }
 
 bool ShenandoahRegulatorThread::start_old_cycle() const {
-  return ShenandoahHeuristicsFlag::value() != ShenandoahHeuristicsFlag::Heuristic::PASSIVE
+  return is_vm_created() &&
+      ShenandoahHeuristicsFlag::value() != ShenandoahHeuristicsFlag::Heuristic::PASSIVE
       && _old_heuristics->should_start_gc() && request_concurrent_gc(_heap->old_generation());
 }
 
 bool ShenandoahRegulatorThread::start_young_cycle() const {
-  return ShenandoahHeuristicsFlag::value() != ShenandoahHeuristicsFlag::Heuristic::PASSIVE
+  return is_vm_created() &&
+      ShenandoahHeuristicsFlag::value() != ShenandoahHeuristicsFlag::Heuristic::PASSIVE
       && _young_heuristics->should_start_gc() && request_concurrent_gc(_heap->young_generation());
 }
 
