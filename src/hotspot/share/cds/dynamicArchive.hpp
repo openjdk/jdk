@@ -59,7 +59,7 @@ public:
   static void dump_at_exit(JavaThread* current);
   static void dump_impl(bool jcmd_request, const char* archive_name, TRAPS);
   static bool is_mapped() { return FileMapInfo::dynamic_input_archive() != nullptr; }
-  static bool validate(FileMapInfo* dynamic_info);
+  static bool validate_base_archive_dependencies(FileMapInfo* dynamic_info);
   static void serialize(SerializeClosure* soc);
 };
 #endif // INCLUDE_CDS
