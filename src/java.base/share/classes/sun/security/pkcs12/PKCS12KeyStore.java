@@ -2409,7 +2409,11 @@ public final class PKCS12KeyStore extends KeyStoreSpi {
                             trustedKeyUsage[k] = valSet[k].getOID();
                         }
                     } else {
-                        attributes.add(new PKCS12Attribute(encoded));
+                        try {
+                            attributes.add(new PKCS12Attribute(encoded));
+                        } catch (IllegalArgumentException iae) {
+                            throw new IOException("Invalid PKCS12 bag attribute " + attrId, iae);
+                        }
                     }
                 }
             }
