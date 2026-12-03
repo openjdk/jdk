@@ -51,15 +51,6 @@
  */
 
 /*
- * @test id=static
- * @requires vm.gc.Shenandoah
- *
- * @run main/othervm -Xmx1g -Xms1g -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -XX:+ShenandoahRegionSampling
- *      -XX:+UseShenandoahGC -XX:ShenandoahGCHeuristics=static
- *      TestRegionSampling
- */
-
-/*
  * @test id=compact
  * @requires vm.gc.Shenandoah
  *

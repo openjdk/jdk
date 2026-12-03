@@ -2300,7 +2300,6 @@ void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr 
     default:
       ShouldNotReachHere();
   }
-  __ membar(MacroAssembler::AnyAny);
 }
 
 int LIR_Assembler::array_element_size(BasicType type) const {
