@@ -1671,7 +1671,10 @@ void LIRGenerator::do_StoreField(StoreField* x) {
   }
 #endif
 
-  const bool uses_flat_store_runtime_stub = field->is_flat() && !field->is_atomic() && !field->is_null_free();
+  const bool uses_flat_store_runtime_stub =
+    field->is_flat() && !field->is_null_free() &&
+    (field->flat_layout().layout_kind() == LayoutKind::NULLABLE_NON_ATOMIC_FLAT ||
+     field->type()->as_value_klass()->is_naturally_atomic(false));
   if (x->needs_null_check() &&
       (needs_patching ||
        MacroAssembler::needs_explicit_null_check(x->offset()) ||
@@ -1693,9 +1696,8 @@ void LIRGenerator::do_StoreField(StoreField* x) {
   if (field->is_flat()) {
     ciValueKlass* vk = field->type()->as_value_klass();
 
-    if (!field->is_atomic()) {
+    if (uses_flat_store_runtime_stub) {
       assert(!field->is_null_free(), "non-atomic and null free writes are handled by HIR");
-      assert(uses_flat_store_runtime_stub, "mismatch between earlier check and this branch");
       if (compilation()->env()->is_aot_compile()) {
         bailout("AOT does not support non-atomic nullable flat field runtime store at this time");
         return;
@@ -1707,20 +1709,24 @@ void LIRGenerator::do_StoreField(StoreField* x) {
       LIR_Opr offset_reg = new_register(T_INT);
       __ move(LIR_OprFact::intConst(x->offset()), offset_reg);
 
+      LIR_Opr layoutkind_reg = new_register(T_INT);
+      __ move(LIR_OprFact::intConst(static_cast<jint>(x->field()->flat_layout().layout_kind())), layoutkind_reg);
 
       BasicTypeList sig;
       sig.append(T_OBJECT);   // destination
       sig.append(T_OBJECT);   // source
       sig.append(T_INT);      // offset
       sig.append(T_METADATA); // ValueKlass*
+      sig.append(T_INT);      // LayoutKind
       LIR_OprList* args = new LIR_OprList();
       args->append(object.result());
       args->append(value.result());
       args->append(offset_reg);
       args->append(klass_reg);
+      args->append(layoutkind_reg);
 
       call_runtime(&sig, args,
-             CAST_FROM_FN_PTR(address, Runtime1::store_flat_nonatomic_nullable_field),
+             CAST_FROM_FN_PTR(address, Runtime1::store_nullable_flat_field_nonatomically),
              voidType, nullptr);
     } else {
       // ZGC does not support embedded oops in atomic flat fields.

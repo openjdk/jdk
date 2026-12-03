@@ -70,8 +70,57 @@ value class FlatNonAtomicClass {
     }
 }
 
+// Keep the payload top-level so ExcludeRandom (from the compiler test framework) cannot initialize it during test setup.
+// Recursively empty, but not an empty value class, so its nullable field
+// uses an atomic layout even when nullable non-atomic flattening is enabled.
+value class AtomicValue {
+    static value class Empty { }
+
+    static {
+        RuntimeNullStore.atomicPayloadInitialized = true;
+    }
+    @jdk.internal.vm.annotation.NullRestricted
+    Empty empty;
+
+    AtomicValue() {
+        empty = new Empty();
+        super();
+    }
+}
+
 public class RuntimeNullStore {
     static boolean payloadInitialized;
+    static boolean atomicPayloadInitialized;
+
+    static class AtomicHolder {
+        AtomicValue value;
+    }
+
+    @Test(compLevel = CompLevel.C1_SIMPLE)
+    public void testAtomic(AtomicHolder holder, AtomicValue value) {
+        holder.value = value;
+    }
+
+    @Run(test = "testAtomic")
+    public void verifyAtomic(RunInfo info) throws NoSuchFieldException {
+        var field = AtomicHolder.class.getDeclaredField("value");
+        Asserts.assertTrue(Unsafe.getUnsafe().isFlatField(field));
+        Asserts.assertTrue(Unsafe.getUnsafe().hasNullMarker(field));
+        AtomicHolder holder = new AtomicHolder();
+        testAtomic(holder, null);
+        Asserts.assertFalse(atomicPayloadInitialized, "Null store initialized the payload");
+        Asserts.assertNull(holder.value);
+        if (!info.isWarmUp()) {
+            if (!info.isCompilationSkipped()) {
+                Asserts.assertTrue(info.isTestCompiledAtLevel(CompLevel.C1_SIMPLE));
+            }
+            testAtomic(holder, new AtomicValue());
+            Asserts.assertNotNull(holder.value);
+            testAtomic(holder, null);
+            Asserts.assertNull(holder.value);
+            Asserts.assertThrows(NullPointerException.class, () -> testAtomic(null, null));
+        }
+    }
 
     static class Holder {
         // Strict init final required for the field's layout to be non-atomic flat

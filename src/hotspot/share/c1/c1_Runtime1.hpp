@@ -105,7 +105,7 @@ static void init_AOTAddressTable(GrowableArray<address>& external_addresses);
 
   // runtime entry points
 public:
-  static void store_flat_nonatomic_nullable_field(oopDesc* destination, oopDesc* source, int offset, ValueKlass* vk);
+  static void store_nullable_flat_field_nonatomically(oopDesc* destination, oopDesc* source, int offset, ValueKlass* vk, LayoutKind lk);
 private:
   static void new_instance    (JavaThread* current, Klass* klass);
   static void new_type_array  (JavaThread* current, Klass* klass, jint length);

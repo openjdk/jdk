@@ -2170,6 +2170,7 @@ void GraphBuilder::access_field(Bytecodes::Code code) {
         // Flat field
         assert(!needs_patching, "Can't patch flat value type field access");
         ciValueKlass* value_klass = field_type->as_value_klass();
+
         if (field->is_atomic()) {
           if (field->is_null_free()) {
             null_check(val);
@@ -2214,9 +2215,9 @@ void GraphBuilder::access_field(Bytecodes::Code code) {
       }
       break;
     }
-    default:
-      ShouldNotReachHere();
-      break;
+  default:
+    ShouldNotReachHere();
+    break;
   }
 }
 
