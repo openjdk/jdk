@@ -97,7 +97,7 @@ public class AssertsTest {
         expectFailure("assertLessThanOrEqual: values must be non-null: <null> , <42>", () -> Asserts.<Integer>assertLessThanOrEqual(null, 42));
         expectFailure("assertLessThanOrEqual: values must be non-null: <42> , <null>", () -> Asserts.<Integer>assertLessThanOrEqual(42, null));
 
-        expectFailure("assertEquals expected: 42 but was: 43", () -> Asserts.assertEquals(42, 43));
+        expectFailure("assertEquals expected 42 to equal 43", () -> Asserts.assertEquals(42, 43));
 
         byte[] zero = new byte[1];
         expectFailure("assertEqualsByteArray: expected 00 but was 0000", () -> Asserts.assertEqualsByteArray(zero, new byte[2]));
