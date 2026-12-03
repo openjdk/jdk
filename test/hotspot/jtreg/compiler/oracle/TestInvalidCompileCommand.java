@@ -70,7 +70,7 @@ public class TestInvalidCompileCommand {
             "Unrecognized option 'unknown'"
         },
         {
-            "Option name should be alphanumeric",
+            "Cannot find option name",
             "Line: '*::test'"
         },
         {

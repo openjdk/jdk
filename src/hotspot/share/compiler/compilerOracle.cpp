@@ -598,7 +598,7 @@ static CompileCommandEnum match_option_name(const char* line, int* bytes_read, c
   char option_buf[256];
   int matches = sscanf(line, "%255[a-zA-Z0-9]%n", option_buf, bytes_read);
   if (matches != 1) {
-    jio_snprintf(errorbuf, bufsize, "Option name should be alphanumeric");
+    jio_snprintf(errorbuf, bufsize, "Cannot find option name");
     return CompileCommandEnum::Unknown;
   }
   if (strcasecmp(option_buf, "unknown") != 0) {
