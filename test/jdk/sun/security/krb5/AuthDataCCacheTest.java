@@ -53,8 +53,8 @@ public class AuthDataCCacheTest {
         // 3. Read back from ccache
         ByteArrayInputStream bais = new ByteArrayInputStream(baos.toByteArray());
         CCacheInputStream cis = new CCacheInputStream(bais);
-	Method readAuthMethod = CCacheInputStream.class.getDeclaredMethod("readAuth");
-	readAuthMethod.setAccessible(true);
+        Method readAuthMethod = CCacheInputStream.class.getDeclaredMethod("readAuth");
+        readAuthMethod.setAccessible(true);
         AuthorizationDataEntry[] readBack = (AuthorizationDataEntry[]) readAuthMethod.invoke(cis);
 
         // 4. Verify
