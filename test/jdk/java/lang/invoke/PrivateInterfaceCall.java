@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,7 +23,7 @@
 
 /**
  * @test
- * @bug 8046171
+ * @bug 8046171 8398447
  * @summary Test direct and MethodHandle access to private interface methods using invokeinterface semantics
  *          to ensure all receiver typechecks occur as required.
  * @comment This complements SpecialInterfaceCall which tests invokespecial semantics.
@@ -197,7 +197,10 @@ public class PrivateInterfaceCall {
         shouldThrowICCE(() -> I2.invokeInterfaceMH(unsafeCastI2(new D1())));
         System.out.println("ICCE I2.invokeInterfaceMH E");
         shouldThrowICCE(() -> I2.invokeInterfaceMH(unsafeCastI2(new E())));
-
+        System.out.println("ICCE I2.invokeInterfaceObjectMH D1");
+        shouldThrowICCE(() -> I2.invokeInterfaceObjectMH(unsafeCastI2(new D1())));
+        System.out.println("ICCE I2.invokeInterfaceObjectMH E");
+        shouldThrowICCE(() -> I2.invokeInterfaceObjectMH(unsafeCastI2(new E())));
         System.out.println("ICCE I2.invokeInterfaceObjectFinalMH D1");
         shouldThrowICCE(() -> I2.invokeInterfaceObjectFinalMH(unsafeCastI2(new D1())));
         System.out.println("ICCE I2.invokeInterfaceObjectFinalMH E");
