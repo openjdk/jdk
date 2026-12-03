@@ -2877,11 +2877,8 @@ static inline bool is_vector_ctz_popcnt_evex(const Node* n) {
   assert(n->bottom_type()->isa_vect(), "not a vector");
   BasicType bt = Matcher::vector_element_basic_type(n);
   int vlen_bytes = (int)Matcher::vector_length_in_bytes(n);
-  if (bt == T_BYTE || bt == T_SHORT || bt == T_INT || bt == T_LONG) {
-    return is_vector_popcount_predicate(bt) &&
-           (VM_Version::supports_avx512vl() || vlen_bytes == 64);
-  }
-  return false;
+  return is_vector_popcount_predicate(bt) &&
+         (VM_Version::supports_avx512vl() || vlen_bytes == 64);
 }
 
 class Node::PD {
@@ -23510,16 +23507,14 @@ instruct vcount_trailing_zeros_popcnt_evex(vec dst, vec src, vec xtmp) %{
   predicate(is_vector_ctz_popcnt_evex(n->in(1)));
   match(Set dst (CountTrailingZerosV src));
   effect(TEMP xtmp);
-  ins_cost(100);
   format %{ "vector_count_trailing_zeros_popcnt $dst, $src\t! using $xtmp as TEMP" %}
   ins_encode %{
     int vlen_enc = vector_length_encoding(this, $src);
     BasicType bt = Matcher::vector_element_basic_type(this, $src);
     // ctz(x) = popcnt((x - 1) & ~x). See "Hacker's Delight" by Henry Warren.
     // Targets with AVX512_VPOPCNTDQ or AVX512_BITALG have a direct vpopcnt.
-    __ vpxor($xtmp$$XMMRegister, $xtmp$$XMMRegister, $xtmp$$XMMRegister, vlen_enc);
     // xtmp = -1
-    __ vpternlogd($xtmp$$XMMRegister, 0xff, $xtmp$$XMMRegister, $xtmp$$XMMRegister, vlen_enc);
+    __ vallones($xtmp$$XMMRegister, vlen_enc);
     // xtmp = xtmp + src
     __ vpadd(bt, $xtmp$$XMMRegister, $xtmp$$XMMRegister, $src$$XMMRegister, vlen_enc);
     // xtmp = xtmp & ~src

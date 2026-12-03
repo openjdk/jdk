@@ -75,7 +75,7 @@ public class TestVectorCountTrailingZeros {
         for (int i = 0; i < LENGTH; i += BSP.length()) {
             srcB[i] = 0;
             if (1 < BSP.length()) {
-                srcB[i + 1] = (byte) (1 << (i % 7));
+                srcB[i + 1] = (byte) (1 << ((i / BSP.length()) % 8));
             }
             if (2 < BSP.length()) {
                 srcB[i + 2] = (byte) 0xFF;
@@ -84,7 +84,7 @@ public class TestVectorCountTrailingZeros {
         for (int i = 0; i < LENGTH; i += SSP.length()) {
             srcS[i] = 0;
             if (1 < SSP.length()) {
-                srcS[i + 1] = (short) (1 << (i % 15));
+                srcS[i + 1] = (short) (1 << ((i / SSP.length()) % 16));
             }
             if (2 < SSP.length()) {
                 srcS[i + 2] = (short) 0xFFFF;
@@ -93,7 +93,7 @@ public class TestVectorCountTrailingZeros {
         for (int i = 0; i < LENGTH; i += ISP.length()) {
             srcI[i] = 0;
             if (1 < ISP.length()) {
-                srcI[i + 1] = 1 << (i % 31);
+                srcI[i + 1] = 1 << ((i / ISP.length()) % 32);
             }
             if (2 < ISP.length()) {
                 srcI[i + 2] = -1;
@@ -102,7 +102,7 @@ public class TestVectorCountTrailingZeros {
         for (int i = 0; i < LENGTH; i += LSP.length()) {
             srcL[i] = 0L;
             if (1 < LSP.length()) {
-                srcL[i + 1] = 1L << (i % 63);
+                srcL[i + 1] = 1L << ((i / LSP.length()) % 64);
             }
             if (2 < LSP.length()) {
                 srcL[i + 2] = -1L;
