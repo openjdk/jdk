@@ -8144,6 +8144,497 @@ static const int64_t right_3_bits = right_n_bits(3);
     return start;
   }
 
+  // ML-DSA Montgomery reduction at SEW=32: vd = vb * vc * 2^-32 mod q.
+  void dilithium_montmul_vv(VectorRegister vd, VectorRegister vb, VectorRegister vc,
+                            VectorRegister vh, VectorRegister vw,
+                            VectorRegister vqinv, VectorRegister vq) {
+    __ vmulh_vv(vh, vb, vc);        // aHigh  = (b*c) >> 32
+    __ vmul_vv(vw, vb, vc);         // aLow   = (b*c) & 0xffffffff
+    __ vmul_vv(vw, vw, vqinv);      // m      = aLow * qinv   (low 32 bits)
+    __ vmulh_vv(vw, vw, vq);        // n      = (m * q) >> 32
+    __ vsub_vv(vd, vh, vw);         // result = aHigh - n
+  }
+
+  static const int dilithium_n          = 256;
+  static const int dilithium_q          = 8380417;
+  static const int dilithium_qinv       = 58728449;
+  static const int dilithium_r2         = 2365951;
+  static const int dilithium_bar_addend = 5373807;
+
+  // Broadcast q^-1 and q at SEW=32. Clobbers t2 and t3.
+  void dilithium_load_consts(VectorRegister vqinv, VectorRegister vq) {
+    __ vsetvli(t2, x0, Assembler::e32, Assembler::m1, Assembler::ma, Assembler::ta);
+    __ li(t3, dilithium_qinv);
+    __ vmv_v_x(vqinv, t3);
+    __ li(t3, dilithium_q);
+    __ vmv_v_x(vq, t3);
+  }
+
+  // NTT without the final Montgomery normalization. Each level uses the access
+  // pattern that requires fewer vector iterations.
+  address generate_dilithiumAlmostNtt() {
+    StubId stub_id = StubId::stubgen_dilithiumAlmostNtt_id;
+    int entry_count = StubInfo::entry_count(stub_id);
+    assert(entry_count == 1, "sanity check");
+    address start = load_archive_data(stub_id);
+    if (start != nullptr) {
+      return start;
+    }
+    __ align(CodeEntryAlignment);
+    StubCodeMark mark(this, stub_id);
+    start = __ pc();
+    __ enter();
+
+    const Register coeffs = c_rarg0;
+    const Register zPtr   = c_rarg1;   // +128 ints per level
+    const Register loPtr  = c_rarg2;
+    const Register hiPtr  = c_rarg3;
+    const VectorRegister vlo = v1, vhi = v2, vz = v3, vt = v4;
+    const VectorRegister vh = v5, vw = v6;
+    const VectorRegister vqinv = v7, vq = v8;
+
+    dilithium_load_consts(vqinv, vq);
+
+    const int vlmax32 = static_cast<int>(VM_Version::initial_vector_length() / sizeof(jint));
+
+    for (int l = dilithium_n / 2; l >= 1; l >>= 1) {
+      const int nb = dilithium_n / (2 * l);
+      const int unit_iters   = nb * ((l + vlmax32 - 1) / vlmax32);
+      const int gather_iters = ((nb + vlmax32 - 1) / vlmax32) * l;
+
+      if (gather_iters >= unit_iters) {
+        const Register vl     = c_rarg4;
+        const Register remain = c_rarg5;
+        const Register blocks = c_rarg6;
+        const Register adv    = c_rarg7;
+
+        Label L_block, L_vec;
+        __ mv(loPtr, coeffs);
+        __ addi(hiPtr, loPtr, l * 4);
+        __ li(blocks, nb);
+        __ bind(L_block);
+        __ li(remain, l);
+        __ bind(L_vec);
+        __ vsetvli(vl, remain, Assembler::e32, Assembler::m1, Assembler::ma, Assembler::ta);
+        __ vle32_v(vhi, hiPtr);
+        __ vle32_v(vz, zPtr);
+        dilithium_montmul_vv(vt, vz, vhi, vh, vw, vqinv, vq);
+        __ vle32_v(vlo, loPtr);
+        __ vadd_vv(vhi, vlo, vt);
+        __ vse32_v(vhi, loPtr);
+        __ vsub_vv(vhi, vlo, vt);
+        __ vse32_v(vhi, hiPtr);
+        __ slli(adv, vl, 2);
+        __ add(loPtr, loPtr, adv);
+        __ add(hiPtr, hiPtr, adv);
+        __ add(zPtr, zPtr, adv);
+        __ sub(remain, remain, vl);
+        __ bgtz(remain, L_vec);
+        // Advance from the end of this block to the next pair of halves.
+        __ addi(loPtr, loPtr, l * 4);
+        __ addi(hiPtr, hiPtr, l * 4);
+        __ addi(blocks, blocks, -1);
+        __ bgtz(blocks, L_block);
+
+      } else {
+        const Register zBase  = c_rarg4;
+        const Register zCur   = c_rarg5;
+        const Register gVl    = c_rarg6;
+        const Register blkRem = c_rarg7;
+        const Register cs     = t2;
+        const Register zs     = t3;
+        const Register jCnt   = t4;
+        const Register gTmp   = t5;
+
+        int log2l = 0;
+        while ((1 << log2l) != l) log2l++;
+
+        Label L_chunk, L_j;
+        __ mv(loPtr, coeffs);
+        __ mv(zBase, zPtr);
+        __ li(blkRem, nb);
+        __ li(cs, 2 * l * 4);
+        __ li(zs, l * 4);
+        __ bind(L_chunk);
+        __ vsetvli(gVl, blkRem, Assembler::e32, Assembler::m1, Assembler::ma, Assembler::ta);
+        __ addi(hiPtr, loPtr, l * 4);
+        __ mv(zCur, zBase);
+        __ li(jCnt, l);
+        __ bind(L_j);
+        __ vlse32_v(vhi, hiPtr, cs);
+        __ vlse32_v(vz, zCur, zs);
+        dilithium_montmul_vv(vt, vz, vhi, vh, vw, vqinv, vq);
+        __ vlse32_v(vlo, loPtr, cs);
+        __ vadd_vv(vhi, vlo, vt);
+        __ vsse32_v(vhi, loPtr, cs);
+        __ vsub_vv(vhi, vlo, vt);
+        __ vsse32_v(vhi, hiPtr, cs);
+        __ addi(loPtr, loPtr, 4);
+        __ addi(hiPtr, hiPtr, 4);
+        __ addi(zCur, zCur, 4);
+        __ addi(jCnt, jCnt, -1);
+        __ bgtz(jCnt, L_j);
+        __ slli(gTmp, gVl, log2l + 1);
+        __ addi(gTmp, gTmp, -l);
+        __ slli(gTmp, gTmp, 2);
+        __ add(loPtr, loPtr, gTmp);
+        __ slli(gTmp, gVl, log2l);
+        __ slli(gTmp, gTmp, 2);
+        __ add(zBase, zBase, gTmp);
+        __ sub(blkRem, blkRem, gVl);
+        __ bgtz(blkRem, L_chunk);
+        __ addi(zPtr, zPtr, 128 * 4);
+      }
+    }
+
+    __ mv(c_rarg0, 0);
+    __ leave();
+    __ ret();
+
+    store_archive_data(stub_id, start, __ pc());
+    return start;
+  }
+
+  // Inverse NTT without the final Montgomery normalization.
+  address generate_dilithiumAlmostInverseNtt() {
+    StubId stub_id = StubId::stubgen_dilithiumAlmostInverseNtt_id;
+    int entry_count = StubInfo::entry_count(stub_id);
+    assert(entry_count == 1, "sanity check");
+    address start = load_archive_data(stub_id);
+    if (start != nullptr) {
+      return start;
+    }
+    __ align(CodeEntryAlignment);
+    StubCodeMark mark(this, stub_id);
+    start = __ pc();
+    __ enter();
+
+    const Register coeffs = c_rarg0;
+    const Register zPtr   = c_rarg1;
+    const Register loPtr  = c_rarg2;
+    const Register hiPtr  = c_rarg3;
+    const VectorRegister vlo = v1, vhi = v2, vz = v3, vt = v4;
+    const VectorRegister vh = v5, vw = v6;
+    const VectorRegister vqinv = v7, vq = v8;
+
+    dilithium_load_consts(vqinv, vq);
+
+    const int vlmax32 = static_cast<int>(VM_Version::initial_vector_length() / sizeof(jint));
+
+    for (int l = 1; l < dilithium_n; l <<= 1) {
+      const int nb = dilithium_n / (2 * l);
+      const int unit_iters   = nb * ((l + vlmax32 - 1) / vlmax32);
+      const int gather_iters = ((nb + vlmax32 - 1) / vlmax32) * l;
+
+      if (gather_iters >= unit_iters) {
+        const Register vl     = c_rarg4;
+        const Register remain = c_rarg5;
+        const Register blocks = c_rarg6;
+        const Register adv    = c_rarg7;
+
+        Label L_block, L_vec;
+        __ mv(loPtr, coeffs);
+        __ addi(hiPtr, loPtr, l * 4);
+        __ li(blocks, nb);
+        __ bind(L_block);
+        __ li(remain, l);
+        __ bind(L_vec);
+        __ vsetvli(vl, remain, Assembler::e32, Assembler::m1, Assembler::ma, Assembler::ta);
+        __ vle32_v(vlo, loPtr);
+        __ vle32_v(vhi, hiPtr);
+        __ vle32_v(vz, zPtr);
+        __ vsub_vv(vt, vlo, vhi);            // diff, before lo/hi are overwritten
+        __ vadd_vv(vhi, vlo, vhi);           // sum
+        __ vse32_v(vhi, loPtr);
+        dilithium_montmul_vv(vt, vt, vz, vh, vw, vqinv, vq);
+        __ vse32_v(vt, hiPtr);
+        __ slli(adv, vl, 2);
+        __ add(loPtr, loPtr, adv);
+        __ add(hiPtr, hiPtr, adv);
+        __ add(zPtr, zPtr, adv);
+        __ sub(remain, remain, vl);
+        __ bgtz(remain, L_vec);
+        // Advance from the end of this block to the next pair of halves.
+        __ addi(loPtr, loPtr, l * 4);
+        __ addi(hiPtr, hiPtr, l * 4);
+        __ addi(blocks, blocks, -1);
+        __ bgtz(blocks, L_block);
+
+      } else {
+        const Register zBase  = c_rarg4;
+        const Register zCur   = c_rarg5;
+        const Register gVl    = c_rarg6;
+        const Register blkRem = c_rarg7;
+        const Register cs     = t2;
+        const Register zs     = t3;
+        const Register jCnt   = t4;
+        const Register gTmp   = t5;
+
+        int log2l = 0;
+        while ((1 << log2l) != l) log2l++;
+
+        Label L_chunk, L_j;
+        __ mv(loPtr, coeffs);
+        __ mv(zBase, zPtr);
+        __ li(blkRem, nb);
+        __ li(cs, 2 * l * 4);
+        __ li(zs, l * 4);
+        __ bind(L_chunk);
+        __ vsetvli(gVl, blkRem, Assembler::e32, Assembler::m1, Assembler::ma, Assembler::ta);
+        __ addi(hiPtr, loPtr, l * 4);
+        __ mv(zCur, zBase);
+        __ li(jCnt, l);
+        __ bind(L_j);
+        __ vlse32_v(vlo, loPtr, cs);
+        __ vlse32_v(vhi, hiPtr, cs);
+        __ vlse32_v(vz, zCur, zs);
+        __ vsub_vv(vt, vlo, vhi);
+        __ vadd_vv(vhi, vlo, vhi);
+        __ vsse32_v(vhi, loPtr, cs);
+        dilithium_montmul_vv(vt, vt, vz, vh, vw, vqinv, vq);
+        __ vsse32_v(vt, hiPtr, cs);
+        __ addi(loPtr, loPtr, 4);
+        __ addi(hiPtr, hiPtr, 4);
+        __ addi(zCur, zCur, 4);
+        __ addi(jCnt, jCnt, -1);
+        __ bgtz(jCnt, L_j);
+        __ slli(gTmp, gVl, log2l + 1);
+        __ addi(gTmp, gTmp, -l);
+        __ slli(gTmp, gTmp, 2);
+        __ add(loPtr, loPtr, gTmp);
+        __ slli(gTmp, gVl, log2l);
+        __ slli(gTmp, gTmp, 2);
+        __ add(zBase, zBase, gTmp);
+        __ sub(blkRem, blkRem, gVl);
+        __ bgtz(blkRem, L_chunk);
+        __ addi(zPtr, zPtr, 128 * 4);
+      }
+    }
+
+    __ mv(c_rarg0, 0);
+    __ leave();
+    __ ret();
+
+    store_archive_data(stub_id, start, __ pc());
+    return start;
+  }
+
+  // Pointwise multiplication in the NTT domain. The result is congruent to the
+  // Java Barrett-reduction result modulo q.
+  address generate_dilithiumNttMult() {
+    StubId stub_id = StubId::stubgen_dilithiumNttMult_id;
+    int entry_count = StubInfo::entry_count(stub_id);
+    assert(entry_count == 1, "sanity check");
+    address start = load_archive_data(stub_id);
+    if (start != nullptr) {
+      return start;
+    }
+    __ align(CodeEntryAlignment);
+    StubCodeMark mark(this, stub_id);
+    start = __ pc();
+    __ enter();
+
+    const Register product = c_rarg0;
+    const Register c1Ptr   = c_rarg1;
+    const Register c2Ptr   = c_rarg2;
+    const Register vl      = c_rarg3;
+    const Register remain  = c_rarg4;
+    const Register adv     = c_rarg5;
+
+    const VectorRegister va = v1, vb = v2, vr = v3;
+    const VectorRegister vh = v5, vw = v6;
+    const VectorRegister vqinv = v7, vq = v8, vR2 = v9;
+
+    __ vsetvli(t2, x0, Assembler::e32, Assembler::m1, Assembler::ma, Assembler::ta);
+    __ li(t3, dilithium_qinv);
+    __ vmv_v_x(vqinv, t3);
+    __ li(t3, dilithium_q);
+    __ vmv_v_x(vq, t3);
+    __ li(t3, dilithium_r2);
+    __ vmv_v_x(vR2, t3);
+    __ li(remain, dilithium_n);
+
+    Label L_loop;
+    __ bind(L_loop);
+    __ vsetvli(vl, remain, Assembler::e32, Assembler::m1, Assembler::ma, Assembler::ta);
+    __ vle32_v(va, c1Ptr);
+    __ vle32_v(vb, c2Ptr);
+    dilithium_montmul_vv(vr, vb, vR2, vh, vw, vqinv, vq);   // toMont(c2)
+    dilithium_montmul_vv(vr, va, vr,  vh, vw, vqinv, vq);   // montMul(c1, toMont(c2))
+    __ vse32_v(vr, product);
+    __ slli(adv, vl, 2);
+    __ add(product, product, adv);
+    __ add(c1Ptr,   c1Ptr,   adv);
+    __ add(c2Ptr,   c2Ptr,   adv);
+    __ sub(remain, remain, vl);
+    __ bgtz(remain, L_loop);
+
+    __ mv(c_rarg0, 0);
+    __ leave();
+    __ ret();
+
+    store_archive_data(stub_id, start, __ pc());
+    return start;
+  }
+
+  // Multiply every coefficient by a runtime Montgomery constant.
+  address generate_dilithiumMontMulByConstant() {
+    StubId stub_id = StubId::stubgen_dilithiumMontMulByConstant_id;
+    int entry_count = StubInfo::entry_count(stub_id);
+    assert(entry_count == 1, "sanity check");
+    address start = load_archive_data(stub_id);
+    if (start != nullptr) {
+      return start;
+    }
+    __ align(CodeEntryAlignment);
+    StubCodeMark mark(this, stub_id);
+    start = __ pc();
+    __ enter();
+
+    const Register coeffs   = c_rarg0;
+    const Register constant = c_rarg1;
+    const Register vl       = c_rarg2;
+    const Register remain   = c_rarg3;
+    const Register adv      = c_rarg4;
+
+    const VectorRegister vv = v1, vc = v2;
+    const VectorRegister vh = v5, vw = v6;
+    const VectorRegister vqinv = v7, vq = v8;
+
+    __ vsetvli(t2, x0, Assembler::e32, Assembler::m1, Assembler::ma, Assembler::ta);
+    __ li(t3, dilithium_qinv);
+    __ vmv_v_x(vqinv, t3);
+    __ li(t3, dilithium_q);
+    __ vmv_v_x(vq, t3);
+    __ vmv_v_x(vc, constant);            // SEW=32 takes the low 32 bits
+    __ li(remain, dilithium_n);
+
+    Label L_loop;
+    __ bind(L_loop);
+    __ vsetvli(vl, remain, Assembler::e32, Assembler::m1, Assembler::ma, Assembler::ta);
+    __ vle32_v(vv, coeffs);
+    dilithium_montmul_vv(vv, vv, vc, vh, vw, vqinv, vq);
+    __ vse32_v(vv, coeffs);
+    __ slli(adv, vl, 2);
+    __ add(coeffs, coeffs, adv);
+    __ sub(remain, remain, vl);
+    __ bgtz(remain, L_loop);
+
+    __ mv(c_rarg0, 0);
+    __ leave();
+    __ ret();
+
+    store_archive_data(stub_id, start, __ pc());
+    return start;
+  }
+
+  // Decompose each coefficient into high and low parts without branches.
+  address generate_dilithiumDecomposePoly() {
+    StubId stub_id = StubId::stubgen_dilithiumDecomposePoly_id;
+    int entry_count = StubInfo::entry_count(stub_id);
+    assert(entry_count == 1, "sanity check");
+    address start = load_archive_data(stub_id);
+    if (start != nullptr) {
+      return start;
+    }
+    __ align(CodeEntryAlignment);
+    StubCodeMark mark(this, stub_id);
+    start = __ pc();
+    __ enter();
+
+    const Register input   = c_rarg0;
+    const Register lowPtr  = c_rarg1;
+    const Register highPtr = c_rarg2;
+    const Register twoG2   = c_rarg3;   // preserved across the loop
+    const Register mult    = c_rarg4;   // preserved across the loop
+    const Register vl      = c_rarg5;
+    const Register remain  = c_rarg6;
+    const Register adv     = c_rarg7;
+    const Register gamma2  = t2;
+    const Register tmp     = t4;
+
+    const VectorRegister vrp = v1, vquot = v2, vr0 = v3, vr1 = v4;
+    const VectorRegister vmask = v5, vt = v6;
+    const VectorRegister vq = v7, vaddend = v8, v2g = v9, vg = v10, vqm1 = v11;
+
+    __ vsetvli(tmp, x0, Assembler::e32, Assembler::m1, Assembler::ma, Assembler::ta);
+    __ li(t3, dilithium_q);
+    __ vmv_v_x(vq, t3);
+    __ li(t3, dilithium_bar_addend);
+    __ vmv_v_x(vaddend, t3);
+    __ li(t3, dilithium_q - 1);
+    __ vmv_v_x(vqm1, t3);
+    __ vmv_v_x(v2g, twoG2);
+    __ srai(gamma2, twoG2, 1);
+    __ vmv_v_x(vg, gamma2);
+    __ li(remain, dilithium_n);
+
+    Label L_loop;
+    __ bind(L_loop);
+    __ vsetvli(vl, remain, Assembler::e32, Assembler::m1, Assembler::ma, Assembler::ta);
+    __ vle32_v(vrp, input);
+
+    // rplus -= ((rplus + addend) >> 23) * q
+    __ vadd_vv(vt, vrp, vaddend);
+    __ vsra_vi(vt, vt, 23);
+    __ vmul_vv(vt, vt, vq);
+    __ vsub_vv(vrp, vrp, vt);
+    // rplus += ((rplus >> 31) & q)
+    __ vsra_vi(vt, vrp, 31);
+    __ vand_vv(vt, vt, vq);
+    __ vadd_vv(vrp, vrp, vt);
+
+    // quotient = (rplus * multiplier) >> 22
+    __ vmul_vx(vquot, vrp, mult);
+    __ vsra_vi(vquot, vquot, 22);
+    // r0 = rplus - quotient * twoGamma2
+    __ vmul_vv(vt, vquot, v2g);
+    __ vsub_vv(vr0, vrp, vt);
+
+    // mask = (twoGamma2 - r0) >> 22;  r0 -= mask & twoGamma2;  quotient += mask & 1
+    __ vsub_vv(vmask, v2g, vr0);
+    __ vsra_vi(vmask, vmask, 22);
+    __ vand_vv(vt, vmask, v2g);
+    __ vsub_vv(vr0, vr0, vt);
+    __ vand_vi(vt, vmask, 1);
+    __ vadd_vv(vquot, vquot, vt);
+
+    // mask = (gamma2 - r0) >> 31;  same two adjustments
+    __ vsub_vv(vmask, vg, vr0);
+    __ vsra_vi(vmask, vmask, 31);
+    __ vand_vv(vt, vmask, v2g);
+    __ vsub_vv(vr0, vr0, vt);
+    __ vand_vi(vt, vmask, 1);
+    __ vadd_vv(vquot, vquot, vt);
+
+    // r1 = rplus - r0 - (q - 1);  r1 = (r1 | -r1) >> 31
+    __ vsub_vv(vr1, vrp, vr0);
+    __ vsub_vv(vr1, vr1, vqm1);
+    __ vrsub_vi(vt, vr1, 0);            // -r1
+    __ vor_vv(vr1, vr1, vt);
+    __ vsra_vi(vr1, vr1, 31);           // 0 iff rplus-r0 == q-1, else -1
+    // r0 += ~r1;  r1 = r1 & quotient
+    __ vxor_vi(vt, vr1, -1);            // ~r1
+    __ vadd_vv(vr0, vr0, vt);
+    __ vand_vv(vr1, vr1, vquot);
+
+    __ vse32_v(vr0, lowPtr);
+    __ vse32_v(vr1, highPtr);
+    __ slli(adv, vl, 2);
+    __ add(input,   input,   adv);
+    __ add(lowPtr,  lowPtr,  adv);
+    __ add(highPtr, highPtr, adv);
+    __ sub(remain, remain, vl);
+    __ bgtz(remain, L_loop);
+
+    __ mv(c_rarg0, 0);
+    __ leave();
+    __ ret();
+
+    store_archive_data(stub_id, start, __ pc());
+    return start;
+  }
+
 #undef __
 
   // Initialization
@@ -8330,6 +8821,14 @@ static const int64_t right_3_bits = right_n_bits(3);
 
     if (UseAdler32Intrinsics) {
       StubRoutines::_updateBytesAdler32 = generate_updateBytesAdler32();
+    }
+
+    if (UseDilithiumIntrinsics) {
+      StubRoutines::_dilithiumAlmostNtt = generate_dilithiumAlmostNtt();
+      StubRoutines::_dilithiumAlmostInverseNtt = generate_dilithiumAlmostInverseNtt();
+      StubRoutines::_dilithiumNttMult = generate_dilithiumNttMult();
+      StubRoutines::_dilithiumMontMulByConstant = generate_dilithiumMontMulByConstant();
+      StubRoutines::_dilithiumDecomposePoly = generate_dilithiumDecomposePoly();
     }
 
     generate_compare_long_strings();

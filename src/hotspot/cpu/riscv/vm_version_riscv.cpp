@@ -597,6 +597,18 @@ void VM_Version::c2_initialize() {
       FLAG_SET_DEFAULT(UseGHASHIntrinsics, false);
     }
   }
+
+  // The ML-DSA stubs use base RVV instructions at SEW=32.
+  if (UseRVV) {
+    if (FLAG_IS_DEFAULT(UseDilithiumIntrinsics)) {
+      FLAG_SET_DEFAULT(UseDilithiumIntrinsics, true);
+    }
+  } else if (UseDilithiumIntrinsics) {
+    if (!FLAG_IS_DEFAULT(UseDilithiumIntrinsics)) {
+      warning("Dilithium intrinsics require RVV instructions");
+    }
+    FLAG_SET_DEFAULT(UseDilithiumIntrinsics, false);
+  }
 }
 
 #endif // COMPILER2
