@@ -94,7 +94,8 @@ public class URLNormalize {
     }
 
     @Benchmark
-    // this method does not normalize
+    // Since the 2nd argument to `URL#new(URL context, String spec)` is
+    // absolute, this method effectively does not exercise any normalization.
     public URL absoluteLeadingDotDot() throws Exception {
         return new URL(base, absoluteLeadingDotDot);
     }
