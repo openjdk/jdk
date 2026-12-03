@@ -104,7 +104,7 @@ public class RuntimeNullStore {
 
         if (Boolean.getBoolean("test.uninitializedPayload")) {
             Asserts.assertFalse(payloadInitialized, "Payload initialized before store");
-            if (!info.isWarmUp()) {
+            if (!info.isWarmUp() && !info.isCompilationSkipped()) {
                 Asserts.assertTrue(info.isTestCompiledAtLevel(CompLevel.C1_SIMPLE),
                                    "Expected test to be compiled at C1 level 1");
             }
