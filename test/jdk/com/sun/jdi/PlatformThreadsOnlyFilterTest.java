@@ -149,15 +149,6 @@ public class PlatformThreadsOnlyFilterTest extends TestScaffold {
         }
     }
 
-    private boolean isVirtual(ThreadReference thread) {
-        try {
-            return thread.isVirtual();
-        } catch (ObjectCollectedException e) {
-            // The thread is gone and its kind can no longer be read.
-            return false;
-        }
-    }
-
     private void check(String phase, List<Worker> workers, boolean unfilteredEnabled) {
         List<ReceivedEvent> events;
         synchronized (received) {
@@ -180,9 +171,16 @@ public class PlatformThreadsOnlyFilterTest extends TestScaffold {
         for (ReceivedEvent event : events) {
             boolean filtered = filteredStart.equals(event.request()) || filteredDeath.equals(event.request());
             boolean counted = workers.stream().anyMatch(worker -> worker.thread().equals(event.thread()));
-            if (filtered && !counted && isVirtual(event.thread())) {
-                failure("FAILED: " + phase + ": filtered request got an event for another virtual thread, id "
-                        + event.thread().uniqueID());
+            if (filtered && !counted) {
+                try {
+                    if (event.thread().isVirtual()) {
+                        failure("FAILED: " + phase + ": filtered request got an event for another virtual thread, id "
+                                + event.thread().uniqueID());
+                    }
+                } catch (ObjectCollectedException e) {
+                    // The thread is gone and its kind can no longer be read.
+                    println(phase + ": skipped a collected thread, id " + event.thread().uniqueID());
+                }
             }
         }
     }
