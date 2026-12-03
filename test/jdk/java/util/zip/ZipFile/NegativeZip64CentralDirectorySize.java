@@ -72,15 +72,20 @@ public class NegativeZip64CentralDirectorySize {
     private static final String ERROR =
             "invalid END header (negative central directory size or offset)";
 
+    /*
+     * Construct a minimal ZIP64 archive with a one-byte prefix,
+     * followed by a ZIP64 END record, ZIP64 locator, and standard
+     * END record. No central directory entries are needed.
+     *
+     * When negativeOffset is false, the ZIP64 central directory
+     * size is -1. Otherwise, the central directory offset is -1.
+     * The corresponding standard END field contains the ZIP64
+     * sentinel, forcing the parser to read the malformed value.
+     */
     private static byte[] createZip64Archive(boolean negativeOffset) {
         byte[] zipArray = new byte[END_OFFSET + ZipEntry.ENDHDR];
         ByteBuffer buffer = ByteBuffer.wrap(zipArray)
                 .order(ByteOrder.LITTLE_ENDIAN);
-
-        /*
-         * Minimal ZIP64 archive with a one-byte prefix, followed by
-         * ZIP64 END, ZIP64 locator, and the standard END record.
-         */
 
         // ZIP64 END signature.
         buffer.putInt(ZIP64_END_OFFSET, (int) ZIP64_ENDSIG);
@@ -95,11 +100,11 @@ public class NegativeZip64CentralDirectorySize {
         // Version needed to extract (4.5).
         buffer.putShort(ZIP64_END_OFFSET + ZIP64_ENDVER, (short) 45);
 
-        // ZIP64 central directory size, negative when testing size.
+        // ZIP64 central directory size.
         buffer.putLong(ZIP64_END_OFFSET + ZIP64_ENDSIZ,
                 negativeOffset ? 0 : -1L);
 
-        // ZIP64 central directory offset, negative when testing offset.
+        // ZIP64 central directory offset.
         buffer.putLong(ZIP64_END_OFFSET + ZIP64_ENDOFF,
                 negativeOffset ? -1L : 0);
 
@@ -134,11 +139,14 @@ public class NegativeZip64CentralDirectorySize {
                 createZip64Archive(negativeOffset));
     }
 
+    /*
+     * Verify that ZipFile rejects both a negative ZIP64 central
+     * directory size and a negative offset with IOException,
+     * rather than an unchecked exception during archive opening.
+     */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     public void testZipFile(boolean negativeOffset) throws IOException {
-        // Verify ZipFile rejects negative ZIP64 central directory
-        // sizes and offsets with IOException.
         Path path = createArchive(negativeOffset);
 
         IOException ex = assertThrows(IOException.class, () -> {
@@ -148,6 +156,11 @@ public class NegativeZip64CentralDirectorySize {
         assertEquals(ERROR, ex.getMessage());
     }
 
+    /*
+     * JarFile extends ZipFile and uses the same central directory
+     * parsing logic. Verify that opening a malformed JAR also
+     * reports IOException for both negative ZIP64 fields.
+     */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     public void testJarFile(boolean negativeOffset) throws IOException {
@@ -160,6 +173,11 @@ public class NegativeZip64CentralDirectorySize {
         assertEquals(ERROR, ex.getMessage());
     }
 
+    /*
+     * The ZIP file system provider has its own ZIP64 END parsing
+     * implementation. Verify that FileSystems.newFileSystem()
+     * rejects both negative fields with IOException.
+     */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     public void testZipFileSystem(boolean negativeOffset) throws IOException {
