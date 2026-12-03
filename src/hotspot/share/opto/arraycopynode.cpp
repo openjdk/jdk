@@ -674,12 +674,19 @@ Node *ArrayCopyNode::Ideal(PhaseGVN *phase, bool can_reshape) {
   if (count < 0 || count > ArrayCopyLoadStoreMaxElem) {
     return nullptr;
   }
-  Compile* C = Compile::current();
+
+  // The array copy is expanded into a chain of loads and stores below
+  // (roughly 4 nodes per element). The expansion cannot be undone once
+  // started, so make sure the node budget suffices before starting it.
+  // Otherwise decline the expansion and leave the ArrayCopyNode in
+  // place: it is then bandled by macro expansion with a much smaller
+  // node footprint.
   const int nodes_per_elem_stimat = 4;
   int estimated_new_nodes = count * nodes_per_elem_stimat;
-  if (C->live_nodes() + estimated_new_nodes  > C-> max_node_limit()) {
-    return NULL;
+  if (phase->C->live_nodes() + estimated_new_nodes + NodeLimitFudgeFactor  > phase->C->max_node_limit()) {
+    return nullptr;
   }
+
   Node* src = in(ArrayCopyNode::Src);
   Node* dest = in(ArrayCopyNode::Dest);
   const Type* src_type = phase->type(src);
