@@ -318,24 +318,24 @@ final class VirtualThread extends BaseVirtualThread {
     }
 
     /**
-     * Submits the given task to the scheduler. For the default scheduler, the task
-     * is pushed to a local queue or external queue based on an estimate of the current
-     * worker’s surplus of locally queued tasks over potential stealing workers.
+     * Submits the runContinuation task to the scheduler. If invoked from a virtual
+     * thread then it must be pinned to its carrier. For the default scheduler, when
+     * invoked on a carrier or virtual thread, the task is pushed to a local or external
+     * queue based on an estimate of the carrier's surplus of locally queued tasks over
+     * potential stealing workers (see ForkJoinPool.getSurplusQueuedTaskCount).
      * @throws RejectedExecutionException
      * @throws OutOfMemoryError
-     * @see ForkJoinTask#getSurplusQueuedTaskCount()
      */
-    private void submit(Runnable task) {
-        ForkJoinPool pool;
-        if (currentCarrierThread() instanceof CarrierThread ct
-                && (pool = ct.getPool()) == scheduler) {
-            if (ForkJoinTask.getSurplusQueuedTaskCount() > 3) {
-                pool.externalSubmit(ForkJoinTask.adapt(task));
+    private void pinnedSubmit() {
+        if (scheduler == DEFAULT_SCHEDULER) {
+            if (currentCarrierThread() instanceof CarrierThread
+                    && FJP_ACCESS.getSurplusQueuedTaskCount() > 3) {
+                DEFAULT_SCHEDULER.externalSubmit(ForkJoinTask.adapt(runContinuation));
             } else {
-                pool.submit(ForkJoinTask.adapt(task));
+                DEFAULT_SCHEDULER.submit(ForkJoinTask.adapt(runContinuation));
             }
         } else {
-            scheduler.execute(task);
+            scheduler.execute(runContinuation);
         }
     }
 
@@ -358,12 +358,12 @@ final class VirtualThread extends BaseVirtualThread {
                 if (currentThread().isVirtual()) {
                     Continuation.pin();
                     try {
-                        submit(runContinuation);
+                        pinnedSubmit();
                     } finally {
                         Continuation.unpin();
                     }
                 } else {
-                    submit(runContinuation);
+                    pinnedSubmit();
                 }
                 done = true;
             } catch (RejectedExecutionException ree) {
@@ -390,20 +390,19 @@ final class VirtualThread extends BaseVirtualThread {
     }
 
     /**
-     * Lazy submit the runContinuation task if invoked on a carrier thread and its local
-     * queue is empty. If not empty, or invoked by another thread, then this method works
-     * like submitRunContinuation and just submits the task to the scheduler.
-     * If OutOfMemoryError is thrown when submitting then it will retry until it succeeds.
+     * For the default scheduler, when invoked on a carrier thread, lazily submits
+     * the runContinuation task when the carrier's local queue is empty. Otherwise,
+     * just submits the task to the scheduler. If OutOfMemoryError is thrown when
+     * submitting then it will retry until it succeeds.
      * @throws RejectedExecutionException
      * @see ForkJoinPool#lazySubmit(ForkJoinTask)
      */
     private void lazySubmitRunContinuation() {
-        ForkJoinPool pool;
-        if (currentThread() instanceof CarrierThread ct
-                && (pool = ct.getPool()) == scheduler
+        if (scheduler == DEFAULT_SCHEDULER
+                && currentThread() instanceof CarrierThread ct
                 && ct.getQueuedTaskCount() == 0) {
             try {
-                pool.lazySubmit(ForkJoinTask.adapt(runContinuation));
+                DEFAULT_SCHEDULER.lazySubmit(ForkJoinTask.adapt(runContinuation));
             } catch (RejectedExecutionException ree) {
                 submitFailed(ree);
                 throw ree;
@@ -416,16 +415,18 @@ final class VirtualThread extends BaseVirtualThread {
     }
 
     /**
-     * Submit the runContinuation task to a random external queue if invoked on a
-     * carrier thread. If OutOfMemoryError is thrown when submitting then it will
-     * retry until it succeeds.
+     * For the default scheduler, when invoked on a carrier thread, submits the
+     * runContinuation task to a random external queue. Otherwise, just submits the
+     * task to the scheduler. If OutOfMemoryError is thrown when submitting then it
+     * will retry until it succeeds.
      * @throws RejectedExecutionException
      */
     private void randomSubmitRunContinuation() {
-        ForkJoinPool pool;
-        if (currentThread() instanceof CarrierThread ct && (pool = ct.getPool()) == scheduler) {
+        if (scheduler == DEFAULT_SCHEDULER && currentThread() instanceof CarrierThread) {
             try {
-                FJP_ACCESS.randomSubmit(pool, ForkJoinTask.adapt(runContinuation), false);
+                FJP_ACCESS.randomSubmit(DEFAULT_SCHEDULER,
+                                        ForkJoinTask.adapt(runContinuation),
+                                        /*lazy*/ false);
             } catch (RejectedExecutionException ree) {
                 submitFailed(ree);
                 throw ree;
@@ -438,16 +439,15 @@ final class VirtualThread extends BaseVirtualThread {
     }
 
     /**
-     * Submits the runContinuation task to an external queue.
+     * For the default scheduler, submits the runContinuation task to an external
+     * queue. Otherwise, just submits the task to the scheduler.
      * @throws RejectedExecutionException
      * @throws OutOfMemoryError
      */
     private void externalSubmitRunContinuationOrThrow() {
-        ForkJoinPool pool;
-        if (currentCarrierThread() instanceof CarrierThread ct
-                && (pool = ct.getPool()) == scheduler) {
+        if (scheduler == DEFAULT_SCHEDULER && currentCarrierThread() instanceof CarrierThread) {
             try {
-                pool.externalSubmit(ForkJoinTask.adapt(runContinuation));
+                DEFAULT_SCHEDULER.externalSubmit(ForkJoinTask.adapt(runContinuation));
             } catch (RejectedExecutionException ree) {
                 submitFailed(ree);
                 throw ree;

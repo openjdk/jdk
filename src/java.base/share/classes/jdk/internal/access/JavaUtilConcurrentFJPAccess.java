@@ -31,4 +31,5 @@ public interface JavaUtilConcurrentFJPAccess {
     long beginCompensatedBlock(ForkJoinPool pool);
     void endCompensatedBlock(ForkJoinPool pool, long post);
     void randomSubmit(ForkJoinPool pool, ForkJoinTask<?> task, boolean lazy);
+    int getSurplusQueuedTaskCount();
 }

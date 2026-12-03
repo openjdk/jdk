@@ -909,9 +909,8 @@ public class ForkJoinPool extends AbstractExecutorService
      *
      * Worker Threads cannot be VirtualThreads, as enforced by
      * requiring ForkJoinWorkerThreads in factories.  There are
-     * several constructions relying on this.  However as of this
-     * writing, virtual thread bodies are by default run as some form
-     * of InterruptibleTask.
+     * several constructions relying on this.  At this time, virtual
+     * thread bodies are Runnables adapted to AdaptedRunnableActions.
      *
      * DelayScheduler
      * ================
@@ -2984,6 +2983,9 @@ public class ForkJoinPool extends AbstractExecutorService
      * many of these by further considering the number of "idle"
      * threads, that are known to have zero queued tasks, so
      * compensate by a factor of (#idle/#active) threads.
+     *
+     * Returns zero if the current thread is neither a worker thread
+     * nor a virtual thread mounted on a worker thread.
      */
     static int getSurplusQueuedTaskCount() {
         ForkJoinPool pool; WorkQueue q;
@@ -4671,6 +4673,10 @@ public class ForkJoinPool extends AbstractExecutorService
                 @Override
                 public void randomSubmit(ForkJoinPool pool, ForkJoinTask<?> task, boolean lazy) {
                     pool.randomSubmit(task, lazy);
+                }
+                @Override
+                public int getSurplusQueuedTaskCount() {
+                    return ForkJoinPool.getSurplusQueuedTaskCount();
                 }
             });
         defaultForkJoinWorkerThreadFactory =
