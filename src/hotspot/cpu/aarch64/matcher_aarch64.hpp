@@ -211,4 +211,7 @@
     return false;
   }
 
+  // The AvoidLosableStateAtTraps platform support (see NoTrapPlatform), or null if not in use.
+  static const NoTrapPlatform* no_trap();
+
 #endif // CPU_AARCH64_MATCHER_AARCH64_HPP
