@@ -72,7 +72,7 @@ public class TestAOTCacheFlagsCleanup {
         @Override
         public String[] vmArgs(RunMode runMode) {
             if (runMode == RunMode.PRODUCTION) {
-                // Use ObjectAlignementInBytes=64 to trigger base AOTCache invalidation
+                // Use ObjectAlignementInBytes=64 to trigger AOTCache invalidation
                 // Use AOTMode=auto to override the AOTMode=required which is default behavior of CDSAppTester
                 // to avoid JVM exit on AOTCache invalidation
                 return new String[] {
@@ -101,8 +101,6 @@ public class TestAOTCacheFlagsCleanup {
                 out.shouldMatch("AOTCodeCaching\\s+= false");
                 out.shouldMatch("AOTStubCaching\\s+= false");
                 out.shouldMatch("AOTAdapterCaching\\s+= false");
-                // When AOTCache header validation fails, UseAOTCacheCpuFeaturesOnly is set to false
-                out.shouldMatch("UseAOTCacheCpuFeaturesOnly\\s+= false");
             }
         }
     }
@@ -163,9 +161,6 @@ public class TestAOTCacheFlagsCleanup {
                     out.shouldMatch("AOTCodeCaching\\s+= false");
                     out.shouldMatch("AOTStubCaching\\s+= false");
                     out.shouldMatch("AOTAdapterCaching\\s+= false");
-                    // When AOTCache header validation fails, UseAOTCacheCpuFeaturesOnly is set to false
-                    out.shouldMatch("UseAOTCacheCpuFeaturesOnly\\s+= false");
-
                     // If the base archive is invalidated, but the JVM continues to run iterative training run
                     // (because +AOTIgnoreIncompatibleCacheInTraining is specified), AOTRecordTraining should not be cleared.
                     if (runMode == RunMode.TRAINING) {
