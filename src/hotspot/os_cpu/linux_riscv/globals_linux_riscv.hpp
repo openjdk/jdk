@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2019, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2020, 2022, Huawei Technologies Co., Ltd. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -23,13 +23,12 @@
  *
  */
 
-#ifndef OS_CPU_LINUX_RISCV_VM_GLOBALS_LINUX_RISCV_HPP
-#define OS_CPU_LINUX_RISCV_VM_GLOBALS_LINUX_RISCV_HPP
+#ifndef OS_CPU_LINUX_RISCV_GLOBALS_LINUX_RISCV_HPP
+#define OS_CPU_LINUX_RISCV_GLOBALS_LINUX_RISCV_HPP
 
 // Sets the default values for platform dependent flags used by the runtime system.
 // (see globals.hpp)
 
-define_pd_global(bool,  DontYieldALot,            false);
 define_pd_global(intx,  ThreadStackSize,          2048); // 0 => use system default
 define_pd_global(intx,  VMThreadStackSize,        2048);
 
@@ -40,4 +39,4 @@ define_pd_global(uintx, JVMInvokeMethodSlack,     8192);
 // Used on 64 bit platforms for UseCompressedOops base address
 define_pd_global(uintx, HeapBaseMinAddress,       2 * G);
 
-#endif // OS_CPU_LINUX_RISCV_VM_GLOBALS_LINUX_RISCV_HPP
+#endif // OS_CPU_LINUX_RISCV_GLOBALS_LINUX_RISCV_HPP

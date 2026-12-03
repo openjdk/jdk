@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1999, 2005, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1999, 2025, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -49,8 +49,6 @@
 
 void
 NewHandler::init() {
-    JNIEnv *env = (JNIEnv *)JNU_GetEnv(jvm, JNI_VERSION_1_2);
-
 #ifdef OUTOFMEM_TEST
     alloc_lock = new CriticalSection();
     logfile = fopen("java.awt.outofmem.txt", "w");
@@ -113,17 +111,6 @@ void *safe_Realloc(void *memblock, size_t size) {
 
     return ptr;
 }
-
-#if !defined(DEBUG)
-// This function exists because VC++ 5.0 currently does not conform to the
-// Standard C++ specification which requires that operator new throw
-// std::bad_alloc in an out of memory situation. Instead, VC++ 5.0 returns 0.
-//
-// This function can be safely removed when the problem is corrected.
-void * CDECL operator new(size_t size) {
-    return safe_Malloc(size);
-}
-#endif
 
 // This function is called at the beginning of an entry point.
 // Entry points are functions which are declared:
@@ -228,7 +215,7 @@ void *safe_Realloc_outofmem(void *memblock, size_t size, const char *file,
     return safe_Realloc(memblock, size);
 }
 
-void * CDECL operator new(size_t size, const char *file, int line) {
+void * operator new(size_t size, const char *file, int line) {
     rand_alloc_fail(file, line);
     return operator new(size);
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2002, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2002, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -36,6 +36,7 @@ import java.util.List;
 import jdk.test.lib.security.CertUtils;
 import sun.security.util.*;
 import sun.security.x509.X509CertImpl;
+import sun.security.x509.X509CertInfo;
 
 /**
  * Certificate 1:
@@ -195,6 +196,7 @@ public class TestHostnameChecker {
         check(checker, "altfoo1.com", cert3, true);
         check(checker, "altfoo2.com", cert3, true);
         check(checker, "5.6.7.8", cert3, true);
+        check(checker, "::ffff:5.6.7.8", cert3, true);
         check(checker, "foo.bar.com", cert4, true);
         check(checker, "altfoo.bar.com", cert4, false);
         check(checker, "2001:db8:3c4d:15::1a2f:1a2b", cert5, true);
@@ -220,12 +222,13 @@ public class TestHostnameChecker {
         check(checker, "altfoo1.com", cert3, true);
         check(checker, "altfoo2.com", cert3, true);
         check(checker, "5.6.7.8", cert3, true);
+        check(checker, "::ffff:5.6.7.8", cert3, true);
         check(checker, "foo.bar.com", cert4, true);
         check(checker, "altfoo.bar.com", cert4, false);
     }
 
     private static X509Certificate mock(String domain) {
-        return new X509CertImpl(null, null, null, new byte[0]) {
+        return new X509CertImpl(new X509CertInfo(), null, null, new byte[0]) {
             @Override
             public Collection<List<?>> getSubjectAlternativeNames() {
                 return List.of(List.of(2, domain));
@@ -238,11 +241,11 @@ public class TestHostnameChecker {
                  throws Exception {
         try {
             checker.match(name, cert);
-            if (expectedResult == false) {
+            if (!expectedResult) {
                 throw new Exception("Passed invalid test: " + name);
             }
         } catch (CertificateException e) {
-            if (expectedResult == true) {
+            if (expectedResult) {
                 throw new Exception("Failed valid test: " + name, e);
             }
         }

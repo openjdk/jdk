@@ -1,5 +1,7 @@
 /*
- * Copyright (c) 2019, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025 IBM Corporation. All rights reserved.
+ * Copyright 2026 Arm Limited and/or its affiliates.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -38,6 +40,9 @@ public abstract class TypeVectorOperations {
     @Param({"512", /* "1024", */ "2048"})
     public int COUNT;
 
+    private boolean[] boolsA;
+    private boolean[] boolsB;
+    private boolean[] resZ;
     private byte[] bytesA;
     private byte[] bytesB;
     private byte[] resB;
@@ -45,7 +50,10 @@ public abstract class TypeVectorOperations {
     private short[] resS;
     private int[] ints;
     private int[] resI;
-    private long[] longs;
+    private long[] longsA;
+    private long[] longsB;
+    private long[] longsC;
+    private long[] longsD;
     private long[] resL;
     private double[] doubles;
     private double[] resD;
@@ -58,6 +66,9 @@ public abstract class TypeVectorOperations {
 
     @Setup
     public void init() {
+        boolsA = new boolean[COUNT];
+        boolsB = new boolean[COUNT];
+        resZ = new boolean[COUNT];
         bytesA = new byte[COUNT];
         bytesB = new byte[COUNT];
         resB = new byte[COUNT];
@@ -65,7 +76,10 @@ public abstract class TypeVectorOperations {
         resS = new short[COUNT];
         ints = new int[COUNT];
         resI = new int[COUNT];
-        longs = new long[COUNT];
+        longsA = new long[COUNT];
+        longsB = new long[COUNT];
+        longsC = new long[COUNT];
+        longsD = new long[COUNT];
         resL = new long[COUNT];
         doubles = new double[COUNT];
         resD = new double[COUNT];
@@ -73,9 +87,14 @@ public abstract class TypeVectorOperations {
         resF = new float[COUNT];
 
         for (int i = 0; i < COUNT; i++) {
+            boolsA[i] = r.nextBoolean();
+            boolsB[i] = r.nextBoolean();
             shorts[i] = (short) r.nextInt(Short.MAX_VALUE + 1);
             ints[i] = r.nextInt();
-            longs[i] = r.nextLong();
+            longsA[i] = r.nextLong();
+            longsB[i] = r.nextLong();
+            longsC[i] = r.nextLong();
+            longsD[i] = r.nextLong();
             floats[i] = r.nextFloat();
             doubles[i] = r.nextDouble();
         }
@@ -149,14 +168,43 @@ public abstract class TypeVectorOperations {
     @Benchmark
     public void mulL() {
         for (int i = 0; i < COUNT; i++) {
-            resL[i] = (longs[i] * longs[i]);
+            resL[i] = (longsA[i] * longsA[i]);
+        }
+    }
+
+    @Benchmark
+    public void mlaL() {
+        for (int i = 0; i < COUNT; i++) {
+            resL[i] = longsA[i] + longsA[i] * longsB[i];
+        }
+    }
+
+    @Benchmark
+    public void mlsL() {
+        for (int i = 0; i < COUNT; i++) {
+            resL[i] = longsA[i] - longsA[i] * longsB[i];
+        }
+    }
+
+    @Benchmark
+    public void mulMlaLIndependent() {
+        for (int i = 0; i < COUNT; i++) {
+            resL[i] = longsA[i] * longsB[i] + longsC[i] * longsD[i];
+        }
+    }
+
+    @Benchmark
+    public void mulMlaLDependent() {
+        for (int i = 0; i < COUNT; i++) {
+            long res = longsA[i] * longsB[i];
+            resL[i] = res + res * longsC[i];
         }
     }
 
     @Benchmark
     public void absL() {
         for (int i = 0; i < COUNT; i++) {
-            long a = longs[i];
+            long a = longsA[i];
             resL[i] = (long) (Math.abs((long) a));
         }
     }
@@ -164,7 +212,7 @@ public abstract class TypeVectorOperations {
     @Benchmark
     public void rShiftL() {
         for (int i = 0; i < COUNT; i++) {
-            resL[i] = longs[i] >> 3;
+            resL[i] = longsA[i] >> 3;
         }
     }
 
@@ -255,9 +303,37 @@ public abstract class TypeVectorOperations {
     }
 
     @Benchmark
+    public void convertD2LBits() {
+        for (int i = 0; i < COUNT; i++) {
+            resL[i] = Double.doubleToLongBits(doubles[i]);
+        }
+    }
+
+    @Benchmark
+    public void convertD2LBitsRaw() {
+        for (int i = 0; i < COUNT; i++) {
+            resL[i] = Double.doubleToRawLongBits(doubles[i]);
+        }
+    }
+
+    @Benchmark
     public void convertF2I() {
         for (int i = 0; i < COUNT; i++) {
             resI[i] = (int) floats[i];
+        }
+    }
+
+    @Benchmark
+    public void convertF2IBits() {
+        for (int i = 0; i < COUNT; i++) {
+            resI[i] = Float.floatToIntBits(floats[i]);
+        }
+    }
+
+    @Benchmark
+    public void convertF2IBitsRaw() {
+        for (int i = 0; i < COUNT; i++) {
+            resI[i] = (int) Float.floatToRawIntBits(floats[i]);
         }
     }
 
@@ -297,6 +373,13 @@ public abstract class TypeVectorOperations {
     }
 
     @Benchmark
+    public void convertIBits2F() {
+        for (int i = 0; i < COUNT; i++) {
+            resF[i] = Float.intBitsToFloat(ints[i]);
+        }
+    }
+
+    @Benchmark
     public void convertI2D() {
         for (int i = 0; i < COUNT; i++) {
             resD[i] = (double) ints[i];
@@ -313,35 +396,42 @@ public abstract class TypeVectorOperations {
     @Benchmark
     public void convertL2D() {
         for (int i = 0; i < COUNT; i++) {
-            resD[i] = (double) longs[i];
+            resD[i] = (double) longsA[i];
+        }
+    }
+
+    @Benchmark
+    public void convertLBits2D() {
+        for (int i = 0; i < COUNT; i++) {
+            resD[i] = Double.longBitsToDouble(longsA[i]);
         }
     }
 
     @Benchmark
     public void convertL2B() {
         for (int i = 0; i < COUNT; i++) {
-            resB[i] = (byte) longs[i];
+            resB[i] = (byte) longsA[i];
         }
     }
 
     @Benchmark
     public void convertL2F() {
         for (int i = 0; i < COUNT; i++) {
-            resF[i] = (float) longs[i];
+            resF[i] = (float) longsA[i];
         }
     }
 
     @Benchmark
     public void convertL2I() {
         for (int i = 0; i < COUNT; i++) {
-            resI[i] = (int) longs[i];
+            resI[i] = (int) longsA[i];
         }
     }
 
     @Benchmark
     public void convertL2S() {
         for (int i = 0; i < COUNT; i++) {
-            resS[i] = (short) longs[i];
+            resS[i] = (short) longsA[i];
         }
     }
 
@@ -367,7 +457,14 @@ public abstract class TypeVectorOperations {
     }
 
     @Benchmark
-    @Fork(jvmArgsPrepend = {"-XX:+UseCMoveUnconditionally", "-XX:+UseVectorCmov"})
+    public void andZ() {
+        for (int i = 0; i < COUNT; i++) {
+            resZ[i] = boolsA[i] & boolsB[i];
+        }
+    }
+
+    @Benchmark
+    @Fork(jvmArgs = {"-XX:+UseCMoveUnconditionally", "-XX:+UseVectorCmov"})
     public void cmoveD() {
         for (int i = 0; i < COUNT; i++) {
             resD[i] = resD[i] < doubles[i] ? resD[i] : doubles[i];
@@ -375,21 +472,21 @@ public abstract class TypeVectorOperations {
     }
 
     @Benchmark
-    @Fork(jvmArgsPrepend = {"-XX:+UseCMoveUnconditionally", "-XX:+UseVectorCmov"})
+    @Fork(jvmArgs = {"-XX:+UseCMoveUnconditionally", "-XX:+UseVectorCmov"})
     public void cmoveF() {
         for (int i = 0; i < COUNT; i++) {
             resF[i] = resF[i] < floats[i] ? resF[i] : floats[i];
         }
     }
 
-    @Fork(value = 2, jvmArgsPrepend = {
+    @Fork(value = 2, jvmArgs = {
         "-XX:+UseSuperWord"
     })
     public static class TypeVectorOperationsSuperWord extends TypeVectorOperations {
 
     }
 
-    @Fork(value = 2, jvmArgsPrepend = {
+    @Fork(value = 2, jvmArgs = {
         "-XX:-UseSuperWord"
     })
     public static class TypeVectorOperationsNonSuperWord extends TypeVectorOperations {

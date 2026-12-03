@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2007, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2007, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -25,6 +25,7 @@
 #define SHARE_OPTO_SUPERWORD_HPP
 
 #include "opto/vectorization.hpp"
+#include "opto/vtransform.hpp"
 #include "utilities/growableArray.hpp"
 
 //
@@ -54,8 +55,8 @@
 // Definition 3.3 A Pair is a Pack of size two, where the
 // first statement is considered the left element, and the
 // second statement is considered the right element.
-
-class VPointer;
+//
+// For more documentation, see: SuperWord::SLP_extract
 
 // The PairSet is a set of pairs. These are later combined to packs,
 // and stored in the PackSet.
@@ -264,10 +265,10 @@ private:
     Split,     // The pack was split into two packs.           pack1        pack2
   };
   Kind _kind;
-  Node_List* _first_pack;
-  Node_List* _second_pack;
+  Node_List<Node>* _first_pack;
+  Node_List<Node>* _second_pack;
 
-  SplitStatus(Kind kind, Node_List* first_pack, Node_List* second_pack) :
+  SplitStatus(Kind kind, Node_List<Node>* first_pack, Node_List<Node>* second_pack) :
     _kind(kind), _first_pack(first_pack), _second_pack(second_pack)
   {
     assert(_kind != Unchanged || (first_pack != nullptr && second_pack == nullptr), "unchanged status conditions");
@@ -277,7 +278,7 @@ private:
   }
 
 public:
-  static SplitStatus make_unchanged(Node_List* old_pack) {
+  static SplitStatus make_unchanged(Node_List<Node>* old_pack) {
     return SplitStatus(Unchanged, old_pack, nullptr);
   }
 
@@ -285,17 +286,17 @@ public:
     return SplitStatus(Rejected, nullptr, nullptr);
   }
 
-  static SplitStatus make_modified(Node_List* first_pack) {
+  static SplitStatus make_modified(Node_List<Node>* first_pack) {
     return SplitStatus(Modified, first_pack, nullptr);
   }
 
-  static SplitStatus make_split(Node_List* first_pack, Node_List* second_pack) {
+  static SplitStatus make_split(Node_List<Node>* first_pack, Node_List<Node>* second_pack) {
     return SplitStatus(Split, first_pack, second_pack);
   }
 
   bool is_unchanged() const { return _kind == Unchanged; }
-  Node_List* first_pack() const { return _first_pack; }
-  Node_List* second_pack() const { return _second_pack; }
+  Node_List<Node>* first_pack() const { return _first_pack; }
+  Node_List<Node>* second_pack() const { return _second_pack; }
 };
 
 class PackSet : public StackObj {
@@ -304,10 +305,10 @@ private:
   const VLoopBody& _body;
 
   // Set of all packs:
-  GrowableArray<Node_List*> _packs;
+  GrowableArray<Node_List<Node>*> _packs;
 
   // Mapping from nodes to their pack: bb_idx -> pack
-  GrowableArray<Node_List*> _node_to_pack;
+  GrowableArray<Node_List<Node>*> _node_to_pack;
 
   NOT_PRODUCT(const bool _trace_packset;)
   NOT_PRODUCT(const bool _trace_rejections;)
@@ -328,15 +329,15 @@ public:
   // Accessors to iterate over packs.
   int length() const { return _packs.length(); }
   bool is_empty() const { return _packs.is_empty(); }
-  Node_List* at(int i) const { return _packs.at(i); }
+  Node_List<Node>* at(int i) const { return _packs.at(i); }
 
 private:
-  void map_node_in_pack(const Node* n, Node_List* new_pack) {
+  void map_node_in_pack(const Node* n, Node_List<Node>* new_pack) {
     assert(get_pack(n) == nullptr, "was previously unmapped");
     _node_to_pack.at_put(_body.bb_idx(n), new_pack);
   }
 
-  void remap_node_in_pack(const Node* n, Node_List* new_pack) {
+  void remap_node_in_pack(const Node* n, Node_List<Node>* new_pack) {
     assert(get_pack(n) != nullptr && new_pack != nullptr && get_pack(n) != new_pack, "was previously mapped");
     _node_to_pack.at_put(_body.bb_idx(n), new_pack);
   }
@@ -346,15 +347,15 @@ private:
     _node_to_pack.at_put(_body.bb_idx(n), nullptr);
   }
 
-  void unmap_all_nodes_in_pack(Node_List* old_pack) {
+  void unmap_all_nodes_in_pack(Node_List<Node>* old_pack) {
     for (uint i = 0; i < old_pack->size(); i++) {
       unmap_node_in_pack(old_pack->at(i));
     }
   }
 public:
-  Node_List* get_pack(const Node* n) const { return !_vloop.in_bb(n) ? nullptr : _node_to_pack.at(_body.bb_idx(n)); }
+  Node_List<Node>* get_pack(const Node* n) const { return !_vloop.in_bb(n) ? nullptr : _node_to_pack.at(_body.bb_idx(n)); }
 
-  void add_pack(Node_List* pack) {
+  void add_pack(Node_List<Node>* pack) {
     _packs.append(pack);
     for (uint i = 0; i < pack->size(); i++) {
       Node* n = pack->at(i);
@@ -362,8 +363,17 @@ public:
     }
   }
 
+  Node_List<Node>* strided_pack_input_at_index_or_null(const Node_List<Node>* pack, const int index, const int stride, const int offset) const;
+  bool is_muladds2i_pack_with_pack_inputs(const Node_List<Node>* pack) const;
+  static Node* same_inputs_at_index_or_null(const Node_List<Node>* pack, const int index);
+  VTransformBoolTest get_bool_test(const Node_List<Node>* bool_pack) const;
+
+  Node_List<Node>* pack_input_at_index_or_null(const Node_List<Node>* pack, const int index) const {
+    return strided_pack_input_at_index_or_null(pack, index, 1, 0);
+  }
+
 private:
-  SplitStatus split_pack(const char* split_name, Node_List* pack, SplitTask task);
+  SplitStatus split_pack(const char* split_name, Node_List<Node>* pack, SplitTask task);
 public:
   template <typename SplitStrategy>
   void split_packs(const char* split_name, SplitStrategy strategy);
@@ -381,19 +391,7 @@ private:
 public:
   DEBUG_ONLY(void verify() const;)
   NOT_PRODUCT(void print() const;)
-  NOT_PRODUCT(static void print_pack(Node_List* pack);)
-};
-
-// ========================= SuperWord =====================
-
-// -----------------------------SWNodeInfo---------------------------------
-// Per node info needed by SuperWord
-class SWNodeInfo {
- public:
-  int         _alignment; // memory alignment for a node
-
-  SWNodeInfo() : _alignment(-1) {}
-  static const SWNodeInfo initial;
+  NOT_PRODUCT(static void print_pack(const Node_List<Node>* pack);)
 };
 
 // -----------------------------SuperWord---------------------------------
@@ -407,14 +405,15 @@ class SuperWord : public ResourceObj {
   // VSharedData, and reused over many AutoVectorizations.
   Arena _arena;
 
-  enum consts { top_align = -1, bottom_align = -666 };
-
-  GrowableArray<SWNodeInfo> _node_info;  // Info needed per node
   CloneMap&            _clone_map;       // map of nodes created in cloning
-  MemNode const* _align_to_ref;          // Memory reference that pre-loop will align to
 
   PairSet _pairset;
   PackSet _packset;
+
+  // VPointer, and the alignment width (aw) for which we align the main-loop,
+  // by adjusting the pre-loop limit.
+  VPointer const* _vpointer_for_main_loop_alignment;
+  int _aw_for_main_loop_alignment;
 
  public:
   SuperWord(const VLoopAnalyzer &vloop_analyzer);
@@ -457,6 +456,11 @@ class SuperWord : public ResourceObj {
     return _vloop_analyzer.body().bb_idx(n);
   }
 
+  template<typename Callback>
+  void for_each_mem(Callback callback) const {
+    return _vloop_analyzer.body().for_each_mem(callback);
+  }
+
   // VLoopTypes accessors
   const Type* velt_type(Node* n) const {
     return _vloop_analyzer.types().velt_type(n);
@@ -470,7 +474,7 @@ class SuperWord : public ResourceObj {
     return _vloop_analyzer.types().same_velt_type(n1, n2);
   }
 
-  int data_size(Node* n) const {
+  int data_size(const Node* n) const {
     return _vloop_analyzer.types().data_size(n);
   }
 
@@ -491,7 +495,7 @@ class SuperWord : public ResourceObj {
     return _vloop_analyzer.dependency_graph().independent(n1, n2);
   }
 
-  bool mutually_independent(const Node_List* nodes) const {
+  bool mutually_independent(const Node_List<Node>* nodes) const {
     return _vloop_analyzer.dependency_graph().mutually_independent(nodes);
   }
 
@@ -502,11 +506,6 @@ class SuperWord : public ResourceObj {
 
 #ifndef PRODUCT
   // TraceAutoVectorization and TraceSuperWord
-  bool is_trace_superword_alignment() const {
-    // Too verbose for TraceSuperWord
-    return _vloop.vtrace().is_trace(TraceAutoVectorizationTag::SW_ALIGNMENT);
-  }
-
   bool is_trace_superword_adjacent_memops() const {
     return TraceSuperWord ||
            _vloop.vtrace().is_trace(TraceAutoVectorizationTag::SW_ADJACENT_MEMOPS);
@@ -527,15 +526,9 @@ class SuperWord : public ResourceObj {
            _vloop.vtrace().is_trace(TraceAutoVectorizationTag::SW_INFO);
   }
 
-  bool is_trace_superword_verbose() const {
-    // Too verbose for TraceSuperWord
-    return _vloop.vtrace().is_trace(TraceAutoVectorizationTag::SW_VERBOSE);
-  }
-
   bool is_trace_superword_any() const {
     return TraceSuperWord ||
            is_trace_align_vector() ||
-           _vloop.vtrace().is_trace(TraceAutoVectorizationTag::SW_ALIGNMENT) ||
            _vloop.vtrace().is_trace(TraceAutoVectorizationTag::SW_ADJACENT_MEMOPS) ||
            _vloop.vtrace().is_trace(TraceAutoVectorizationTag::SW_REJECTIONS) ||
            _vloop.vtrace().is_trace(TraceAutoVectorizationTag::SW_PACKSET) ||
@@ -545,56 +538,68 @@ class SuperWord : public ResourceObj {
 
   bool is_trace_align_vector() const {
     return _vloop.vtrace().is_trace(TraceAutoVectorizationTag::ALIGN_VECTOR) ||
-           is_trace_superword_verbose();
+           _vloop.vtrace().is_trace(TraceAutoVectorizationTag::SW_VERBOSE);
   }
 #endif
 
   bool     do_vector_loop()        { return _do_vector_loop; }
 
   const PackSet& packset() const { return _packset; }
-  Node_List* get_pack(const Node* n) const { return _packset.get_pack(n); }
+  Node_List<Node>* get_pack(const Node* n) const { return _packset.get_pack(n); }
 
  private:
   bool           _do_vector_loop;  // whether to do vectorization/simd style
-  int            _num_work_vecs;   // Number of non memory vector operations
-  int            _num_reductions;  // Number of reduction expressions applied
 
   // Accessors
   Arena* arena()                   { return &_arena; }
 
-  int get_vw_bytes_special(MemNode* s);
-  const MemNode* align_to_ref() const { return _align_to_ref; }
-  void set_align_to_ref(const MemNode* m) { _align_to_ref = m; }
-
-  // Ensure node_info contains element "i"
-  void grow_node_info(int i) { if (i >= _node_info.length()) _node_info.at_put_grow(i, SWNodeInfo::initial); }
-
-  // should we align vector memory references on this platform?
-  bool vectors_should_be_aligned() { return !Matcher::misaligned_vectors_ok() || AlignVector; }
-
-  // memory alignment for a node
-  int alignment(Node* n) const               { return _node_info.adr_at(bb_idx(n))->_alignment; }
-  void set_alignment(Node* n, int a)         { int i = bb_idx(n); grow_node_info(i); _node_info.adr_at(i)->_alignment = a; }
-
-  // is pack good for converting into one vector node replacing bunches of Cmp, Bool, CMov nodes.
-  static bool requires_long_to_int_conversion(int opc);
-  // For pack p, are all idx operands the same?
-  bool same_inputs(const Node_List* p, int idx) const;
   // CloneMap utilities
   bool same_origin_idx(Node* a, Node* b) const;
-  bool same_generation(Node* a, Node* b) const;
 
 private:
   bool SLP_extract();
-  // Find the adjacent memory references and create pack pairs for them.
-  void find_adjacent_refs();
-  // Find a memory reference to align the loop induction variable to.
-  MemNode* find_align_to_ref(Node_List &memops, int &idx);
-  // Calculate loop's iv adjustment for this memory ops.
-  int get_iv_adjustment(MemNode* mem);
 
-  // Can s1 and s2 be in a pack with s1 immediately preceding s2 and  s1 aligned at "align"
-  bool stmts_can_pack(Node* s1, Node* s2, int align);
+  // Find the "seed" memops pairs. These are pairs that we strongly suspect would lead to vectorization.
+  class MemOp : public StackObj {
+  private:
+    MemNode* _mem;
+    const VPointer* _vpointer;
+    int _original_index;
+
+  public:
+    // Empty, for GrowableArray
+    MemOp() :
+      _mem(nullptr),
+      _vpointer(nullptr),
+      _original_index(-1) {}
+    MemOp(MemNode* mem, const VPointer* vpointer, int original_index) :
+      _mem(mem),
+      _vpointer(vpointer),
+      _original_index(original_index) {}
+
+    MemNode* mem() const { return _mem; }
+    const VPointer& vpointer() const { return *_vpointer; }
+    int original_index() const { return _original_index; }
+
+    static int cmp_by_group(MemOp* a, MemOp* b);
+    static int cmp_by_group_and_con_and_original_index(MemOp* a, MemOp* b);
+
+    // We use two comparisons, because a subtraction could underflow.
+    template <typename T>
+    static int cmp_code(T a, T b) {
+      if (a < b) { return -1; }
+      if (a > b) { return  1; }
+      return 0;
+    }
+  };
+  void create_adjacent_memop_pairs();
+  void collect_valid_memops(GrowableArray<MemOp>& memops) const;
+  void create_adjacent_memop_pairs_in_all_groups(const GrowableArray<MemOp>& memops);
+  static int find_group_end(const GrowableArray<MemOp>& memops, int group_start);
+  void create_adjacent_memop_pairs_in_one_group(const GrowableArray<MemOp>& memops, const int group_start, int group_end);
+
+  // Various methods to check if we can pack two nodes.
+  bool can_pack_into_pair(Node* s1, Node* s2);
   // Is s1 immediately before s2 in memory?
   bool are_adjacent_refs(Node* s1, Node* s2) const;
   // Are s1 and s2 similar?
@@ -604,8 +609,6 @@ private:
   // For a node pair (s1, s2) which is isomorphic and independent,
   // do s1 and s2 have similar input edges?
   bool have_similar_inputs(Node* s1, Node* s2);
-  void set_alignment(Node* s1, Node* s2, int align);
-  int adjust_alignment_for_type_conversion(Node* s, Node* t, int align);
 
   void extend_pairset_with_more_pairs_by_following_use_and_def();
   bool extend_pairset_with_more_pairs_by_following_def(Node* s1, Node* s2);
@@ -624,29 +627,19 @@ private:
   void filter_packs_for_power_of_2_size();
   void filter_packs_for_mutual_independence();
   void filter_packs_for_alignment();
-  const AlignmentSolution* pack_alignment_solution(const Node_List* pack);
+  const AlignmentSolution* pack_alignment_solution(const Node_List<Node>* pack) const;
   void filter_packs_for_implemented();
   void filter_packs_for_profitable();
 
   DEBUG_ONLY(void verify_packs() const;)
 
-  // Adjust the memory graph for the packed operations
-  void schedule();
-  // Helper function for schedule, that reorders all memops, slice by slice, according to the schedule
-  void schedule_reorder_memops(Node_List &memops_schedule);
-
-  // Convert packs into vector node operations
-  bool output();
-  // Create a vector operand for the nodes in pack p for operand: in(opd_idx)
-  Node* vector_opd(Node_List* p, int opd_idx);
-
   // Can code be generated for the pack, restricted to size nodes?
-  bool implemented(const Node_List* pack, const uint size) const;
+  bool implemented(const Node_List<Node>* pack, const uint size) const;
   // Find the maximal implemented size smaller or equal to the packs size
-  uint max_implemented_size(const Node_List* pack);
+  uint max_implemented_size(const Node_List<Node>* pack) const;
 
   // For pack p, are all operands and all uses (with in the block) vector?
-  bool profitable(const Node_List* p) const;
+  bool profitable(const Node_List<Node>* p) const;
 
   // Verify that all uses of packs are also packs, i.e. we do not need extract operations.
   DEBUG_ONLY(void verify_no_extract();)
@@ -654,23 +647,14 @@ private:
   // Check if n_super's pack uses are a superset of n_sub's pack uses.
   bool has_use_pack_superset(const Node* n1, const Node* n2) const;
   // Find a boundary in the pack, where left and right have different pack uses and defs.
-  uint find_use_def_boundary(const Node_List* pack) const;
+  uint find_use_def_boundary(const Node_List<Node>* pack) const;
 
   // Is use->in(u_idx) a vector use?
   bool is_vector_use(Node* use, int u_idx) const;
 
-  // Initialize per node info
-  void initialize_node_info();
-  // Return the longer type for vectorizable type-conversion node or illegal type for other nodes.
-  BasicType longer_type_for_conversion(Node* n) const;
-  // Find the longest type in def-use chain for packed nodes, and then compute the max vector size.
-  int max_vector_size_in_def_use_chain(Node* n);
+  bool is_velt_basic_type_compatible_use_def(Node* use, Node* def, const uint pack_size) const;
 
-  static LoadNode::ControlDependency control_dependency(Node_List* p);
-  // Alignment within a vector memory reference
-  int memory_alignment(MemNode* s, int iv_adjust);
-  // Ensure that the main loop vectors are aligned by adjusting the pre loop limit.
-  void adjust_pre_loop_limit_to_align_main_loop_vectors();
+  bool do_vtransform() const;
 };
 
 #endif // SHARE_OPTO_SUPERWORD_HPP

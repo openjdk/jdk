@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -30,13 +30,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import jdk.test.lib.jittester.types.TypeKlass;
-import jdk.test.lib.jittester.utils.PseudoRandom;
 
-public abstract class TestsGenerator implements BiConsumer<IRNode, IRNode> {
+public abstract class TestsGenerator implements Consumer<IRTreeGenerator.Test> {
     private static final int DEFAULT_JTREG_TIMEOUT = 120;
     protected static final String JAVA_BIN = getJavaPath();
     protected static final String JAVAC = Paths.get(JAVA_BIN, "javac").toString();
@@ -121,9 +120,9 @@ public abstract class TestsGenerator implements BiConsumer<IRNode, IRNode> {
         }
     }
 
-    protected String getJtregHeader(String mainClassName) {
+    protected String getJtregHeader(String mainClassName, long seed) {
         String synopsis = "seed = '" + ProductionParams.seed.value() + "'"
-                + ", specificSeed = '" + PseudoRandom.getCurrentSeed() + "'";
+                + ", specificSeed = '" + seed + "'";
         StringBuilder header = new StringBuilder();
         header.append("/*\n * @test\n * @summary ")
               .append(synopsis)
@@ -175,6 +174,7 @@ public abstract class TestsGenerator implements BiConsumer<IRNode, IRNode> {
         String parents = type.getParentsNames().stream().collect(Collectors.joining(","));
         result.append(type.isAbstract() ? "abstract " : "")
               .append(type.isFinal() ? "final " : "")
+              .append(type.isValueKlass() ? "value " : "")
               .append(type.isInterface() ? "interface " : "class ")
               .append(type.getName())
               .append(parents.isEmpty() ? "" : ": " + parents);

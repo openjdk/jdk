@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2019, 2021, Red Hat, Inc. All rights reserved.
+ * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,38 +24,75 @@
  */
 
 
-#include "precompiled.hpp"
 
 
 #include "classfile/classLoaderDataGraph.hpp"
 #include "code/codeCache.hpp"
+#include "gc/shared/oopStorage.inline.hpp"
+#include "gc/shared/oopStorageSet.hpp"
 #include "gc/shenandoah/shenandoahAsserts.hpp"
+#include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahPhaseTimings.hpp"
 #include "gc/shenandoah/shenandoahRootVerifier.hpp"
-#include "gc/shenandoah/shenandoahStringDedup.hpp"
+#include "gc/shenandoah/shenandoahSATBMarkQueueSet.hpp"
+#include "gc/shenandoah/shenandoahScanRemembered.inline.hpp"
 #include "gc/shenandoah/shenandoahUtils.hpp"
-#include "gc/shared/oopStorage.inline.hpp"
-#include "gc/shared/oopStorageSet.hpp"
 #include "runtime/javaThread.hpp"
 #include "runtime/jniHandles.hpp"
+#include "runtime/stackWatermarkSet.hpp"
 #include "runtime/threads.hpp"
+#include "runtime/threadSMR.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/enumIterator.hpp"
 
+Atomic<bool> ShenandoahGCStateResetter::_is_active;
+
 ShenandoahGCStateResetter::ShenandoahGCStateResetter() :
-  _heap(ShenandoahHeap::heap()),
-  _gc_state(_heap->gc_state()) {
+  _heap(ShenandoahHeap::heap()) {
+
+  shenandoah_assert_safepoint();
+  assert(!_is_active.load_relaxed(), "No nested resets");
+
+  // Capture the GC state right away.
+  _saved_gc_state = _heap->gc_state();
+  _saved_gc_state_changed = _heap->_gc_state_changed;
+
+  // Need to complete GC processing before deactivating the barriers.
+  // Once the GC state is dropped, we cannot allow GC-state dependent fixups,
+  // that would patch barriers or process the oops incorrectly. Verifier code
+  // can enter stack watermark processing as part of regular thread root work.
+  // This pretends Java threads have fixed up all state before we go for verification.
+  for (JavaThreadIteratorWithHandle jtiwh; JavaThread* jt = jtiwh.next();) {
+    StackWatermarkSet::finish_processing(jt, nullptr, StackWatermarkKind::gc);
+  }
+
+  // Processing stack frames can also enqueue elements in current thread SATB.
+  // We need to flush it here, to avoid triggering the empty SATB verification code.
+  ShenandoahSATBMarkQueueSet& satb_qs = ShenandoahBarrierSet::satb_mark_queue_set();
+  satb_qs.flush_queue(ShenandoahThreadLocalData::satb_mark_queue(Thread::current()));
+
+  // Flip the state to zero. Indicate that state has changed so that verifier threads
+  // will use this value, rather than thread local values (which we are _not_ changing here).
   _heap->_gc_state.clear();
+  _heap->_gc_state_changed = true;
+
+  // GC state is now reset.
+  _is_active.store_relaxed(true);
+
+  assert(_heap->gc_state() == 0, "Should have been cleared");
 }
 
 ShenandoahGCStateResetter::~ShenandoahGCStateResetter() {
-  _heap->_gc_state.set(_gc_state);
-  assert(_heap->gc_state() == _gc_state, "Should be restored");
+  _heap->_gc_state.set(_saved_gc_state);
+  _heap->_gc_state_changed = _saved_gc_state_changed;
+  assert(_heap->gc_state() == _saved_gc_state, "Should be restored");
+
+  _is_active.store_relaxed(false);
 }
 
-void ShenandoahRootVerifier::roots_do(OopClosure* oops) {
-  ShenandoahGCStateResetter resetter;
+void ShenandoahRootVerifier::roots_do(OopIterateClosure* oops, ShenandoahGeneration* generation) {
+  assert(ShenandoahGCStateResetter::is_active(), "Must be active");
   shenandoah_assert_safepoint();
 
   NMethodToOopClosure blobs(oops, !NMethodToOopClosure::FixRelocations);
@@ -67,14 +105,20 @@ void ShenandoahRootVerifier::roots_do(OopClosure* oops) {
     OopStorageSet::storage(id)->oops_do(oops);
   }
 
+  if (generation->is_young()) {
+    shenandoah_assert_safepoint();
+    shenandoah_assert_generational();
+    ShenandoahGenerationalHeap::heap()->old_generation()->card_scan()->roots_do(oops);
+  }
+
   // Do thread roots the last. This allows verification code to find
   // any broken objects from those special roots first, not the accidental
   // dangling reference from the thread root.
   Threads::possibly_parallel_oops_do(true, oops, nullptr);
 }
 
-void ShenandoahRootVerifier::strong_roots_do(OopClosure* oops) {
-  ShenandoahGCStateResetter resetter;
+void ShenandoahRootVerifier::strong_roots_do(OopIterateClosure* oops, ShenandoahGeneration* generation) {
+  assert(ShenandoahGCStateResetter::is_active(), "Must be active");
   shenandoah_assert_safepoint();
 
   CLDToOopClosure clds(oops, ClassLoaderData::_claim_none);
@@ -83,6 +127,12 @@ void ShenandoahRootVerifier::strong_roots_do(OopClosure* oops) {
   for (auto id : EnumRange<OopStorageSet::StrongId>()) {
     OopStorageSet::storage(id)->oops_do(oops);
   }
+
+  if (generation->is_young()) {
+    shenandoah_assert_generational();
+    ShenandoahGenerationalHeap::heap()->old_generation()->card_scan()->roots_do(oops);
+  }
+
   // Do thread roots the last. This allows verification code to find
   // any broken objects from those special roots first, not the accidental
   // dangling reference from the thread root.

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017, 2018, Red Hat, Inc. All rights reserved.
+ * Copyright (c) 2017, 2026, Red Hat, Inc. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,9 +22,8 @@
  *
  */
 
-#include "precompiled.hpp"
-#include "gc/epsilon/epsilonMonitoringSupport.hpp"
 #include "gc/epsilon/epsilonHeap.hpp"
+#include "gc/epsilon/epsilonMonitoringSupport.hpp"
 #include "gc/shared/generationCounters.hpp"
 #include "memory/allocation.hpp"
 #include "memory/metaspaceCounters.hpp"
@@ -33,8 +32,6 @@
 #include "services/memoryService.hpp"
 
 class EpsilonSpaceCounters: public CHeapObj<mtGC> {
-  friend class VMStructs;
-
 private:
   PerfVariable* _capacity;
   PerfVariable* _used;
@@ -45,7 +42,11 @@ public:
                  int ordinal,
                  size_t max_size,
                  size_t initial_capacity,
-                 GenerationCounters* gc) {
+                 GenerationCounters* gc) :
+    _capacity(nullptr),
+    _used(nullptr),
+    _name_space(nullptr)
+  {
     if (UsePerfData) {
       EXCEPTION_MARK;
       ResourceMark rm;
@@ -73,7 +74,7 @@ public:
   }
 
   ~EpsilonSpaceCounters() {
-    FREE_C_HEAP_ARRAY(char, _name_space);
+    FREE_C_HEAP_ARRAY(_name_space);
   }
 
   inline void update_all(size_t capacity, size_t used) {
@@ -91,8 +92,8 @@ public:
           _heap(heap)
   {};
 
-  virtual void update_all() {
-    _current_size->set_value(_heap->capacity());
+  void update_all() {
+    GenerationCounters::update_capacity(_heap->capacity());
   }
 };
 
@@ -102,6 +103,7 @@ EpsilonMonitoringSupport::EpsilonMonitoringSupport(EpsilonHeap* heap) {
 }
 
 void EpsilonMonitoringSupport::update_counters() {
+  assert(is_ready(), "Must be ready");
   MemoryService::track_memory_usage();
 
   if (UsePerfData) {
@@ -112,4 +114,12 @@ void EpsilonMonitoringSupport::update_counters() {
     _space_counters->update_all(capacity, used);
     MetaspaceCounters::update_performance_counters();
   }
+}
+
+bool EpsilonMonitoringSupport::is_ready() {
+  return _ready.load_acquire();
+}
+
+void EpsilonMonitoringSupport::mark_ready() {
+  _ready.release_store(true);
 }

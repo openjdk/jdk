@@ -5,6 +5,9 @@
 #ifndef SPA_PARAM_PROFILER_TYPES_H
 #define SPA_PARAM_PROFILER_TYPES_H
 
+#include <spa/param/param-types.h>
+#include <spa/param/profiler.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -13,9 +16,6 @@ extern "C" {
  * \addtogroup spa_param
  * \{
  */
-
-#include <spa/param/param-types.h>
-#include <spa/param/profiler.h>
 
 #define SPA_TYPE_INFO_Profiler        SPA_TYPE_INFO_OBJECT_BASE "Profiler"
 #define SPA_TYPE_INFO_PROFILER_BASE    SPA_TYPE_INFO_Profiler ":"
@@ -26,6 +26,7 @@ static const struct spa_type_info spa_type_profiler[] = {
     { SPA_PROFILER_clock, SPA_TYPE_Struct, SPA_TYPE_INFO_PROFILER_BASE "clock", NULL, },
     { SPA_PROFILER_driverBlock, SPA_TYPE_Struct, SPA_TYPE_INFO_PROFILER_BASE "driverBlock", NULL, },
     { SPA_PROFILER_followerBlock, SPA_TYPE_Struct, SPA_TYPE_INFO_PROFILER_BASE "followerBlock", NULL, },
+    { SPA_PROFILER_followerClock, SPA_TYPE_Struct, SPA_TYPE_INFO_PROFILER_BASE "followerClock", NULL, },
     { 0, 0, NULL, NULL },
 };
 

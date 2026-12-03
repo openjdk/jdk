@@ -1,6 +1,6 @@
 /*
- * Copyright (c) 1997, 2023, Oracle and/or its affiliates. All rights reserved.
- * Copyright (c) 2012, 2023 SAP SE. All rights reserved.
+ * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2012, 2025 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,7 +23,6 @@
  *
  */
 
-#include "precompiled.hpp"
 #include "asm/assembler.inline.hpp"
 #include "gc/shared/cardTableBarrierSet.hpp"
 #include "gc/shared/collectedHeap.inline.hpp"
@@ -76,21 +75,44 @@ int Assembler::branch_destination(int inst, int pos) {
   return r;
 }
 
-// Low-level andi-one-instruction-macro.
-void Assembler::andi(Register a, Register s, const long ui16) {
-  if (is_power_of_2(((jlong) ui16)+1)) {
+// Low-level andi-one-instruction-macro. May clobber CR0.
+void Assembler::andi(Register a, Register s, julong int_or_long_const) {
+  // Instructions which don't set CR0 are preferred.
+  if (int_or_long_const == 0) {
+    // should not be handled as pow2minus1
+    li(a, 0);
+  } else if (is_power_of_2(int_or_long_const + 1)) {
     // pow2minus1
-    clrldi(a, s, 64 - log2i_exact((((jlong) ui16)+1)));
-  } else if (is_power_of_2((jlong) ui16)) {
-    // pow2
-    rlwinm(a, s, 0, 31 - log2i_exact((jlong) ui16), 31 - log2i_exact((jlong) ui16));
-  } else if (is_power_of_2((jlong)-ui16)) {
-    // negpow2
-    clrrdi(a, s, log2i_exact((jlong)-ui16));
+    clrldi(a, s, 64 - log2i_exact(int_or_long_const + 1));
+  } else if (is_power_of_2(-int_or_long_const)) {
+    // negpow2 (includes (julong)min_jlong)
+    clrrdi(a, s, log2i_exact(-int_or_long_const));
+  } else if (is_uimm((jlong)int_or_long_const, 32) && has_consecutive_ones(int_or_long_const)) {
+    // consecutive ones
+    rlwinm(a, s, 0, count_leading_zeros((uint32_t)int_or_long_const),
+                    31 - count_trailing_zeros((uint32_t)int_or_long_const));
+  } else if (is_uimm((jlong)int_or_long_const, 16)) {
+    // side effect: clobbers CR0
+    andi_(a, s, int_or_long_const);
   } else {
-    assert(is_uimm(ui16, 16), "must be 16-bit unsigned immediate");
-    andi_(a, s, ui16);
+    assert(is_uimm((jlong)int_or_long_const, 32) && (int_or_long_const & 0xFFFF) == 0,
+           "not encodable: " UINT64_FORMAT_X, int_or_long_const);
+    // side effect: clobbers CR0
+    andis_(a, s, int_or_long_const >> 16);
   }
+}
+
+// Check if int_or_long_const is supported by Assembler::andi.
+bool Assembler::andi_supports(julong int_or_long_const) {
+  // 16 bit always possible by andi_ (but other instructions are preferred)
+  if (is_uimm((jlong)int_or_long_const, 16)) return true;
+
+  // special cases 32 bit: higher 16 bit and consecutive ones are supported
+  if (is_uimm((jlong)int_or_long_const, 32) &&
+   ((int_or_long_const & 0xFFFF) == 0 || has_consecutive_ones(int_or_long_const))) return true;
+
+  // special cases 64 bit: clrldi, clrrdi
+  return is_power_of_2(int_or_long_const + 1) || is_power_of_2(-int_or_long_const);
 }
 
 // RegisterOrConstant version.
@@ -292,31 +314,54 @@ void Assembler::stb(Register d, RegisterOrConstant roc, Register s1, Register tm
   }
 }
 
-void Assembler::add(Register d, RegisterOrConstant roc, Register s1) {
+void Assembler::add(Register d, Register s, RegisterOrConstant roc) {
   if (roc.is_constant()) {
     intptr_t c = roc.as_constant();
     assert(is_simm(c, 16), "too big");
-    addi(d, s1, (int)c);
+    addi(d, s, (int)c);
+  } else {
+    add(d, s, roc.as_register());
   }
-  else add(d, roc.as_register(), s1);
 }
 
-void Assembler::subf(Register d, RegisterOrConstant roc, Register s1) {
+void Assembler::sub(Register d, Register s, RegisterOrConstant roc) {
   if (roc.is_constant()) {
     intptr_t c = roc.as_constant();
     assert(is_simm(-c, 16), "too big");
-    addi(d, s1, (int)-c);
+    addi(d, s, (int)-c);
+  } else {
+    sub(d, s, roc.as_register());
   }
-  else subf(d, roc.as_register(), s1);
 }
 
-void Assembler::cmpd(ConditionRegister d, RegisterOrConstant roc, Register s1) {
+void Assembler::xorr(Register d, Register s, RegisterOrConstant roc) {
+  if (roc.is_constant()) {
+    intptr_t c = roc.as_constant();
+    assert(is_uimm(c, 16), "too big");
+    xori(d, s, (int)c);
+  } else {
+    xorr(d, s, roc.as_register());
+  }
+}
+
+void Assembler::cmpw(ConditionRegister d, Register s, RegisterOrConstant roc) {
   if (roc.is_constant()) {
     intptr_t c = roc.as_constant();
     assert(is_simm(c, 16), "too big");
-    cmpdi(d, s1, (int)c);
+    cmpwi(d, s, (int)c);
+  } else {
+    cmpw(d, s, roc.as_register());
   }
-  else cmpd(d, roc.as_register(), s1);
+}
+
+void Assembler::cmpd(ConditionRegister d, Register s, RegisterOrConstant roc) {
+  if (roc.is_constant()) {
+    intptr_t c = roc.as_constant();
+    assert(is_simm(c, 16), "too big");
+    cmpdi(d, s, (int)c);
+  } else {
+    cmpd(d, s, roc.as_register());
+  }
 }
 
 // Load a 64 bit constant. Patchable.
@@ -343,122 +388,198 @@ void Assembler::load_const(Register d, long x, Register tmp) {
   }
 }
 
+// Load a field of consecutive ones at an arbitrary position.
+// Works also if the field is wrapped around in x.
+bool Assembler::load_consec_ones(Register d, long x) {
+  precond(x != 0);
+  precond(x != -1);
+  uint64_t ux = (uint64_t)x;
+  bool ones = has_consecutive_ones(ux);
+  bool wrap = has_consecutive_ones(~ux); // then ~ux is the non-wrapping run
+  if (!ones && !wrap) {
+    return false;
+  }
+  int sh, mb;
+  if (ones) {
+    // Non-wrapping run of ones in ux.
+    int lo = count_trailing_zeros(ux);
+    int hi = 63 - count_leading_zeros(ux);
+    sh = lo;
+    mb = 63 - hi;
+  } else {
+    // ux wraps; we can still load it since rldic supports wrapping mask, i.e. mb > me (= 63 - sh)
+    uint64_t z = ~ux;
+    int zlo = count_trailing_zeros(z);
+    int zhi = 63 - count_leading_zeros(z);
+    int me = (63 - zhi - 1) & 63; // == 63 - sh
+    mb = (63 - zlo + 1) & 63;
+    sh = (63 - me) & 63;
+  }
+  li(d, -1);
+  rldic(d, d, sh, mb);
+  return true;
+}
+
+// Load a constant with a field of at most 16 bits at an arbitrary position
+bool Assembler::load_field16(Register d, long x) {
+  precond(x != 0); // should have been handled already
+  uint64_t ux = (uint64_t)x;
+  int lo = count_trailing_zeros(ux);     // field's lowest set bit (LE)
+  int hi = 63 - count_leading_zeros(ux); // field's highest set bit (LE)
+  if (hi - lo + 1 > 16) {
+    return false;
+  }
+  int16_t fd = (int16_t)(ux >> lo); // field value, fits in 16 bits
+  int sh = lo;
+  int mb = 63 - hi;
+  li(d, fd);
+  rldic(d, d, sh, mb);
+  return true;
+}
+
 // Load a 64 bit constant, optimized, not identifiable.
 // Tmp can be used to increase ILP. Set return_simm16_rest=true to get a
 // 16 bit immediate offset.
+// Cases handle in this order
+//   - simm16, simm32: 1 or 2 instructions
+//   - (wrapped) field of ones: 2 instructions
+//   - 16-bit field: 2 instructions
+//   - fallback to canocical algorithm: up to 5 instructions
+// NB comments in test/hotspot/gtest/ppc/test_assembler_ppc.cpp when making changes
 int Assembler::load_const_optimized(Register d, long x, Register tmp, bool return_simm16_rest) {
-  // Avoid accidentally trying to use R0 for indexed addressing.
   assert_different_registers(d, tmp);
 
   short xa, xb, xc, xd; // Four 16-bit chunks of const.
   long rem = x;         // Remaining part of const.
 
   xd = rem & 0xFFFF;    // Lowest 16-bit chunk.
+
+  // Let constant x = rem | xd, where | is concatenation.
+  // xd is sign extended to xd' iff materialized by addi/addis.
+  // xd' = 0xff..ff | xd, if xd is negativ.
+  // The sign extension 0xff..ff in the higher part of xd' can be seen as -1
+  // which is added by the addi/addis. It needs to be neutralized by adding 1 to rem.
   rem = (rem >> 16) + ((unsigned short)xd >> 15); // Compensation for sign extend.
 
-  if (rem == 0) { // opt 1: simm16
+  if (rem == 0) { // x is simm16 and can be loaded with a single li
     li(d, xd);
     return 0;
   }
 
   int retval = 0;
   if (return_simm16_rest) {
-    retval = xd;
-    x = rem << 16;
+    retval = xd;    // assignment with sign extension
+    x = rem << 16;  // x needs to be sign compensated
     xd = 0;
   }
 
-  if (d == R0) { // Can't use addi.
-    if (is_simm(x, 32)) { // opt 2: simm32
-      lis(d, x >> 16);
-      if (xd) ori(d, d, (unsigned short)xd);
-    } else {
-      // 64-bit value: x = xa xb xc xd
-      xa = (x >> 48) & 0xffff;
-      xb = (x >> 32) & 0xffff;
-      xc = (x >> 16) & 0xffff;
-      bool xa_loaded = (xb & 0x8000) ? (xa != -1) : (xa != 0);
-      if (tmp == noreg || (xc == 0 && xd == 0)) {
-        if (xa_loaded) {
-          lis(d, xa);
-          if (xb) { ori(d, d, (unsigned short)xb); }
-        } else {
-          li(d, xb);
-        }
-        sldi(d, d, 32);
-        if (xc) { oris(d, d, (unsigned short)xc); }
-        if (xd) { ori( d, d, (unsigned short)xd); }
-      } else {
-        // Exploit instruction level parallelism if we have a tmp register.
-        bool xc_loaded = (xd & 0x8000) ? (xc != -1) : (xc != 0);
-        if (xa_loaded) {
-          lis(tmp, xa);
-        }
-        if (xc_loaded) {
-          lis(d, xc);
-        }
-        if (xa_loaded) {
-          if (xb) { ori(tmp, tmp, (unsigned short)xb); }
-        } else {
-          li(tmp, xb);
-        }
-        if (xc_loaded) {
-          if (xd) { ori(d, d, (unsigned short)xd); }
-        } else {
-          li(d, xd);
-        }
-        insrdi(d, tmp, 32, 0);
-      }
+  // Handle easy 1 or 2 instruction cases first
+  if (is_simm(x, 32)) {
+    lis(d, x >> 16);
+    if (xd != 0) {
+      ori(d, d, (unsigned short)xd);
     }
     return retval;
   }
 
-  xc = rem & 0xFFFF; // Next 16-bit chunk.
-  rem = (rem >> 16) + ((unsigned short)xc >> 15); // Compensation for sign extend.
+  // Field of consecutive ones || field that is limited to 16 bits.
+  // These can be loaded with 2 instructions.
+  if (load_consec_ones(d, x) || load_field16(d, x)) {
+    return retval;
+  }
 
-  if (rem == 0) { // opt 2: simm32
-    lis(d, xc);
-  } else { // High 32 bits needed.
+  // Canonical algorithm to load x in 16 bit chunks (variant d == R0)
 
-    if (tmp != noreg  && (int)x != 0) { // opt 3: We have a temp reg.
-      // No carry propagation between xc and higher chunks here (use logical instructions).
-      xa = (x >> 48) & 0xffff;
-      xb = (x >> 32) & 0xffff; // No sign compensation, we use lis+ori or li to allow usage of R0.
-      bool xa_loaded = (xb & 0x8000) ? (xa != -1) : (xa != 0);
-      bool return_xd = false;
-
-      if (xa_loaded) { lis(tmp, xa); }
-      if (xc) { lis(d, xc); }
+  if (d == R0) { // Can't use addi.
+    // 64-bit value: x = xa xb xc xd
+    xa = (x >> 48) & 0xffff;
+    xb = (x >> 32) & 0xffff;
+    xc = (x >> 16) & 0xffff;
+    bool xa_loaded = (xb & 0x8000) ? (xa != -1) : (xa != 0);
+    if (tmp == noreg || (xc == 0 && xd == 0)) {
       if (xa_loaded) {
-        if (xb) { ori(tmp, tmp, (unsigned short)xb); } // No addi, we support tmp == R0.
+        lis(d, xa);
+        if (xb) { ori(d, d, (unsigned short)xb); }
+      } else {
+        li(d, xb);
+      }
+      sldi(d, d, 32);
+      if (xc) { oris(d, d, (unsigned short)xc); }
+      if (xd) { ori( d, d, (unsigned short)xd); }
+    } else {
+      // Exploit instruction level parallelism if we have a tmp register.
+      bool xc_loaded = (xd & 0x8000) ? (xc != -1) : (xc != 0);
+      if (xa_loaded) {
+        lis(tmp, xa);
+      }
+      if (xc_loaded) {
+        lis(d, xc);
+      }
+      if (xa_loaded) {
+        if (xb) { ori(tmp, tmp, (unsigned short)xb); }
       } else {
         li(tmp, xb);
       }
-      if (xc) {
-        if (xd) { addi(d, d, xd); }
+      if (xc_loaded) {
+        if (xd) { ori(d, d, (unsigned short)xd); }
       } else {
         li(d, xd);
       }
       insrdi(d, tmp, 32, 0);
-      return retval;
     }
-
-    xb = rem & 0xFFFF; // Next 16-bit chunk.
-    rem = (rem >> 16) + ((unsigned short)xb >> 15); // Compensation for sign extend.
-
-    xa = rem & 0xFFFF; // Highest 16-bit chunk.
-
-    // opt 4: avoid adding 0
-    if (xa) { // Highest 16-bit needed?
-      lis(d, xa);
-      if (xb) { addi(d, d, xb); }
-    } else {
-      li(d, xb);
-    }
-    sldi(d, d, 32);
-    if (xc) { addis(d, d, xc); }
+    return retval;
   }
 
+  // Canonical algorithm to load x in 16 bit chunks (variant d != R0)
+
+  // Sign compensation might flip the sign bit in xc/xd making rem simm32 even if x isn't.
+  // Example: x = 0xffffffff7fff8000 rem = -1 with xd compensation
+  //          x = 0xffff7fff80000000 rem = -1 with xc compensation
+  xc = rem & 0xFFFF; // Next 16-bit chunk.
+  rem = (rem >> 16) + ((unsigned short)xc >> 15); // Compensation for sign extend.
+  if (rem == 0) {
+    assert(xd != 0, "xd == 0 implies is_simm(x, 32) above");
+    lis(d, xc);
+    addi(d, d, xd);  // requires d != R0
+    return retval;
+  }
+
+  if (tmp != noreg  && (int)x != 0) { // opt 3: We have a temp reg.
+    // No carry propagation between xc and higher chunks here (use logical instructions).
+    xa = (x >> 48) & 0xffff;
+    xb = (x >> 32) & 0xffff; // No sign compensation, we use lis+ori or li to allow usage of R0.
+    bool xa_loaded = (xb & 0x8000) ? (xa != -1) : (xa != 0);
+
+    if (xa_loaded) { lis(tmp, xa); }
+    if (xc) { lis(d, xc); }
+    if (xa_loaded) {
+      if (xb) { ori(tmp, tmp, (unsigned short)xb); } // No addi, we support tmp == R0.
+    } else {
+      li(tmp, xb);
+    }
+    if (xc) {
+      if (xd) { addi(d, d, xd); }
+    } else {
+      li(d, xd);
+    }
+    insrdi(d, tmp, 32, 0);
+    return retval;
+  }
+
+  xb = rem & 0xFFFF; // Next 16-bit chunk.
+  rem = (rem >> 16) + ((unsigned short)xb >> 15); // Compensation for sign extend.
+
+  xa = rem & 0xFFFF; // Highest 16-bit chunk.
+
+  // opt 4: avoid adding 0
+  if (xa) { // Highest 16-bit needed?
+    lis(d, xa);
+    if (xb) { addi(d, d, xb); }
+  } else {
+    li(d, xb);
+  }
+  sldi(d, d, 32);
+  if (xc) { addis(d, d, xc); }
   if (xd) { addi(d, d, xd); }
   return retval;
 }
@@ -541,20 +662,20 @@ void Assembler::test_asm() {
   li(     R3, -4711);
 
   // PPC 1, section 3.3.9, Fixed-Point Compare Instructions
-  cmpi(   CCR7,  0, R27, 4711);
-  cmp(    CCR0, 1, R14, R11);
-  cmpli(  CCR5,  1, R17, 45);
-  cmpl(   CCR3, 0, R9,  R10);
+  cmpi(   CR7,  0, R27, 4711);
+  cmp(    CR0, 1, R14, R11);
+  cmpli(  CR5,  1, R17, 45);
+  cmpl(   CR3, 0, R9,  R10);
 
-  cmpwi(  CCR7,  R27, 4711);
-  cmpw(   CCR0, R14, R11);
-  cmplwi( CCR5,  R17, 45);
-  cmplw(  CCR3, R9,  R10);
+  cmpwi(  CR7,  R27, 4711);
+  cmpw(   CR0, R14, R11);
+  cmplwi( CR5,  R17, 45);
+  cmplw(  CR3, R9,  R10);
 
-  cmpdi(  CCR7,  R27, 4711);
-  cmpd(   CCR0, R14, R11);
-  cmpldi( CCR5,  R17, 45);
-  cmpld(  CCR3, R9,  R10);
+  cmpdi(  CR7,  R27, 4711);
+  cmpd(   CR0, R14, R11);
+  cmpldi( CR5,  R17, 45);
+  cmpld(  CR3, R9,  R10);
 
   // PPC 1, section 3.3.11, Fixed-Point Logical Instructions
   andi_(  R4,  R5,  0xff);
@@ -694,23 +815,23 @@ void Assembler::test_asm() {
   bcctr( 4, 6, 0);
   bcctrl(4, 6, 0);
 
-  blt(CCR0, lbl2);
-  bgt(CCR1, lbl2);
-  beq(CCR2, lbl2);
-  bso(CCR3, lbl2);
-  bge(CCR4, lbl2);
-  ble(CCR5, lbl2);
-  bne(CCR6, lbl2);
-  bns(CCR7, lbl2);
+  blt(CR0, lbl2);
+  bgt(CR1, lbl2);
+  beq(CR2, lbl2);
+  bso(CR3, lbl2);
+  bge(CR4, lbl2);
+  ble(CR5, lbl2);
+  bne(CR6, lbl2);
+  bns(CR7, lbl2);
 
-  bltl(CCR0, lbl2);
-  bgtl(CCR1, lbl2);
-  beql(CCR2, lbl2);
-  bsol(CCR3, lbl2);
-  bgel(CCR4, lbl2);
-  blel(CCR5, lbl2);
-  bnel(CCR6, lbl2);
-  bnsl(CCR7, lbl2);
+  bltl(CR0, lbl2);
+  bgtl(CR1, lbl2);
+  beql(CR2, lbl2);
+  bsol(CR3, lbl2);
+  bgel(CR4, lbl2);
+  blel(CR5, lbl2);
+  bnel(CR6, lbl2);
+  bnsl(CR7, lbl2);
   blr();
 
   sync();
@@ -773,7 +894,7 @@ void Assembler::test_asm() {
   fcfid( F22, F23);
 
   // PPC 1, section 4.6.7 Floating-Point Compare Instructions
-  fcmpu( CCR7, F24, F25);
+  fcmpu( CR7, F24, F25);
 
   tty->print_cr("\ntest_asm disassembly (0x%lx 0x%lx):", p2i(code()->insts_begin()), p2i(code()->insts_end()));
   code()->decode();

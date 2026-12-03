@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -21,24 +21,26 @@
  * questions.
  */
 
-#include "precompiled.hpp"
+#include "cppstdlib/limits.hpp"
 #include "gc/shared/gc_globals.hpp"
 #include "gc/z/zAbort.inline.hpp"
+#include "gc/z/zAdaptiveHeap.inline.hpp"
 #include "gc/z/zCollectedHeap.hpp"
+#include "gc/z/zCPU.inline.hpp"
 #include "gc/z/zDirector.hpp"
 #include "gc/z/zDriver.hpp"
-#include "gc/z/zCPU.inline.hpp"
 #include "gc/z/zGeneration.inline.hpp"
 #include "gc/z/zGlobals.hpp"
 #include "gc/z/zNMethodTable.hpp"
+#include "gc/z/zPageAge.inline.hpp"
 #include "gc/z/zPageAllocator.inline.hpp"
 #include "gc/z/zRelocationSetSelector.inline.hpp"
 #include "gc/z/zStat.hpp"
 #include "gc/z/zTracer.inline.hpp"
-#include "gc/z/zUtils.hpp"
+#include "gc/z/zUtils.inline.hpp"
 #include "memory/metaspaceUtils.hpp"
 #include "memory/resourceArea.hpp"
-#include "runtime/atomic.hpp"
+#include "runtime/atomicAccess.hpp"
 #include "runtime/os.hpp"
 #include "runtime/thread.hpp"
 #include "runtime/timer.hpp"
@@ -46,13 +48,12 @@
 #include "utilities/debug.hpp"
 #include "utilities/ticks.hpp"
 
-#define ZSIZE_FMT                       SIZE_FORMAT "M(%.0f%%)"
-#define ZSIZE_ARGS_WITH_MAX(size, max)  ((size) / M), (percent_of(size, max))
-#define ZSIZE_ARGS(size)                ZSIZE_ARGS_WITH_MAX(size, ZStatHeap::max_capacity())
+#define ZSIZE_FMT                       "%zuM(%.0f%%)"
+#define ZSIZE_ARGS(size, max)  ((size) / M), (percent_of(size, max))
 
 #define ZTABLE_ARGS_NA                  "%9s", "-"
-#define ZTABLE_ARGS(size)               SIZE_FORMAT_W(8) "M (%.0f%%)", \
-                                        ((size) / M), (percent_of(size, ZStatHeap::max_capacity()))
+#define ZTABLE_ARGS(size, max)          "%8zuM (%.0f%%)", \
+                                        ((size) / M), (percent_of(size, max))
 
 //
 // Stat sampler/counter data
@@ -250,14 +251,14 @@ void ZStatUnitTime(LogTargetHandle log, const ZStatSampler& sampler, const ZStat
             "%9.3f / %-9.3f   ms",
             sampler.group(),
             sampler.name(),
-            TimeHelper::counter_to_millis(history.avg_10_seconds()),
-            TimeHelper::counter_to_millis(history.max_10_seconds()),
-            TimeHelper::counter_to_millis(history.avg_10_minutes()),
-            TimeHelper::counter_to_millis(history.max_10_minutes()),
-            TimeHelper::counter_to_millis(history.avg_10_hours()),
-            TimeHelper::counter_to_millis(history.max_10_hours()),
-            TimeHelper::counter_to_millis(history.avg_total()),
-            TimeHelper::counter_to_millis(history.max_total()));
+            TimeHelper::counter_to_millis((jlong)history.avg_10_seconds()),
+            TimeHelper::counter_to_millis((jlong)history.max_10_seconds()),
+            TimeHelper::counter_to_millis((jlong)history.avg_10_minutes()),
+            TimeHelper::counter_to_millis((jlong)history.max_10_minutes()),
+            TimeHelper::counter_to_millis((jlong)history.avg_10_hours()),
+            TimeHelper::counter_to_millis((jlong)history.max_10_hours()),
+            TimeHelper::counter_to_millis((jlong)history.avg_total()),
+            TimeHelper::counter_to_millis((jlong)history.max_total()));
 }
 
 void ZStatUnitBytes(LogTargetHandle log, const ZStatSampler& sampler, const ZStatSamplerHistory& history) {
@@ -364,7 +365,7 @@ void ZStatValue::initialize() {
 
   // Allocation aligned memory
   const size_t size = _cpu_offset * ZCPU::count();
-  _base = ZUtils::alloc_aligned(ZCacheLineSize, size);
+  _base = ZUtils::alloc_aligned_unfreeable(ZCacheLineSize, size);
 }
 
 const char* ZStatValue::group() const {
@@ -428,6 +429,10 @@ void ZStatIterableValue<T>::sort() {
 //
 // Stat sampler
 //
+void ZStatSampler::initialize() {
+  sort();
+}
+
 ZStatSampler::ZStatSampler(const char* group, const char* name, ZStatUnitPrinter printer)
   : ZStatIterableValue<ZStatSampler>(group, name, sizeof(ZStatSamplerData)),
     _printer(printer) {}
@@ -443,9 +448,9 @@ ZStatSamplerData ZStatSampler::collect_and_reset() const {
   for (uint32_t i = 0; i < ncpus; i++) {
     ZStatSamplerData* const cpu_data = get_cpu_local<ZStatSamplerData>(i);
     if (cpu_data->_nsamples > 0) {
-      const uint64_t nsamples = Atomic::xchg(&cpu_data->_nsamples, (uint64_t)0);
-      const uint64_t sum = Atomic::xchg(&cpu_data->_sum, (uint64_t)0);
-      const uint64_t max = Atomic::xchg(&cpu_data->_max, (uint64_t)0);
+      const uint64_t nsamples = AtomicAccess::xchg(&cpu_data->_nsamples, (uint64_t)0);
+      const uint64_t sum = AtomicAccess::xchg(&cpu_data->_sum, (uint64_t)0);
+      const uint64_t max = AtomicAccess::xchg(&cpu_data->_max, (uint64_t)0);
       all._nsamples += nsamples;
       all._sum += sum;
       if (all._max < max) {
@@ -478,7 +483,7 @@ void ZStatCounter::sample_and_reset() const {
   const uint32_t ncpus = ZCPU::count();
   for (uint32_t i = 0; i < ncpus; i++) {
     ZStatCounterData* const cpu_data = get_cpu_local<ZStatCounterData>(i);
-    counter += Atomic::xchg(&cpu_data->_counter, (uint64_t)0);
+    counter += AtomicAccess::xchg(&cpu_data->_counter, (uint64_t)0);
   }
 
   ZStatSample(_sampler, counter);
@@ -500,7 +505,7 @@ ZStatCounterData ZStatUnsampledCounter::collect_and_reset() const {
   const uint32_t ncpus = ZCPU::count();
   for (uint32_t i = 0; i < ncpus; i++) {
     ZStatCounterData* const cpu_data = get_cpu_local<ZStatCounterData>(i);
-    all._counter += Atomic::xchg(&cpu_data->_counter, (uint64_t)0);
+    all._counter += AtomicAccess::xchg(&cpu_data->_counter, (uint64_t)0);
   }
 
   return all;
@@ -650,6 +655,20 @@ size_t ZStatPhaseCollection::used_at_start() const {
       : ZDriver::major()->used_at_start();
 }
 
+void ZStatPhaseCollection::set_max_at_start(size_t max) const {
+  if (_minor) {
+    ZDriver::minor()->set_max_at_start(max);
+  } else {
+    ZDriver::major()->set_max_at_start(max);
+  }
+}
+
+size_t ZStatPhaseCollection::max_at_start() const {
+  return _minor
+    ? ZDriver::minor()->max_at_start()
+    : ZDriver::major()->max_at_start();
+}
+
 void ZStatPhaseCollection::register_start(ConcurrentGCTimer* timer, const Ticks& start) const {
   const GCCause::Cause cause = _minor ? ZDriver::minor()->gc_cause() : ZDriver::major()->gc_cause();
 
@@ -659,6 +678,8 @@ void ZStatPhaseCollection::register_start(ConcurrentGCTimer* timer, const Ticks&
   ZCollectedHeap::heap()->trace_heap_before_gc(jfr_tracer());
 
   set_used_at_start(ZHeap::heap()->used());
+  const size_t max = ZHeap::heap()->heuristic_max_capacity();
+  set_max_at_start(max);
 
   log_info(gc)("%s (%s)", name(), GCCause::to_string(cause));
 }
@@ -677,15 +698,15 @@ void ZStatPhaseCollection::register_end(ConcurrentGCTimer* timer, const Ticks& s
   ZCollectedHeap::heap()->trace_heap_after_gc(jfr_tracer());
 
   const Tickspan duration = end - start;
-  ZStatSample(_sampler, duration.value());
+  ZStatDurationSample(_sampler, duration);
 
   const size_t used_at_end = ZHeap::heap()->used();
 
   log_info(gc)("%s (%s) " ZSIZE_FMT "->" ZSIZE_FMT " %.3fs",
                name(),
                GCCause::to_string(cause),
-               ZSIZE_ARGS(used_at_start()),
-               ZSIZE_ARGS(used_at_end),
+               ZSIZE_ARGS(used_at_start(), max_at_start()),
+               ZSIZE_ARGS(used_at_end, max_at_start()),
                duration.seconds());
 }
 
@@ -700,7 +721,7 @@ ZGenerationTracer* ZStatPhaseGeneration::jfr_tracer() const {
 }
 
 void ZStatPhaseGeneration::register_start(ConcurrentGCTimer* timer, const Ticks& start) const {
-  ZCollectedHeap::heap()->print_heap_before_gc();
+  ZCollectedHeap::heap()->print_before_gc();
 
   jfr_tracer()->report_start(start);
 
@@ -715,10 +736,10 @@ void ZStatPhaseGeneration::register_end(ConcurrentGCTimer* timer, const Ticks& s
 
   jfr_tracer()->report_end(end);
 
-  ZCollectedHeap::heap()->print_heap_after_gc();
+  ZCollectedHeap::heap()->print_after_gc();
 
   const Tickspan duration = end - start;
-  ZStatSample(_sampler, duration.value());
+  ZStatDurationSample(_sampler, duration);
 
   ZGeneration* const generation = ZGeneration::generation(_id);
 
@@ -739,10 +760,12 @@ void ZStatPhaseGeneration::register_end(ConcurrentGCTimer* timer, const Ticks& s
 
   generation->stat_heap()->print(generation);
 
+  const size_t max_at_start = generation->stat_heap()->max_at_collection_start();
+
   log_info(gc, phases)("%s " ZSIZE_FMT "->" ZSIZE_FMT " %.3fs",
                        name(),
-                       ZSIZE_ARGS(generation->stat_heap()->used_at_collection_start()),
-                       ZSIZE_ARGS(generation->stat_heap()->used_at_collection_end()),
+                       ZSIZE_ARGS(generation->stat_heap()->used_at_collection_start(), max_at_start),
+                       ZSIZE_ARGS(generation->stat_heap()->used_at_collection_end(), max_at_start),
                        duration.seconds());
 }
 
@@ -766,7 +789,7 @@ void ZStatPhasePause::register_end(ConcurrentGCTimer* timer, const Ticks& start,
   timer->register_gc_pause_end(end);
 
   const Tickspan duration = end - start;
-  ZStatSample(_sampler, duration.value());
+  ZStatDurationSample(_sampler, duration);
 
   // Track max pause time
   if (_max < duration) {
@@ -798,7 +821,7 @@ void ZStatPhaseConcurrent::register_end(ConcurrentGCTimer* timer, const Ticks& s
   timer->register_gc_concurrent_end(end);
 
   const Tickspan duration = end - start;
-  ZStatSample(_sampler, duration.value());
+  ZStatDurationSample(_sampler, duration);
 
   LogTarget(Info, gc, phases) log;
   log_end(log, duration);
@@ -835,7 +858,7 @@ void ZStatSubPhase::register_end(ConcurrentGCTimer* timer, const Ticks& start, c
   ZTracer::report_thread_phase(name(), start, end);
 
   const Tickspan duration = end - start;
-  ZStatSample(_sampler, duration.value());
+  ZStatDurationSample(_sampler, duration);
 
   if (Thread::current()->is_Worker_thread()) {
     LogTarget(Trace, gc, phases) log;
@@ -862,7 +885,7 @@ void ZStatCriticalPhase::register_end(ConcurrentGCTimer* timer, const Ticks& sta
   ZTracer::report_thread_phase(name(), start, end);
 
   const Tickspan duration = end - start;
-  ZStatSample(_sampler, duration.value());
+  ZStatDurationSample(_sampler, duration);
   ZStatInc(_counter);
 
   if (_verbose) {
@@ -890,8 +913,8 @@ ZStatTimerWorker::ZStatTimerWorker(const ZStatPhase& phase)
 //
 void ZStatSample(const ZStatSampler& sampler, uint64_t value) {
   ZStatSamplerData* const cpu_data = sampler.get();
-  Atomic::add(&cpu_data->_nsamples, 1u);
-  Atomic::add(&cpu_data->_sum, value);
+  AtomicAccess::add(&cpu_data->_nsamples, 1u);
+  AtomicAccess::add(&cpu_data->_sum, value);
 
   uint64_t max = cpu_data->_max;
   for (;;) {
@@ -901,7 +924,7 @@ void ZStatSample(const ZStatSampler& sampler, uint64_t value) {
     }
 
     const uint64_t new_max = value;
-    const uint64_t prev_max = Atomic::cmpxchg(&cpu_data->_max, max, new_max);
+    const uint64_t prev_max = AtomicAccess::cmpxchg(&cpu_data->_max, max, new_max);
     if (prev_max == max) {
       // Success
       break;
@@ -914,16 +937,20 @@ void ZStatSample(const ZStatSampler& sampler, uint64_t value) {
   ZTracer::report_stat_sampler(sampler, value);
 }
 
+void ZStatDurationSample(const ZStatSampler& sampler, const Tickspan& duration) {
+  ZStatSample(sampler, (uint64_t)duration.value());
+}
+
 void ZStatInc(const ZStatCounter& counter, uint64_t increment) {
   ZStatCounterData* const cpu_data = counter.get();
-  const uint64_t value = Atomic::add(&cpu_data->_counter, increment);
+  const uint64_t value = AtomicAccess::add(&cpu_data->_counter, increment);
 
   ZTracer::report_stat_counter(counter, increment, value);
 }
 
 void ZStatInc(const ZStatUnsampledCounter& counter, uint64_t increment) {
   ZStatCounterData* const cpu_data = counter.get();
-  Atomic::add(&cpu_data->_counter, increment);
+  AtomicAccess::add(&cpu_data->_counter, increment);
 }
 
 //
@@ -945,14 +972,14 @@ void ZStatMutatorAllocRate::initialize() {
 
 void ZStatMutatorAllocRate::update_sampling_granule() {
   const size_t sampling_heap_granules = 128;
-  const size_t soft_max_capacity = ZHeap::heap()->soft_max_capacity();
-  _sampling_granule = align_up(soft_max_capacity / sampling_heap_granules, ZGranuleSize);
+  const size_t heuristic_max_capacity = ZHeap::heap()->heuristic_max_capacity();
+  _sampling_granule = align_up(heuristic_max_capacity / sampling_heap_granules, ZGranuleSize);
 }
 
 void ZStatMutatorAllocRate::sample_allocation(size_t allocation_bytes) {
-  const size_t allocated = Atomic::add(&_allocated_since_sample, allocation_bytes);
+  const size_t allocated = AtomicAccess::add(&_allocated_since_sample, allocation_bytes);
 
-  if (allocated < Atomic::load(&_sampling_granule)) {
+  if (allocated < AtomicAccess::load(&_sampling_granule)) {
     // No need for sampling yet
     return;
   }
@@ -962,7 +989,7 @@ void ZStatMutatorAllocRate::sample_allocation(size_t allocation_bytes) {
     return;
   }
 
-  const size_t allocated_sample = Atomic::load(&_allocated_since_sample);
+  const size_t allocated_sample = AtomicAccess::load(&_allocated_since_sample);
 
   if (allocated_sample < _sampling_granule) {
     // Someone beat us to it
@@ -979,7 +1006,7 @@ void ZStatMutatorAllocRate::sample_allocation(size_t allocation_bytes) {
     return;
   }
 
-  Atomic::sub(&_allocated_since_sample, allocated_sample);
+  AtomicAccess::sub(&_allocated_since_sample, allocated_sample);
 
   _samples_time.add(elapsed);
   _samples_bytes.add(allocated_sample);
@@ -1008,16 +1035,80 @@ void ZStatMutatorAllocRate::sample_allocation(size_t allocation_bytes) {
 
 ZStatMutatorAllocRateStats ZStatMutatorAllocRate::stats() {
   ZLocker<ZLock> locker(_stat_lock);
-  return {_rate.avg(), _rate.predict_next(), _rate.sd()};
+  return {_rate.avg(), _rate.predict_next(), _rate.sd(), _sampling_granule};
+}
+
+//
+// Stat system memory usage stability
+//
+ZStatSystemMemoryUsage::ZSystemMemoryUsage::ZSystemMemoryUsage()
+  : _highest_usages(0.1 /* alpha */),
+    _highest_usage(0.0),
+    _memory_stability(0.0) {}
+
+ZStatSystemMemoryUsage::ZSystemMemoryUsage ZStatSystemMemoryUsage::_container_usage;
+ZStatSystemMemoryUsage::ZSystemMemoryUsage ZStatSystemMemoryUsage::_machine_usage;
+
+void ZStatSystemMemoryUsage::ZSystemMemoryUsage::record_usage(double usage) {
+  double highest = _highest_usage.load_relaxed();
+  if (highest < usage) {
+    // No need to do anything if the CAS fails; then someone else filled in an update value
+    _highest_usage.compare_exchange(highest, usage, memory_order_relaxed);
+  }
+}
+
+double ZStatSystemMemoryUsage::ZSystemMemoryUsage::memory_stability() {
+  return _memory_stability.load_relaxed();
+}
+
+void ZStatSystemMemoryUsage::ZSystemMemoryUsage::sample_and_collect() {
+  double highest = _highest_usage.exchange(0.0, memory_order_relaxed);
+  if (highest != 0.0) {
+    _highest_usages.add(highest);
+  }
+  double sd = _highest_usages.dsd();
+  _memory_stability.store_relaxed(sd);
+}
+
+void ZStatSystemMemoryUsage::record(const ZMemoryPressureMetrics& metrics) {
+  const double machine_usage = double(metrics._machine._used_memory) / double(metrics._machine._max_memory);
+  record_machine_usage(machine_usage);
+
+  if (metrics._is_containerized) {
+    const double container_usage = double(metrics._container._used_memory) / double(metrics._container._max_memory);
+    record_container_usage(container_usage);
+  }
+}
+
+void ZStatSystemMemoryUsage::record_container_usage(double usage) {
+  _container_usage.record_usage(usage);
+}
+
+void ZStatSystemMemoryUsage::record_machine_usage(double usage) {
+  _machine_usage.record_usage(usage);
+}
+
+double ZStatSystemMemoryUsage::container_memory_stability() {
+  return _container_usage.memory_stability();
+}
+
+double ZStatSystemMemoryUsage::machine_memory_stability() {
+  return _machine_usage.memory_stability();
+}
+
+void ZStatSystemMemoryUsage::sample_and_collect() {
+  _container_usage.sample_and_collect();
+  _machine_usage.sample_and_collect();
 }
 
 //
 // Stat thread
 //
 ZStat::ZStat()
-  : _metronome(sample_hz) {
+  : _metronome(SampleHz) {
   set_name("ZStat");
   create_and_start();
+  ZStatSampler::initialize();
   ZStatMutatorAllocRate::initialize();
 }
 
@@ -1032,11 +1123,14 @@ void ZStat::sample_and_collect(ZStatSamplerHistory* history) const {
     ZStatSamplerHistory& sampler_history = history[sampler->id()];
     sampler_history.add(sampler->collect_and_reset());
   }
+
+  // Sample machine memory usage
+  ZStatSystemMemoryUsage::sample_and_collect();
 }
 
 bool ZStat::should_print(LogTargetHandle log) const {
   static uint64_t print_at = ZStatisticsInterval;
-  const uint64_t now = os::elapsedTime();
+  const uint64_t now = (uint64_t)os::elapsedTime();
 
   if (now < print_at) {
     return false;
@@ -1066,8 +1160,6 @@ void ZStat::run_thread() {
   ZStatSamplerHistory* const history = new ZStatSamplerHistory[ZStatSampler::count()];
   LogTarget(Debug, gc, stats) log;
 
-  ZStatSampler::sort();
-
   // Main loop
   while (_metronome.wait_for_tick()) {
     sample_and_collect(history);
@@ -1094,11 +1186,11 @@ void ZStat::terminate() {
 //
 class ZStatTablePrinter {
 private:
-  static const size_t _buffer_size = 256;
+  static const size_t BufferSize = 256;
 
   const size_t _column0_width;
   const size_t _columnN_width;
-  char         _buffer[_buffer_size];
+  char         _buffer[BufferSize];
 
 public:
   class ZColumn {
@@ -1115,7 +1207,7 @@ public:
     }
 
     size_t print(size_t position, const char* fmt, va_list va) {
-      const int res = jio_vsnprintf(_buffer + position, _buffer_size - position, fmt, va);
+      const int res = jio_vsnprintf(_buffer + position, BufferSize - position, fmt, va);
       if (res < 0) {
         return 0;
       }
@@ -1227,11 +1319,14 @@ ZStatCycle::ZStatCycle()
     _serial_time(0.7 /* alpha */),
     _parallelizable_time(0.7 /* alpha */),
     _parallelizable_duration(0.7 /* alpha */),
-    _last_active_workers(0.0) {}
+    _last_active_workers(0.0),
+    _start_vtime(),
+    _last_total_vtime() {}
 
 void ZStatCycle::at_start() {
   ZLocker<ZLock> locker(&_stat_lock);
   _start_of_last = Ticks::now();
+  _start_vtime = os::current_thread_cpu_time(true /* user + sys */);
 }
 
 void ZStatCycle::at_end(ZStatWorkers* stat_workers, bool record_stats) {
@@ -1247,6 +1342,7 @@ void ZStatCycle::at_end(ZStatWorkers* stat_workers, bool record_stats) {
   const double duration = (_end_of_last - _start_of_last).seconds();
   const double workers_duration = stat_workers->get_and_reset_duration();
   const double workers_time = stat_workers->get_and_reset_time();
+  const double workers_vtime = stat_workers->get_and_reset_vtime();
   const double serial_time = duration - workers_duration;
 
   _last_active_workers = workers_time / workers_duration;
@@ -1255,6 +1351,9 @@ void ZStatCycle::at_end(ZStatWorkers* stat_workers, bool record_stats) {
     _serial_time.add(serial_time);
     _parallelizable_time.add(workers_time);
     _parallelizable_duration.add(workers_duration);
+    const jlong elapsed_vtime_nanos = os::current_thread_cpu_time(true /* user + sys */) - _start_vtime;
+    const double elapsed_vtime = double(elapsed_vtime_nanos) / NANOSECS_PER_SEC;
+    _last_total_vtime = elapsed_vtime + workers_vtime;
     if (end_of_last.value() != 0) {
       const double cycle_interval = (_end_of_last - end_of_last).seconds();
       _cycle_intervals.add(cycle_interval);
@@ -1315,7 +1414,8 @@ ZStatCycleStats ZStatCycle::stats() {
     _parallelizable_time.davg(),
     _parallelizable_time.dsd(),
     _parallelizable_duration.davg(),
-    _parallelizable_duration.dsd()
+    _parallelizable_duration.dsd(),
+    _last_total_vtime
   };
 }
 
@@ -1327,7 +1427,8 @@ ZStatWorkers::ZStatWorkers()
     _active_workers(0),
     _start_of_last(),
     _accumulated_duration(),
-    _accumulated_time() {}
+    _accumulated_time(),
+    _accumulated_vtime() {}
 
 void ZStatWorkers::at_start(uint active_workers) {
   ZLocker<ZLock> locker(&_stat_lock);
@@ -1391,6 +1492,23 @@ double ZStatWorkers::get_and_reset_time() {
   return time;
 }
 
+double ZStatWorkers::get_and_reset_vtime() {
+  ZLocker<ZLock> locker(&_stat_lock);
+  double result = _accumulated_vtime;
+  _accumulated_vtime = 0.0;
+  return result;
+}
+
+void ZStatWorkers::add_accumulated_vtime(double vtime) {
+  for (;;) {
+    double prev = AtomicAccess::load(&_accumulated_vtime);
+    double new_val = prev + vtime;
+    if (AtomicAccess::cmpxchg(&_accumulated_vtime, prev, new_val) == prev) {
+      return;
+    }
+  }
+}
+
 ZStatWorkersStats ZStatWorkers::stats() {
   ZLocker<ZLock> locker(&_stat_lock);
   return {
@@ -1400,15 +1518,41 @@ ZStatWorkersStats ZStatWorkers::stats() {
 }
 
 //
+// Stat memory workers
+//
+volatile double ZStatMemoryWorkers::_accumulated_vtime = 0.0;
+
+void ZStatMemoryWorkers::add_accumulated_vtime(double vtime) {
+  for (;;) {
+    double prev = AtomicAccess::load(&_accumulated_vtime);
+    double new_val = prev + vtime;
+    if (AtomicAccess::cmpxchg(&_accumulated_vtime, prev, new_val) == prev) {
+      return;
+    }
+  }
+}
+
+double ZStatMemoryWorkers::get_and_reset_vtime() {
+  for (;;) {
+    double prev = AtomicAccess::load(&_accumulated_vtime);
+    double new_val = 0.0;
+    if (AtomicAccess::cmpxchg(&_accumulated_vtime, prev, new_val) == prev) {
+      return prev;
+    }
+  }
+}
+
+//
 // Stat load
 //
 void ZStatLoad::print() {
   double loadavg[3] = {};
-  os::loadavg(loadavg, ARRAY_SIZE(loadavg));
-  log_info(gc, load)("Load: %.2f (%.0f%%) / %.2f (%.0f%%) / %.2f (%.0f%%)",
-                     loadavg[0], percent_of(loadavg[0], (double) ZCPU::count()),
-                     loadavg[1], percent_of(loadavg[1], (double) ZCPU::count()),
-                     loadavg[2], percent_of(loadavg[2], (double) ZCPU::count()));
+  if (os::loadavg(loadavg, ARRAY_SIZE(loadavg)) != -1) {
+    log_info(gc, load)("Load: %.2f (%.0f%%) / %.2f (%.0f%%) / %.2f (%.0f%%)",
+                       loadavg[0], percent_of(loadavg[0], (double) ZCPU::count()),
+                       loadavg[1], percent_of(loadavg[1], (double) ZCPU::count()),
+                       loadavg[2], percent_of(loadavg[2], (double) ZCPU::count()));
+  }
 }
 
 //
@@ -1419,8 +1563,7 @@ ZStatMark::ZStatMark()
     _nproactiveflush(),
     _nterminateflush(),
     _ntrycomplete(),
-    _ncontinue(),
-    _mark_stack_usage() {}
+    _ncontinue() {}
 
 void ZStatMark::at_mark_start(size_t nstripes) {
   _nstripes = nstripes;
@@ -1436,24 +1579,18 @@ void ZStatMark::at_mark_end(size_t nproactiveflush,
   _ncontinue = ncontinue;
 }
 
-void ZStatMark::at_mark_free(size_t mark_stack_usage) {
-  _mark_stack_usage = mark_stack_usage;
-}
-
 void ZStatMark::print() {
   log_info(gc, marking)("Mark: "
-                        SIZE_FORMAT " stripe(s), "
-                        SIZE_FORMAT " proactive flush(es), "
-                        SIZE_FORMAT " terminate flush(es), "
-                        SIZE_FORMAT " completion(s), "
-                        SIZE_FORMAT " continuation(s) ",
+                        "%zu stripe(s), "
+                        "%zu proactive flush(es), "
+                        "%zu terminate flush(es), "
+                        "%zu completion(s), "
+                        "%zu continuation(s) ",
                         _nstripes,
                         _nproactiveflush,
                         _nterminateflush,
                         _ntrycomplete,
                         _ncontinue);
-
-  log_info(gc, marking)("Mark Stack Usage: " SIZE_FORMAT "M", _mark_stack_usage / M);
 }
 
 //
@@ -1501,9 +1638,7 @@ void ZStatRelocation::print_page_summary() {
     summary.relocate += stats.relocate();
   };
 
-  for (uint i = 0; i <= ZPageAgeMax; ++i) {
-    const ZPageAge age = static_cast<ZPageAge>(i);
-
+  for (ZPageAge age : ZPageAgeRangeAll) {
     account_page_size(small_summary, _selector_stats.small(age));
     account_page_size(medium_summary, _selector_stats.medium(age));
     account_page_size(large_summary, _selector_stats.large(age));
@@ -1533,12 +1668,12 @@ void ZStatRelocation::print_page_summary() {
   };
 
   print_summary("Small", small_summary, _small_in_place_count);
-  if (ZPageSizeMedium != 0) {
+  if (ZPageSizeMediumEnabled) {
     print_summary("Medium", medium_summary, _medium_in_place_count);
   }
   print_summary("Large", large_summary, 0 /* in_place_count */);
 
-  lt.print("Forwarding Usage: " SIZE_FORMAT "M", _forwarding_usage / M);
+  lt.print("Forwarding Usage: %zuM", _forwarding_usage / M);
 }
 
 void ZStatRelocation::print_age_table() {
@@ -1559,13 +1694,15 @@ void ZStatRelocation::print_age_table() {
            .center("Large")
            .end());
 
-  size_t live[ZPageAgeMax + 1] = {};
-  size_t total[ZPageAgeMax + 1] = {};
+  size_t live[ZPageAgeCount] = {};
+  size_t total[ZPageAgeCount] = {};
 
   uint oldest_none_empty_age = 0;
 
-  for (uint i = 0; i <= ZPageAgeMax; ++i) {
-    ZPageAge age = static_cast<ZPageAge>(i);
+  const size_t max = ZGeneration::young()->stat_heap()->max_at_collection_start();
+
+  for (ZPageAge age : ZPageAgeRangeAll) {
+    uint i = untype(age);
     auto summarize_pages = [&](const ZRelocationSetSelectorGroupStats& stats) {
       live[i] += stats.live();
       total[i] += stats.total();
@@ -1581,7 +1718,7 @@ void ZStatRelocation::print_age_table() {
   }
 
   for (uint i = 0; i <= oldest_none_empty_age; ++i) {
-    ZPageAge age = static_cast<ZPageAge>(i);
+    ZPageAge age = to_zpageage(i);
 
     FormatBuffer<> age_str("");
     if (age == ZPageAge::eden) {
@@ -1598,19 +1735,19 @@ void ZStatRelocation::print_age_table() {
       } else {
         return age_table()
               .left("%s", age_str.buffer())
-              .left(ZTABLE_ARGS(live[i]));
+              .left(ZTABLE_ARGS(live[i], max));
       }
     };
 
     lt.print("%s", create_age_table()
-              .left(ZTABLE_ARGS(total[i] - live[i]))
-              .left(SIZE_FORMAT_W(7) " / " SIZE_FORMAT,
+              .left(ZTABLE_ARGS(total[i] - live[i], max))
+              .left("%7zu / %zu",
                     _selector_stats.small(age).npages_candidates(),
                     _selector_stats.small(age).npages_selected())
-              .left(SIZE_FORMAT_W(7) " / " SIZE_FORMAT,
+              .left("%7zu / %zu",
                     _selector_stats.medium(age).npages_candidates(),
                     _selector_stats.medium(age).npages_selected())
-              .left(SIZE_FORMAT_W(7) " / " SIZE_FORMAT,
+              .left("%7zu / %zu",
                     _selector_stats.large(age).npages_candidates(),
                     _selector_stats.large(age).npages_selected())
               .end());
@@ -1621,7 +1758,7 @@ void ZStatRelocation::print_age_table() {
 // Stat nmethods
 //
 void ZStatNMethods::print() {
-  log_info(gc, nmethod)("NMethods: " SIZE_FORMAT " registered, " SIZE_FORMAT " unregistered",
+  log_info(gc, nmethod)("NMethods: %zu registered, %zu unregistered",
                         ZNMethodTable::registered_nmethods(),
                         ZNMethodTable::unregistered_nmethods());
 }
@@ -1632,8 +1769,8 @@ void ZStatNMethods::print() {
 void ZStatMetaspace::print() {
   const MetaspaceCombinedStats stats = MetaspaceUtils::get_combined_statistics();
   log_info(gc, metaspace)("Metaspace: "
-                          SIZE_FORMAT "M used, "
-                          SIZE_FORMAT "M committed, " SIZE_FORMAT "M reserved",
+                          "%zuM used, "
+                          "%zuM committed, %zuM reserved",
                           stats.used() / M,
                           stats.committed() / M,
                           stats.reserved() / M);
@@ -1728,7 +1865,13 @@ size_t ZStatHeap::capacity_low() const {
               _at_relocate_end.capacity);
 }
 
-size_t ZStatHeap::free(size_t used) const {
+size_t ZStatHeap::free(size_t used, size_t capacity) const {
+  if (ZAdaptiveHeapSizing) {
+    // When adapting, the max capacity is likely the whole machine/container,
+    // so we compare against the currently committed capacity instead.
+    return capacity - used;
+  }
+
   return _at_initialize.max_capacity - used;
 }
 
@@ -1760,9 +1903,9 @@ void ZStatHeap::at_initialize(size_t min_capacity, size_t max_capacity) {
 void ZStatHeap::at_collection_start(const ZPageAllocatorStats& stats) {
   ZLocker<ZLock> locker(&_stat_lock);
 
-  _at_collection_start.soft_max_capacity = stats.soft_max_capacity();
+  _at_collection_start.heuristic_max_capacity = stats.heuristic_max_capacity();
   _at_collection_start.capacity = stats.capacity();
-  _at_collection_start.free = free(stats.used());
+  _at_collection_start.free = free(stats.used(), stats.capacity());
   _at_collection_start.used = stats.used();
   _at_collection_start.used_generation = stats.used_generation();
 }
@@ -1770,9 +1913,9 @@ void ZStatHeap::at_collection_start(const ZPageAllocatorStats& stats) {
 void ZStatHeap::at_mark_start(const ZPageAllocatorStats& stats) {
   ZLocker<ZLock> locker(&_stat_lock);
 
-  _at_mark_start.soft_max_capacity = stats.soft_max_capacity();
+  _at_mark_start.heuristic_max_capacity = stats.heuristic_max_capacity();
   _at_mark_start.capacity = stats.capacity();
-  _at_mark_start.free = free(stats.used());
+  _at_mark_start.free = free(stats.used(), stats.capacity());
   _at_mark_start.used = stats.used();
   _at_mark_start.used_generation = stats.used_generation();
   _at_mark_start.allocation_stalls = stats.allocation_stalls();
@@ -1782,7 +1925,7 @@ void ZStatHeap::at_mark_end(const ZPageAllocatorStats& stats) {
   ZLocker<ZLock> locker(&_stat_lock);
 
   _at_mark_end.capacity = stats.capacity();
-  _at_mark_end.free = free(stats.used());
+  _at_mark_end.free = free(stats.used(), stats.capacity());
   _at_mark_end.used = stats.used();
   _at_mark_end.used_generation = stats.used_generation();
   _at_mark_end.mutator_allocated = mutator_allocated(stats.used_generation(), 0 /* reclaimed */, 0 /* relocated */);
@@ -1793,8 +1936,7 @@ void ZStatHeap::at_select_relocation_set(const ZRelocationSetSelectorStats& stat
   ZLocker<ZLock> locker(&_stat_lock);
 
   size_t live = 0;
-  for (uint i = 0; i <= ZPageAgeMax; ++i) {
-    const ZPageAge age = static_cast<ZPageAge>(i);
+  for (ZPageAge age : ZPageAgeRangeAll) {
     live += stats.small(age).live() + stats.medium(age).live() + stats.large(age).live();
   }
   _at_mark_end.live = live;
@@ -1807,7 +1949,7 @@ void ZStatHeap::at_relocate_start(const ZPageAllocatorStats& stats) {
   assert(stats.compacted() == 0, "Nothing should have been compacted");
 
   _at_relocate_start.capacity = stats.capacity();
-  _at_relocate_start.free = free(stats.used());
+  _at_relocate_start.free = free(stats.used(), stats.capacity());
   _at_relocate_start.used = stats.used();
   _at_relocate_start.used_generation = stats.used_generation();
   _at_relocate_start.live = _at_mark_end.live - stats.promoted();
@@ -1825,14 +1967,14 @@ void ZStatHeap::at_relocate_end(const ZPageAllocatorStats& stats, bool record_st
   _at_relocate_end.capacity = stats.capacity();
   _at_relocate_end.capacity_high = capacity_high();
   _at_relocate_end.capacity_low = capacity_low();
-  _at_relocate_end.free = free(stats.used());
-  _at_relocate_end.free_high = free(stats.used_low());
-  _at_relocate_end.free_low = free(stats.used_high());
+  _at_relocate_end.free = free(stats.used(), stats.capacity());
+  _at_relocate_end.free_high = free(stats.used_low(), stats.capacity());
+  _at_relocate_end.free_low = free(stats.used_high(), MAX2(stats.used_high(), stats.capacity()));
   _at_relocate_end.used = stats.used();
   _at_relocate_end.used_high = stats.used_high();
   _at_relocate_end.used_low = stats.used_low();
   _at_relocate_end.used_generation = stats.used_generation();
-  _at_relocate_end.live = _at_mark_end.live - stats.promoted();
+  _at_relocate_end.live = _at_mark_end.live - MIN2(stats.promoted(), _at_mark_end.live);
   _at_relocate_end.garbage = garbage(stats.freed(), stats.compacted(), stats.promoted());
   _at_relocate_end.mutator_allocated = mutator_allocated(stats.used_generation(), stats.freed(), stats.compacted());
   _at_relocate_end.reclaimed = reclaimed(stats.freed(), stats.compacted(), stats.promoted());
@@ -1845,16 +1987,17 @@ void ZStatHeap::at_relocate_end(const ZPageAllocatorStats& stats, bool record_st
   }
 }
 
-size_t ZStatHeap::reclaimed_avg() {
-  return _reclaimed_bytes.davg();
-}
-
-size_t ZStatHeap::max_capacity() {
-  return _at_initialize.max_capacity;
+double ZStatHeap::reclaimed_avg() {
+  // Make sure the reclaimed average is greater than 0.0 to avoid division by zero.
+  return _reclaimed_bytes.davg() + std::numeric_limits<double>::denorm_min();
 }
 
 size_t ZStatHeap::used_at_collection_start() const {
   return _at_collection_start.used;
+}
+
+size_t ZStatHeap::max_at_collection_start() const {
+  return _at_collection_start.heuristic_max_capacity;
 }
 
 size_t ZStatHeap::used_at_mark_start() const {
@@ -1863,6 +2006,10 @@ size_t ZStatHeap::used_at_mark_start() const {
 
 size_t ZStatHeap::used_generation_at_mark_start() const {
   return _at_mark_start.used_generation;
+}
+
+size_t ZStatHeap::used_generation_at_relocate_end() const {
+  return _at_relocate_end.used_generation;
 }
 
 size_t ZStatHeap::live_at_mark_end() const {
@@ -1912,12 +2059,13 @@ ZStatHeapStats ZStatHeap::stats() {
 }
 
 void ZStatHeap::print(const ZGeneration* generation) const {
-  log_info(gc, heap)("Min Capacity: "
-                     ZSIZE_FMT, ZSIZE_ARGS(_at_initialize.min_capacity));
-  log_info(gc, heap)("Max Capacity: "
-                     ZSIZE_FMT, ZSIZE_ARGS(_at_initialize.max_capacity));
-  log_info(gc, heap)("Soft Max Capacity: "
-                     ZSIZE_FMT, ZSIZE_ARGS(_at_mark_start.soft_max_capacity));
+  const size_t dynamic_max = ZHeap::heap()->dynamic_max_capacity();
+  const size_t max = ZAdaptiveHeap::explicit_max_capacity() ? _at_initialize.max_capacity
+                                                            : _at_collection_start.heuristic_max_capacity;
+
+  log_info(gc, heap)("Min Capacity: " ZSIZE_FMT, ZSIZE_ARGS(_at_initialize.min_capacity, dynamic_max));
+  log_info(gc, heap)("Max Capacity: " ZSIZE_FMT, ZSIZE_ARGS(dynamic_max, dynamic_max));
+  log_info(gc, heap)("Target Capacity: " ZSIZE_FMT, ZSIZE_ARGS(_at_mark_start.heuristic_max_capacity, dynamic_max));
 
   log_info(gc, heap)("Heap Statistics:");
   ZStatTablePrinter heap_table(10, 18);
@@ -1932,30 +2080,30 @@ void ZStatHeap::print(const ZGeneration* generation) const {
                      .end());
   log_info(gc, heap)("%s", heap_table()
                      .right("Capacity:")
-                     .left(ZTABLE_ARGS(_at_mark_start.capacity))
-                     .left(ZTABLE_ARGS(_at_mark_end.capacity))
-                     .left(ZTABLE_ARGS(_at_relocate_start.capacity))
-                     .left(ZTABLE_ARGS(_at_relocate_end.capacity))
-                     .left(ZTABLE_ARGS(_at_relocate_end.capacity_high))
-                     .left(ZTABLE_ARGS(_at_relocate_end.capacity_low))
+                     .left(ZTABLE_ARGS(_at_mark_start.capacity, max))
+                     .left(ZTABLE_ARGS(_at_mark_end.capacity, max))
+                     .left(ZTABLE_ARGS(_at_relocate_start.capacity, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.capacity, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.capacity_high, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.capacity_low, max))
                      .end());
   log_info(gc, heap)("%s", heap_table()
                      .right("Free:")
-                     .left(ZTABLE_ARGS(_at_mark_start.free))
-                     .left(ZTABLE_ARGS(_at_mark_end.free))
-                     .left(ZTABLE_ARGS(_at_relocate_start.free))
-                     .left(ZTABLE_ARGS(_at_relocate_end.free))
-                     .left(ZTABLE_ARGS(_at_relocate_end.free_high))
-                     .left(ZTABLE_ARGS(_at_relocate_end.free_low))
+                     .left(ZTABLE_ARGS(_at_mark_start.free, max))
+                     .left(ZTABLE_ARGS(_at_mark_end.free, max))
+                     .left(ZTABLE_ARGS(_at_relocate_start.free, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.free, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.free_high, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.free_low, max))
                      .end());
   log_info(gc, heap)("%s", heap_table()
                      .right("Used:")
-                     .left(ZTABLE_ARGS(_at_mark_start.used))
-                     .left(ZTABLE_ARGS(_at_mark_end.used))
-                     .left(ZTABLE_ARGS(_at_relocate_start.used))
-                     .left(ZTABLE_ARGS(_at_relocate_end.used))
-                     .left(ZTABLE_ARGS(_at_relocate_end.used_high))
-                     .left(ZTABLE_ARGS(_at_relocate_end.used_low))
+                     .left(ZTABLE_ARGS(_at_mark_start.used, max))
+                     .left(ZTABLE_ARGS(_at_mark_end.used, max))
+                     .left(ZTABLE_ARGS(_at_relocate_start.used, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.used, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.used_high, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.used_low, max))
                      .end());
 
   log_info(gc, heap)("%s Generation Statistics:", generation->is_young() ? "Young" : "Old");
@@ -1969,46 +2117,46 @@ void ZStatHeap::print(const ZGeneration* generation) const {
                      .end());
   log_info(gc, heap)("%s", gen_table()
                      .right("Used:")
-                     .left(ZTABLE_ARGS(_at_mark_start.used_generation))
-                     .left(ZTABLE_ARGS(_at_mark_end.used_generation))
-                     .left(ZTABLE_ARGS(_at_relocate_start.used_generation))
-                     .left(ZTABLE_ARGS(_at_relocate_end.used_generation))
+                     .left(ZTABLE_ARGS(_at_mark_start.used_generation, max))
+                     .left(ZTABLE_ARGS(_at_mark_end.used_generation, max))
+                     .left(ZTABLE_ARGS(_at_relocate_start.used_generation, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.used_generation, max))
                      .end());
   log_info(gc, heap)("%s", gen_table()
                      .right("Live:")
                      .left(ZTABLE_ARGS_NA)
-                     .left(ZTABLE_ARGS(_at_mark_end.live))
-                     .left(ZTABLE_ARGS(_at_relocate_start.live))
-                     .left(ZTABLE_ARGS(_at_relocate_end.live))
+                     .left(ZTABLE_ARGS(_at_mark_end.live, max))
+                     .left(ZTABLE_ARGS(_at_relocate_start.live, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.live, max))
                      .end());
   log_info(gc, heap)("%s", gen_table()
                      .right("Garbage:")
                      .left(ZTABLE_ARGS_NA)
-                     .left(ZTABLE_ARGS(_at_mark_end.garbage))
-                     .left(ZTABLE_ARGS(_at_relocate_start.garbage))
-                     .left(ZTABLE_ARGS(_at_relocate_end.garbage))
+                     .left(ZTABLE_ARGS(_at_mark_end.garbage, max))
+                     .left(ZTABLE_ARGS(_at_relocate_start.garbage, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.garbage, max))
                      .end());
   log_info(gc, heap)("%s", gen_table()
                      .right("Allocated:")
                      .left(ZTABLE_ARGS_NA)
-                     .left(ZTABLE_ARGS(_at_mark_end.mutator_allocated))
-                     .left(ZTABLE_ARGS(_at_relocate_start.mutator_allocated))
-                     .left(ZTABLE_ARGS(_at_relocate_end.mutator_allocated))
+                     .left(ZTABLE_ARGS(_at_mark_end.mutator_allocated, max))
+                     .left(ZTABLE_ARGS(_at_relocate_start.mutator_allocated, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.mutator_allocated, max))
                      .end());
   log_info(gc, heap)("%s", gen_table()
                      .right("Reclaimed:")
                      .left(ZTABLE_ARGS_NA)
                      .left(ZTABLE_ARGS_NA)
-                     .left(ZTABLE_ARGS(_at_relocate_start.reclaimed))
-                     .left(ZTABLE_ARGS(_at_relocate_end.reclaimed))
+                     .left(ZTABLE_ARGS(_at_relocate_start.reclaimed, max))
+                     .left(ZTABLE_ARGS(_at_relocate_end.reclaimed, max))
                      .end());
   if (generation->is_young()) {
     log_info(gc, heap)("%s", gen_table()
                        .right("Promoted:")
                        .left(ZTABLE_ARGS_NA)
                        .left(ZTABLE_ARGS_NA)
-                       .left(ZTABLE_ARGS(_at_relocate_start.promoted))
-                       .left(ZTABLE_ARGS(_at_relocate_end.promoted))
+                       .left(ZTABLE_ARGS(_at_relocate_start.promoted, max))
+                       .left(ZTABLE_ARGS(_at_relocate_end.promoted, max))
                        .end());
   }
   log_info(gc, heap)("%s", gen_table()
@@ -2016,7 +2164,7 @@ void ZStatHeap::print(const ZGeneration* generation) const {
                      .left(ZTABLE_ARGS_NA)
                      .left(ZTABLE_ARGS_NA)
                      .left(ZTABLE_ARGS_NA)
-                     .left(ZTABLE_ARGS(_at_relocate_end.compacted))
+                     .left(ZTABLE_ARGS(_at_relocate_end.compacted, max))
                      .end());
 }
 

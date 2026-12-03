@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2002, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2002, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2021, Azul Systems, Inc. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -140,13 +140,13 @@ static task_t getTask(JNIEnv *env, jobject this_obj) {
   return (task_t)ptr;
 }
 
-#define CHECK_EXCEPTION_(value) if ((*env)->ExceptionOccurred(env)) { return value; }
-#define CHECK_EXCEPTION if ((*env)->ExceptionOccurred(env)) { return;}
+#define CHECK_EXCEPTION_(value) if ((*env)->ExceptionCheck(env)) { return value; }
+#define CHECK_EXCEPTION if ((*env)->ExceptionCheck(env)) { return;}
 #define THROW_NEW_DEBUGGER_EXCEPTION_(str, value) { throw_new_debugger_exception(env, str); return value; }
 #define THROW_NEW_DEBUGGER_EXCEPTION(str) { throw_new_debugger_exception(env, str); return;}
-#define CHECK_EXCEPTION_CLEAR if ((*env)->ExceptionOccurred(env)) { (*env)->ExceptionClear(env); }
-#define CHECK_EXCEPTION_CLEAR_VOID if ((*env)->ExceptionOccurred(env)) { (*env)->ExceptionClear(env); return; }
-#define CHECK_EXCEPTION_CLEAR_(value) if ((*env)->ExceptionOccurred(env)) { (*env)->ExceptionClear(env); return value; }
+#define CHECK_EXCEPTION_CLEAR if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); }
+#define CHECK_EXCEPTION_CLEAR_VOID if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return; }
+#define CHECK_EXCEPTION_CLEAR_(value) if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return value; }
 
 static void throw_new_debugger_exception(JNIEnv* env, const char* errMsg) {
   jclass exceptionClass = (*env)->FindClass(env, "sun/jvm/hotspot/debugger/DebuggerException");
@@ -161,18 +161,12 @@ static struct ps_prochandle* get_proc_handle(JNIEnv* env, jobject this_obj) {
 
 #if defined(amd64)
     #define hsdb_thread_state_t     x86_thread_state64_t
-    #define hsdb_float_state_t      x86_float_state64_t
     #define HSDB_THREAD_STATE       x86_THREAD_STATE64
-    #define HSDB_FLOAT_STATE        x86_FLOAT_STATE64
     #define HSDB_THREAD_STATE_COUNT x86_THREAD_STATE64_COUNT
-    #define HSDB_FLOAT_STATE_COUNT  x86_FLOAT_STATE64_COUNT
 #elif defined(aarch64)
     #define hsdb_thread_state_t     arm_thread_state64_t
-    #define hsdb_float_state_t      arm_neon_state64_t
     #define HSDB_THREAD_STATE       ARM_THREAD_STATE64
-    #define HSDB_FLOAT_STATE        ARM_NEON_STATE64
     #define HSDB_THREAD_STATE_COUNT ARM_THREAD_STATE64_COUNT
-    #define HSDB_FLOAT_STATE_COUNT  ARM_NEON_STATE64_COUNT
 #else
     #error UNSUPPORTED_ARCH
 #endif
@@ -238,7 +232,7 @@ jlong lookupByNameIncore(
     CHECK_EXCEPTION_(0);
   }
   symbolName_cstr = (*env)->GetStringUTFChars(env, symbolName, &isCopy);
-  if ((*env)->ExceptionOccurred(env)) {
+  if ((*env)->ExceptionCheck(env)) {
     if (objectName_cstr != NULL) {
       (*env)->ReleaseStringUTFChars(env, objectName, objectName_cstr);
     }
@@ -1136,7 +1130,7 @@ Java_sun_jvm_hotspot_debugger_bsd_BsdDebuggerLocal_attach0__Ljava_lang_String_2L
   execName_cstr = (*env)->GetStringUTFChars(env, execName, &isCopy);
   CHECK_EXCEPTION;
   coreName_cstr = (*env)->GetStringUTFChars(env, coreName, &isCopy);
-  if ((*env)->ExceptionOccurred(env)) {
+  if ((*env)->ExceptionCheck(env)) {
     (*env)->ReleaseStringUTFChars(env, execName, execName_cstr);
     return;
   }
@@ -1146,7 +1140,7 @@ Java_sun_jvm_hotspot_debugger_bsd_BsdDebuggerLocal_attach0__Ljava_lang_String_2L
   if ( (ph = Pgrab_core(execName_cstr, coreName_cstr)) == NULL) {
     (*env)->ReleaseStringUTFChars(env, execName, execName_cstr);
     (*env)->ReleaseStringUTFChars(env, coreName, coreName_cstr);
-    THROW_NEW_DEBUGGER_EXCEPTION("Can't attach to the core file");
+    THROW_NEW_DEBUGGER_EXCEPTION("Can't attach to the core file. For more information, export LIBSAPROC_DEBUG=1 and try again.");
   }
   (*env)->SetLongField(env, this_obj, p_ps_prochandle_ID, (jlong)(intptr_t)ph);
   (*env)->ReleaseStringUTFChars(env, execName, execName_cstr);
@@ -1188,6 +1182,20 @@ Java_sun_jvm_hotspot_debugger_bsd_BsdDebuggerLocal_detach0(
   task_t gTask = getTask(env, this_obj);
   kern_return_t k_res = 0;
 
+  // reply to the previous exception message
+  k_res = mach_msg(&rep_msg.header,
+                   MACH_SEND_MSG| MACH_SEND_INTERRUPT,
+                   rep_msg.header.msgh_size,
+                   0,
+                   MACH_PORT_NULL,
+                   MACH_MSG_TIMEOUT_NONE,
+                   MACH_PORT_NULL);
+  if (k_res != MACH_MSG_SUCCESS) {
+    print_error("detach: mach_msg() for replying to pending exceptions failed: '%s' (%d)\n",
+                 mach_error_string(k_res), k_res);
+    detach_cleanup(gTask, env, this_obj, true);
+  }
+
   // Restore the pre-saved original exception ports registered with the target process
   for (uint32_t i = 0; i < exception_saved_state.saved_exception_types_count; ++i) {
     k_res = task_set_exception_ports(gTask,
@@ -1210,26 +1218,19 @@ Java_sun_jvm_hotspot_debugger_bsd_BsdDebuggerLocal_detach0(
     detach_cleanup(gTask, env, this_obj, true);
   }
   else {
+    // Sleep 10ms before doing the PT_DETACH. This is necessary to give the Mach
+    // state of the task (process) time to settle after having done the Mach
+    // exception reply and restoring the Mach exception ports. If this delay
+    // is not done, sometimes the SIGSTOP generated during the attach ends
+    // up triggering again, changing the bsd process status of the process
+    // to SSTOP, resulting in it remaining suspended after the detach.
+    usleep(10000);
     errno = 0;
     ptrace(PT_DETACH, pid, (caddr_t)1, 0);
     if (errno != 0) {
       print_error("detach: ptrace(PT_DETACH,...) failed: %s", strerror(errno));
       detach_cleanup(gTask, env, this_obj, true);
     }
-  }
-
-  // reply to the previous exception message
-  k_res = mach_msg(&rep_msg.header,
-                   MACH_SEND_MSG| MACH_SEND_INTERRUPT,
-                   rep_msg.header.msgh_size,
-                   0,
-                   MACH_PORT_NULL,
-                   MACH_MSG_TIMEOUT_NONE,
-                   MACH_PORT_NULL);
-  if (k_res != MACH_MSG_SUCCESS) {
-    print_error("detach: mach_msg() for replying to pending exceptions failed: '%s' (%d)\n",
-                 mach_error_string(k_res), k_res);
-    detach_cleanup(gTask, env, this_obj, true);
   }
 
   detach_cleanup(gTask, env, this_obj, false);

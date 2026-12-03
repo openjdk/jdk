@@ -1,5 +1,5 @@
 /*
-* Copyright (c) 2016, 2024, Oracle and/or its affiliates. All rights reserved.
+* Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
 * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
 *
 * This code is free software; you can redistribute it and/or modify it
@@ -22,16 +22,15 @@
 *
 */
 
-#include "precompiled.hpp"
+#include "cds/aotLogging.hpp"
+#include "cds/aotMetaspace.hpp"
+#include "cds/aotModules.hpp"
 #include "cds/archiveBuilder.hpp"
 #include "cds/cdsConfig.hpp"
-#include "cds/metaspaceShared.hpp"
 #include "classfile/classFileParser.hpp"
 #include "classfile/classLoader.hpp"
 #include "classfile/classLoaderData.inline.hpp"
-#include "classfile/classLoaderDataShared.hpp"
 #include "classfile/javaAssertions.hpp"
-#include "classfile/javaClasses.hpp"
 #include "classfile/javaClasses.inline.hpp"
 #include "classfile/moduleEntry.hpp"
 #include "classfile/modules.hpp"
@@ -72,7 +71,9 @@ static char* get_module_name(oop module, int& len, TRAPS) {
   if (name_oop == nullptr) {
     THROW_MSG_NULL(vmSymbols::java_lang_NullPointerException(), "Null module name");
   }
-  char* module_name = java_lang_String::as_utf8_string(name_oop, len);
+  size_t utf8_len;
+  char* module_name = java_lang_String::as_utf8_string(name_oop, utf8_len);
+  len = checked_cast<int>(utf8_len); // module names are < 64K
   if (!verify_module_name(module_name, len)) {
     THROW_MSG_NULL(vmSymbols::java_lang_IllegalArgumentException(),
                    err_msg("Invalid module name: %s", module_name));
@@ -84,9 +85,9 @@ static Symbol* as_symbol(jstring str_object) {
   if (str_object == nullptr) {
     return nullptr;
   }
-  int len;
+  size_t len;
   char* str = java_lang_String::as_utf8_string(JNIHandles::resolve_non_null(str_object), len);
-  return SymbolTable::new_symbol(str, len);
+  return SymbolTable::new_symbol(str, checked_cast<int>(len));
 }
 
 ModuleEntryTable* Modules::get_module_entry_table(Handle h_loader) {
@@ -142,8 +143,10 @@ bool Modules::is_package_defined(Symbol* package, Handle h_loader) {
 // Will use the provided buffer if it's sufficiently large, otherwise allocates
 // a resource array
 // The length of the resulting string will be assigned to utf8_len
-static const char* as_internal_package(oop package_string, char* buf, int buflen, int& utf8_len) {
-  char* package_name = java_lang_String::as_utf8_string_full(package_string, buf, buflen, utf8_len);
+static const char* as_internal_package(oop package_string, char* buf, size_t buflen, int& utf8_len) {
+  size_t full_utf8_len;
+  char* package_name = java_lang_String::as_utf8_string_full(package_string, buf, buflen, full_utf8_len);
+  utf8_len = checked_cast<int>(full_utf8_len); // package names are < 64K
 
   // Turn all '/'s into '.'s
   for (int index = 0; index < utf8_len; index++) {
@@ -155,7 +158,7 @@ static const char* as_internal_package(oop package_string, char* buf, int buflen
 }
 
 static void define_javabase_module(Handle module_handle, jstring version, jstring location,
-                                   objArrayHandle pkgs, int num_packages, TRAPS) {
+                                   refArrayHandle pkgs, int num_packages, TRAPS) {
   ResourceMark rm(THREAD);
 
   // Obtain java.base's module version
@@ -274,7 +277,7 @@ static void throw_dup_pkg_exception(const char* module_name, PackageEntry* packa
 
 void Modules::define_module(Handle module, jboolean is_open, jstring version,
                             jstring location, jobjectArray packages, TRAPS) {
-  check_cds_restrictions(CHECK);
+  AOTModules::check_restrictions(CHECK);
   ResourceMark rm(THREAD);
 
   if (module.is_null()) {
@@ -294,7 +297,7 @@ void Modules::define_module(Handle module, jboolean is_open, jstring version,
   }
 
   // Resolve packages
-  objArrayHandle packages_h(THREAD, objArrayOop(JNIHandles::resolve(packages)));
+  refArrayHandle packages_h(THREAD, refArrayOop(JNIHandles::resolve(packages)));
   int num_packages = (packages_h.is_null() ? 0 : packages_h->length());
 
   // Special handling of java.base definition
@@ -305,11 +308,6 @@ void Modules::define_module(Handle module, jboolean is_open, jstring version,
   }
 
   oop loader = java_lang_Module::loader(module());
-  // Make sure loader is not the jdk.internal.reflect.DelegatingClassLoader.
-  if (loader != java_lang_ClassLoader::non_reflection_class_loader(loader)) {
-    THROW_MSG(vmSymbols::java_lang_IllegalArgumentException(),
-              "Class loader is an invalid delegating class loader");
-  }
   Handle h_loader = Handle(THREAD, loader);
   // define_module can be called during start-up, before the class loader's ClassLoaderData
   // has been created.  SystemDictionary::register_loader ensures creation, if needed.
@@ -455,7 +453,7 @@ void Modules::define_module(Handle module, jboolean is_open, jstring version,
     ClassLoader::add_to_exploded_build_list(THREAD, module_symbol);
   }
 
-#if COMPILER2_OR_JVMCI
+#ifdef COMPILER2
   // Special handling of jdk.incubator.vector
   if (strcmp(module_name, "jdk.incubator.vector") == 0) {
     if (FLAG_IS_DEFAULT(EnableVectorSupport)) {
@@ -467,185 +465,12 @@ void Modules::define_module(Handle module, jboolean is_open, jstring version,
     if (EnableVectorSupport && EnableVectorReboxing && FLAG_IS_DEFAULT(EnableVectorAggressiveReboxing)) {
       FLAG_SET_DEFAULT(EnableVectorAggressiveReboxing, true);
     }
-    if (EnableVectorSupport && FLAG_IS_DEFAULT(UseVectorStubs)) {
-      FLAG_SET_DEFAULT(UseVectorStubs, true);
-    }
     log_info(compilation)("EnableVectorSupport=%s",            (EnableVectorSupport            ? "true" : "false"));
     log_info(compilation)("EnableVectorReboxing=%s",           (EnableVectorReboxing           ? "true" : "false"));
     log_info(compilation)("EnableVectorAggressiveReboxing=%s", (EnableVectorAggressiveReboxing ? "true" : "false"));
-    log_info(compilation)("UseVectorStubs=%s",                 (UseVectorStubs                 ? "true" : "false"));
   }
-#endif // COMPILER2_OR_JVMCI
+#endif // COMPILER2
 }
-
-#if INCLUDE_CDS_JAVA_HEAP
-static bool _seen_platform_unnamed_module = false;
-static bool _seen_system_unnamed_module = false;
-
-// Validate the states of an java.lang.Module oop to be archived.
-//
-// Returns true iff the oop has an archived ModuleEntry.
-bool Modules::check_archived_module_oop(oop orig_module_obj) {
-  assert(CDSConfig::is_dumping_full_module_graph(), "must be");
-  assert(java_lang_Module::is_instance(orig_module_obj), "must be");
-
-  ModuleEntry* orig_module_ent = java_lang_Module::module_entry_raw(orig_module_obj);
-  if (orig_module_ent == nullptr) {
-    // These special java.lang.Module oops are created in Java code. They are not
-    // defined via Modules::define_module(), so they don't have a ModuleEntry:
-    //     java.lang.Module::ALL_UNNAMED_MODULE
-    //     java.lang.Module::EVERYONE_MODULE
-    //     jdk.internal.loader.ClassLoaders$BootClassLoader::unnamedModule
-    log_info(cds, module)("Archived java.lang.Module oop " PTR_FORMAT " with no ModuleEntry*", p2i(orig_module_obj));
-    assert(java_lang_Module::name(orig_module_obj) == nullptr, "must be unnamed");
-    return false;
-  } else {
-    // This java.lang.Module oop has an ModuleEntry*. Check if the latter is archived.
-    if (log_is_enabled(Info, cds, module)) {
-      ResourceMark rm;
-      LogStream ls(Log(cds, module)::info());
-      ls.print("Archived java.lang.Module oop " PTR_FORMAT " for ", p2i(orig_module_obj));
-      orig_module_ent->print(&ls);
-    }
-
-    // We only archive the default module graph, which should contain only java.lang.Module oops
-    // for the 3 built-in loaders (boot/platform/system)
-    ClassLoaderData* loader_data = orig_module_ent->loader_data();
-    assert(loader_data->is_builtin_class_loader_data(), "must be");
-
-    if (orig_module_ent->name() != nullptr) {
-      // For each named module, we archive both the java.lang.Module oop and the ModuleEntry.
-      assert(orig_module_ent->has_been_archived(), "sanity");
-      return true;
-    } else {
-      // We only archive two unnamed module oops (for platform and system loaders). These do NOT have an archived
-      // ModuleEntry.
-      //
-      // At runtime, these oops are fetched from java_lang_ClassLoader::unnamedModule(loader) and
-      // are initialized in ClassLoaderData::ClassLoaderData() => ModuleEntry::create_unnamed_module(), where
-      // a new ModuleEntry is allocated.
-      assert(!loader_data->is_boot_class_loader_data(), "unnamed module for boot loader should be not archived");
-      assert(!orig_module_ent->has_been_archived(), "sanity");
-
-      if (SystemDictionary::is_platform_class_loader(loader_data->class_loader())) {
-        assert(!_seen_platform_unnamed_module, "only once");
-        _seen_platform_unnamed_module = true;
-      } else if (SystemDictionary::is_system_class_loader(loader_data->class_loader())) {
-        assert(!_seen_system_unnamed_module, "only once");
-        _seen_system_unnamed_module = true;
-      } else {
-        // The java.lang.Module oop and ModuleEntry of the unnamed module of the boot loader are
-        // not in the archived module graph. These are always allocated at runtime.
-        ShouldNotReachHere();
-      }
-      return false;
-    }
-  }
-}
-
-void Modules::update_oops_in_archived_module(oop orig_module_obj, int archived_module_root_index) {
-  // This java.lang.Module oop must have an archived ModuleEntry
-  assert(check_archived_module_oop(orig_module_obj) == true, "sanity");
-
-  // We remember the oop inside the ModuleEntry::_archived_module_index. At runtime, we use
-  // this index to reinitialize the ModuleEntry inside ModuleEntry::restore_archived_oops().
-  //
-  // ModuleEntry::verify_archived_module_entries(), called below, ensures that every archived
-  // ModuleEntry has been assigned an _archived_module_index.
-  ModuleEntry* orig_module_ent = java_lang_Module::module_entry_raw(orig_module_obj);
-  ModuleEntry::get_archived_entry(orig_module_ent)->update_oops_in_archived_module(archived_module_root_index);
-}
-
-void Modules::verify_archived_modules() {
-  ModuleEntry::verify_archived_module_entries();
-}
-
-#if INCLUDE_CDS_JAVA_HEAP
-char* Modules::_archived_main_module_name = nullptr;
-#endif
-
-void Modules::dump_main_module_name() {
-  const char* module_name = Arguments::get_property("jdk.module.main");
-  if (module_name != nullptr) {
-    _archived_main_module_name = ArchiveBuilder::current()->ro_strdup(module_name);
-  }
-  ArchivePtrMarker::mark_pointer(&_archived_main_module_name);
-}
-
-void Modules::serialize(SerializeClosure* soc) {
-  soc->do_ptr(&_archived_main_module_name);
-  if (soc->reading()) {
-    const char* runtime_main_module = Arguments::get_property("jdk.module.main");
-    log_info(cds)("_archived_main_module_name %s",
-      _archived_main_module_name != nullptr ? _archived_main_module_name : "(null)");
-    bool disable = false;
-    if (runtime_main_module == nullptr) {
-      if (_archived_main_module_name != nullptr) {
-        log_info(cds)("Module %s specified during dump time but not during runtime", _archived_main_module_name);
-        disable = true;
-      }
-    } else {
-      if (_archived_main_module_name == nullptr) {
-        log_info(cds)("Module %s specified during runtime but not during dump time", runtime_main_module);
-        disable = true;
-      } else if (strcmp(runtime_main_module, _archived_main_module_name) != 0) {
-        log_info(cds)("Mismatched modules: runtime %s dump time %s", runtime_main_module, _archived_main_module_name);
-        disable = true;
-      }
-    }
-
-    if (disable) {
-      log_info(cds)("Disabling optimized module handling");
-      CDSConfig::stop_using_optimized_module_handling();
-    }
-    log_info(cds)("optimized module handling: %s", CDSConfig::is_using_optimized_module_handling() ? "enabled" : "disabled");
-    log_info(cds)("full module graph: %s", CDSConfig::is_using_full_module_graph() ? "enabled" : "disabled");
-  }
-}
-
-void Modules::define_archived_modules(Handle h_platform_loader, Handle h_system_loader, TRAPS) {
-  assert(CDSConfig::is_using_full_module_graph(), "must be");
-
-  // We don't want the classes used by the archived full module graph to be redefined by JVMTI.
-  // Luckily, such classes are loaded in the JVMTI "early" phase, and CDS is disabled if a JVMTI
-  // agent wants to redefine classes in this phase.
-  JVMTI_ONLY(assert(JvmtiExport::is_early_phase(), "must be"));
-  assert(!(JvmtiExport::should_post_class_file_load_hook() && JvmtiExport::has_early_class_hook_env()),
-         "CDS should be disabled if early class hooks are enabled");
-
-  Handle java_base_module(THREAD, ClassLoaderDataShared::restore_archived_oops_for_null_class_loader_data());
-  // Patch any previously loaded class's module field with java.base's java.lang.Module.
-  ModuleEntryTable::patch_javabase_entries(THREAD, java_base_module);
-
-  if (h_platform_loader.is_null()) {
-    THROW_MSG(vmSymbols::java_lang_NullPointerException(), "Null platform loader object");
-  }
-
-  if (h_system_loader.is_null()) {
-    THROW_MSG(vmSymbols::java_lang_NullPointerException(), "Null system loader object");
-  }
-
-  ClassLoaderData* platform_loader_data = SystemDictionary::register_loader(h_platform_loader);
-  SystemDictionary::set_platform_loader(platform_loader_data);
-  ClassLoaderDataShared::restore_java_platform_loader_from_archive(platform_loader_data);
-
-  ClassLoaderData* system_loader_data = SystemDictionary::register_loader(h_system_loader);
-  SystemDictionary::set_system_loader(system_loader_data);
-  // system_loader_data here is always an instance of jdk.internal.loader.ClassLoader$AppClassLoader.
-  // However, if -Djava.system.class.loader=xxx is specified, java_platform_loader() would
-  // be an instance of a user-defined class, so make sure this never happens.
-  assert(Arguments::get_property("java.system.class.loader") == nullptr,
-           "archived full module should have been disabled if -Djava.system.class.loader is specified");
-  ClassLoaderDataShared::restore_java_system_loader_from_archive(system_loader_data);
-}
-
-void Modules::check_cds_restrictions(TRAPS) {
-  if (CDSConfig::is_dumping_full_module_graph() && Universe::is_module_initialized()) {
-    THROW_MSG(vmSymbols::java_lang_UnsupportedOperationException(),
-              "During -Xshare:dump, module system cannot be modified after it's initialized");
-  }
-}
-#endif // INCLUDE_CDS_JAVA_HEAP
 
 void Modules::set_bootloader_unnamed_module(Handle module, TRAPS) {
   ResourceMark rm(THREAD);
@@ -678,13 +503,24 @@ void Modules::set_bootloader_unnamed_module(Handle module, TRAPS) {
   ClassLoaderData* boot_loader_data = ClassLoaderData::the_null_class_loader_data();
   ModuleEntry* unnamed_module = boot_loader_data->unnamed_module();
   assert(unnamed_module != nullptr, "boot loader's unnamed ModuleEntry not defined");
-  unnamed_module->set_module(boot_loader_data->add_handle(module));
-  // Store pointer to the ModuleEntry in the unnamed module's java.lang.Module object.
-  java_lang_Module::set_module_entry(module(), unnamed_module);
+
+#if INCLUDE_CDS_JAVA_HEAP
+  if (CDSConfig::is_using_full_module_graph()) {
+    precond(unnamed_module == AOTModules::archived_boot_unnamed_module());
+    if (!CDSConfig::is_using_aot_linked_classes()) {
+      unnamed_module->restore_archived_oops(boot_loader_data);
+    }
+  } else
+#endif
+  {
+    unnamed_module->set_module_handle(boot_loader_data->add_handle(module));
+    // Store pointer to the ModuleEntry in the unnamed module's java.lang.Module object.
+    java_lang_Module::set_module_entry(module(), unnamed_module);
+  }
 }
 
 void Modules::add_module_exports(Handle from_module, jstring package_name, Handle to_module, TRAPS) {
-  check_cds_restrictions(CHECK);
+  AOTModules::check_restrictions(CHECK);
 
   if (package_name == nullptr) {
     THROW_MSG(vmSymbols::java_lang_NullPointerException(),
@@ -752,7 +588,7 @@ void Modules::add_module_exports(Handle from_module, jstring package_name, Handl
 
 void Modules::add_module_exports_qualified(Handle from_module, jstring package,
                                            Handle to_module, TRAPS) {
-  check_cds_restrictions(CHECK);
+  AOTModules::check_restrictions(CHECK);
   if (to_module.is_null()) {
     THROW_MSG(vmSymbols::java_lang_NullPointerException(),
               "to_module is null");
@@ -761,7 +597,7 @@ void Modules::add_module_exports_qualified(Handle from_module, jstring package,
 }
 
 void Modules::add_reads_module(Handle from_module, Handle to_module, TRAPS) {
-  check_cds_restrictions(CHECK);
+  AOTModules::check_restrictions(CHECK);
   if (from_module.is_null()) {
     THROW_MSG(vmSymbols::java_lang_NullPointerException(),
               "from_module is null");
@@ -824,7 +660,6 @@ jobject Modules::get_module(jclass clazz, TRAPS) {
 
   LogTarget(Debug,module) lt;
   if (lt.is_enabled()) {
-    ResourceMark rm(THREAD);
     LogStream ls(lt);
     Klass* klass = java_lang_Class::as_Klass(mirror);
     oop module_name = java_lang_Module::name(module);
@@ -835,6 +670,7 @@ jobject Modules::get_module(jclass clazz, TRAPS) {
       ls.print("get_module(): Unnamed Module");
     }
     if (klass != nullptr) {
+      ResourceMark rm(THREAD);
       ls.print_cr(" for class %s", klass->external_name());
     } else {
       ls.print_cr(" for primitive class");
@@ -859,15 +695,15 @@ oop Modules::get_named_module(Handle h_loader, const char* package_name) {
     get_package_entry_by_name(package_sym, h_loader);
   const ModuleEntry* const module_entry = (pkg_entry != nullptr ? pkg_entry->module() : nullptr);
 
-  if (module_entry != nullptr && module_entry->module() != nullptr && module_entry->is_named()) {
-    return module_entry->module();
+  if (module_entry != nullptr && module_entry->module_oop() != nullptr && module_entry->is_named()) {
+    return module_entry->module_oop();
   }
   return nullptr;
 }
 
 // Export package in module to all unnamed modules.
 void Modules::add_module_exports_to_all_unnamed(Handle module, jstring package_name, TRAPS) {
-  check_cds_restrictions(CHECK);
+  AOTModules::check_restrictions(CHECK);
   if (module.is_null()) {
     THROW_MSG(vmSymbols::java_lang_NullPointerException(),
               "module is null");

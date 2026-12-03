@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2013, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,8 +26,11 @@ package jdk.xml.internal;
 
 
 import com.sun.org.apache.xerces.internal.util.SecurityManager;
+
+import java.net.URI;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -44,7 +47,7 @@ import org.xml.sax.SAXException;
  * This class manages standard and implementation-specific limitations.
  *
  */
-public final class XMLSecurityManager {
+public final class XMLSecurityManager implements Cloneable {
 
     public static final String DTD_KEY = JdkConstants.DTD_PROPNAME;
 
@@ -82,6 +85,16 @@ public final class XMLSecurityManager {
         CR_MAP = Collections.unmodifiableMap(map);
     }
 
+    // Canonical string representations of the Resource Access integer values
+    static final Map<String, Integer> RA_MAP;
+    // Source Level JDK 8
+    static {
+        Map<String, Integer> map = new HashMap<>();
+        map.put("*", 0);
+        map.put("", 2);
+        RA_MAP = Collections.unmodifiableMap(map);
+    }
+
     // Value converter for properties of type Boolean
     private static final BooleanMapper BOOLMAPPER = new BooleanMapper();
 
@@ -89,10 +102,17 @@ public final class XMLSecurityManager {
     private static final IntegerMapper INTMAPPER = new IntegerMapper();
 
     // DTD value mapper
-    private static final StringMapper DTDMAPPER = new StringMapper(DTD_MAP);
+    private static final StringMapper DTDMAPPER = new StringMapper(JdkConstants.DTD_PROPNAME, DTD_MAP);
 
     // Catalog Resolve value mapper
-    private static final StringMapper CRMAPPER = new StringMapper(CR_MAP);
+    private static final StringMapper CRMAPPER = new StringMapper(JdkConstants.JDKCATALOG_RESOLVE, CR_MAP);
+
+    /**
+     * Resource Access value mapper
+     * AccessRule parses and validates the rules. This mapper provides string representations
+     * of the broad access cases: allow all and deny all.
+     */
+    private static final StringMapper RAMAPPER = new StringMapper(JdkConstants.RESOURCE_ACCESS, RA_MAP);
 
     /**
      * Limits managed by the security manager
@@ -100,23 +120,23 @@ public final class XMLSecurityManager {
     @SuppressWarnings("deprecation")
     public static enum Limit {
         ENTITY_EXPANSION_LIMIT("EntityExpansionLimit", JdkConstants.JDK_ENTITY_EXPANSION_LIMIT,
-            JdkConstants.SP_ENTITY_EXPANSION_LIMIT, JdkConstants.ENTITY_EXPANSION_LIMIT, 0, 64000, Processor.PARSER, INTMAPPER),
+            JdkConstants.SP_ENTITY_EXPANSION_LIMIT, JdkConstants.ENTITY_EXPANSION_LIMIT, 2500, 2500, Processor.PARSER, INTMAPPER),
         MAX_OCCUR_NODE_LIMIT("MaxOccurLimit", JdkConstants.JDK_MAX_OCCUR_LIMIT,
-            JdkConstants.SP_MAX_OCCUR_LIMIT, JdkConstants.MAX_OCCUR_LIMIT, 0, 5000, Processor.PARSER, INTMAPPER),
+            JdkConstants.SP_MAX_OCCUR_LIMIT, JdkConstants.MAX_OCCUR_LIMIT, 5000, 5000, Processor.PARSER, INTMAPPER),
         ELEMENT_ATTRIBUTE_LIMIT("ElementAttributeLimit", JdkConstants.JDK_ELEMENT_ATTRIBUTE_LIMIT,
-            JdkConstants.SP_ELEMENT_ATTRIBUTE_LIMIT, JdkConstants.ELEMENT_ATTRIBUTE_LIMIT, 0, 10000, Processor.PARSER, INTMAPPER),
+            JdkConstants.SP_ELEMENT_ATTRIBUTE_LIMIT, JdkConstants.ELEMENT_ATTRIBUTE_LIMIT, 200, 200, Processor.PARSER, INTMAPPER),
         TOTAL_ENTITY_SIZE_LIMIT("TotalEntitySizeLimit", JdkConstants.JDK_TOTAL_ENTITY_SIZE_LIMIT,
-            JdkConstants.SP_TOTAL_ENTITY_SIZE_LIMIT, null, 0, 50000000, Processor.PARSER, INTMAPPER),
+            JdkConstants.SP_TOTAL_ENTITY_SIZE_LIMIT, null, 100000, 100000, Processor.PARSER, INTMAPPER),
         GENERAL_ENTITY_SIZE_LIMIT("MaxEntitySizeLimit", JdkConstants.JDK_GENERAL_ENTITY_SIZE_LIMIT,
-            JdkConstants.SP_GENERAL_ENTITY_SIZE_LIMIT, null, 0, 0, Processor.PARSER, INTMAPPER),
-        PARAMETER_ENTITY_SIZE_LIMIT("MaxEntitySizeLimit", JdkConstants.JDK_PARAMETER_ENTITY_SIZE_LIMIT,
-            JdkConstants.SP_PARAMETER_ENTITY_SIZE_LIMIT, null, 0, 1000000, Processor.PARSER, INTMAPPER),
+            JdkConstants.SP_GENERAL_ENTITY_SIZE_LIMIT, null, 100000, 100000, Processor.PARSER, INTMAPPER),
+        PARAMETER_ENTITY_SIZE_LIMIT("MaxParameterEntitySizeLimit", JdkConstants.JDK_PARAMETER_ENTITY_SIZE_LIMIT,
+            JdkConstants.SP_PARAMETER_ENTITY_SIZE_LIMIT, null, 15000, 15000, Processor.PARSER, INTMAPPER),
         MAX_ELEMENT_DEPTH_LIMIT("MaxElementDepthLimit", JdkConstants.JDK_MAX_ELEMENT_DEPTH,
-            JdkConstants.SP_MAX_ELEMENT_DEPTH, null, 0, 0, Processor.PARSER, INTMAPPER),
+            JdkConstants.SP_MAX_ELEMENT_DEPTH, null, 100, 100, Processor.PARSER, INTMAPPER),
         MAX_NAME_LIMIT("MaxXMLNameLimit", JdkConstants.JDK_XML_NAME_LIMIT,
             JdkConstants.SP_XML_NAME_LIMIT, null, 1000, 1000, Processor.PARSER, INTMAPPER),
         ENTITY_REPLACEMENT_LIMIT("EntityReplacementLimit", JdkConstants.JDK_ENTITY_REPLACEMENT_LIMIT,
-            JdkConstants.SP_ENTITY_REPLACEMENT_LIMIT, null, 0, 3000000, Processor.PARSER, INTMAPPER),
+            JdkConstants.SP_ENTITY_REPLACEMENT_LIMIT, null, 100000, 100000, Processor.PARSER, INTMAPPER),
         XPATH_GROUP_LIMIT("XPathGroupLimit", JdkConstants.XPATH_GROUP_LIMIT,
             JdkConstants.XPATH_GROUP_LIMIT, null, 10, 10, Processor.XPATH, INTMAPPER),
         XPATH_OP_LIMIT("XPathExprOpLimit", JdkConstants.XPATH_OP_LIMIT,
@@ -129,6 +149,8 @@ public final class XMLSecurityManager {
         STAX_SUPPORT_DTD("supportDTD", XMLInputFactory.SUPPORT_DTD, null, null, 1, 1, Processor.PARSER, BOOLMAPPER),
         JDKCATALOG_RESOLVE("JDKCatalogResolve", JdkConstants.JDKCATALOG_RESOLVE, JdkConstants.JDKCATALOG_RESOLVE, null,
                 JdkConstants.CONTINUE, JdkConstants.CONTINUE, Processor.PARSER, CRMAPPER),
+        RESOURCE_ACCESS("ResourceAccess", JdkConstants.RESOURCE_ACCESS, JdkConstants.RESOURCE_ACCESS, null,
+                JdkConstants.ALLOW, JdkConstants.ALLOW, Processor.PARSER, RAMAPPER),
         ;
 
         final String key;
@@ -232,7 +254,7 @@ public final class XMLSecurityManager {
     /**
      * Values of the properties
      */
-    private final int[] values;
+    private int[] values;
 
     /**
      * States of the settings for each property
@@ -245,6 +267,12 @@ public final class XMLSecurityManager {
     boolean secureProcessing;
 
     /**
+     * Flag indicating the secure processing is set explicitly through factories'
+     * setFeature method and then the setSecureProcessing method
+     */
+    boolean secureProcessingSet;
+
+    /**
      * States that determine if properties are set explicitly
      */
     private boolean[] isSet;
@@ -255,6 +283,8 @@ public final class XMLSecurityManager {
      */
     private final int indexEntityCountInfo = 10000;
     private String printEntityCountInfo = "";
+
+    private AccessRule accessRule = null;
 
     /**
      * Default constructor. Establishes default values for known security
@@ -283,29 +313,39 @@ public final class XMLSecurityManager {
                 states[limit.ordinal()] = State.DEFAULT;
             }
         }
-
-        //read system properties or the config file (jaxp.properties by default)
-        readSystemProperties();
-        // prepare the JDK Catalog
-        prepareCatalog();
+        if (secureProcessing) {
+            accessRule = (Limit.RESOURCE_ACCESS.secureValue == JdkConstants.ALLOW) ? AccessRule.RULE_ALL : AccessRule.RULE_NONE;
+        } else {
+            accessRule = (Limit.RESOURCE_ACCESS.defaultValue() == JdkConstants.ALLOW) ? AccessRule.RULE_ALL : AccessRule.RULE_NONE;
+        }
     }
 
     /**
-     * Flag indicating whether the JDK Catalog has been initialized
+     * Returns a copy of the XMLSecurityManager.
+     * @return a copy of the XMLSecurityManager
      */
-    static volatile boolean jdkcatalogInitialized = false;
-    private final Object lock = new Object();
-
-    private void prepareCatalog() {
-        if (!jdkcatalogInitialized) {
-            synchronized (lock) {
-                if (!jdkcatalogInitialized) {
-                    jdkcatalogInitialized = true;
-                    String resolve = getLimitValueAsString(Limit.JDKCATALOG_RESOLVE);
-                    JdkCatalog.init(resolve);
-                }
-            }
+    public XMLSecurityManager clone() {
+        try {
+            XMLSecurityManager copy = (XMLSecurityManager) super.clone();
+            copy.values = this.values.clone();
+            copy.states = this.states.clone();
+            copy.isSet = this.isSet.clone();
+            return copy;
+        } catch (CloneNotSupportedException e) {
+            // shouldn't happen as this class is Cloneable
+            throw new InternalError(e);
         }
+    }
+
+    /**
+     * Returns a copy of the XMLSecurityManager that is updated with the
+     * current System Properties.
+     * @return a copy of the XMLSecurityManager
+     */
+    public XMLSecurityManager cloneAndUpdate() {
+        XMLSecurityManager copy = clone();
+        copy.readSystemProperties();
+        return copy;
     }
 
     /**
@@ -316,7 +356,8 @@ public final class XMLSecurityManager {
      */
     public CatalogResolver getJDKCatalogResolver() {
         String resolve = getLimitValueAsString(Limit.JDKCATALOG_RESOLVE);
-        return CatalogManager.catalogResolver(JdkCatalog.catalog, toActionType(resolve));
+        return CatalogManager.catalogResolver(
+                JdkXmlConfig.getInstance(false).getJdkCatalog(), toActionType(resolve));
     }
 
     // convert the string value of the RESOLVE property to the corresponding
@@ -334,6 +375,7 @@ public final class XMLSecurityManager {
      * Setting FEATURE_SECURE_PROCESSING explicitly
      */
     public void setSecureProcessing(boolean secure) {
+        secureProcessingSet = true;
         secureProcessing = secure;
         for (Limit limit : Limit.values()) {
             if (secure) {
@@ -353,15 +395,33 @@ public final class XMLSecurityManager {
     }
 
     /**
+     * Returns the state indicating whether the Secure Processing is set explicitly,
+     * via factories' setFeature and then this class' setSecureProcessing method.
+     * @return the state indicating whether the Secure Processing is set explicitly
+     */
+    public boolean isSecureProcessingSet() {
+        return secureProcessingSet;
+    }
+
+    /**
      * Finds a limit's new name with the given property name.
      * @param propertyName the property name specified
      * @return the limit's new name if found, null otherwise
      */
     public String find(String propertyName) {
+        /*
+         * Access property is unique in its value type. Using the SecurityManager
+         * infrastructure, but handles differently than other limits
+         */
+        if (Limit.RESOURCE_ACCESS.is(propertyName)) {
+            return (Limit.RESOURCE_ACCESS.systemProperty != null)
+                ? Limit.RESOURCE_ACCESS.systemProperty
+                : Limit.RESOURCE_ACCESS.apiProperty;
+        }
         for (Limit limit : Limit.values()) {
             if (limit.is(propertyName)) {
                 // current spec: new property name == systemProperty
-                return limit.systemProperty();
+                return (limit.systemProperty != null) ? limit.systemProperty : limit.apiProperty;
             }
         }
         //ENTITYCOUNT's new name is qName
@@ -418,6 +478,26 @@ public final class XMLSecurityManager {
      * @param value the value of the property
      */
     public void setLimit(Limit limit, State state, Object value) {
+        /*
+         * Access property is unique in its value type. Using the SecurityManager
+         * infrastructure, but handles differently than other limits
+         */
+        if (limit == Limit.RESOURCE_ACCESS) {
+            int index = limit.ordinal();
+            if (state.compareTo(states[index]) >= 0) {
+                String ruleValue = (String)value;
+                AccessRule rule = new AccessRule(ruleValue);
+                // AccessRule holds the actual rules. The integer value is used
+                // only for bookkeeping; access decisions use AccessRule.allows.
+                int intValue = ruleValue.trim().isEmpty() ? JdkConstants.DENY : JdkConstants.ALLOW;
+                accessRule = rule;
+                values[index] = intValue;
+                states[index] = state;
+                isSet[index] = true;
+            }
+            return;
+        }
+
         int intValue = limit.mapper().toInt(value);
         if (intValue < 0) {
             intValue = 0;
@@ -447,6 +527,29 @@ public final class XMLSecurityManager {
         }
     }
 
+    public AccessRule getAccessRule() {
+        return accessRule;
+    }
+
+    public boolean isAccessAllowed(String systemId) {
+        URI uri = Utils.createURI(systemId);
+        if (uri == null) return true;
+        return isAccessAllowed(uri);
+    }
+
+    /**
+     * Checks the RESOURCE_ACCESS property to see if access to the specified
+     * uri is allowed.
+     *
+     * @param uri the specified uri
+     * @return true if the RESOURCE_ACCESS property is set to allow access to the
+     * specified uri, false otherwise
+     */
+    public boolean isAccessAllowed(URI uri) {
+        return accessRule.allows(uri);
+    }
+
+
     /**
      * Return the value of the specified property
      *
@@ -455,6 +558,10 @@ public final class XMLSecurityManager {
      * by this manager, its value shall not be null.
      */
     public String getLimitAsString(String propertyName) {
+        if (Limit.RESOURCE_ACCESS.is(propertyName)) {
+            return accessRule.toString();
+        }
+
         int index = getIndex(propertyName);
         if (index > -1) {
             return getLimitValueByIndex(index);
@@ -598,10 +705,10 @@ public final class XMLSecurityManager {
     }
 
     /**
-     * Check against cumulated value
+     * Check limit against the cumulated value
      *
      * @param limit the type of the limit property
-     * @param size the size (count or length) of the entity
+     * @param limitAnalyzer the limit analyzer
      * @return true if the size is over the limit, false otherwise
      */
     public boolean isOverLimit(Limit limit, XMLLimitAnalyzer limitAnalyzer) {
@@ -716,8 +823,8 @@ public final class XMLSecurityManager {
         if (sysPropertyName == null) return false;
 
         try {
-            String value = SecuritySupport.getSystemProperty(sysPropertyName);
-            if (value != null && !value.equals("")) {
+            String value = System.getProperty(sysPropertyName);
+            if (isPropertyValuePresent(limit, value)) {
                 setLimit(limit, State.SYSTEMPROPERTY, value);
                 return true;
             }
@@ -738,7 +845,7 @@ public final class XMLSecurityManager {
     private boolean getPropertyConfig(Limit limit, String sysPropertyName) {
         try {
             String value = SecuritySupport.readConfig(sysPropertyName);
-            if (value != null && !value.equals("")) {
+            if (isPropertyValuePresent(limit, value)) {
                 setLimit(limit, State.JAXPDOTPROPERTIES, value);
                 return true;
             }
@@ -747,6 +854,10 @@ public final class XMLSecurityManager {
             throw new NumberFormatException("Invalid setting for system property: " + limit.systemProperty());
         }
         return false;
+    }
+
+    private boolean isPropertyValuePresent(Limit limit, String value) {
+        return value != null && (!value.isEmpty() || limit.mapper() instanceof StringMapper);
     }
 
     /**
@@ -787,10 +898,18 @@ public final class XMLSecurityManager {
      * keys and values within the map.
      */
     public static class StringMapper extends ValueMapper {
+        private final String propertyName;
         private final Map<String, Integer> map;
         private final Map<Integer, String> reverseMap;
 
-        public StringMapper(Map<String, Integer> map) {
+        /**
+         * Creates a mapper for the named property.
+         *
+         * @param propertyName the name of the property
+         * @param map the value mappings, or null for numeric conversion
+         */
+        public StringMapper(String propertyName, Map<String, Integer> map) {
+            this.propertyName = propertyName;
             this.map = map;
             if (map != null) {
                 reverseMap = map.entrySet().stream()
@@ -802,18 +921,25 @@ public final class XMLSecurityManager {
 
         /**
          * Finds the mapping int value with the specified property value. This
-         * method will try to convert the provided value to an integer if no
-         * mapping is found.
+         * method trims surrounding whitespace before looking up the value,
+         * or converts the value to an integer if no map is supplied.
          * @param value the property value
-         * @return the mapping int value if found, null otherwise
+         * @return the mapped or converted integer
+         * @throws IllegalArgumentException if the value is not in the provided map
+         * @throws NumberFormatException if numeric conversion is required and
+         * the value cannot be parsed as a number
          */
         @Override
         public int toInt(Object value) {
             Objects.requireNonNull(value);
             Integer iVal;
             if (map != null) {
-                iVal = map.get(((String)value).toLowerCase());
-                iVal = (iVal == null) ? 0 : iVal;
+                String stringValue = ((String)value).trim();
+                iVal = map.get(stringValue.toLowerCase(Locale.ROOT));
+                if (iVal == null) {
+                    throw new IllegalArgumentException("Invalid setting '" + value
+                            + "' for property '" + propertyName + "'.");
+                }
             } else {
                 try {
                     iVal = (int)Double.parseDouble((String)value);

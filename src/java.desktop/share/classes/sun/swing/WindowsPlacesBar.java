@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2018, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -36,8 +36,6 @@ import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 
 import java.io.File;
-import java.security.AccessController;
-import java.security.PrivilegedAction;
 
 import javax.swing.JToolBar;
 import javax.swing.JFileChooser;
@@ -78,8 +76,7 @@ public class WindowsPlacesBar extends JToolBar
         setFloatable(false);
         putClientProperty("JToolBar.isRollover", Boolean.TRUE);
 
-        boolean isXPPlatform = (OSInfo.getOSType() == OSInfo.OSType.WINDOWS &&
-                OSInfo.getWindowsVersion().compareTo(OSInfo.WINDOWS_XP) >= 0);
+        boolean isXPPlatform = (OSInfo.getOSType() == OSInfo.OSType.WINDOWS);
 
         if (isXPStyle) {
             buttonSize = new Dimension(83, 69);
@@ -171,6 +168,7 @@ public class WindowsPlacesBar extends JToolBar
         }
     }
 
+    @Override
     public void propertyChange(PropertyChangeEvent e) {
         String prop = e.getPropertyName();
         if (prop == JFileChooser.DIRECTORY_CHANGED_PROPERTY) {
@@ -178,6 +176,7 @@ public class WindowsPlacesBar extends JToolBar
         }
     }
 
+    @Override
     public void actionPerformed(ActionEvent e) {
         JToggleButton b = (JToggleButton)e.getSource();
         for (int i=0; i<buttons.length; i++) {
@@ -188,6 +187,7 @@ public class WindowsPlacesBar extends JToolBar
         }
     }
 
+    @Override
     public Dimension getPreferredSize() {
         Dimension min  = super.getMinimumSize();
         Dimension pref = super.getPreferredSize();

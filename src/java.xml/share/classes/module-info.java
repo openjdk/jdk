@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2014, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,6 +22,8 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+
+import java.net.URI;
 
 /**
  * Defines the Java APIs for XML Processing (JAXP).
@@ -197,6 +199,14 @@
  * </li>
  * </ul>
  *
+ * If more than one property affects an aspect of operation, all properties must
+ * permit the operation in order for it to proceed. For example, both the
+ * <a href="#RES_ACCESS">Resource Access</a> property
+ * and <a href="javax/xml/XMLConstants.html#EAP">External Access Properties</a> (EAPs) must
+ * be set to allow in order for a direct fetch of an external resource to be
+ * carried out. For more details, refer to the
+ * <a href="#JC_PROCESS">External Resource Resolution Process</a>.
+ * <p>
  * Using the {@link javax.xml.catalog.CatalogFeatures CatalogFeatures}' RESOLVE
  * property as an example, the following illustrates how these rules are applied:
  * <ul>
@@ -403,10 +413,7 @@
  *
  * <ul>
  * <li><a href="#JDKCATALOG">JDK built-in Catalog</a>
- *      <ul>
- *      <li><a href="#JC_PROCESS">External Resource Resolution Process with the built-in Catalog</a></li>
- *      </ul>
- * </li>
+ * <li><a href="#JC_PROCESS">External Resource Resolution Process</a></li>
  * <li><a href="#IN_ISFP">Implementation Specific Properties</a>
  *      <ul>
  *      <li><a href="#Processor">Processor Support</a></li>
@@ -417,31 +424,154 @@
  * </ul>
  *
  * <h2 id="JDKCATALOG">JDK built-in Catalog</h2>
- * The JDK has a built-in catalog that hosts the following DTDs defined by the Java Platform:
- * <ul>
- * <li>DTD for {@link java.util.prefs.Preferences java.util.prefs.Preferences}, preferences.dtd</li>
- * <li>DTD for {@link java.util.Properties java.util.Properties}, properties.dtd</li>
- * </ul>
+ * The JDK has a built-in catalog that hosts DTDs and XSDs list in the following table.
+ * <table class="plain" id="JDKCatalog">
+ * <caption>DTDs and XSDs in JDK built-in Catalog</caption>
+ * <thead>
+ * <tr>
+ * <th scope="col">Source</th>
+ * <th scope="col">Files</th>
+ * </tr>
+ * </thead>
+ *
+ * <tbody>
+ * <tr>
+ * <th scope="row" style="font-weight:normal" id="util_preferences">
+ * {@link java.util.prefs.Preferences java.util.prefs.Preferences}</th>
+ * <td style="text-align:center">
+ * preferences.dtd
+ * </td>
+ * </tr>
+ * <tr>
+ * <th scope="row" style="font-weight:normal" id="util_properties">
+ * {@link java.util.Properties java.util.Properties}</th>
+ * <td style="text-align:center">
+ * properties.dtd
+ * </td>
+ * </tr>
+ * <tr>
+ * <th scope="row" style="font-weight:normal" id="XMLSchema">
+ * XML Schema Part 1: Structures Second Edition<br>
+ * XML Schema Part 2: Datatypes Second Edition
+ * </th>
+ * <td style="text-align:center">
+ * XMLSchema.dtd<br>
+ * datatypes.dtd<br>
+ * XMLSchema.xsd<br>
+ * datatypes.xsd
+ * </td>
+ * </tr>
+ * <tr>
+ * <th scope="row" style="font-weight:normal" id="XHTML10">
+ * XHTML&trade; 1.0 The Extensible HyperText Markup Language
+ * </th>
+ * <td style="text-align:center">
+ * xhtml1-frameset.dtd<br>
+ * xhtml1-strict.dtd<br>
+ * xhtml1-transitional.dtd
+ * </td>
+ * </tr>
+ * <tr>
+ * <th scope="row" style="font-weight:normal" id="XHTML10Schema">
+ * XHTML&trade; 1.0 in XML Schema
+ * </th>
+ * <td style="text-align:center">
+ * xhtml1-frameset.xsd<br>
+ * xhtml1-strict.xsd<br>
+ * xhtml1-transitional.xsd
+ * </td>
+ * </tr>
+ * <tr>
+ * <th scope="row" style="font-weight:normal" id="XHTML11">
+ * XHTML&trade; 1.1 - Module-based XHTML - Second Edition
+ * </th>
+ * <td style="text-align:center">
+ * xhtml11.dtd
+ * </td>
+ * </tr>
+ * <tr>
+ * <th scope="row" style="font-weight:normal" id="XHTML11Schema">
+ * XHTML 1.1 XML Schema Definition
+ * </th>
+ * <td style="text-align:center">
+ * xhtml11.xsd
+ * </td>
+ * </tr>
+ * <tr>
+ * <th scope="row" style="font-weight:normal" id="XMLSPEC">
+ * XML DTD for W3C specifications
+ * </th>
+ * <td style="text-align:center">
+ * xmlspec.dtd
+ * </td>
+ * </tr>
+ * <tr>
+ * <th scope="row" style="font-weight:normal" id="Namespace">
+ * The "xml:" Namespace
+ * </th>
+ * <td style="text-align:center">
+ * xml.xsd
+ * </td>
+ * </tr>
+ * </tbody>
+ * </table>
  * <p>
  * The catalog is loaded once when the first JAXP processor factory is created.
  *
- * <h3 id="JC_PROCESS">External Resource Resolution Process with the built-in Catalog</h3>
- * The JDK creates a {@link javax.xml.catalog.CatalogResolver CatalogResolver}
- * with the built-in catalog when needed. This CatalogResolver is used as the
- * default external resource resolver.
+ * <h2 id="JC_PROCESS">External Resource Resolution Process</h2>
  * <p>
- * XML processors may use resolvers (such as {@link org.xml.sax.EntityResolver EntityResolver},
- * {@link javax.xml.stream.XMLResolver XMLResolver}, and {@link javax.xml.catalog.CatalogResolver CatalogResolver})
- * to handle external references. In the absence of the user-defined resolvers,
- * the JDK XML processors fall back to the default CatalogResolver to attempt to
- * find a resolution before making a connection to fetch the resources. The fall-back
- * also takes place if a user-defined resolver exists but allows the process to
- * continue when unable to resolve the resource.
+ * The XML processor resolves external resources using the following steps:
+ * <ul>
+ *   <li><b>User-defined resolver</b>, such as {@link org.xml.sax.EntityResolver EntityResolver},
+ *       {@link javax.xml.stream.XMLResolver XMLResolver}, if registered on the XML factory</li>
+ *   <li><b>{@link javax.xml.catalog.CatalogResolver CatalogResolver}</b> if registered or
+ *       if a catalog file is provided</li>
+ *   <li><b>The JDK Built-in Catalog</b></li>
+ *   <li><b>Direct fetch</b></li>
+ * </ul>
+ *
  * <p>
- * If the default CatalogResolver is unable to locate a resource, it may signal
- * the XML processors to continue processing, or skip the resource, or
- * throw a CatalogException. The behavior is configured with the
- * <a href="#JDKCATALOG_RESOLVE">{@code jdk.xml.jdkcatalog.resolve}</a> property.
+ * If a resolver or catalog successfully resolves the resource, the process ends.
+ * Otherwise, the XML processor evaluates the signal returned to decide whether
+ * to continue, ignore, or reject the resource.
+ * <p>
+ * It continues to the next step if:
+ * <ul>
+ *   <li><b>User-defined resolver</b> returns {@code null}</li>
+ *   <li><b>{@link javax.xml.catalog.CatalogResolver CatalogResolver}</b> returns {@code null}
+ *   and the {@link javax.xml.catalog.CatalogFeatures.Feature#RESOLVE RESOLVE} feature
+ *   is set to {@code continue}
+ *   </li>
+ *   <li><b>The JDK Built-in Catalog</b> returns {@code null} and its Resolve property
+ *   <a href="#JDKCATALOG_RESOLVE">{@code jdk.xml.jdkcatalog.resolve}</a> is set to {@code continue}</li>
+ * </ul>
+ * <div style="padding-left: 1.5em;">
+ * The XML processor then will attempt a direct fetch if the resource is allowed
+ * by the Resource Access property <a href="#RES_ACCESS">{@code jdk.xml.resource.access}</a> and
+ * the <a href="javax/xml/XMLConstants.html#EAP">External Access Properties</a>.
+ * </div>
+ * <p>
+ * It ignores the resource and returns an empty source if:
+ * <ul>
+ *   <li><b>User-defined resolver</b> returns an empty source</li>
+ *   <li><b>{@link javax.xml.catalog.CatalogResolver CatalogResolver}</b> returns an empty source
+ *   and the {@link javax.xml.catalog.CatalogFeatures.Feature#RESOLVE RESOLVE} feature
+ *   is set to {@code ignore}
+ *   </li>
+ * </ul>
+ *
+ * It terminates and throws an exception if:
+ * <ul>
+ *   <li><b>User-defined resolver</b> throws an exception</li>
+ *   <li><b>{@link javax.xml.catalog.CatalogResolver CatalogResolver}</b> returns {@code null},
+ *   the {@link javax.xml.catalog.CatalogFeatures.Feature#RESOLVE RESOLVE} feature
+ *   is {@code strict}
+ *   </li>
+ *   <li>The resource is not allowed by Resource Access property
+ *   <a href="#RES_ACCESS">{@code jdk.xml.resource.access}</a> or
+ *   <a href="javax/xml/XMLConstants.html#EAP">External Access Properties</a>
+ *   </li>
+ * </ul>
  *
  * <h2 id="IN_ISFP">Implementation Specific Properties</h2>
  * In addition to the standard <a href="#Conf_Properties">JAXP Properties</a>,
@@ -602,8 +732,8 @@
  * A positive integer. A value less than or equal to 0 indicates no limit.
  * If the value is not an integer, a NumberFormatException is thrown.
  * </td>
- * <td style="text-align:center">64000</td>
- * <td style="text-align:center">64000</td>
+ * <td style="text-align:center">2500</td>
+ * <td style="text-align:center">2500</td>
  * <td style="text-align:center" rowspan="9">Yes</td>
  * <td style="text-align:center" rowspan="9">
  *     <a href="#DOM">DOM</a><br>
@@ -619,8 +749,8 @@
  * <td id="EALimit">{@systemProperty jdk.xml.elementAttributeLimit}</td>
  * <td>Limits the number of attributes an element can have.
  * </td>
- * <td style="text-align:center">10000</td>
- * <td style="text-align:center">10000</td>
+ * <td style="text-align:center">200</td>
+ * <td style="text-align:center">200</td>
  * </tr>
  * <tr>
  * <td id="OccurLimit">{@systemProperty jdk.xml.maxOccurLimit}</td>
@@ -636,37 +766,37 @@
  * <td>Limits the total size of all entities that include general and parameter
  * entities. The size is calculated as an aggregation of all entities.
  * </td>
- * <td style="text-align:center">5x10^7</td>
- * <td style="text-align:center">5x10^7</td>
+ * <td style="text-align:center">100000</td>
+ * <td style="text-align:center">100000</td>
  * </tr>
  * <tr>
  * <td id="GELimit">{@systemProperty jdk.xml.maxGeneralEntitySizeLimit}</td>
  * <td>Limits the maximum size of any general entities.
  * </td>
- * <td style="text-align:center">0</td>
- * <td style="text-align:center">0</td>
+ * <td style="text-align:center">100000</td>
+ * <td style="text-align:center">100000</td>
  * </tr>
  * <tr>
  * <td id="PELimit">{@systemProperty jdk.xml.maxParameterEntitySizeLimit}</td>
  * <td>Limits the maximum size of any parameter entities, including the result
  * of nesting multiple parameter entities.
  * </td>
- * <td style="text-align:center">10^6</td>
- * <td style="text-align:center">10^6</td>
+ * <td style="text-align:center">15000</td>
+ * <td style="text-align:center">15000</td>
  * </tr>
  * <tr>
  * <td id="ERLimit">{@systemProperty jdk.xml.entityReplacementLimit}</td>
  * <td>Limits the total number of nodes in all entity references.
  * </td>
- * <td style="text-align:center">3x10^6</td>
- * <td style="text-align:center">3x10^6</td>
+ * <td style="text-align:center">100000</td>
+ * <td style="text-align:center">100000</td>
  * </tr>
  * <tr>
  * <td id="ElementDepth">{@systemProperty jdk.xml.maxElementDepth}</td>
  * <td>Limits the maximum element depth.
  * </td>
- * <td style="text-align:center">0</td>
- * <td style="text-align:center">0</td>
+ * <td style="text-align:center">100</td>
+ * <td style="text-align:center">100</td>
  * </tr>
  * <tr>
  * <td id="NameLimit">{@systemProperty jdk.xml.maxXMLNameLimit}</td>
@@ -733,7 +863,7 @@
  * <td style="text-align:center">9</td>
  * </tr>
  * <tr>
- * <td id="extensionClassLoader">jdk.xml.extensionClassLoader</td>
+ * <td id="extensionClassLoader">{@systemProperty jdk.xml.extensionClassLoader}</td>
  * <td>Sets a non-null ClassLoader instance to be used for loading XSLTC java
  * extension functions.
  * </td>
@@ -747,7 +877,7 @@
  * <td style="text-align:center">9</td>
  * </tr>
  * <tr>
- * <td id="xpathExprGrpLimit">jdk.xml.xpathExprGrpLimit</td>
+ * <td id="xpathExprGrpLimit">{@systemProperty jdk.xml.xpathExprGrpLimit}</td>
  * <td>Limits the number of groups an XPath expression can contain.
  * </td>
  * <td style="text-align:center" rowspan="3">yes</td>
@@ -764,14 +894,14 @@
  * <td style="text-align:center" rowspan="3">19</td>
  * </tr>
  * <tr>
- * <td id="xpathExprOpLimit">jdk.xml.xpathExprOpLimit</td>
+ * <td id="xpathExprOpLimit">{@systemProperty jdk.xml.xpathExprOpLimit}</td>
  * <td>Limits the number of operators an XPath expression can contain.
  * </td>
  * <td style="text-align:center">100</td>
  * <td style="text-align:center">100</td>
  * </tr>
  * <tr>
- * <td id="xpathTotalOpLimit">jdk.xml.xpathTotalOpLimit</td>
+ * <td id="xpathTotalOpLimit">{@systemProperty jdk.xml.xpathTotalOpLimit}</td>
  * <td>Limits the total number of XPath operators in an XSL Stylesheet.
  * </td>
  * <td style="text-align:center">10000</td>
@@ -781,20 +911,42 @@
  * </td>
  * </tr>
  * <tr>
- * <td id="ExtFunc">{@systemProperty jdk.xml.enableExtensionFunctions}</td>
- * <td>Determines if XSLT and XPath extension functions are to be allowed.
+ * <td id="allowNonXSLTSysProps">{@systemProperty jdk.xml.allowNonXSLTSysProps}</td>
+ * <td>controls whether XPath's {@code system-property()} function is permitted to
+ * access non-XSLT-defined JVM system properties in addition to the standard XSLT-defined
+ * properties supported by the JDK. Attempts to access non-XSLT-defined properties will
+ * fail with an XPathExpressionException during XPath expression evaluation.
  * </td>
- * <td style="text-align:center" rowspan="5">yes</td>
+ * <td style="text-align:center">yes</td>
+ * <td style="text-align:center">Boolean</td>
+ * <td>
+ * true or false. True allows access to non-XSLT JVM system properties; False
+ * restricts access to only XSLT-defined properties.
+ * </td>
+ * <td style="text-align:center">false</td>
+ * <td style="text-align:center">false</td>
+ * <td style="text-align:center">Yes</td>
+ * <td style="text-align:center">
+ *     <a href="#XPATH">XPath</a>
+ * </td>
+ * <td style="text-align:center"><a href="#Processor">Method 2</a></td>
+ * <td style="text-align:center">27</td>
+ * </tr>
+ * <tr>
+ * <td id="ExtFunc">{@systemProperty jdk.xml.enableExtensionFunctions}</td>
+ * <td>Determines whether extension functions in the Transform API are to be allowed.
+ * The extension functions in the XPath API are not affected by this property.
+ * </td>
+ * <td style="text-align:center" rowspan="6">yes</td>
  * <td style="text-align:center" rowspan="3">Boolean</td>
  * <td>
  * true or false. True indicates that extension functions are allowed; False otherwise.
  * </td>
- * <td style="text-align:center">true</td>
+ * <td style="text-align:center">false</td>
  * <td style="text-align:center">false</td>
  * <td style="text-align:center">Yes</td>
  * <td style="text-align:center">
  *     <a href="#Transform">Transform</a><br>
- *     <a href="#XPATH">XPath</a>
  * </td>
  * <td style="text-align:center"><a href="#Processor">Method 2</a></td>
  * <td style="text-align:center">8</td>
@@ -860,6 +1012,7 @@
  * <td style="text-align:center">String</td>
  * <td>
  * {@code allow, ignore, and deny}. Values are case-insensitive.
+ * If an invalid value is supplied, {@code IllegalArgumentException} is thrown.
  * </td>
  * <td style="text-align:center">allow</td>
  * <td style="text-align:center">No</td>
@@ -894,6 +1047,7 @@
  * <td style="text-align:center">String</td>
  * <td>
  * {@code continue, ignore, and strict}. Values are case-insensitive.
+ * If an invalid value is supplied, {@code IllegalArgumentException} is thrown.
  * </td>
  * <td style="text-align:center">continue</td>
  * <td style="text-align:center">No</td>
@@ -907,6 +1061,127 @@
  * </td>
  * <td style="text-align:center"><a href="#Processor">Method 1</a></td>
  * <td style="text-align:center">22</td>
+ * </tr>
+ * <tr>
+ * <td id="templatesImplDeserialization">{@systemProperty jdk.xml.enableTemplatesImplDeserialization}</td>
+ * <td>Enables or disables deserialization of the JDK's implementation of the
+ * {@link javax.xml.transform.Templates} interface.
+ * </td>
+ * <td style="text-align:center">yes</td>
+ * <td style="text-align:center">boolean</td>
+ * <td>true or false. True indicates that deserialization is allowed. False indicates that
+ * deserialization is disallowed.</td>
+ * <td style="text-align:center">false</td>
+ * <td style="text-align:center">false</td>
+ * <td style="text-align:center">Yes</td>
+ * <td style="text-align:center">
+ *     <a href="#Transform">Transform</a>
+ * </td>
+ * <td style="text-align:center"><a href="#Note8">[8]</a></td>
+ * <td style="text-align:center">7</td>
+ * </tr>
+ * <tr>
+ * <td id="RES_ACCESS">{@systemProperty jdk.xml.resource.access}</td>
+ * <td>Defines allowed access to external resources by specifying a list
+ * of URI patterns, each following the syntax: <br><br>
+ * {@code scheme:[/][host][:port]/[path]}<br><br>
+ * Except where this specification explicitly extends or overrides the syntax or
+ * semantics defined by the {@link java.net.URI URI} class, such as the support for wildcard
+ * patterns, the definitions of {@link java.net.URI URI} apply.<br><br>
+ * Where:
+ * <ul>
+ *     <li><b>Component Syntax</b>: A resource access entry is either:
+ *     <ul>
+ *         <li>
+ *             An exact-match URI, where the scheme, host, port, and path components
+ *             must conform to the syntax requirements of the {@link java.net.URI URI}
+ *             class and the URI is interpreted as a hierarchical URI.
+ *         </li>
+ *         <li>
+ *             A wildcard URI pattern, where the URI syntax is extended to allow
+ *             the wildcard {@code *} in the components explicitly defined by this specification.
+ *             The wildcard matching rules for each supported component are described below.
+ *         </li>
+ *     </ul>
+ *     For both forms, the scheme and host are case-insensitive, while the path is case-sensitive.
+ *     </li>
+ *     <li><b>scheme</b>: The URI scheme. Unless the entire pattern is the single wildcard {@code *},
+ *     the scheme must be one of the supported schemes (http, https, ftp, file, or jrt).
+ *     </li>
+ *     <li><b>jar</b>: jar URIs are matched against the URI of the underlying JAR file
+ *     using the corresponding rule pattern. For example, the rule pattern
+ *     {@code file:/tmp/foo.jar} permits access to {@code jar:file:/tmp/foo.jar!/dtds/test.dtd}.
+ *
+ *     Permission to access the JAR file automatically grants access to all entries within
+ *     that JAR; entry-level restrictions are not supported.
+ *     </li>
+ *     <li><b>/ (slash)</b>: The slash following the scheme may appear one to three times.
+ *     Two slashes (//) indicate the start of an authority (for example, http://example.com).
+ *     One or three slashes (/ or ///) indicate the start of a local resource path
+ *     (for example, {@code file:/foo/bar.dtd, file:///foo/bar.dtd}).
+ *     </li>
+ *     <li><b>host</b>: Optional. A domain name, IPv4 address, IPv6 literal, or supported
+ *     wildcard pattern. The wildcard {@code *} denotes any host. A leading wildcard followed
+ *     by a domain, such as {@code*.example.com}, matches all subdomains of {@code example.com}.
+ *     For network schemes, the host component must not be empty.</li>
+ *     <li><b>IPv6 Literals</b>: IPv6 literals must be enclosed in square brackets,
+ *     as defined by {@link java.net.URI URI}, for example {@code https://[2001:db8::6]}</li>
+ *     <li><b>port</b>: Optional. A decimal port number, as per the URI standard,
+ *     to indicate only the specified port is permitted. If specified,
+ *     it can not be empty. {@code http://example.com:}, for example, is illegal. </li>
+ *     <li><b>path</b>: Optional. Specifies a resource path. Wildcard {@code *}
+ *     may be used in the path to match any sequence (e.g., {@code /foo/*} matches
+ *     all resources under {@code /foo/}). For local schemes, paths are typically
+ *     absolute (e.g., {@code file:/dtds/*}). To match all resources under a directory,
+ *     the wildcard {@code *} must be added. Without it, the path is treated as
+ *     a literal file or directory. </li>
+ *     <li><b>entire pattern</b>: can be a wildcard {@code *} or empty "", which
+ *     represents all access or no access permitted respectively. </li>
+ *     <li><b>wildcard</b>: The wildcard {@code *} may be used only in the forms
+ *     explicitly defined by this specification:
+ *     <ul>
+ *         <li>as the entire pattern ({@code *});</li>
+ *         <li>as the entire host component ({@code http://*});</li>
+ *         <li>as a leading wildcard in the host component ({@code http://*.example.com});</li>
+ *         <li>as the final path segment ({@code file:/foo/*}).</li>
+ *     </ul>
+ *     Any other occurrence of {@code *} is treated as a literal character and does not perform wildcard matching.
+ *     </li>
+ * </ul>
+ * Example:
+ * {@snippet :
+ *     jdk.xml.resource.access = https://*.sun.com, http://www.w3.org, https://127.0.0.1, file:/dtds/*, jrt:*, file:/tmp/foo.jar
+ * }
+ * This configuration permits access to:
+ * <ul>
+ *     <li>https access to any subdomain of sun.com, e.g. java.sun.com</li>
+ *     <li>Resources from the specific domain as listed in the example, w3.org, 127.0.0.1</li>
+ *     <li>All local resources under the dtds directory</li>
+ *     <li>Resources from the Java runtime image</li>
+ *     <li>The local {@code /tmp/foo.jar} file and its contents</li>
+ * </ul>
+ * The following configuration permits all access:<br>
+ * {@code jdk.xml.resource.access = *}<br>
+ * The following configuration permits no access:<br>
+ * {@code jdk.xml.resource.access = ""}
+ *
+ * </td>
+ * <td style="text-align:center">String</td>
+ * <td>
+ * A comma-separated list of URL patterns, * (wildcard), or "" (empty string).
+ * </td>
+ * <td style="text-align:center">{@code *}</td>
+ * <td style="text-align:center">{@code *}</td>
+ * <td style="text-align:center">No <a href="#Note9">[9]</a></td>
+ * <td style="text-align:center">
+ *     <a href="#DOM">DOM</a><br>
+ *     <a href="#SAX">SAX</a><br>
+ *     <a href="#StAX">StAX</a><br>
+ *     <a href="#Validation">Validation</a><br>
+ *     <a href="#Transform">Transform</a>
+ * </td>
+ * <td style="text-align:center"><a href="#Processor">Method 1</a></td>
+ * <td style="text-align:center">27</td>
  * </tr>
  * </tbody>
  * </table>
@@ -951,6 +1226,15 @@
  * These three properties control whether DTDs as a whole shall be processed. When
  * they are set to deny or ignore, other properties that regulate a part or an
  * aspect of DTD shall have no effect.
+ * <p id="Note8">
+ * <b>[8]</b> This property can be set only via a system property or in the
+ * <a href="#Conf_CF">JAXP Configuration File</a>. Setting this property
+ * on a transformer factory or on a {@code Transformer} instance has no effect.
+ * <p id="Note9">
+ * <b>[9]</b> In the current release, the state of the {@code jdk.xml.resource.access}
+ * property does not change when {@link javax.xml.XMLConstants#FEATURE_SECURE_PROCESSING FEATURE_SECURE_PROCESSING}
+ * (FSP) is enabled. In future releases, it will transition to a restrictive setting
+ * when FSP is enabled.
  *
  * <h3 id="IN_Legacy">Legacy Property Names (deprecated)</h3>
  * JDK releases prior to JDK 17 support the use of URI style prefix for properties.
@@ -1025,7 +1309,7 @@
  * {@code http://www.oracle.com/xml/jaxp/properties/xsltcIsStandalone}</td>
  * </tr>
  * <tr>
- * <td>{@code jdk.xml.extensionClassLoader}</td>
+ * <td>{@systemProperty jdk.xml.extensionClassLoader}</td>
  * <td>{@code jdk.xml.transform.extensionClassLoader}</td>
  * </tr>
  * <tr>

@@ -5,30 +5,41 @@
 #ifndef SPA_UTILS_DEFS_H
 #define SPA_UTILS_DEFS_H
 
-#ifdef __cplusplus
-extern "C" {
-# if __cplusplus >= 201103L
-#  define SPA_STATIC_ASSERT_IMPL(expr, msg, ...) static_assert(expr, msg)
-# endif
-#else
-# include <stdbool.h>
-# if __STDC_VERSION__ >= 201112L
-#  define SPA_STATIC_ASSERT_IMPL(expr, msg, ...) _Static_assert(expr, msg)
-# endif
-#endif
-#ifndef SPA_STATIC_ASSERT_IMPL
-#define SPA_STATIC_ASSERT_IMPL(expr, ...) \
-    ((void)sizeof(struct { int spa_static_assertion_failed : 2 * !!(expr) - 1; }))
-#endif
-
-#define SPA_STATIC_ASSERT(expr, ...) SPA_STATIC_ASSERT_IMPL(expr, ## __VA_ARGS__, "`" #expr "` evaluated to false")
-
 #include <inttypes.h>
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stddef.h>
 #include <stdio.h>
+
+#ifdef __cplusplus
+extern "C" {
+# if __cplusplus >= 201103L
+#  define SPA_STATIC_ASSERT_IMPL(expr, msg, ...) static_assert(expr, msg)
+#  define SPA_ALIGNOF alignof
+# endif
+#elif __STDC_VERSION__ >= 202311L
+#  define SPA_STATIC_ASSERT_IMPL(expr, msg, ...) static_assert(expr, msg)
+#  define SPA_ALIGNOF alignof
+#else
+# include <stdbool.h>
+# if __STDC_VERSION__ >= 201112L
+#  define SPA_STATIC_ASSERT_IMPL(expr, msg, ...) _Static_assert(expr, msg)
+#  define SPA_ALIGNOF _Alignof
+# endif
+#endif
+#ifndef SPA_STATIC_ASSERT_IMPL
+#define SPA_STATIC_ASSERT_IMPL(expr, ...) \
+    ((void)sizeof(struct { int spa_static_assertion_failed : 2 * !!(expr) - 1; }))
+#endif
+#ifndef SPA_ALIGNOF
+#define SPA_ALIGNOF __alignof__
+#endif
+
+#define SPA_STATIC_ASSERT(expr, ...) SPA_STATIC_ASSERT_IMPL(expr, ## __VA_ARGS__, "`" #expr "` evaluated to false")
+
+#define SPA_CONCAT_NOEXPAND(a, b) a ## b
+#define SPA_CONCAT(a, b) SPA_CONCAT_NOEXPAND(a, b)
 
 /**
  * \defgroup spa_utils_defs Miscellaneous
@@ -122,10 +133,10 @@ struct spa_fraction {
  * ```
  */
 #define SPA_FOR_EACH_ELEMENT(arr, ptr) \
-    for ((ptr) = arr; (void*)(ptr) < SPA_PTROFF(arr, sizeof(arr), void); (ptr)++)
+    for ((ptr) = arr; (ptr) < (arr) + SPA_N_ELEMENTS(arr); (ptr)++)
 
 #define SPA_FOR_EACH_ELEMENT_VAR(arr, var) \
-    for (__typeof__((arr)[0])* var = arr; (void*)(var) < SPA_PTROFF(arr, sizeof(arr), void); (var)++)
+    for (__typeof__((arr)[0])* var = arr; (var) < (arr) + SPA_N_ELEMENTS(arr); (var)++)
 
 #define SPA_ABS(a)            \
 ({                    \
@@ -156,6 +167,10 @@ struct spa_fraction {
 ({                            \
     fminf(fmaxf(v, low), high);            \
 })
+#define SPA_CLAMPD(v,low,high)                \
+({                            \
+    fmin(fmax(v, low), high);            \
+})
 
 
 #define SPA_SWAP(a,b)                    \
@@ -171,13 +186,22 @@ struct spa_fraction {
     x;                \
 })
 
+/** 3-way comparison. NaN > NaN and NaN > finite numbers */
+#define SPA_CMP(a, b)                    \
+({                            \
+    __typeof__(a) _a = (a);                \
+    __typeof__(b) _b = (b);                \
+    (_a > _b) ? 1 : (_a == _b) ? 0 : (_a < _b) ? -1 \
+        : (_a == _a) ? -1 : (_b == _b) ? 1     \
+        : 1;                    \
+})
+
 /**
  * Return the address (buffer + offset) as pointer of \a type
  */
 #define SPA_PTROFF(ptr_,offset_,type_) ((type_*)((uintptr_t)(ptr_) + (ptrdiff_t)(offset_)))
 #define SPA_PTROFF_ALIGN(ptr_,offset_,alignment_,type_) \
    SPA_PTR_ALIGN(SPA_PTROFF(ptr_,offset_,type_),alignment_,type_)
-
 
 /**
  * Deprecated, use SPA_PTROFF and SPA_PTROFF_ALIGN instead
@@ -188,9 +212,6 @@ struct spa_fraction {
 #define SPA_CONTAINER_OF(p,t,m) ((t*)((uintptr_t)(p) - offsetof(t,m)))
 
 #define SPA_PTRDIFF(p1,p2) ((intptr_t)(p1) - (intptr_t)(p2))
-
-#define SPA_PTR_TO_INT(p) ((int) ((intptr_t) (p)))
-#define SPA_INT_TO_PTR(u) ((void*) ((intptr_t) (u)))
 
 #define SPA_PTR_TO_UINT32(p) ((uint32_t) ((uintptr_t) (p)))
 #define SPA_UINT32_TO_PTR(u) ((void*) ((uintptr_t) (u)))
@@ -221,6 +242,7 @@ struct spa_fraction {
 #define SPA_UNUSED __attribute__ ((unused))
 #define SPA_NORETURN __attribute__ ((noreturn))
 #define SPA_WARN_UNUSED_RESULT __attribute__ ((warn_unused_result))
+#define SPA_BARRIER __asm__ __volatile__("": : :"memory")
 #else
 #define SPA_PRINTF_FUNC(fmt, arg1)
 #define SPA_FORMAT_ARG_FUNC(arg1)
@@ -231,7 +253,22 @@ struct spa_fraction {
 #define SPA_UNUSED
 #define SPA_NORETURN
 #define SPA_WARN_UNUSED_RESULT
+#define SPA_BARRIER
 #endif
+
+#ifndef SPA_API_IMPL
+#define SPA_API_PROTO static inline
+#define SPA_API_IMPL static inline
+#endif
+
+#ifndef SPA_API_UTILS_DEFS
+ #ifdef SPA_API_IMPL
+  #define SPA_API_UTILS_DEFS SPA_API_IMPL
+ #else
+  #define SPA_API_UTILS_DEFS static inline
+ #endif
+#endif
+
 
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L
 #define SPA_RESTRICT restrict
@@ -257,6 +294,13 @@ struct spa_fraction {
 #define SPA_ROUND_DOWN_N(num,align)    ((num) & ~SPA_ROUND_MASK(num, align))
 #define SPA_ROUND_UP_N(num,align)    ((((num)-1) | SPA_ROUND_MASK(num, align))+1)
 
+#define SPA_SCALE32(val,num,denom)                \
+({                                \
+    uint64_t _val = (val);                    \
+    uint64_t _denom = (denom);                \
+    (uint32_t)(((_val) * (num)) / (_denom));        \
+})
+
 #define SPA_SCALE32_UP(val,num,denom)                \
 ({                                \
     uint64_t _val = (val);                    \
@@ -265,7 +309,7 @@ struct spa_fraction {
 })
 
 
-#define SPA_PTR_ALIGNMENT(p,align)    ((intptr_t)(p) & ((align)-1))
+#define SPA_PTR_ALIGNMENT(p,align)    ((uintptr_t)(p) & ((align)-1))
 #define SPA_IS_ALIGNED(p,align)        (SPA_PTR_ALIGNMENT(p,align) == 0)
 #define SPA_PTR_ALIGN(p,align,type)    ((type*)SPA_ROUND_UP_N((intptr_t)(p), (intptr_t)(align)))
 
@@ -279,8 +323,50 @@ struct spa_fraction {
 #endif
 #endif
 
+SPA_API_UTILS_DEFS bool spa_ptrinside(const void *p1, size_t s1, const void *p2, size_t s2,
+                                 size_t *remaining)
+{
+    if (SPA_LIKELY((uintptr_t)p1 <= (uintptr_t)p2 && s2 <= s1 &&
+                   (uintptr_t)p2 - (uintptr_t)p1 <= s1 - s2)) {
+        if (remaining != NULL)
+            *remaining = ((uintptr_t)p1 + s1) - ((uintptr_t)p2 + s2);
+        return true;
+    } else {
+        if (remaining != NULL)
+            *remaining = 0;
+        return false;
+    }
+}
+
+SPA_API_UTILS_DEFS bool spa_ptr_inside_and_aligned(const void *p1, size_t s1,
+                                              const void *p2, size_t s2, size_t align,
+                                              size_t *remaining)
+{
+    if (SPA_IS_ALIGNED(p2, align)) {
+        return spa_ptrinside(p1, s1, p2, s2, remaining);
+    } else {
+        if (remaining != NULL)
+            *remaining = 0;
+        return false;
+    }
+}
+
+#define spa_ptr_type_inside(p1, s1, p2, type, remaining) \
+    spa_ptr_inside_and_aligned(p1, s1, p2, sizeof(type), SPA_ALIGNOF(type), remaining)
+
+#define SPA_PTR_TO_INT(p) ((int) ((intptr_t) (p)))
+#define SPA_INT_TO_PTR(u) ((void*) ((intptr_t) (u)))
+
 #define SPA_STRINGIFY_1(...)    #__VA_ARGS__
 #define SPA_STRINGIFY(...)    SPA_STRINGIFY_1(__VA_ARGS__)
+
+struct spa_error_location {
+    int line;
+    int col;
+    size_t len;
+    const char *location;
+    const char *reason;
+};
 
 #define spa_return_if_fail(expr)                    \
     do {                                \

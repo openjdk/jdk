@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2022, Red Hat, Inc. All rights reserved.
  * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
- * Copyright (c) 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -31,9 +31,11 @@
 
 #include "memory/iterator.hpp"
 #include "runtime/javaThread.hpp"
+#include "runtime/objectMonitor.inline.hpp"
 #include "runtime/safepoint.hpp"
 #include "runtime/stackWatermark.hpp"
 #include "runtime/stackWatermarkSet.inline.hpp"
+#include "runtime/synchronizer.hpp"
 #include "utilities/align.hpp"
 #include "utilities/globalDefinitions.hpp"
 
@@ -85,7 +87,7 @@ inline bool LockStack::is_empty() const {
 }
 
 inline bool LockStack::is_recursive(oop o) const {
-  if (!VM_Version::supports_recursive_lightweight_locking()) {
+  if (!VM_Version::supports_recursive_fast_locking()) {
     return false;
   }
   verify("pre-is_recursive");
@@ -117,7 +119,7 @@ inline bool LockStack::is_recursive(oop o) const {
 }
 
 inline bool LockStack::try_recursive_enter(oop o) {
-  if (!VM_Version::supports_recursive_lightweight_locking()) {
+  if (!VM_Version::supports_recursive_fast_locking()) {
     return false;
   }
   verify("pre-try_recursive_enter");
@@ -143,7 +145,7 @@ inline bool LockStack::try_recursive_enter(oop o) {
 }
 
 inline bool LockStack::try_recursive_exit(oop o) {
-  if (!VM_Version::supports_recursive_lightweight_locking()) {
+  if (!VM_Version::supports_recursive_fast_locking()) {
     return false;
   }
   verify("pre-try_recursive_exit");
@@ -213,13 +215,65 @@ inline bool LockStack::contains(oop o) const {
   return false;
 }
 
+inline int LockStack::monitor_count() const {
+  int end = to_index(_top);
+  assert(end <= CAPACITY, "invariant");
+  return end;
+}
+
+inline void LockStack::move_to_address(oop* start) {
+  int end = to_index(_top);
+  for (int i = 0; i < end; i++) {
+    start[i] = _base[i];
+    DEBUG_ONLY(_base[i] = nullptr;)
+  }
+  _top = lock_stack_base_offset;
+}
+
+inline void LockStack::move_from_address(oop* start, int count) {
+  assert(to_index(_top) == 0, "lockstack should be empty");
+  for (int i = 0; i < count; i++) {
+    _base[i] = start[i];
+    _top += oopSize;
+  }
+}
+
 inline void LockStack::oops_do(OopClosure* cl) {
-  verify("pre-oops-do");
+  // We don't perform pre oops_do verify here because this function
+  // is used by the GC to fix the oops.
+
   int end = to_index(_top);
   for (int i = 0; i < end; i++) {
     cl->do_oop(&_base[i]);
   }
   verify("post-oops-do");
+}
+
+inline void OMCache::set_monitor(ObjectMonitor *monitor) {
+  oop obj = monitor->object_peek();
+  assert(obj != nullptr, "must be alive");
+  assert(monitor == ObjectSynchronizer::get_monitor_from_table(obj), "must exist in table");
+
+  _monitor = monitor;
+  _obj     = obj;
+}
+
+inline ObjectMonitor* OMCache::get_monitor(oop o) {
+  if (_obj == o) {
+    assert(_monitor != nullptr, "monitor must exist");
+    if (!_monitor->is_being_async_deflated()) {
+      return _monitor;
+    }
+    // Bad monitor, so clear the cache.
+    _obj     = nullptr;
+    _monitor = nullptr;
+  }
+  return nullptr;
+}
+
+inline void OMCache::clear() {
+  _obj     = nullptr;
+  _monitor = nullptr;
 }
 
 #endif // SHARE_RUNTIME_LOCKSTACK_INLINE_HPP

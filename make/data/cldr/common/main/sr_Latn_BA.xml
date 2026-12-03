@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE ldml SYSTEM "../../common/dtd/ldml.dtd">
-<!-- Copyright © 1991-2024 Unicode, Inc.
+<!-- Copyright © 1991-2026 Unicode, Inc.
 For terms of use, see http://www.unicode.org/copyright.html
 SPDX-License-Identifier: Unicode-3.0
 CLDR data files are interpreted according to the LDML specification (http://unicode.org/reports/tr35/)
@@ -147,6 +147,14 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 						<era type="1" alt="variant">nove ere</era>
 					</eraNames>
 				</eras>
+				<dateTimeFormats>
+					<intervalFormats>
+						<intervalFormatRanges>
+							<intervalFormatRange type="non-numeric" draft="provisional">{0}–{1}</intervalFormatRange>
+							<intervalFormatRange type="numeric" draft="provisional">{0}–{1}</intervalFormatRange>
+						</intervalFormatRanges>
+					</intervalFormats>
+				</dateTimeFormats>
 			</calendar>
 		</calendars>
 		<fields>
@@ -528,21 +536,11 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 			<zone type="America/St_Johns">
 				<exemplarCity>Sent Džons</exemplarCity>
 			</zone>
-			<zone type="Europe/London">
-				<long>
-					<daylight>Britanija, ljetnje vrijeme</daylight>
-				</long>
-			</zone>
 			<zone type="America/Scoresbysund">
 				<exemplarCity>Itokortormit</exemplarCity>
 			</zone>
 			<zone type="America/Port-au-Prince">
 				<exemplarCity>Port-o-Prens</exemplarCity>
-			</zone>
-			<zone type="Europe/Dublin">
-				<long>
-					<daylight>Irska, standardno vrijeme</daylight>
-				</long>
 			</zone>
 			<zone type="Pacific/Niue">
 				<exemplarCity>Nijue</exemplarCity>
@@ -602,9 +600,7 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 			</metazone>
 			<metazone type="Africa_Western">
 				<long>
-					<generic>Zapadno-afričko vrijeme</generic>
-					<standard>Zapadno-afričko standardno vrijeme</standard>
-					<daylight>Zapadno-afričko ljetnje vrijeme</daylight>
+					<standard>Zapadno-afričko vrijeme</standard>
 				</long>
 			</metazone>
 			<metazone type="Alaska">
@@ -757,6 +753,11 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 					<daylight>Brazilija, ljetnje vrijeme</daylight>
 				</long>
 			</metazone>
+			<metazone type="British">
+				<long>
+					<daylight>Britanija, ljetnje vrijeme</daylight>
+				</long>
+			</metazone>
 			<metazone type="Brunei">
 				<long>
 					<standard>Brunej Darusalum vrijeme</standard>
@@ -793,13 +794,6 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 					<generic>Kina vrijeme</generic>
 					<standard>Kinesko standardno vrijeme</standard>
 					<daylight>Kina, ljetnje vrijeme</daylight>
-				</long>
-			</metazone>
-			<metazone type="Choibalsan">
-				<long>
-					<generic>Čojbalsan vrijeme</generic>
-					<standard>Čojbalsan, standardno vrijeme</standard>
-					<daylight>Čojbalsan, ljetnje vrijeme</daylight>
 				</long>
 			</metazone>
 			<metazone type="Christmas">
@@ -956,6 +950,11 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 					<standard>Gvajana vrijeme</standard>
 				</long>
 			</metazone>
+			<metazone type="Hawaii">
+				<long>
+					<standard>Havajsko-aleutsko standardno vrijeme</standard>
+				</long>
+			</metazone>
 			<metazone type="Hawaii_Aleutian">
 				<long>
 					<generic>Havajsko-aleutsko vrijeme</generic>
@@ -1014,6 +1013,11 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 					<daylight>Iran, ljetnje vrijeme</daylight>
 				</long>
 			</metazone>
+			<metazone type="Irish">
+				<long>
+					<daylight>Irska, standardno vrijeme</daylight>
+				</long>
+			</metazone>
 			<metazone type="Irkutsk">
 				<long>
 					<generic>Irkuck vrijeme</generic>
@@ -1033,6 +1037,11 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 					<generic>Japansko vrijeme</generic>
 					<standard>Japansko standardno vrijeme</standard>
 					<daylight>Japansko ljetnje vrijeme</daylight>
+				</long>
+			</metazone>
+			<metazone type="Kazakhstan">
+				<long>
+					<standard>Kazahstansko vrijeme</standard>
 				</long>
 			</metazone>
 			<metazone type="Kazakhstan_Eastern">
@@ -1294,9 +1303,7 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 			</metazone>
 			<metazone type="Samoa">
 				<long>
-					<generic>Samoa vrijeme</generic>
 					<standard>Samoa, standardno vrijeme</standard>
-					<daylight>Samoa, ljetnje vrijeme</daylight>
 				</long>
 			</metazone>
 			<metazone type="Seychelles">
@@ -1450,9 +1457,6 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 		<currencies>
 			<currency type="BAM">
 				<displayName>Bosanskohercegovačka konvertibilna marka</displayName>
-				<displayName count="one">bosanskohercegovačka konvertibilna marka</displayName>
-				<displayName count="few">bosanskohercegovačke konvertibilne marke</displayName>
-				<displayName count="other">bosanskohercegovačkih konvertibilnih maraka</displayName>
 			</currency>
 			<currency type="BYN">
 				<displayName>Bjeloruska rublja</displayName>
@@ -1585,6 +1589,36 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 				<unitPattern count="few">{0} gal Imp.</unitPattern>
 				<unitPattern count="other">{0} imp. galona</unitPattern>
 			</unit>
+			<unit type="speed-light-speed">
+				<displayName>svjetlo</displayName>
+				<unitPattern count="one">{0} svjetlo</unitPattern>
+				<unitPattern count="one" case="accusative">{0} svjetlo</unitPattern>
+				<unitPattern count="one" case="genitive">{0} svjetla</unitPattern>
+				<unitPattern count="one" case="instrumental">{0} svjetlom</unitPattern>
+				<unitPattern count="few">{0} svjetla</unitPattern>
+				<unitPattern count="few" case="accusative">{0} svjetla</unitPattern>
+				<unitPattern count="few" case="genitive">{0} svjetla</unitPattern>
+				<unitPattern count="few" case="instrumental">{0} svjetla</unitPattern>
+				<unitPattern count="other">{0} svjetla</unitPattern>
+				<unitPattern count="other" case="accusative">{0} svjetla</unitPattern>
+				<unitPattern count="other" case="genitive">{0} svjetala</unitPattern>
+				<unitPattern count="other" case="instrumental">{0} svjetala</unitPattern>
+			</unit>
+			<unit type="concentr-part-per-1e9">
+				<displayName>dijelovi na milijardu</displayName>
+				<unitPattern count="one">{0} dio na milijardu</unitPattern>
+				<unitPattern count="one" case="accusative">{0} dio na milijardu</unitPattern>
+				<unitPattern count="one" case="genitive">{0} dijela na milijardu</unitPattern>
+				<unitPattern count="one" case="instrumental">{0} dijelom na milijardu</unitPattern>
+				<unitPattern count="few">{0} dijela na milijardu</unitPattern>
+				<unitPattern count="few" case="accusative">{0} dijela na milijardu</unitPattern>
+				<unitPattern count="few" case="genitive">{0} dijela na milijardu</unitPattern>
+				<unitPattern count="few" case="instrumental">{0} dijela na milijardu</unitPattern>
+				<unitPattern count="other">{0} dijelova na milijardu</unitPattern>
+				<unitPattern count="other" case="accusative">{0} dijelova na milijardu</unitPattern>
+				<unitPattern count="other" case="genitive">{0} dijelova na milijardu</unitPattern>
+				<unitPattern count="other" case="instrumental">{0} dijelova na milijardu</unitPattern>
+			</unit>
 		</unitLength>
 		<unitLength type="short">
 			<unit type="duration-month">
@@ -1606,6 +1640,15 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 				<unitPattern count="one">B {0}</unitPattern>
 				<unitPattern count="few">B {0}</unitPattern>
 				<unitPattern count="other">B {0}</unitPattern>
+			</unit>
+			<unit type="speed-light-speed">
+				<displayName>svjetlo</displayName>
+				<unitPattern count="one">{0} svjetlo</unitPattern>
+				<unitPattern count="few">{0} svjetla</unitPattern>
+				<unitPattern count="other">{0} svjetala</unitPattern>
+			</unit>
+			<unit type="concentr-part-per-1e9">
+				<displayName>dijelovi/milijarda</displayName>
 			</unit>
 		</unitLength>
 		<unitLength type="narrow">
@@ -1661,6 +1704,15 @@ CLDR data files are interpreted according to the LDML specification (http://unic
 				<unitPattern count="one">{0} i. d. k.</unitPattern>
 				<unitPattern count="few">{0} i. d. k.</unitPattern>
 				<unitPattern count="other">{0} i. d. k.</unitPattern>
+			</unit>
+			<unit type="speed-light-speed">
+				<displayName>svjetlo</displayName>
+				<unitPattern count="one">{0} svjetlo</unitPattern>
+				<unitPattern count="few">{0} svjetla</unitPattern>
+				<unitPattern count="other">{0} svjetala</unitPattern>
+			</unit>
+			<unit type="concentr-part-per-1e9">
+				<displayName>dijelovi/milijarda</displayName>
 			</unit>
 		</unitLength>
 	</units>

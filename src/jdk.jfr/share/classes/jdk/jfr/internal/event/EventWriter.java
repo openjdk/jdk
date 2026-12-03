@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -27,7 +27,6 @@ package jdk.jfr.internal.event;
 
 import jdk.internal.misc.Unsafe;
 import jdk.jfr.internal.Bits;
-import jdk.jfr.internal.EventWriterKey;
 import jdk.jfr.internal.StringPool;
 import jdk.jfr.internal.JVM;
 import jdk.jfr.internal.PlatformEventType;
@@ -37,21 +36,8 @@ import jdk.jfr.internal.consumer.StringParser;
 // would allow it to write arbitrary data into buffers, potentially from
 // different threads.
 //
-// This is prevented in three ways:
-//
-// 1. For code to access the jdk.jfr.internal.event package
-//    at least one event class (for a particular module) must be
-//    registered having FlightRecorderPermission("registerEvent").
-//
-// 2. The EventWriter EventWriterFactory::getEventWriter(long) method can only be linked from
-//    the UserEvent::commit() method instrumented by JFR. This is ensured by the JVM.
-//    (The EventWriterFactory class is dynamically generated before the first event
-//    is instrumented. See EventWriterFactoryRecipe)
-//
-// 3. Steps 1 and 2 are sufficient to make it fully secure, with or without a Security
-//    Manager, but as an additional measure, the method EventWriterFactory::getEventWriter(long)
-//    requires the caller to provide a key that is hard to guess. The key is generated
-//    into the bytecode of the method invoking getEventWriter(long).
+// The EventWriter EventWriterFactory::getEventWriter(long) method can only be linked from
+// the UserEvent::commit() method instrumented by JFR. This is ensured by the JVM.
 //
 public final class EventWriter {
 
@@ -65,10 +51,19 @@ public final class EventWriter {
     private long currentPosition;
     private long maxPosition;
     private boolean valid;
+    private boolean pinVirtualThread;
     boolean excluded;
 
     private PlatformEventType eventType;
     private boolean largeSize = false;
+
+    public static EventWriter getEventWriter() {
+        EventWriter ew = JVM.getEventWriter();
+        if (ew != null) {
+            return ew;
+        }
+        return JVM.newEventWriter();
+    }
 
     // User code must not be able to instantiate
     private EventWriter() {
@@ -144,7 +139,7 @@ public final class EventWriter {
             return;
         }
         if (length > StringPool.MIN_LIMIT && length < StringPool.MAX_LIMIT) {
-            long l = StringPool.addString(s);
+            long l = StringPool.addString(s, pinVirtualThread);
             if (l > 0) {
                 putByte(StringParser.Encoding.CONSTANT_POOL.byteValue());
                 putLong(l);
@@ -157,7 +152,12 @@ public final class EventWriter {
 
     private void putStringValue(String s) {
         int length = s.length();
-        if (isValidForSize(1 + 5 + 3 * length)) {
+        long size = 1L + 5L + 3L * length;
+        if (usedSize() + size > MAX_EVENT_SIZE) {
+            valid = false;
+            return;
+        }
+        if (isValidForSize((int)size)) {
             putUncheckedByte(StringParser.Encoding.CHAR_ARRAY.byteValue()); // 1 byte
             putUncheckedInt(length); // max 5 bytes
             for (int i = 0; i < length; i++) {
@@ -216,7 +216,13 @@ public final class EventWriter {
             return false;
         }
         if (currentPosition + requestedSize > maxPosition) {
-            flush(usedSize(), requestedSize);
+            int used = usedSize();
+            // Do not provision a larger buffer for a request beyond the event-size limit.
+            if ((long) used + requestedSize > MAX_EVENT_SIZE) {
+                valid = false;
+                return false;
+            }
+            flush(used, requestedSize);
             // retry
             if (!valid) {
                 return false;
@@ -229,26 +235,20 @@ public final class EventWriter {
         return (int) (currentPosition - startPosition);
     }
 
-    private void flush() {
-        flush(usedSize(), 0);
-    }
-
     private void flush(int usedSize, int requestedSize) {
         JVM.flush(this, usedSize, requestedSize);
     }
 
     public boolean beginEvent(EventConfiguration configuration, long typeId) {
-        // Malicious code could take the EventConfiguration object from one
-        // event class field and assign it to another. This check makes sure
-        // the event type matches what was added by instrumentation.
-        if (configuration.getId() != typeId) {
-            EventWriterKey.block();
+        // This check makes sure the event type matches what was added by instrumentation.
+        if (configuration.id() != typeId) {
+            throw new InternalError("Unexpected type id " + typeId);
         }
         if (excluded) {
             // thread is excluded from writing events
             return false;
         }
-        this.eventType = configuration.getPlatformEventType();
+        this.eventType = configuration.platformEventType();
         reserveEventSizeField();
         putLong(eventType.getId());
         return true;
@@ -296,11 +296,12 @@ public final class EventWriter {
         return false;
     }
 
-    private EventWriter(long startPos, long maxPos, long threadID, boolean valid, boolean excluded) {
+    private EventWriter(long startPos, long maxPos, long threadID, boolean valid, boolean pinVirtualThread, boolean excluded) {
         startPosition = currentPosition = startPos;
         maxPosition = maxPos;
         this.threadID = threadID;
         this.valid = valid;
+        this.pinVirtualThread = pinVirtualThread;
         this.excluded = excluded;
     }
 

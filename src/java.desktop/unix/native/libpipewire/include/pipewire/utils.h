@@ -5,23 +5,26 @@
 #ifndef PIPEWIRE_UTILS_H
 #define PIPEWIRE_UTILS_H
 
-#ifdef __cplusplus
-extern "C" {
-#endif
-
 #include <stdlib.h>
 #include <string.h>
 #include <sys/un.h>
 #ifndef _POSIX_C_SOURCE
 # include <sys/mount.h>
 #endif
+#include <errno.h>
+#include <sys/types.h>
+
+#include <spa/utils/cleanup.h>
+#include <spa/utils/defs.h>
+#include <spa/pod/pod.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #ifndef ENODATA
 #define ENODATA 9919
 #endif
-
-#include <spa/utils/defs.h>
-#include <spa/pod/pod.h>
 
 /** \defgroup pw_utils Utilities
  *
@@ -44,6 +47,12 @@ pw_split_strv(const char *str, const char *delimiter, int max_tokens, int *n_tok
 
 int
 pw_split_ip(char *str, const char *delimiter, int max_tokens, char *tokens[]);
+
+char **pw_strv_parse(const char *val, size_t len, int max_tokens, int *n_tokens);
+
+int pw_strv_find(char **a, const char *b);
+
+int pw_strv_find_common(char **a, char **b);
 
 void
 pw_free_strv(char **str);
@@ -91,6 +100,10 @@ void* pw_reallocarray(void *ptr, size_t nmemb, size_t size);
 /**
  * \}
  */
+
+SPA_DEFINE_AUTO_CLEANUP(pw_strv, char **, {
+    spa_clear_ptr(*thing, pw_free_strv);
+})
 
 #ifdef __cplusplus
 } /* extern "C" */

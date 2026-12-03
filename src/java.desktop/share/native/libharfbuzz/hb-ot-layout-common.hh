@@ -34,9 +34,16 @@
 #include "hb-open-type.hh"
 #include "hb-set.hh"
 #include "hb-bimap.hh"
+#include "hb-cache.hh"
+#include "hb-ot-dual.hh"
+
+using hb_ot_layout_mapping_cache_t = hb_cache_t<16, 8, 8>;
+static_assert (sizeof (hb_ot_layout_mapping_cache_t) == 512, "");
+
+using hb_ot_layout_binary_cache_t = hb_cache_t<14, 1, 8>;
+static_assert (sizeof (hb_ot_layout_binary_cache_t) == 256, "");
 
 #include "OT/Layout/Common/Coverage.hh"
-#include "OT/Layout/types.hh"
 
 // TODO(garretrieger): cleanup these after migration.
 using OT::Layout::Common::Coverage;
@@ -58,13 +65,15 @@ static bool ClassDef_remap_and_serialize (
     hb_sorted_vector_t<hb_codepoint_pair_t> &glyph_and_klass, /* IN/OUT */
     hb_map_t *klass_map /*IN/OUT*/);
 
+struct ItemVarStoreInstancer;
+
 struct hb_collect_feature_substitutes_with_var_context_t
 {
   const hb_map_t *axes_index_tag_map;
   const hb_hashmap_t<hb_tag_t, Triple> *axes_location;
   hb_hashmap_t<unsigned, hb::shared_ptr<hb_set_t>> *record_cond_idx_map;
   hb_hashmap_t<unsigned, const Feature*> *feature_substitutes_map;
-  bool& insert_catch_all_feature_variation_record;
+  hb_set_t& catch_all_record_feature_idxes;
 
   // not stored in subset_plan
   hb_set_t *feature_indices;
@@ -73,6 +82,8 @@ struct hb_collect_feature_substitutes_with_var_context_t
   bool universal;
   unsigned cur_record_idx;
   hb_hashmap_t<hb::shared_ptr<hb_map_t>, unsigned> *conditionset_map;
+  ItemVarStoreInstancer *instancer;
+  bool all_axes_pinned;
 };
 
 struct hb_prune_langsys_context_t
@@ -140,10 +151,15 @@ struct hb_subset_layout_context_t :
   const hb_map_t *lookup_index_map;
   const hb_hashmap_t<unsigned, hb::unique_ptr<hb_set_t>> *script_langsys_map;
   const hb_map_t *feature_index_map;
+  const hb_map_t *feature_map_w_duplicates;
   const hb_hashmap_t<unsigned, const Feature*> *feature_substitutes_map;
+  const hb_hashmap_t<unsigned, hb::shared_ptr<hb_set_t>> *lookup_variations;
   hb_hashmap_t<unsigned, hb::shared_ptr<hb_set_t>> *feature_record_cond_idx_map;
+  const hb_set_t *catch_all_record_feature_idxes;
+  const hb_hashmap_t<unsigned, hb_pair_t<const void*, const void*>> *feature_idx_tag_map;
 
   unsigned cur_script_index;
+  unsigned cur_feature_index;
   unsigned cur_feature_var_record_idx;
 
   hb_subset_layout_context_t (hb_subset_context_t *c_,
@@ -151,6 +167,7 @@ struct hb_subset_layout_context_t :
                                 subset_context (c_),
                                 table_tag (tag_),
                                 cur_script_index (0xFFFFu),
+                                cur_feature_index (Index::NOT_FOUND_INDEX),
                                 cur_feature_var_record_idx (0u),
                                 script_count (0),
                                 langsys_count (0),
@@ -162,16 +179,24 @@ struct hb_subset_layout_context_t :
       lookup_index_map = &c_->plan->gsub_lookups;
       script_langsys_map = &c_->plan->gsub_langsys;
       feature_index_map = &c_->plan->gsub_features;
+      feature_map_w_duplicates = &c_->plan->gsub_features_w_duplicates;
       feature_substitutes_map = &c_->plan->gsub_feature_substitutes_map;
+      lookup_variations = &c_->plan->gsub_lookup_variations;
       feature_record_cond_idx_map = c_->plan->user_axes_location.is_empty () ? nullptr : &c_->plan->gsub_feature_record_cond_idx_map;
+      catch_all_record_feature_idxes = &c_->plan->gsub_old_features;
+      feature_idx_tag_map = &c_->plan->gsub_old_feature_idx_tag_map;
     }
     else
     {
       lookup_index_map = &c_->plan->gpos_lookups;
       script_langsys_map = &c_->plan->gpos_langsys;
       feature_index_map = &c_->plan->gpos_features;
+      feature_map_w_duplicates = &c_->plan->gpos_features_w_duplicates;
       feature_substitutes_map = &c_->plan->gpos_feature_substitutes_map;
+      lookup_variations = &c_->plan->gpos_lookup_variations;
       feature_record_cond_idx_map = c_->plan->user_axes_location.is_empty () ? nullptr : &c_->plan->gpos_feature_record_cond_idx_map;
+      catch_all_record_feature_idxes = &c_->plan->gpos_old_features;
+      feature_idx_tag_map = &c_->plan->gpos_old_feature_idx_tag_map;
     }
   }
 
@@ -182,7 +207,7 @@ struct hb_subset_layout_context_t :
   unsigned lookup_index_count;
 };
 
-struct VariationStore;
+struct ItemVariationStore;
 struct hb_collect_variation_indices_context_t :
        hb_dispatch_context_t<hb_collect_variation_indices_context_t>
 {
@@ -193,6 +218,7 @@ struct hb_collect_variation_indices_context_t :
   hb_set_t *layout_variation_indices;
   const hb_set_t *glyph_set;
   const hb_map_t *gpos_lookups;
+  hb_hashmap_t<uintptr_t, hb_pair_t<unsigned, int>> *condition_values = nullptr;
 
   hb_collect_variation_indices_context_t (hb_set_t *layout_variation_indices_,
                                           const hb_set_t *glyph_set_,
@@ -360,13 +386,15 @@ struct serialize_math_record_array_t
 {
   serialize_math_record_array_t (hb_serialize_context_t *serialize_context_,
                          OutputArray& out_,
-                         const void *base_) : serialize_context (serialize_context_),
-                                              out (out_), base (base_) {}
+                         const void *base_,
+                         const hb_hashmap_t<unsigned, hb_pair_t<unsigned, int>> *variation_map_) :
+                                              serialize_context (serialize_context_),
+                                              out (out_), base (base_), variation_map (variation_map_) {}
 
   template <typename T>
   bool operator () (T&& record)
   {
-    if (!serialize_context->copy (record, base)) return false;
+    if (!serialize_context->copy (record, base, variation_map)) return false;
     out.len++;
     return true;
   }
@@ -375,6 +403,7 @@ struct serialize_math_record_array_t
   hb_serialize_context_t *serialize_context;
   OutputArray &out;
   const void *base;
+  const hb_hashmap_t<unsigned, hb_pair_t<unsigned, int>> *variation_map;
 };
 
 /*
@@ -385,8 +414,9 @@ struct
   template<typename OutputArray>
   serialize_math_record_array_t<OutputArray>
   operator () (hb_serialize_context_t *serialize_context, OutputArray& out,
-               const void *base) const
-  { return serialize_math_record_array_t<OutputArray> (serialize_context, out, base); }
+               const void *base,
+               const hb_hashmap_t<unsigned, hb_pair_t<unsigned, int>> *variation_map) const
+  { return serialize_math_record_array_t<OutputArray> (serialize_context, out, base, variation_map); }
 
 }
 HB_FUNCOBJ (serialize_math_record_array);
@@ -431,7 +461,7 @@ struct IndexArray : Array16Of<Index>
                             unsigned int *_count /* IN/OUT */,
                             unsigned int *_indexes /* OUT */) const
   {
-    if (_count)
+    if (_count && _indexes)
     {
       + this->as_array ().sub_array (start_offset, _count)
       | hb_sink (hb_array (_indexes, *_count))
@@ -454,6 +484,7 @@ struct FeatureParamsSize
   {
     TRACE_SANITIZE (this);
     if (unlikely (!c->check_struct (this))) return_trace (false);
+    hb_barrier ();
 
     /* This subtable has some "history", if you will.  Some earlier versions of
      * Adobe tools calculated the offset of the FeatureParams subtable from the
@@ -617,7 +648,7 @@ struct FeatureParamsCharacterVariants
   unsigned
   get_characters (unsigned start_offset, unsigned *char_count, hb_codepoint_t *chars) const
   {
-    if (char_count)
+    if (char_count && chars)
     {
       + characters.as_array ().sub_array (start_offset, char_count)
       | hb_sink (hb_array (chars, *char_count))
@@ -626,8 +657,8 @@ struct FeatureParamsCharacterVariants
     return characters.len;
   }
 
-  unsigned get_size () const
-  { return min_size + characters.len * HBUINT24::static_size; }
+  size_t get_size () const
+  { return hb_unsigned_mul_add_saturate (characters.len, HBUINT24::static_size, min_size); }
 
   void collect_name_ids (hb_set_t *nameids_to_retain /* OUT */) const
   {
@@ -639,8 +670,7 @@ struct FeatureParamsCharacterVariants
       return;
 
     unsigned last_name_id = (unsigned) firstParamUILabelNameID + (unsigned) numNamedParameters - 1;
-    if (last_name_id >= 256 && last_name_id <= 32767)
-      nameids_to_retain->add_range (firstParamUILabelNameID, last_name_id);
+    nameids_to_retain->add_range (firstParamUILabelNameID, last_name_id);
   }
 
   bool subset (hb_subset_context_t *c) const
@@ -696,7 +726,7 @@ struct FeatureParams
     return true;
 #endif
     TRACE_SANITIZE (this);
-    if (tag == HB_TAG ('s','i','z','e'))
+    if (tag == HB_TAG ('s','i','z','e') && hb_barrier ())
       return_trace (u.size.sanitize (c));
     if ((tag & 0xFFFF0000u) == HB_TAG ('s','s','\0','\0')) /* ssXX */
       return_trace (u.stylisticSet.sanitize (c));
@@ -710,7 +740,7 @@ struct FeatureParams
 #ifdef HB_NO_LAYOUT_FEATURE_PARAMS
     return;
 #endif
-    if (tag == HB_TAG ('s','i','z','e'))
+    if (tag == HB_TAG ('s','i','z','e') && hb_barrier ())
       return (u.size.collect_name_ids (nameids_to_retain));
     if ((tag & 0xFFFF0000u) == HB_TAG ('s','s','\0','\0')) /* ssXX */
       return (u.stylisticSet.collect_name_ids (nameids_to_retain));
@@ -720,9 +750,12 @@ struct FeatureParams
 
   bool subset (hb_subset_context_t *c, const Tag* tag) const
   {
+#ifdef HB_NO_LAYOUT_FEATURE_PARAMS
+    return false;
+#endif
     TRACE_SUBSET (this);
     if (!tag) return_trace (false);
-    if (*tag == HB_TAG ('s','i','z','e'))
+    if (*tag == HB_TAG ('s','i','z','e') && hb_barrier ())
       return_trace (u.size.subset (c));
     if ((*tag & 0xFFFF0000u) == HB_TAG ('s','s','\0','\0')) /* ssXX */
       return_trace (u.stylisticSet.subset (c));
@@ -734,7 +767,7 @@ struct FeatureParams
 #ifndef HB_NO_LAYOUT_FEATURE_PARAMS
   const FeatureParamsSize& get_size_params (hb_tag_t tag) const
   {
-    if (tag == HB_TAG ('s','i','z','e'))
+    if (tag == HB_TAG ('s','i','z','e') && hb_barrier ())
       return u.size;
     return Null (FeatureParamsSize);
   }
@@ -802,13 +835,26 @@ struct Feature
 
     out->featureParams.serialize_subset (c, featureParams, this, tag);
 
-    auto it =
-    + hb_iter (lookupIndex)
-    | hb_filter (l->lookup_index_map)
-    | hb_map (l->lookup_index_map)
-    ;
-
-    out->lookupIndex.serialize (c->serializer, l, it);
+    hb::shared_ptr<hb_set_t> *lookup_variations;
+    if (l->cur_feature_index != Index::NOT_FOUND_INDEX &&
+        l->lookup_variations->has (l->cur_feature_index, &lookup_variations))
+    {
+      auto it =
+      + hb_iter (**lookup_variations)
+      | hb_filter (l->lookup_index_map)
+      | hb_map (l->lookup_index_map)
+      ;
+      out->lookupIndex.serialize (c->serializer, l, it);
+    }
+    else
+    {
+      auto it =
+      + hb_iter (lookupIndex)
+      | hb_filter (l->lookup_index_map)
+      | hb_map (l->lookup_index_map)
+      ;
+      out->lookupIndex.serialize (c->serializer, l, it);
+    }
     // The decision to keep or drop this feature is already made before we get here
     // so always retain it.
     return_trace (true);
@@ -818,44 +864,9 @@ struct Feature
                  const Record_sanitize_closure_t *closure = nullptr) const
   {
     TRACE_SANITIZE (this);
-    if (unlikely (!(c->check_struct (this) && lookupIndex.sanitize (c))))
-      return_trace (false);
-
-    /* Some earlier versions of Adobe tools calculated the offset of the
-     * FeatureParams subtable from the beginning of the FeatureList table!
-     *
-     * If sanitizing "failed" for the FeatureParams subtable, try it with the
-     * alternative location.  We would know sanitize "failed" if old value
-     * of the offset was non-zero, but it's zeroed now.
-     *
-     * Only do this for the 'size' feature, since at the time of the faulty
-     * Adobe tools, only the 'size' feature had FeatureParams defined.
-     */
-
-    if (likely (featureParams.is_null ()))
-      return_trace (true);
-
-    unsigned int orig_offset = featureParams;
-    if (unlikely (!featureParams.sanitize (c, this, closure ? closure->tag : HB_TAG_NONE)))
-      return_trace (false);
-
-    if (featureParams == 0 && closure &&
-        closure->tag == HB_TAG ('s','i','z','e') &&
-        closure->list_base && closure->list_base < this)
-    {
-      unsigned int new_offset_int = orig_offset -
-                                    (((char *) this) - ((char *) closure->list_base));
-
-      Offset16To<FeatureParams> new_offset;
-      /* Check that it would not overflow. */
-      new_offset = new_offset_int;
-      if (new_offset == new_offset_int &&
-          c->try_set (&featureParams, new_offset_int) &&
-          !featureParams.sanitize (c, this, closure ? closure->tag : HB_TAG_NONE))
-        return_trace (false);
-    }
-
-    return_trace (true);
+    return_trace (c->check_struct (this) &&
+                  featureParams.sanitize (c, this, closure ? closure->tag : HB_TAG_NONE) &&
+                  lookupIndex.sanitize (c));
   }
 
   Offset16To<FeatureParams>
@@ -900,7 +911,8 @@ struct Record
   {
     TRACE_SANITIZE (this);
     const Record_sanitize_closure_t closure = {tag, base};
-    return_trace (c->check_struct (this) && offset.sanitize (c, base, &closure));
+    return_trace (c->check_struct (this) &&
+                  offset.sanitize (c, base, &closure));
   }
 
   Tag           tag;            /* 4-byte Tag identifier */
@@ -924,7 +936,7 @@ struct RecordArrayOf : SortedArray16Of<Record<Type>>
                          unsigned int *record_count /* IN/OUT */,
                          hb_tag_t     *record_tags /* OUT */) const
   {
-    if (record_count)
+    if (record_count && record_tags)
     {
       + this->as_array ().sub_array (start_offset, record_count)
       | hb_map (&Record<Type>::tag)
@@ -983,7 +995,9 @@ struct RecordListOfFeature : RecordListOf<Feature>
                   if (l->feature_substitutes_map->has (_.first, &f))
                     f_sub = *f;
 
+                  l->cur_feature_index = _.first;
                   subset_record_array (l, out, this, f_sub) (_.second);
+                  l->cur_feature_index = Index::NOT_FOUND_INDEX;
                 })
     ;
 
@@ -1072,15 +1086,15 @@ struct LangSys
     if (unlikely (!c->serializer->extend_min (out))) return_trace (false);
 
     const uint32_t *v;
-    out->reqFeatureIndex = l->feature_index_map->has (reqFeatureIndex, &v) ? *v : 0xFFFFu;
+    out->reqFeatureIndex = l->feature_map_w_duplicates->has (reqFeatureIndex, &v) ? *v : 0xFFFFu;
 
     if (!l->visitFeatureIndex (featureIndex.len))
       return_trace (false);
 
     auto it =
     + hb_iter (featureIndex)
-    | hb_filter (l->feature_index_map)
-    | hb_map (l->feature_index_map)
+    | hb_filter (l->feature_map_w_duplicates)
+    | hb_map (l->feature_map_w_duplicates)
     ;
 
     bool ret = bool (it);
@@ -1296,7 +1310,7 @@ struct Lookup
   TSubTable& get_subtable (unsigned int i)
   { return this+get_subtables<TSubTable> ()[i]; }
 
-  unsigned int get_size () const
+  size_t get_size () const
   {
     const HBUINT16 &markFilteringSet = StructAfter<const HBUINT16> (subTable);
     if (lookupFlag & LookupFlag::UseMarkFilteringSet)
@@ -1327,7 +1341,7 @@ struct Lookup
     TRACE_DISPATCH (this, lookup_type);
     unsigned int count = get_subtable_count ();
     for (unsigned int i = 0; i < count; i++) {
-      typename context_t::return_t r = get_subtable<TSubTable> (i).dispatch (c, lookup_type, std::forward<Ts> (ds)...);
+      typename context_t::return_t r = get_subtable<TSubTable> (i).dispatch (c, lookup_type, ds...);
       if (c->stop_sublookup_iteration (r))
         return_trace (r);
     }
@@ -1371,10 +1385,25 @@ struct Lookup
 
     if (lookupFlag & LookupFlag::UseMarkFilteringSet)
     {
-      if (unlikely (!c->serializer->extend (out))) return_trace (false);
       const HBUINT16 &markFilteringSet = StructAfter<HBUINT16> (subTable);
-      HBUINT16 &outMarkFilteringSet = StructAfter<HBUINT16> (out->subTable);
-      outMarkFilteringSet = markFilteringSet;
+      hb_codepoint_t *idx;
+      if (!c->plan->used_mark_sets_map.has (markFilteringSet, &idx))
+      {
+        unsigned new_flag = lookupFlag;
+        new_flag &= ~LookupFlag::UseMarkFilteringSet;
+        // https://github.com/harfbuzz/harfbuzz/issues/5499
+        // If we remove UseMarkFilteringSet flag because the set is now empty,
+        // we need to add IgnoreMarks flag, otherwise the lookup will not
+        // ignore any marks, which changes the behavior.
+        new_flag |= LookupFlag::IgnoreMarks;
+        out->lookupFlag = new_flag;
+      }
+      else
+      {
+        if (unlikely (!c->serializer->extend (out))) return_trace (false);
+        HBUINT16 &outMarkFilteringSet = StructAfter<HBUINT16> (out->subTable);
+        outMarkFilteringSet = *idx;
+      }
     }
 
     // Always keep the lookup even if it's empty. The rest of layout subsetting depends on lookup
@@ -1391,6 +1420,7 @@ struct Lookup
   {
     TRACE_SANITIZE (this);
     if (!(c->check_struct (this) && subTable.sanitize (c))) return_trace (false);
+    hb_barrier ();
 
     unsigned subtables = get_subtable_count ();
     if (unlikely (!c->visit_subtables (subtables))) return_trace (false);
@@ -1404,17 +1434,14 @@ struct Lookup
     if (unlikely (!get_subtables<TSubTable> ().sanitize (c, this, get_type ())))
       return_trace (false);
 
-    if (unlikely (get_type () == TSubTable::Extension && !c->get_edit_count ()))
+    if (unlikely (get_type () == TSubTable::Extension))
     {
+      hb_barrier ();
+
       /* The spec says all subtables of an Extension lookup should
        * have the same type, which shall not be the Extension type
        * itself (but we already checked for that).
        * This is specially important if one has a reverse type!
-       *
-       * We only do this if sanitizer edit_count is zero.  Otherwise,
-       * some of the subtables might have become insane after they
-       * were sanity-checked by the edits of subsequent subtables.
-       * https://bugs.chromium.org/p/chromium/issues/detail?id=960331
        */
       unsigned int type = get_subtable<TSubTable> (0).u.extension.get_type ();
       for (unsigned int i = 1; i < subtables; i++)
@@ -1437,7 +1464,7 @@ struct Lookup
 };
 
 template <typename Types>
-using LookupList = List16OfOffsetTo<Lookup, typename Types::HBUINT>;
+using LookupList = List16OfOffsetTo<Lookup, typename Types::HBLUINT>;
 
 template <typename TLookup, typename OffsetType>
 struct LookupOffsetList : List16OfOffsetTo<TLookup, OffsetType>
@@ -1460,7 +1487,7 @@ struct LookupOffsetList : List16OfOffsetTo<TLookup, OffsetType>
   bool sanitize (hb_sanitize_context_t *c) const
   {
     TRACE_SANITIZE (this);
-    return_trace (List16OfOffset16To<TLookup>::sanitize (c, this));
+    return_trace ((List16OfOffsetTo<TLookup, OffsetType>::sanitize (c, this)));
   }
 };
 
@@ -1493,13 +1520,15 @@ static bool ClassDef_remap_and_serialize (hb_serialize_context_t *c,
   }
 
 
+  if (unlikely (!c->propagate_error (glyph_and_klass, klasses, klass_map)))
+    return false;
+
   for (unsigned i = 0; i < glyph_and_klass.length; i++)
   {
     hb_codepoint_t klass = glyph_and_klass[i].second;
     glyph_and_klass[i].second = klass_map->get (klass);
   }
 
-  c->propagate_error (glyph_and_klass, klasses);
   return ClassDef_serialize (c, glyph_and_klass.iter ());
 }
 
@@ -1533,7 +1562,7 @@ struct ClassDefFormat1_3
 
     if (unlikely (!it))
     {
-      classFormat = 1;
+      classFormat = Types::size == 2 ? 1 : 3;
       startGlyph = 0;
       classValue.len = 0;
       return_trace (true);
@@ -1562,7 +1591,6 @@ struct ClassDefFormat1_3
                const Coverage* glyph_filter = nullptr) const
   {
     TRACE_SUBSET (this);
-    const hb_map_t &glyph_map = c->plan->glyph_map_gsub;
 
     hb_sorted_vector_t<hb_codepoint_pair_t> glyph_and_klass;
     hb_set_t orig_klasses;
@@ -1572,7 +1600,7 @@ struct ClassDefFormat1_3
 
     for (const hb_codepoint_t gid : + hb_range (start, end))
     {
-      hb_codepoint_t new_gid = glyph_map[gid];
+      hb_codepoint_t new_gid = c->plan->map_gsub_glyph (gid);
       if (new_gid == HB_MAP_VALUE_INVALID) continue;
       if (glyph_filter && !glyph_filter->has(gid)) continue;
 
@@ -1585,9 +1613,10 @@ struct ClassDefFormat1_3
 
     if (use_class_zero)
     {
+      const hb_set_t& glyphset = *c->plan->glyphset_gsub ();
       unsigned glyph_count = glyph_filter
-                             ? hb_len (hb_iter (glyph_map.keys()) | hb_filter (glyph_filter))
-                             : glyph_map.get_population ();
+                             ? hb_len (hb_iter (glyphset) | hb_filter (glyph_filter))
+                             : glyphset.get_population ();
       use_class_zero = glyph_count <= glyph_and_klass.length;
     }
     if (!ClassDef_remap_and_serialize (c->serializer,
@@ -1648,7 +1677,7 @@ struct ClassDefFormat1_3
       if (classValue[iter - start]) return true;
     return false;
   }
-  bool intersects_class (const hb_set_t *glyphs, uint16_t klass) const
+  bool intersects_class (const hb_set_t *glyphs, unsigned klass) const
   {
     unsigned int count = classValue.len;
     if (klass == 0)
@@ -1663,7 +1692,7 @@ struct ClassDefFormat1_3
     }
     /* TODO Speed up, using set overlap first? */
     /* TODO(iter) Rewrite as dagger. */
-    const HBUINT16 *arr = classValue.arrayZ;
+    const typename Types::HBUINT *arr = classValue.arrayZ;
     for (unsigned int i = 0; i < count; i++)
       if (arr[i] == klass && glyphs->has (startGlyph + i))
         return true;
@@ -1706,6 +1735,17 @@ struct ClassDefFormat1_3
   void intersected_classes (const hb_set_t *glyphs, hb_set_t *intersect_classes) const
   {
     if (glyphs->is_empty ()) return;
+
+    /* An empty ClassDef assigns class zero to every glyph, so every glyph in
+     * `glyphs` intersects class zero.  Handle it up front: `end_glyph` below
+     * underflows when startGlyph is zero, and neither comparison can then be
+     * true. */
+    if (!classValue.len)
+    {
+      intersect_classes->add (0);
+      return;
+    }
+
     hb_codepoint_t end_glyph = startGlyph + classValue.len - 1;
     if (glyphs->get_min () < startGlyph ||
         glyphs->get_max () > end_glyph)
@@ -1723,7 +1763,7 @@ struct ClassDefFormat1_3
   HBUINT16      classFormat;    /* Format identifier--format = 1 */
   typename Types::HBGlyphID
                  startGlyph;    /* First GlyphID of the classValueArray */
-  typename Types::template ArrayOf<HBUINT16>
+  typename Types::template ArrayOf<typename Types::HBUINT>
                 classValue;     /* Array of Class Values--one per GlyphID */
   public:
   DEFINE_SIZE_ARRAY (2 + 2 * Types::size, classValue);
@@ -1758,7 +1798,7 @@ struct ClassDefFormat2_4
 
     if (unlikely (!it))
     {
-      classFormat = 2;
+      classFormat = Types::size == 2 ? 2 : 4;
       rangeRecord.len = 0;
       return_trace (true);
     }
@@ -1821,20 +1861,19 @@ struct ClassDefFormat2_4
                const Coverage* glyph_filter = nullptr) const
   {
     TRACE_SUBSET (this);
-    const hb_map_t &glyph_map = c->plan->glyph_map_gsub;
     const hb_set_t &glyph_set = *c->plan->glyphset_gsub ();
 
     hb_sorted_vector_t<hb_codepoint_pair_t> glyph_and_klass;
     hb_set_t orig_klasses;
 
-    if (glyph_set.get_population () * hb_bit_storage ((unsigned) rangeRecord.len) / 2
+    if (glyph_set.get_population () * hb_bit_storage ((unsigned) rangeRecord.len)
         < get_population ())
     {
       for (hb_codepoint_t g : glyph_set)
       {
         unsigned klass = get_class (g);
         if (!klass) continue;
-        hb_codepoint_t new_gid = glyph_map[g];
+        hb_codepoint_t new_gid = c->plan->map_gsub_glyph (g);
         if (new_gid == HB_MAP_VALUE_INVALID) continue;
         if (glyph_filter && !glyph_filter->has (g)) continue;
         glyph_and_klass.push (hb_pair (new_gid, klass));
@@ -1852,7 +1891,7 @@ struct ClassDefFormat2_4
         hb_codepoint_t end   = hb_min (range.last + 1, num_source_glyphs);
         for (hb_codepoint_t g = start; g < end; g++)
         {
-          hb_codepoint_t new_gid = glyph_map[g];
+          hb_codepoint_t new_gid = c->plan->map_gsub_glyph (g);
           if (new_gid == HB_MAP_VALUE_INVALID) continue;
           if (glyph_filter && !glyph_filter->has (g)) continue;
 
@@ -1865,7 +1904,7 @@ struct ClassDefFormat2_4
     const hb_set_t& glyphset = *c->plan->glyphset_gsub ();
     unsigned glyph_count = glyph_filter
                            ? hb_len (hb_iter (glyphset) | hb_filter (glyph_filter))
-                           : glyph_map.get_population ();
+                           : glyphset.get_population ();
     use_class_zero = use_class_zero && glyph_count <= glyph_and_klass.length;
     if (!ClassDef_remap_and_serialize (c->serializer,
                                        orig_klasses,
@@ -1908,7 +1947,7 @@ struct ClassDefFormat2_4
 
   bool intersects (const hb_set_t *glyphs) const
   {
-    if (rangeRecord.len > glyphs->get_population () * hb_bit_storage ((unsigned) rangeRecord.len) / 2)
+    if (rangeRecord.len > glyphs->get_population () * hb_bit_storage ((unsigned) rangeRecord.len))
     {
       for (auto g : *glyphs)
         if (get_class (g))
@@ -1919,10 +1958,17 @@ struct ClassDefFormat2_4
     return hb_any (+ hb_iter (rangeRecord)
                    | hb_map ([glyphs] (const RangeRecord<Types> &range) { return range.intersects (*glyphs) && range.value; }));
   }
-  bool intersects_class (const hb_set_t *glyphs, uint16_t klass) const
+  bool intersects_class (const hb_set_t *glyphs, unsigned klass) const
   {
     if (klass == 0)
     {
+      /* An empty ClassDef assigns class zero to every glyph, so it intersects
+       * class zero as long as there is any glyph at all.  The loop below is a
+       * no-op when there are no ranges, and the `g != HB_SET_VALUE_INVALID`
+       * guard after it would then wrongly report no intersection. */
+      if (!rangeRecord.len)
+        return !glyphs->is_empty ();
+
       /* Match if there's any glyph that is not listed! */
       hb_codepoint_t g = HB_SET_VALUE_INVALID;
       hb_codepoint_t last = HB_SET_VALUE_INVALID;
@@ -1977,7 +2023,7 @@ struct ClassDefFormat2_4
     }
 
     unsigned count = rangeRecord.len;
-    if (count > glyphs->get_population () * hb_bit_storage (count) * 8)
+    if (count > glyphs->get_population () * hb_bit_storage (count))
     {
       for (auto g : *glyphs)
       {
@@ -2003,6 +2049,16 @@ struct ClassDefFormat2_4
   void intersected_classes (const hb_set_t *glyphs, hb_set_t *intersect_classes) const
   {
     if (glyphs->is_empty ()) return;
+
+    /* An empty ClassDef assigns class zero to every glyph, so every glyph in
+     * `glyphs` intersects class zero.  Handle it up front: the loops below are
+     * no-ops when there are no ranges, and the `g != HB_SET_VALUE_INVALID`
+     * guard would then wrongly skip adding class zero. */
+    if (!rangeRecord.len)
+    {
+      intersect_classes->add (0);
+      return;
+    }
 
     hb_codepoint_t g = HB_SET_VALUE_INVALID;
     for (auto &range : rangeRecord)
@@ -2044,25 +2100,34 @@ struct ClassDef
   unsigned int get (hb_codepoint_t k) const { return get_class (k); }
   unsigned int get_class (hb_codepoint_t glyph_id) const
   {
-    switch (u.format) {
-    case 1: return u.format1.get_class (glyph_id);
-    case 2: return u.format2.get_class (glyph_id);
+    switch (u.format.v) {
+    case 1: hb_barrier (); return u.format1.get_class (glyph_id);
+    case 2: hb_barrier (); return u.format2.get_class (glyph_id);
 #ifndef HB_NO_BEYOND_64K
-    case 3: return u.format3.get_class (glyph_id);
-    case 4: return u.format4.get_class (glyph_id);
+    case 3: hb_barrier (); return u.format3.get_class (glyph_id);
+    case 4: hb_barrier (); return u.format4.get_class (glyph_id);
 #endif
     default:return 0;
     }
   }
+  unsigned int get_class (hb_codepoint_t glyph_id,
+                          hb_ot_layout_mapping_cache_t *cache) const
+  {
+    unsigned klass;
+    if (cache && cache->get (glyph_id, &klass)) return klass;
+    klass = get_class (glyph_id);
+    if (cache) cache->set (glyph_id, klass);
+    return klass;
+  }
 
   unsigned get_population () const
   {
-    switch (u.format) {
-    case 1: return u.format1.get_population ();
-    case 2: return u.format2.get_population ();
+    switch (u.format.v) {
+    case 1: hb_barrier (); return u.format1.get_population ();
+    case 2: hb_barrier (); return u.format2.get_population ();
 #ifndef HB_NO_BEYOND_64K
-    case 3: return u.format3.get_population ();
-    case 4: return u.format4.get_population ();
+    case 3: hb_barrier (); return u.format3.get_population ();
+    case 4: hb_barrier (); return u.format4.get_population ();
 #endif
     default:return NOT_COVERED;
     }
@@ -2075,25 +2140,25 @@ struct ClassDef
     TRACE_SERIALIZE (this);
     if (unlikely (!c->extend_min (this))) return_trace (false);
 
-    auto it = + it_with_class_zero | hb_filter (hb_second);
+    auto glyphs = + it_with_class_zero | hb_filter (hb_second);
 
     unsigned format = 2;
     hb_codepoint_t glyph_max = 0;
-    if (likely (it))
+    unsigned class_max = 0;
+    if (likely (glyphs))
     {
-      hb_codepoint_t glyph_min = (*it).first;
+      hb_codepoint_t glyph_min = (*glyphs).first;
       glyph_max = glyph_min;
 
-      unsigned num_glyphs = 0;
       unsigned num_ranges = 1;
       hb_codepoint_t prev_gid = glyph_min;
-      unsigned prev_klass = (*it).second;
+      unsigned prev_klass = (*glyphs).second;
 
-      for (const auto gid_klass_pair : it)
+      for (const auto gid_klass_pair : + glyphs)
       {
         hb_codepoint_t cur_gid = gid_klass_pair.first;
         unsigned cur_klass = gid_klass_pair.second;
-        num_glyphs++;
+        if (cur_klass > class_max) class_max = cur_klass;
         if (cur_gid == glyph_min) continue;
         if (cur_gid > glyph_max) glyph_max = cur_gid;
         if (cur_gid != prev_gid + 1 ||
@@ -2104,31 +2169,43 @@ struct ClassDef
         prev_klass = cur_klass;
       }
 
-      if (num_glyphs && 1 + (glyph_max - glyph_min + 1) <= num_ranges * 3)
-        format = 1;
-    }
+      uint64_t best_size = UINT64_MAX;
+      unsigned glyph_span = glyph_max - glyph_min + 1;
+      auto consider = [&] (unsigned candidate, uint64_t size)
+      {
+        if (size >= best_size) return;
+        best_size = size;
+        format = candidate;
+      };
 
+      if (glyph_max <= 0xFFFFu && glyph_span <= 0xFFFFu && class_max <= 0xFFFFu)
+        consider (1, 6 + (uint64_t) HBUINT16::static_size * glyph_span);
+      if (glyph_max <= 0xFFFFu && num_ranges <= 0xFFFFu && class_max <= 0xFFFFu)
+        consider (2, 4 + (uint64_t) num_ranges *
+                     (2 * HBGlyphID16::static_size + HBUINT16::static_size));
 #ifndef HB_NO_BEYOND_64K
-    if (glyph_max > 0xFFFFu)
-      u.format += 2;
-    if (unlikely (glyph_max > 0xFFFFFFu))
-#else
-    if (unlikely (glyph_max > 0xFFFFu))
+      if (glyph_max <= 0xFFFFFFu && glyph_span <= 0xFFFFFFu && class_max <= 0xFFFFFFu)
+        consider (3, 8 + (uint64_t) HBUINT24::static_size * glyph_span);
+      if (glyph_max <= 0xFFFFFFu && num_ranges <= 0xFFFFFFu && class_max <= 0xFFFFu)
+        consider (4, 5 + (uint64_t) num_ranges *
+                     (2 * HBGlyphID24::static_size + HBUINT16::static_size));
 #endif
-    {
-      c->check_success (false, HB_SERIALIZE_ERROR_INT_OVERFLOW);
-      return_trace (false);
+      if (unlikely (best_size == UINT64_MAX))
+      {
+        c->check_success (false, HB_SERIALIZE_ERROR_INT_OVERFLOW);
+        return_trace (false);
+      }
     }
 
-    u.format = format;
+    u.format.v = format;
 
-    switch (u.format)
+    switch (u.format.v)
     {
-    case 1: return_trace (u.format1.serialize (c, it));
-    case 2: return_trace (u.format2.serialize (c, it));
+    case 1: hb_barrier (); return_trace (u.format1.serialize (c, + it_with_class_zero | hb_filter (hb_second)));
+    case 2: hb_barrier (); return_trace (u.format2.serialize (c, + it_with_class_zero | hb_filter (hb_second)));
 #ifndef HB_NO_BEYOND_64K
-    case 3: return_trace (u.format3.serialize (c, it));
-    case 4: return_trace (u.format4.serialize (c, it));
+    case 3: hb_barrier (); return_trace (u.format3.serialize (c, + it_with_class_zero | hb_filter (hb_second)));
+    case 4: hb_barrier (); return_trace (u.format4.serialize (c, + it_with_class_zero | hb_filter (hb_second)));
 #endif
     default:return_trace (false);
     }
@@ -2141,12 +2218,12 @@ struct ClassDef
                const Coverage* glyph_filter = nullptr) const
   {
     TRACE_SUBSET (this);
-    switch (u.format) {
-    case 1: return_trace (u.format1.subset (c, klass_map, keep_empty_table, use_class_zero, glyph_filter));
-    case 2: return_trace (u.format2.subset (c, klass_map, keep_empty_table, use_class_zero, glyph_filter));
+    switch (u.format.v) {
+    case 1: hb_barrier (); return_trace (u.format1.subset (c, klass_map, keep_empty_table, use_class_zero, glyph_filter));
+    case 2: hb_barrier (); return_trace (u.format2.subset (c, klass_map, keep_empty_table, use_class_zero, glyph_filter));
 #ifndef HB_NO_BEYOND_64K
-    case 3: return_trace (u.format3.subset (c, klass_map, keep_empty_table, use_class_zero, glyph_filter));
-    case 4: return_trace (u.format4.subset (c, klass_map, keep_empty_table, use_class_zero, glyph_filter));
+    case 3: hb_barrier (); return_trace (u.format3.subset (c, klass_map, keep_empty_table, use_class_zero, glyph_filter));
+    case 4: hb_barrier (); return_trace (u.format4.subset (c, klass_map, keep_empty_table, use_class_zero, glyph_filter));
 #endif
     default:return_trace (false);
     }
@@ -2155,13 +2232,14 @@ struct ClassDef
   bool sanitize (hb_sanitize_context_t *c) const
   {
     TRACE_SANITIZE (this);
-    if (!u.format.sanitize (c)) return_trace (false);
-    switch (u.format) {
-    case 1: return_trace (u.format1.sanitize (c));
-    case 2: return_trace (u.format2.sanitize (c));
+    if (!u.format.v.sanitize (c)) return_trace (false);
+    hb_barrier ();
+    switch (u.format.v) {
+    case 1: hb_barrier (); return_trace (u.format1.sanitize (c));
+    case 2: hb_barrier (); return_trace (u.format2.sanitize (c));
 #ifndef HB_NO_BEYOND_64K
-    case 3: return_trace (u.format3.sanitize (c));
-    case 4: return_trace (u.format4.sanitize (c));
+    case 3: hb_barrier (); return_trace (u.format3.sanitize (c));
+    case 4: hb_barrier (); return_trace (u.format4.sanitize (c));
 #endif
     default:return_trace (true);
     }
@@ -2169,12 +2247,12 @@ struct ClassDef
 
   unsigned cost () const
   {
-    switch (u.format) {
-    case 1: return u.format1.cost ();
-    case 2: return u.format2.cost ();
+    switch (u.format.v) {
+    case 1: hb_barrier (); return u.format1.cost ();
+    case 2: hb_barrier (); return u.format2.cost ();
 #ifndef HB_NO_BEYOND_64K
-    case 3: return u.format3.cost ();
-    case 4: return u.format4.cost ();
+    case 3: hb_barrier (); return u.format3.cost ();
+    case 4: hb_barrier (); return u.format4.cost ();
 #endif
     default:return 0u;
     }
@@ -2185,12 +2263,12 @@ struct ClassDef
   template <typename set_t>
   bool collect_coverage (set_t *glyphs) const
   {
-    switch (u.format) {
-    case 1: return u.format1.collect_coverage (glyphs);
-    case 2: return u.format2.collect_coverage (glyphs);
+    switch (u.format.v) {
+    case 1: hb_barrier (); return u.format1.collect_coverage (glyphs);
+    case 2: hb_barrier (); return u.format2.collect_coverage (glyphs);
 #ifndef HB_NO_BEYOND_64K
-    case 3: return u.format3.collect_coverage (glyphs);
-    case 4: return u.format4.collect_coverage (glyphs);
+    case 3: hb_barrier (); return u.format3.collect_coverage (glyphs);
+    case 4: hb_barrier (); return u.format4.collect_coverage (glyphs);
 #endif
     default:return false;
     }
@@ -2201,12 +2279,12 @@ struct ClassDef
   template <typename set_t>
   bool collect_class (set_t *glyphs, unsigned int klass) const
   {
-    switch (u.format) {
-    case 1: return u.format1.collect_class (glyphs, klass);
-    case 2: return u.format2.collect_class (glyphs, klass);
+    switch (u.format.v) {
+    case 1: hb_barrier (); return u.format1.collect_class (glyphs, klass);
+    case 2: hb_barrier (); return u.format2.collect_class (glyphs, klass);
 #ifndef HB_NO_BEYOND_64K
-    case 3: return u.format3.collect_class (glyphs, klass);
-    case 4: return u.format4.collect_class (glyphs, klass);
+    case 3: hb_barrier (); return u.format3.collect_class (glyphs, klass);
+    case 4: hb_barrier (); return u.format4.collect_class (glyphs, klass);
 #endif
     default:return false;
     }
@@ -2214,24 +2292,24 @@ struct ClassDef
 
   bool intersects (const hb_set_t *glyphs) const
   {
-    switch (u.format) {
-    case 1: return u.format1.intersects (glyphs);
-    case 2: return u.format2.intersects (glyphs);
+    switch (u.format.v) {
+    case 1: hb_barrier (); return u.format1.intersects (glyphs);
+    case 2: hb_barrier (); return u.format2.intersects (glyphs);
 #ifndef HB_NO_BEYOND_64K
-    case 3: return u.format3.intersects (glyphs);
-    case 4: return u.format4.intersects (glyphs);
+    case 3: hb_barrier (); return u.format3.intersects (glyphs);
+    case 4: hb_barrier (); return u.format4.intersects (glyphs);
 #endif
     default:return false;
     }
   }
   bool intersects_class (const hb_set_t *glyphs, unsigned int klass) const
   {
-    switch (u.format) {
-    case 1: return u.format1.intersects_class (glyphs, klass);
-    case 2: return u.format2.intersects_class (glyphs, klass);
+    switch (u.format.v) {
+    case 1: hb_barrier (); return u.format1.intersects_class (glyphs, klass);
+    case 2: hb_barrier (); return u.format2.intersects_class (glyphs, klass);
 #ifndef HB_NO_BEYOND_64K
-    case 3: return u.format3.intersects_class (glyphs, klass);
-    case 4: return u.format4.intersects_class (glyphs, klass);
+    case 3: hb_barrier (); return u.format3.intersects_class (glyphs, klass);
+    case 4: hb_barrier (); return u.format4.intersects_class (glyphs, klass);
 #endif
     default:return false;
     }
@@ -2239,12 +2317,12 @@ struct ClassDef
 
   void intersected_class_glyphs (const hb_set_t *glyphs, unsigned klass, hb_set_t *intersect_glyphs) const
   {
-    switch (u.format) {
-    case 1: return u.format1.intersected_class_glyphs (glyphs, klass, intersect_glyphs);
-    case 2: return u.format2.intersected_class_glyphs (glyphs, klass, intersect_glyphs);
+    switch (u.format.v) {
+    case 1: hb_barrier (); return u.format1.intersected_class_glyphs (glyphs, klass, intersect_glyphs);
+    case 2: hb_barrier (); return u.format2.intersected_class_glyphs (glyphs, klass, intersect_glyphs);
 #ifndef HB_NO_BEYOND_64K
-    case 3: return u.format3.intersected_class_glyphs (glyphs, klass, intersect_glyphs);
-    case 4: return u.format4.intersected_class_glyphs (glyphs, klass, intersect_glyphs);
+    case 3: hb_barrier (); return u.format3.intersected_class_glyphs (glyphs, klass, intersect_glyphs);
+    case 4: hb_barrier (); return u.format4.intersected_class_glyphs (glyphs, klass, intersect_glyphs);
 #endif
     default:return;
     }
@@ -2252,12 +2330,12 @@ struct ClassDef
 
   void intersected_classes (const hb_set_t *glyphs, hb_set_t *intersect_classes) const
   {
-    switch (u.format) {
-    case 1: return u.format1.intersected_classes (glyphs, intersect_classes);
-    case 2: return u.format2.intersected_classes (glyphs, intersect_classes);
+    switch (u.format.v) {
+    case 1: hb_barrier (); return u.format1.intersected_classes (glyphs, intersect_classes);
+    case 2: hb_barrier (); return u.format2.intersected_classes (glyphs, intersect_classes);
 #ifndef HB_NO_BEYOND_64K
-    case 3: return u.format3.intersected_classes (glyphs, intersect_classes);
-    case 4: return u.format4.intersected_classes (glyphs, intersect_classes);
+    case 3: hb_barrier (); return u.format3.intersected_classes (glyphs, intersect_classes);
+    case 4: hb_barrier (); return u.format4.intersected_classes (glyphs, intersect_classes);
 #endif
     default:return;
     }
@@ -2266,7 +2344,7 @@ struct ClassDef
 
   protected:
   union {
-  HBUINT16                      format;         /* Format identifier */
+  struct { HBUINT16 v; }        format;         /* Format identifier */
   ClassDefFormat1_3<SmallTypes> format1;
   ClassDefFormat2_4<SmallTypes> format2;
 #ifndef HB_NO_BEYOND_64K
@@ -2275,7 +2353,7 @@ struct ClassDef
 #endif
   } u;
   public:
-  DEFINE_SIZE_UNION (2, format);
+  DEFINE_SIZE_UNION (2, format.v);
 };
 
 template<typename Iterator>
@@ -2293,139 +2371,171 @@ struct delta_row_encoding_t
 {
   /* each byte represents a region, value is one of 0/1/2/4, which means bytes
    * needed for this region */
-  hb_vector_t<uint8_t> chars;
+  struct chars_t : hb_vector_t<uint8_t>
+  {
+    int cmp (const chars_t& other) const
+    {
+      return as_array ().cmp (other.as_array ());
+    }
+
+    hb_pair_t<unsigned, unsigned> get_width ()
+    {
+      unsigned width = 0;
+      unsigned columns = 0;
+      for (unsigned i = 0; i < length; i++)
+      {
+        unsigned v = arrayZ[i];
+        width += v;
+        columns += (v != 0);
+      }
+      return hb_pair (width, columns);
+    }
+
+    HB_HOT
+    hb_pair_t<unsigned, unsigned> combine_width (const chars_t& other) const
+    {
+      unsigned combined_width = 0;
+      unsigned combined_columns = 0;
+      for (unsigned i = 0; i < length; i++)
+      {
+        unsigned v = hb_max (arrayZ[i], other.arrayZ[i]);
+        combined_width += v;
+        combined_columns += (v != 0);
+      }
+      return hb_pair (combined_width, combined_columns);
+    }
+  };
+
+  hb_pair_t<unsigned, unsigned> combine_width (const delta_row_encoding_t& other_encoding) const { return chars.combine_width (other_encoding.chars); }
+
+  // Actual data
+
+  chars_t chars;
   unsigned width = 0;
-  hb_vector_t<uint8_t> columns;
   unsigned overhead = 0;
   hb_vector_t<const hb_vector_t<int>*> items;
 
   delta_row_encoding_t () = default;
-  delta_row_encoding_t (hb_vector_t<uint8_t>&& chars_,
-                        const hb_vector_t<int>* row = nullptr) :
-                        delta_row_encoding_t ()
-
+  delta_row_encoding_t (hb_vector_t<const hb_vector_t<int>*> &&rows, unsigned num_cols)
   {
-    chars = std::move (chars_);
-    width = get_width ();
-    columns = get_columns ();
-    overhead = get_chars_overhead (columns);
-    if (row) items.push (row);
+    assert (rows);
+
+    items = std::move (rows);
+
+    if (unlikely (!chars.resize (num_cols)))
+      return;
+
+    calculate_chars ();
+  }
+
+  void merge (const delta_row_encoding_t& other)
+  {
+    items.alloc (items.length + other.items.length);
+    for (auto &row : other.items)
+      add_row (row);
+
+    // Merge chars
+    assert (chars.length == other.chars.length);
+    for (unsigned i = 0; i < chars.length; i++)
+      chars.arrayZ[i] = hb_max (chars.arrayZ[i], other.chars.arrayZ[i]);
+    chars_changed ();
+  }
+
+  void chars_changed ()
+  {
+    auto _ = chars.get_width ();
+    width = _.first;
+    overhead = get_chars_overhead (_.second);
+  }
+
+  void calculate_chars ()
+  {
+    assert (items);
+
+    bool long_words = false;
+
+    for (auto &row : items)
+    {
+      assert (row->length == chars.length);
+
+      /* 0/1/2 byte encoding */
+      for (unsigned i = 0; i < row->length; i++)
+      {
+        int v =  row->arrayZ[i];
+        if (v == 0)
+          continue;
+        else if (v > 32767 || v < -32768)
+        {
+          long_words = true;
+          chars.arrayZ[i] = hb_max (chars.arrayZ[i], 4);
+        }
+        else if (v > 127 || v < -128)
+          chars.arrayZ[i] = hb_max (chars.arrayZ[i], 2);
+        else
+          chars.arrayZ[i] = hb_max (chars.arrayZ[i], 1);
+      }
+    }
+
+    if (long_words)
+    {
+      // Convert 1s to 2s
+      for (auto &v : chars)
+        if (v == 1)
+          v = 2;
+    }
+
+    chars_changed ();
   }
 
   bool is_empty () const
   { return !items; }
 
-  static hb_vector_t<uint8_t> get_row_chars (const hb_vector_t<int>& row)
-  {
-    hb_vector_t<uint8_t> ret;
-    if (!ret.alloc (row.length)) return ret;
+  bool in_error () const
+  { return chars.in_error () || items.in_error (); }
 
-    bool long_words = false;
-
-    /* 0/1/2 byte encoding */
-    for (int i = row.length - 1; i >= 0; i--)
-    {
-      int v =  row.arrayZ[i];
-      if (v == 0)
-        ret.push (0);
-      else if (v > 32767 || v < -32768)
-      {
-        long_words = true;
-        break;
-      }
-      else if (v > 127 || v < -128)
-        ret.push (2);
-      else
-        ret.push (1);
-    }
-
-    if (!long_words)
-      return ret;
-
-    /* redo, 0/2/4 bytes encoding */
-    ret.reset ();
-    for (int i = row.length - 1; i >= 0; i--)
-    {
-      int v =  row.arrayZ[i];
-      if (v == 0)
-        ret.push (0);
-      else if (v > 32767 || v < -32768)
-        ret.push (4);
-      else
-        ret.push (2);
-    }
-    return ret;
-  }
-
-  inline unsigned get_width ()
-  {
-    unsigned ret = + hb_iter (chars)
-                   | hb_reduce (hb_add, 0u)
-                   ;
-    return ret;
-  }
-
-  hb_vector_t<uint8_t> get_columns ()
-  {
-    hb_vector_t<uint8_t> cols;
-    cols.alloc (chars.length);
-    for (auto v : chars)
-    {
-      uint8_t flag = v ? 1 : 0;
-      cols.push (flag);
-    }
-    return cols;
-  }
-
-  static inline unsigned get_chars_overhead (const hb_vector_t<uint8_t>& cols)
+  static inline unsigned get_chars_overhead (unsigned num_columns)
   {
     unsigned c = 4 + 6; // 4 bytes for LOffset, 6 bytes for VarData header
-    unsigned cols_bit_count = 0;
-    for (auto v : cols)
-      if (v) cols_bit_count++;
-    return c + cols_bit_count * 2;
+    return c + num_columns * 2;
   }
 
-  unsigned get_gain () const
+  unsigned get_gain (unsigned additional_bytes_per_rows = 1) const
   {
     int count = items.length;
-    return hb_max (0, (int) overhead - count);
+    return hb_max (0, (int) overhead - count * (int) additional_bytes_per_rows);
   }
 
   int gain_from_merging (const delta_row_encoding_t& other_encoding) const
   {
-    int combined_width = 0;
-    for (unsigned i = 0; i < chars.length; i++)
-      combined_width += hb_max (chars.arrayZ[i], other_encoding.chars.arrayZ[i]);
+    // Back of the envelope calculations to reject early.
+    signed additional_bytes_per_rows = other_encoding.width - width;
+    if (additional_bytes_per_rows > 0)
+    {
+      if (get_gain (additional_bytes_per_rows) == 0)
+        return 0;
+    }
+    else
+    {
+      if (other_encoding.get_gain (-additional_bytes_per_rows) == 0)
+        return 0;
+    }
 
-    hb_vector_t<uint8_t> combined_columns;
-    combined_columns.alloc (columns.length);
-    for (unsigned i = 0; i < columns.length; i++)
-      combined_columns.push (columns.arrayZ[i] | other_encoding.columns.arrayZ[i]);
+    auto pair = combine_width (other_encoding);
+    unsigned combined_width = pair.first;
+    unsigned combined_columns = pair.second;
 
-    int combined_overhead = get_chars_overhead (combined_columns);
-    int combined_gain = (int) overhead + (int) other_encoding.overhead - combined_overhead
-                        - (combined_width - (int) width) * items.length
-                        - (combined_width - (int) other_encoding.width) * other_encoding.items.length;
+    int combined_gain = (int) overhead + (int) other_encoding.overhead;
+    combined_gain -= (combined_width - (int) width) * items.length;
+    combined_gain -= (combined_width - (int) other_encoding.width) * other_encoding.items.length;
+    combined_gain -= get_chars_overhead (combined_columns);
 
     return combined_gain;
   }
 
+  bool add_row (const hb_vector_t<int>* row)
+  { return items.push (row); }
+
   static int cmp (const void *pa, const void *pb)
-  {
-    const delta_row_encoding_t *a = (const delta_row_encoding_t *)pa;
-    const delta_row_encoding_t *b = (const delta_row_encoding_t *)pb;
-
-    int gain_a = a->get_gain ();
-    int gain_b = b->get_gain ();
-
-    if (gain_a != gain_b)
-      return gain_a - gain_b;
-
-    return (b->chars).as_array ().cmp ((a->chars).as_array ());
-  }
-
-  static int cmp_width (const void *pa, const void *pb)
   {
     const delta_row_encoding_t *a = (const delta_row_encoding_t *)pa;
     const delta_row_encoding_t *b = (const delta_row_encoding_t *)pb;
@@ -2433,11 +2543,8 @@ struct delta_row_encoding_t
     if (a->width != b->width)
       return (int) a->width - (int) b->width;
 
-    return (b->chars).as_array ().cmp ((a->chars).as_array ());
+    return b->chars.cmp (a->chars);
   }
-
-  bool add_row (const hb_vector_t<int>* row)
-  { return items.push (row); }
 };
 
 struct VarRegionAxis
@@ -2447,13 +2554,15 @@ struct VarRegionAxis
     int peak = peakCoord.to_int ();
     if (peak == 0 || coord == peak)
       return 1.f;
+    else if (coord == 0) // Faster
+      return 0.f;
 
     int start = startCoord.to_int (), end = endCoord.to_int ();
 
     /* TODO Move these to sanitize(). */
     if (unlikely (start > peak || peak > end))
       return 1.f;
-    if (unlikely (start < 0 && end > 0 && peak != 0))
+    if (unlikely (start < 0 && end > 0))
       return 1.f;
 
     if (coord <= start || end <= coord)
@@ -2470,8 +2579,6 @@ struct VarRegionAxis
   {
     TRACE_SANITIZE (this);
     return_trace (c->check_struct (this));
-    /* TODO Handle invalid start/peak/end configs, so we don't
-     * have to do that at runtime. */
   }
 
   bool serialize (hb_serialize_context_t *c) const
@@ -2487,31 +2594,149 @@ struct VarRegionAxis
   public:
   DEFINE_SIZE_STATIC (6);
 };
+struct SparseVarRegionAxis
+{
+  float evaluate (const int *coords, unsigned int coord_len) const
+  {
+    unsigned i = axisIndex;
+    int coord = i < coord_len ? coords[i] : 0;
+    return axis.evaluate (coord);
+  }
 
-#define REGION_CACHE_ITEM_CACHE_INVALID 2.f
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (c->check_struct (this));
+  }
+
+  bool serialize (hb_serialize_context_t *c,
+                  const SparseVarRegionAxis *src,
+                  const hb_map_t *axis_map)
+  {
+    TRACE_SERIALIZE (this);
+    auto *out = c->embed (src);
+    if (unlikely (!out)) return_trace (false);
+    if (axis_map)
+    {
+      if (unlikely (!axis_map->has (out->axisIndex)))
+      {
+        c->err (HB_SERIALIZE_ERROR_OTHER);
+        return_trace (false);
+      }
+      if (unlikely (!c->check_assign (out->axisIndex, axis_map->get (out->axisIndex),
+                                    HB_SERIALIZE_ERROR_INT_OVERFLOW)))
+        return_trace (false);
+    }
+    return_trace (true);
+  }
+
+  public:
+  HBUINT16 axisIndex;
+  VarRegionAxis axis;
+  public:
+  DEFINE_SIZE_STATIC (8);
+};
+
+struct hb_scalar_cache_t
+{
+  private:
+  static constexpr unsigned STATIC_LENGTH = 128;
+  static constexpr float INVALID = NAN;
+
+  public:
+  hb_scalar_cache_t () {}
+
+  hb_scalar_cache_t (const hb_scalar_cache_t&) = delete;
+  hb_scalar_cache_t (hb_scalar_cache_t&&) = delete;
+  hb_scalar_cache_t& operator= (const hb_scalar_cache_t&) = delete;
+  hb_scalar_cache_t& operator= (hb_scalar_cache_t&&) = delete;
+
+  static hb_scalar_cache_t *create (unsigned int count,
+                                    hb_scalar_cache_t *scratch_cache = nullptr)
+  {
+    if (!count) return (hb_scalar_cache_t *) &Null(hb_scalar_cache_t);
+
+    if (scratch_cache && count <= STATIC_LENGTH)
+    {
+      scratch_cache->length = count;
+      scratch_cache->clear ();
+      return scratch_cache;
+    }
+
+    auto *cache = (hb_scalar_cache_t *) hb_malloc (sizeof (hb_scalar_cache_t) - sizeof (static_values) + sizeof (static_values[0]) * count);
+    if (unlikely (!cache)) return (hb_scalar_cache_t *) &Null(hb_scalar_cache_t);
+
+    cache->length = count;
+    cache->clear ();
+
+    return cache;
+  }
+
+  static void destroy (hb_scalar_cache_t *cache,
+                       hb_scalar_cache_t *scratch_cache = nullptr)
+  {
+    if (cache != &Null(hb_scalar_cache_t) && cache != scratch_cache)
+      hb_free (cache);
+  }
+
+  void clear ()
+  {
+    auto *values = &static_values[0];
+    unsigned i = 0;
+#ifndef HB_OPTIMIZE_SIZE
+    for (; i + 3 < length; i += 4)
+    {
+      values[i + 0] = INVALID;
+      values[i + 1] = INVALID;
+      values[i + 2] = INVALID;
+      values[i + 3] = INVALID;
+    }
+#endif
+    for (; i < length; i++)
+      values[i] = INVALID;
+  }
+
+  HB_ALWAYS_INLINE
+  bool get (unsigned i, float *value) const
+  {
+    if (unlikely (i >= length))
+    {
+      *value = 0.f;
+      return true;
+    }
+    auto *values = &static_values[0];
+    auto *cached_value = &values[i];
+    float v = *cached_value;
+    if (std::isnan (v))
+      return false;
+    *value = v;
+    return true;
+  }
+
+  HB_ALWAYS_INLINE
+  void set (unsigned i, float value)
+  {
+    if (unlikely (i >= length)) return;
+    auto *values = &static_values[0];
+    auto *cached_value = &values[i];
+    *cached_value = value;
+  }
+
+  public:
+  unsigned length;
+  private:
+  mutable hb_atomic_t<float> static_values[STATIC_LENGTH];
+};
 
 struct VarRegionList
 {
-  using cache_t = float;
-
-  float evaluate (unsigned int region_index,
-                  const int *coords, unsigned int coord_len,
-                  cache_t *cache = nullptr) const
+  private:
+  float evaluate_impl (unsigned int region_index,
+                       const int *coords, unsigned int coord_len) const
   {
-    if (unlikely (region_index >= regionCount))
-      return 0.;
-
-    float *cached_value = nullptr;
-    if (cache)
-    {
-      cached_value = &(cache[region_index]);
-      if (likely (*cached_value != REGION_CACHE_ITEM_CACHE_INVALID))
-        return *cached_value;
-    }
-
     const VarRegionAxis *axes = axesZ.arrayZ + (region_index * axisCount);
+    float v = 1.f;
 
-    float v = 1.;
     unsigned int count = axisCount;
     for (unsigned int i = 0; i < count; i++)
     {
@@ -2519,22 +2744,41 @@ struct VarRegionList
       float factor = axes[i].evaluate (coord);
       if (factor == 0.f)
       {
-        if (cache)
-          *cached_value = 0.;
-        return 0.;
+        v = 0.f;
+        break;
       }
       v *= factor;
     }
 
+    return v;
+  }
+
+  public:
+  HB_ALWAYS_INLINE
+  float evaluate (unsigned int region_index,
+                  const int *coords, unsigned int coord_len,
+                  hb_scalar_cache_t *cache = nullptr) const
+  {
+    if (unlikely (region_index >= regionCount))
+      return 0.;
+
+    float v;
+    if (cache && cache->get (region_index, &v))
+      return v;
+
+    v = evaluate_impl (region_index, coords, coord_len);
+
     if (cache)
-      *cached_value = v;
+      cache->set (region_index, v);
     return v;
   }
 
   bool sanitize (hb_sanitize_context_t *c) const
   {
     TRACE_SANITIZE (this);
-    return_trace (c->check_struct (this) && axesZ.sanitize (c, axisCount * regionCount));
+    return_trace (c->check_struct (this) &&
+                  hb_barrier () &&
+                  axesZ.sanitize (c, axisCount * regionCount));
   }
 
   bool serialize (hb_serialize_context_t *c,
@@ -2615,7 +2859,7 @@ struct VarRegionList
       float max_val = axis_region->endCoord.to_float ();
 
       if (def_val != 0.f)
-        axis_tuples.set (*axis_tag, Triple (min_val, def_val, max_val));
+        axis_tuples.set (*axis_tag, Triple ((double) min_val, (double) def_val, (double) max_val));
       axis_region++;
     }
     return !axis_tuples.in_error ();
@@ -2637,7 +2881,10 @@ struct VarRegionList
     return !regions.in_error ();
   }
 
-  unsigned int get_size () const { return min_size + VarRegionAxis::static_size * axisCount * regionCount; }
+  size_t get_size () const
+  { return hb_unsigned_add_saturate (min_size,
+                                     hb_unsigned_mul_saturate (VarRegionAxis::static_size,
+                                                               axisCount, regionCount)); }
 
   public:
   HBUINT16      axisCount;
@@ -2648,6 +2895,140 @@ struct VarRegionList
   public:
   DEFINE_SIZE_ARRAY (4, axesZ);
 };
+
+/* Whether a variation region is unreachable given per-axis reachable
+ * final-coordinate ranges, in F2Dot14 units (avar2 partial-instancing
+ * culling; see hb_subset_plan_t::avar2_reachable_ranges). A region is dead
+ * if some axis's tent evaluates to zero over the axis's entire reachable
+ * range. Mirrors the runtime evaluation: invalid tents evaluate as
+ * constant 1 and never kill a region. */
+static inline bool
+_hb_avar2_region_is_dead (const hb_hashmap_t<hb_tag_t, Triple> &axis_tuples,
+                          const hb_hashmap_t<hb_tag_t, Triple> &reachable_ranges)
+{
+  for (auto _ : axis_tuples)
+  {
+    Triple *range;
+    if (!reachable_ranges.has (_.first, &range)) continue;
+    const Triple &tent = _.second;
+    int start = (int) roundf ((float) tent.minimum * 16384.f);
+    int peak  = (int) roundf ((float) tent.middle * 16384.f);
+    int end   = (int) roundf ((float) tent.maximum * 16384.f);
+    if (!peak) continue;
+    if (start > peak || peak > end) continue;
+    if (start < 0 && end > 0) continue;
+    int lo = (int) roundf ((float) range->minimum * 16384.f);
+    int hi = (int) roundf ((float) range->maximum * 16384.f);
+    /* Strict comparisons: the scalar is 1 (not 0) at v == peak, so a tent
+     * whose peak sits exactly on the range boundary is still live there.
+     * (Reachable ranges are padded by one F2Dot14 unit at their producer,
+     * which already covers this; strictness keeps the predicate correct on
+     * its own terms.) */
+    if (hi < start || lo > end)
+      return true;
+  }
+  return false;
+}
+
+struct SparseVariationRegion
+{
+  float evaluate (const int *coords, unsigned int coord_len) const
+  {
+    float v = 1.f;
+    unsigned int count = axes.len;
+    for (unsigned int i = 0; i < count; i++)
+    {
+      float factor = (this+axes[i]).evaluate (coords, coord_len);
+      if (factor == 0.f)
+        return 0.;
+      v *= factor;
+    }
+    return v;
+  }
+
+  bool serialize (hb_serialize_context_t *c,
+                  const SparseVariationRegion *src,
+                  const hb_map_t *axis_map)
+  {
+    TRACE_SERIALIZE (this);
+    if (unlikely (!axes.serialize (c, (unsigned) src->axes.len))) return_trace (false);
+    for (unsigned i = 0; i < axes.len; i++)
+      if (unlikely (src->axes[i].is_null () ||
+                    !axes[i].serialize_serialize (c, &(src+src->axes[i]), axis_map)))
+        return_trace (false);
+    return_trace (true);
+  }
+
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (axes.sanitize (c, this));
+  }
+
+  protected:
+  Array16Of<Offset32To<SparseVarRegionAxis>> axes;
+  public:
+  DEFINE_SIZE_ARRAY (2, axes);
+};
+
+struct SparseVarRegionList
+{
+  HB_ALWAYS_INLINE
+  float evaluate (unsigned int region_index,
+                  const int *coords, unsigned int coord_len,
+                  hb_scalar_cache_t *cache = nullptr) const
+  {
+    if (unlikely (region_index >= regions.len))
+      return 0.;
+
+    float v;
+    if (cache && cache->get (region_index, &v))
+      return v;
+
+    const SparseVariationRegion &region = this+regions[region_index];
+
+    v = region.evaluate (coords, coord_len);
+    if (cache)
+      cache->set (region_index, v);
+
+    return v;
+  }
+
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (regions.sanitize (c, this));
+  }
+
+  bool serialize (hb_serialize_context_t *c,
+                  const SparseVarRegionList *src,
+                  const hb_inc_bimap_t &region_map,
+                  const hb_map_t *axis_map)
+  {
+    TRACE_SERIALIZE (this);
+    if (unlikely (!c->extend_min (this))) return_trace (false);
+    regions.len = region_map.get_population ();
+    if (unlikely (!c->extend (regions))) return_trace (false);
+
+    for (unsigned i = 0; i < regions.len; i++)
+    {
+      unsigned old_index = region_map.backward (i);
+      if (unlikely (old_index >= src->regions.len ||
+                    !regions[i].serialize_serialize (c,
+                                             &(src+src->regions[old_index]),
+                                             axis_map)))
+        return_trace (false);
+    }
+    return_trace (true);
+  }
+
+  public:
+  Array32Of<Offset32To<SparseVariationRegion>>
+                regions;
+  public:
+  DEFINE_SIZE_ARRAY (4, regions);
+};
+
 
 struct VarData
 {
@@ -2660,55 +3041,72 @@ struct VarData
   unsigned get_region_index (unsigned i) const
   { return i >= regionIndices.len ? -1 : regionIndices[i]; }
 
-  unsigned int get_row_size () const
+  size_t get_row_size () const
   { return (wordCount () + regionIndices.len) * (longWords () ? 2 : 1); }
 
-  unsigned int get_size () const
-  { return min_size
-         - regionIndices.min_size + regionIndices.get_size ()
-         + itemCount * get_row_size ();
-  }
+  size_t get_size () const
+  { return hb_unsigned_add_saturate (min_size - regionIndices.min_size,
+                                     regionIndices.get_size (),
+                                     hb_unsigned_mul_saturate (itemCount, get_row_size ())); }
 
-  float get_delta (unsigned int inner,
-                   const int *coords, unsigned int coord_count,
-                   const VarRegionList &regions,
-                   VarRegionList::cache_t *cache = nullptr) const
+  template <typename Float = float>
+  Float _get_delta (unsigned int inner,
+                    const int *coords, unsigned int coord_count,
+                    const VarRegionList &regions,
+                    hb_scalar_cache_t *cache = nullptr) const
   {
     if (unlikely (inner >= itemCount))
       return 0.;
+    bool is_long = longWords ();
+    unsigned int count = regionIndices.len;
+    unsigned word_count = wordCount ();
+    unsigned int scount = is_long ? count : word_count;
+    unsigned int lcount = is_long ? word_count : 0;
 
-   unsigned int count = regionIndices.len;
-   bool is_long = longWords ();
-   unsigned word_count = wordCount ();
-   unsigned int scount = is_long ? count : word_count;
-   unsigned int lcount = is_long ? word_count : 0;
+    const HBUINT8 *bytes = get_delta_bytes ();
+    const HBUINT8 *row = bytes + inner * get_row_size ();
 
-   const HBUINT8 *bytes = get_delta_bytes ();
-   const HBUINT8 *row = bytes + inner * get_row_size ();
+    Float delta = 0;
+    unsigned int i = 0;
 
-   float delta = 0.;
-   unsigned int i = 0;
+    const HBINT32 *lcursor = reinterpret_cast<const HBINT32 *> (row);
+    for (; i < lcount; i++)
+    {
+      float scalar = regions.evaluate (regionIndices.arrayZ[i], coords, coord_count, cache);
+      if (scalar)
+        delta += (Float) scalar * (int) *lcursor;
+      lcursor++;
+    }
+    const HBINT16 *scursor = reinterpret_cast<const HBINT16 *> (lcursor);
+    for (; i < scount; i++)
+    {
+      float scalar = regions.evaluate (regionIndices.arrayZ[i], coords, coord_count, cache);
+      if (scalar)
+       delta += (Float) scalar * (int) *scursor;
+      scursor++;
+    }
+    const HBINT8 *bcursor = reinterpret_cast<const HBINT8 *> (scursor);
+    for (; i < count; i++)
+    {
+      float scalar = regions.evaluate (regionIndices.arrayZ[i], coords, coord_count, cache);
+      if (scalar)
+        delta += (Float) scalar * (int) *bcursor;
+      bcursor++;
+    }
 
-   const HBINT32 *lcursor = reinterpret_cast<const HBINT32 *> (row);
-   for (; i < lcount; i++)
-   {
-     float scalar = regions.evaluate (regionIndices.arrayZ[i], coords, coord_count, cache);
-     delta += scalar * *lcursor++;
-   }
-   const HBINT16 *scursor = reinterpret_cast<const HBINT16 *> (lcursor);
-   for (; i < scount; i++)
-   {
-     float scalar = regions.evaluate (regionIndices.arrayZ[i], coords, coord_count, cache);
-     delta += scalar * *scursor++;
-   }
-   const HBINT8 *bcursor = reinterpret_cast<const HBINT8 *> (scursor);
-   for (; i < count; i++)
-   {
-     float scalar = regions.evaluate (regionIndices.arrayZ[i], coords, coord_count, cache);
-     delta += scalar * *bcursor++;
-   }
+    return delta;
+  }
 
-   return delta;
+  template <typename Float = float>
+  HB_ALWAYS_INLINE
+  Float get_delta (unsigned int inner,
+                   const int *coords, unsigned int coord_count,
+                   const VarRegionList &regions,
+                   hb_scalar_cache_t *cache = nullptr) const
+  {
+    unsigned int count = regionIndices.len;
+    if (!count) return Float (0); // This is quite common, so optimize it.
+    return _get_delta<Float> (inner, coords, coord_count, regions, cache);
   }
 
   void get_region_scalars (const int *coords, unsigned int coord_count,
@@ -2728,6 +3126,7 @@ struct VarData
     TRACE_SANITIZE (this);
     return_trace (c->check_struct (this) &&
                   regionIndices.sanitize (c) &&
+                  hb_barrier () &&
                   wordCount () <= regionIndices.len &&
                   c->check_range (get_delta_bytes (),
                                   itemCount,
@@ -2739,12 +3138,19 @@ struct VarData
                   const hb_vector_t<const hb_vector_t<int>*>& rows)
   {
     TRACE_SERIALIZE (this);
-    if (unlikely (!c->extend_min (this))) return_trace (false);
     unsigned row_count = rows.length;
-    itemCount = row_count;
+    if (!row_count) {
+      // Nothing to serialize, will be empty.
+      return false;
+    }
 
-    int min_threshold = has_long ? -65536 : -128;
-    int max_threshold = has_long ? +65535 : +127;
+    if (unlikely (!c->extend_min (this))) return_trace (false);
+    if (unlikely (!c->check_assign (itemCount, row_count,
+                                    HB_SERIALIZE_ERROR_INT_OVERFLOW)))
+      return_trace (false);
+
+    int min_threshold = has_long ? -32768 : -128;
+    int max_threshold = has_long ? +32767 : +127;
     enum delta_size_t { kZero=0, kNonWord, kWord };
     hb_vector_t<delta_size_t> delta_sz;
     unsigned num_regions = rows[0]->length;
@@ -2812,7 +3218,8 @@ struct VarData
   bool serialize (hb_serialize_context_t *c,
                   const VarData *src,
                   const hb_inc_bimap_t &inner_map,
-                  const hb_inc_bimap_t &region_map)
+                  const hb_inc_bimap_t &region_map,
+                  const hb_set_t *culled_regions = nullptr)
   {
     TRACE_SERIALIZE (this);
     if (unlikely (!c->extend_min (this))) return_trace (false);
@@ -2841,7 +3248,7 @@ struct VarData
         for (unsigned old_gid : inner_map.keys())
         {
           int32_t delta = src->get_item_delta_fast (old_gid, r, src_delta_bytes, src_row_size);
-          if (delta < -65536 || 65535 < delta)
+          if (delta < -32768 || 32767 < delta)
           {
             has_long = true;
             break;
@@ -2850,13 +3257,15 @@ struct VarData
       }
     }
 
-    signed min_threshold = has_long ? -65536 : -128;
-    signed max_threshold = has_long ? +65535 : +127;
+    signed min_threshold = has_long ? -32768 : -128;
+    signed max_threshold = has_long ? +32767 : +127;
     for (r = 0; r < ri_count; r++)
     {
       bool short_circuit = src_long_words == has_long && src_word_count <= r;
 
       delta_sz[r] = kZero;
+      if (culled_regions && culled_regions->has (src->regionIndices[r]))
+        continue; /* unreachable region: drop its column */
       for (unsigned old_gid : inner_map.keys())
       {
         int32_t delta = src->get_item_delta_fast (old_gid, r, src_delta_bytes, src_row_size);
@@ -3009,62 +3418,181 @@ struct VarData
   DEFINE_SIZE_ARRAY (6, regionIndices);
 };
 
-struct VariationStore
+struct MultiVarData
 {
-  friend struct item_variations_t;
-  using cache_t = VarRegionList::cache_t;
+  size_t get_size () const
+  { return hb_unsigned_add_saturate (min_size - regionIndices.min_size,
+                                     regionIndices.get_size ()); }
 
-  cache_t *create_cache () const
+  const TupleList &get_delta_sets () const
+  { return this+StructAfter<decltype (deltaSetsX)> (regionIndices); }
+
+  void get_delta (unsigned int inner,
+                  const int *coords, unsigned int coord_count,
+                  const SparseVarRegionList &regions,
+                  hb_array_t<double> out,
+                  hb_scalar_cache_t *cache = nullptr) const
   {
-#ifdef HB_NO_VAR
-    return nullptr;
-#endif
-    auto &r = this+regions;
-    unsigned count = r.regionCount;
+    auto &deltaSets = get_delta_sets ();
 
-    float *cache = (float *) hb_malloc (sizeof (float) * count);
-    if (unlikely (!cache)) return nullptr;
-
-    for (unsigned i = 0; i < count; i++)
-      cache[i] = REGION_CACHE_ITEM_CACHE_INVALID;
-
-    return cache;
+    auto values_iter = deltaSets.fetcher (inner);
+    unsigned regionCount = regionIndices.len;
+    unsigned skip = 0;
+    for (unsigned regionIndex = 0; regionIndex < regionCount; regionIndex++)
+    {
+      float scalar = regions.evaluate (regionIndices.arrayZ[regionIndex],
+                                       coords, coord_count,
+                                       cache);
+      // We skip lazily. Helps with the tail end.
+      if (scalar == 0.0f)
+        skip += out.length;
+      else
+      {
+        if (skip)
+        {
+          values_iter.skip (skip);
+          skip = 0;
+        }
+        values_iter.add_to (out, scalar);
+      }
+    }
   }
 
-  static void destroy_cache (cache_t *cache) { hb_free (cache); }
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (format.sanitize (c) &&
+                  hb_barrier () &&
+                  format == 1 &&
+                  regionIndices.sanitize (c) &&
+                  hb_barrier () &&
+                  StructAfter<decltype (deltaSetsX)> (regionIndices).sanitize (c, this));
+  }
 
-  private:
-  float get_delta (unsigned int outer, unsigned int inner,
-                   const int *coords, unsigned int coord_count,
-                   VarRegionList::cache_t *cache = nullptr) const
+  unsigned get_item_count () const
+  { return get_delta_sets ().count; }
+
+  void collect_region_refs (hb_set_t &region_indices) const
+  {
+    for (unsigned region : regionIndices)
+      region_indices.add (region);
+  }
+
+  bool serialize (hb_serialize_context_t *c,
+                  const MultiVarData *src,
+                  const hb_inc_bimap_t &inner_map,
+                  const hb_inc_bimap_t &region_map)
+  {
+    TRACE_SERIALIZE (this);
+    unsigned region_count = src->regionIndices.len;
+    unsigned header_size = HBUINT8::static_size +
+                           Array16Of<HBUINT16>::min_size +
+                           region_count * HBUINT16::static_size +
+                           HBUINT32::static_size;
+    if (unlikely (!c->extend_size (this, header_size, false)))
+      return_trace (false);
+    format = 1;
+    regionIndices.len = region_count;
+    for (unsigned i = 0; i < regionIndices.len; i++)
+    {
+      unsigned old_region = src->regionIndices[i];
+      if (unlikely (!region_map.has (old_region)))
+        return_trace (false);
+      regionIndices[i] = region_map.get (old_region);
+    }
+
+    const auto &src_delta_sets = src->get_delta_sets ();
+    hb_vector_t<hb_ubytes_t> delta_sets;
+    unsigned data_size = 0;
+    if (unlikely (!delta_sets.alloc_exact (inner_map.get_population ())))
+      return_trace (false);
+    for (unsigned i = 0; i < inner_map.get_population (); i++)
+    {
+      unsigned old_inner = inner_map.backward (i);
+      if (unlikely (old_inner >= src_delta_sets.count)) return_trace (false);
+      hb_ubytes_t bytes = static_cast<const CFF2Index &> (src_delta_sets)[old_inner];
+      data_size = hb_unsigned_add_saturate (data_size, bytes.length);
+      delta_sets.push (bytes);
+    }
+    if (unlikely (data_size == UINT_MAX || delta_sets.in_error ()))
+      return_trace (false);
+
+    auto &out_delta_sets = StructAfter<decltype (deltaSetsX)> (regionIndices);
+    return_trace (out_delta_sets.serialize_serialize (c, delta_sets.iter (), &data_size));
+  }
+
+  protected:
+  HBUINT8             format; // 1
+  Array16Of<HBUINT16> regionIndices;
+  Offset32To<TupleList> deltaSetsX;
+  public:
+  DEFINE_SIZE_MIN (7);
+};
+
+struct ItemVariationStore
+{
+  friend struct item_variations_t;
+
+  hb_scalar_cache_t *create_cache () const
   {
 #ifdef HB_NO_VAR
-    return 0.f;
+    return hb_scalar_cache_t::create (0);
+#endif
+    return hb_scalar_cache_t::create ((this+regions).regionCount);
+  }
+
+  static void destroy_cache (hb_scalar_cache_t *cache)
+  {
+    hb_scalar_cache_t::destroy (cache);
+  }
+
+  private:
+  template <typename Float = float>
+  Float get_delta (unsigned int outer, unsigned int inner,
+                   const int *coords, unsigned int coord_count,
+                   hb_scalar_cache_t *cache = nullptr) const
+  {
+#ifdef HB_NO_VAR
+    return Float (0);
 #endif
 
     if (unlikely (outer >= dataSets.len))
-      return 0.f;
+      return Float (0);
 
-    return (this+dataSets[outer]).get_delta (inner,
+    return (this+dataSets[outer]).get_delta<Float> (inner,
                                              coords, coord_count,
                                              this+regions,
                                              cache);
   }
 
   public:
-  float get_delta (unsigned int index,
+  bool has_delta_set (unsigned int index) const
+  {
+#ifdef HB_NO_VAR
+    return false;
+#endif
+
+    unsigned int outer = index >> 16;
+    unsigned int inner = index & 0xFFFF;
+    return outer < dataSets.len &&
+           inner < (this+dataSets[outer]).get_item_count ();
+  }
+
+  template <typename Float = float>
+  Float get_delta (unsigned int index,
                    const int *coords, unsigned int coord_count,
-                   VarRegionList::cache_t *cache = nullptr) const
+                   hb_scalar_cache_t *cache = nullptr) const
   {
     unsigned int outer = index >> 16;
     unsigned int inner = index & 0xFFFF;
-    return get_delta (outer, inner, coords, coord_count, cache);
+    return get_delta<Float> (outer, inner, coords, coord_count, cache);
   }
-  float get_delta (unsigned int index,
-                   hb_array_t<int> coords,
-                   VarRegionList::cache_t *cache = nullptr) const
+  template <typename Float = float>
+  Float get_delta (unsigned int index,
+                   hb_array_t<const int> coords,
+                   hb_scalar_cache_t *cache = nullptr) const
   {
-    return get_delta (index,
+    return get_delta<Float> (index,
                       coords.arrayZ, coords.length,
                       cache);
   }
@@ -3077,6 +3605,7 @@ struct VariationStore
 
     TRACE_SANITIZE (this);
     return_trace (c->check_struct (this) &&
+                  hb_barrier () &&
                   format == 1 &&
                   regions.sanitize (c, this) &&
                   dataSets.sanitize (c, this));
@@ -3113,8 +3642,9 @@ struct VariationStore
   }
 
   bool serialize (hb_serialize_context_t *c,
-                  const VariationStore *src,
-                  const hb_array_t <const hb_inc_bimap_t> &inner_maps)
+                  const ItemVariationStore *src,
+                  const hb_array_t <const hb_inc_bimap_t> &inner_maps,
+                  const hb_set_t *culled_regions = nullptr)
   {
     TRACE_SERIALIZE (this);
 #ifdef HB_NO_VAR
@@ -3141,6 +3671,9 @@ struct VariationStore
 
     region_indices.del_range ((src_regions).regionCount, hb_set_t::INVALID);
 
+    if (culled_regions)
+      region_indices.subtract (*culled_regions);
+
     /* TODO use constructor when our data-structures support that. */
     hb_inc_bimap_t region_map;
     + hb_iter (region_indices)
@@ -3162,14 +3695,15 @@ struct VariationStore
     {
       if (!inner_maps[i].get_population ()) continue;
       if (unlikely (!dataSets[set_index++]
-                     .serialize_serialize (c, &(src+src->dataSets[i]), inner_maps[i], region_map)))
+                     .serialize_serialize (c, &(src+src->dataSets[i]), inner_maps[i], region_map,
+                                           culled_regions)))
         return_trace (false);
     }
 
     return_trace (true);
   }
 
-  VariationStore *copy (hb_serialize_context_t *c) const
+  ItemVariationStore *copy (hb_serialize_context_t *c) const
   {
     TRACE_SERIALIZE (this);
     auto *out = c->start_embed (this);
@@ -3180,6 +3714,8 @@ struct VariationStore
     for (unsigned i = 0; i < count; i++)
     {
       hb_inc_bimap_t *map = inner_maps.push ();
+      if (unlikely (!c->propagate_error(inner_maps)))
+        return_trace(nullptr);
       auto &data = this+dataSets[i];
 
       unsigned itemCount = data.get_item_count ();
@@ -3192,6 +3728,30 @@ struct VariationStore
     return_trace (out);
   }
 
+  /* Collect regions that a partial avar2 instance can never reach, per the
+   * plan's reachable final-coordinate ranges. */
+  bool collect_dead_regions (const hb_map_t &axes_old_index_tag_map,
+                             const hb_hashmap_t<hb_tag_t, Triple> &reachable_ranges,
+                             hb_set_t &dead_regions /* OUT */) const
+  {
+#ifndef HB_NO_VAR
+    if (!reachable_ranges.get_population ()) return true;
+    const VarRegionList &region_list = this+regions;
+    unsigned count = region_list.regionCount;
+    for (unsigned i = 0; i < count; i++)
+    {
+      hb_hashmap_t<hb_tag_t, Triple> axis_tuples;
+      if (!region_list.get_var_region (i, axes_old_index_tag_map, axis_tuples))
+        return false;
+      if (_hb_avar2_region_is_dead (axis_tuples, reachable_ranges))
+        dead_regions.add (i);
+    }
+    return !dead_regions.in_error ();
+#else
+    return true;
+#endif
+  }
+
   bool subset (hb_subset_context_t *c, const hb_array_t<const hb_inc_bimap_t> &inner_maps) const
   {
     TRACE_SUBSET (this);
@@ -3199,10 +3759,19 @@ struct VariationStore
     return_trace (false);
 #endif
 
-    VariationStore *varstore_prime = c->serializer->start_embed<VariationStore> ();
+    ItemVariationStore *varstore_prime = c->serializer->start_embed<ItemVariationStore> ();
     if (unlikely (!varstore_prime)) return_trace (false);
 
-    varstore_prime->serialize (c->serializer, this, inner_maps);
+    /* avar2 partial instancing: cull unreachable regions. */
+    hb_set_t dead_regions;
+    if (c->plan->has_avar2)
+      if (!collect_dead_regions (c->plan->axes_old_index_tag_map,
+                                 c->plan->avar2_reachable_ranges,
+                                 dead_regions))
+        return_trace (false);
+
+    varstore_prime->serialize (c->serializer, this, inner_maps,
+                               dead_regions.get_population () ? &dead_regions : nullptr);
 
     return_trace (
         !c->serializer->in_error()
@@ -3265,7 +3834,448 @@ struct VariationStore
   DEFINE_SIZE_ARRAY_SIZED (8, dataSets);
 };
 
-#undef REGION_CACHE_ITEM_CACHE_INVALID
+struct MultiItemVariationStore
+{
+  hb_scalar_cache_t *create_cache (hb_scalar_cache_t *static_cache = nullptr) const
+  {
+#ifdef HB_NO_VAR
+    return hb_scalar_cache_t::create (0);
+#endif
+    auto &r = this+regions;
+    unsigned count = r.regions.len;
+
+    return hb_scalar_cache_t::create (count, static_cache);
+  }
+
+  static void destroy_cache (hb_scalar_cache_t *cache,
+                             hb_scalar_cache_t *static_cache = nullptr)
+  {
+    hb_scalar_cache_t::destroy (cache, static_cache);
+  }
+
+  private:
+  void get_delta (unsigned int outer, unsigned int inner,
+                  const int *coords, unsigned int coord_count,
+                  hb_array_t<double> out,
+                  hb_scalar_cache_t *cache = nullptr) const
+  {
+#ifdef HB_NO_VAR
+    return;
+#endif
+
+    if (unlikely (outer >= dataSets.len))
+      return;
+
+    return (this+dataSets[outer]).get_delta (inner,
+                                             coords, coord_count,
+                                             this+regions,
+                                             out,
+                                             cache);
+  }
+
+  public:
+  void get_delta (unsigned int index,
+                  const int *coords, unsigned int coord_count,
+                  hb_array_t<double> out,
+                  hb_scalar_cache_t *cache = nullptr) const
+  {
+    unsigned int outer = index >> 16;
+    unsigned int inner = index & 0xFFFF;
+    get_delta (outer, inner, coords, coord_count, out, cache);
+  }
+  void get_delta (unsigned int index,
+                  hb_array_t<const int> coords,
+                  hb_array_t<double> out,
+                  hb_scalar_cache_t *cache = nullptr) const
+  {
+    return get_delta (index,
+                      coords.arrayZ, coords.length,
+                      out,
+                      cache);
+  }
+
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+#ifdef HB_NO_VAR
+    return true;
+#endif
+
+    TRACE_SANITIZE (this);
+    return_trace (c->check_struct (this) &&
+                  hb_barrier () &&
+                  format == 1 &&
+                  regions.sanitize (c, this) &&
+                  dataSets.sanitize (c, this));
+  }
+
+  bool create_subset_plan (const hb_set_t &var_indices,
+                           hb_vector_t<hb_inc_bimap_t> *inner_maps,
+                           hb_map_t *varidx_map) const
+  {
+    if (unlikely (!inner_maps->resize (dataSets.len))) return false;
+    for (hb_codepoint_t var_idx : var_indices)
+    {
+      unsigned outer = var_idx >> 16;
+      unsigned inner = var_idx & 0xFFFFu;
+      if (unlikely (outer >= dataSets.len ||
+                    inner >= (this+dataSets[outer]).get_item_count ()))
+        return false;
+      (*inner_maps)[outer].add (inner);
+    }
+
+    unsigned new_outer = 0;
+    for (unsigned outer = 0; outer < inner_maps->length; outer++)
+    {
+      const hb_inc_bimap_t &inner_map = (*inner_maps)[outer];
+      if (!inner_map.get_population ()) continue;
+      if (unlikely (inner_map.in_error ())) return false;
+      for (unsigned new_inner = 0;
+           new_inner < inner_map.get_population ();
+           new_inner++)
+      {
+        unsigned old_inner = inner_map.backward (new_inner);
+        varidx_map->set ((outer << 16) | old_inner,
+                        (new_outer << 16) | new_inner);
+      }
+      new_outer++;
+    }
+    return !inner_maps->in_error () && !varidx_map->in_error ();
+  }
+
+  bool serialize (hb_serialize_context_t *c,
+                  const MultiItemVariationStore *src,
+                  const hb_array_t<const hb_inc_bimap_t> &inner_maps,
+                  const hb_map_t *axis_map)
+  {
+    TRACE_SERIALIZE (this);
+    if (unlikely (!c->extend_min (this) ||
+                  inner_maps.length < src->dataSets.len))
+      return_trace (false);
+    format = 1;
+
+    const auto &src_regions = src+src->regions;
+    hb_set_t region_indices;
+    unsigned set_count = 0;
+    for (unsigned i = 0; i < src->dataSets.len; i++)
+    {
+      if (!inner_maps[i].get_population ()) continue;
+      set_count++;
+      (src+src->dataSets[i]).collect_region_refs (region_indices);
+    }
+    region_indices.del_range (src_regions.regions.len, hb_set_t::INVALID);
+    hb_inc_bimap_t region_map;
+    region_map.add_set (&region_indices);
+    if (unlikely (region_indices.in_error () || region_map.in_error () ||
+                  !regions.serialize_serialize (c, &src_regions, region_map, axis_map)))
+      return_trace (false);
+
+    dataSets.len = set_count;
+    if (unlikely (!c->extend (dataSets))) return_trace (false);
+    unsigned set_index = 0;
+    for (unsigned i = 0; i < src->dataSets.len; i++)
+    {
+      if (!inner_maps[i].get_population ()) continue;
+      if (unlikely (!dataSets[set_index++].serialize_serialize (
+                            c, &(src+src->dataSets[i]), inner_maps[i], region_map)))
+        return_trace (false);
+    }
+    return_trace (true);
+  }
+
+  protected:
+  HBUINT16                              format; // 1
+  Offset32To<SparseVarRegionList>       regions;
+  Array16OfOffset32To<MultiVarData>     dataSets;
+  public:
+  DEFINE_SIZE_ARRAY_SIZED (8, dataSets);
+};
+
+template <typename MapCountT>
+struct DeltaSetIndexMapFormat01
+{
+  friend struct DeltaSetIndexMap;
+
+  size_t get_size () const
+  { return hb_unsigned_mul_add_saturate (mapCount, get_width (), min_size); }
+
+  private:
+  DeltaSetIndexMapFormat01* copy (hb_serialize_context_t *c) const
+  {
+    TRACE_SERIALIZE (this);
+    return_trace (c->embed (this));
+  }
+
+  template <typename T>
+  bool serialize (hb_serialize_context_t *c, const T &plan)
+  {
+    unsigned int width = plan.get_width ();
+    unsigned int inner_bit_count = plan.get_inner_bit_count ();
+    const hb_array_t<const uint32_t> output_map = plan.get_output_map ();
+
+    TRACE_SERIALIZE (this);
+    if (unlikely (output_map.length && ((((inner_bit_count-1)&~0xF)!=0) || (((width-1)&~0x3)!=0))))
+      return_trace (false);
+    if (unlikely (!c->extend_min (this))) return_trace (false);
+
+    entryFormat = ((width-1)<<4)|(inner_bit_count-1);
+    mapCount = output_map.length;
+    HBUINT8 *p = c->allocate_size<HBUINT8> (width * output_map.length);
+    if (unlikely (!p)) return_trace (false);
+    for (unsigned int i = 0; i < output_map.length; i++)
+    {
+      unsigned int v = output_map.arrayZ[i];
+      if (v)
+      {
+        unsigned int outer = v >> 16;
+        unsigned int inner = v & 0xFFFF;
+        unsigned int u = (outer << inner_bit_count) | inner;
+        for (unsigned int w = width; w > 0;)
+        {
+          p[--w] = u;
+          u >>= 8;
+        }
+      }
+      p += width;
+    }
+    return_trace (true);
+  }
+
+  HB_ALWAYS_INLINE
+  uint32_t map (unsigned int v) const /* Returns 16.16 outer.inner. */
+  {
+    /* If count is zero, pass value unchanged.  This takes
+     * care of direct mapping for advance map. */
+    if (!mapCount)
+      return v;
+    return _map (v);
+  }
+
+  HB_HOT
+  uint32_t _map (unsigned int v) const /* Returns 16.16 outer.inner. */
+  {
+    if (v >= mapCount)
+      v = mapCount - 1;
+
+    unsigned int u = 0;
+    { /* Fetch it. */
+      unsigned int w = get_width ();
+      const HBUINT8 *p = mapDataZ.arrayZ + w * v;
+      for (; w; w--)
+        u = (u << 8) + *p++;
+    }
+
+    { /* Repack it. */
+      unsigned int n = get_inner_bit_count ();
+      unsigned int outer = u >> n;
+      unsigned int inner = u & ((1 << n) - 1);
+      u = (outer<<16) | inner;
+    }
+
+    return u;
+  }
+
+  unsigned get_map_count () const       { return mapCount; }
+  unsigned get_width () const           { return ((entryFormat >> 4) & 3) + 1; }
+  unsigned get_inner_bit_count () const { return (entryFormat & 0xF) + 1; }
+
+
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (c->check_struct (this) &&
+                  hb_barrier () &&
+                  c->check_range (mapDataZ.arrayZ,
+                                  mapCount,
+                                  get_width ()));
+  }
+
+  protected:
+  HBUINT8       format;         /* Format identifier--format = 0 */
+  HBUINT8       entryFormat;    /* A packed field that describes the compressed
+                                 * representation of delta-set indices. */
+  MapCountT     mapCount;       /* The number of mapping entries. */
+  UnsizedArrayOf<HBUINT8>
+                mapDataZ;       /* The delta-set index mapping data. */
+
+  public:
+  DEFINE_SIZE_ARRAY (2+MapCountT::static_size, mapDataZ);
+};
+
+struct DeltaSetIndexMap
+{
+  template <typename T>
+  bool serialize (hb_serialize_context_t *c, const T &plan)
+  {
+    TRACE_SERIALIZE (this);
+    unsigned length = plan.get_output_map ().length;
+    u.format.v = length <= 0xFFFF ? 0 : 1;
+    switch (u.format.v) {
+    case 0: hb_barrier (); return_trace (u.format0.serialize (c, plan));
+    case 1: hb_barrier (); return_trace (u.format1.serialize (c, plan));
+    default:return_trace (false);
+    }
+  }
+
+  uint32_t map (unsigned v) const
+  {
+    switch (u.format.v) {
+    case 0: hb_barrier (); return (u.format0.map (v));
+    case 1: hb_barrier (); return (u.format1.map (v));
+    default:return v;
+    }
+  }
+
+  unsigned get_map_count () const
+  {
+    switch (u.format.v) {
+    case 0: hb_barrier (); return u.format0.get_map_count ();
+    case 1: hb_barrier (); return u.format1.get_map_count ();
+    default:return 0;
+    }
+  }
+
+  unsigned get_width () const
+  {
+    switch (u.format.v) {
+    case 0: hb_barrier (); return u.format0.get_width ();
+    case 1: hb_barrier (); return u.format1.get_width ();
+    default:return 0;
+    }
+  }
+
+  unsigned get_inner_bit_count () const
+  {
+    switch (u.format.v) {
+    case 0: hb_barrier (); return u.format0.get_inner_bit_count ();
+    case 1: hb_barrier (); return u.format1.get_inner_bit_count ();
+    default:return 0;
+    }
+  }
+
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    if (!u.format.v.sanitize (c)) return_trace (false);
+    hb_barrier ();
+    switch (u.format.v) {
+    case 0: hb_barrier (); return_trace (u.format0.sanitize (c));
+    case 1: hb_barrier (); return_trace (u.format1.sanitize (c));
+    default:return_trace (true);
+    }
+  }
+
+  DeltaSetIndexMap* copy (hb_serialize_context_t *c) const
+  {
+    TRACE_SERIALIZE (this);
+    switch (u.format.v) {
+    case 0: hb_barrier (); return_trace (reinterpret_cast<DeltaSetIndexMap *> (u.format0.copy (c)));
+    case 1: hb_barrier (); return_trace (reinterpret_cast<DeltaSetIndexMap *> (u.format1.copy (c)));
+    default:return_trace (nullptr);
+    }
+  }
+
+  protected:
+  union {
+  struct { HBUINT8 v; }             format;         /* Format identifier */
+  DeltaSetIndexMapFormat01<HBUINT16> format0;
+  DeltaSetIndexMapFormat01<HBUINT32> format1;
+  } u;
+  public:
+  DEFINE_SIZE_UNION (1, format.v);
+};
+
+
+struct ItemVarStoreInstancer
+{
+  ItemVarStoreInstancer (const ItemVariationStore *varStore_,
+                         const DeltaSetIndexMap *varIdxMap,
+                         hb_array_t<const int> coords,
+                         hb_scalar_cache_t *cache = nullptr) :
+    varStore (varStore_), varIdxMap (varIdxMap), coords (coords), cache (cache)
+  {
+    if (!varStore)
+      varStore = &Null(ItemVariationStore);
+    /* Like hb_font_t::has_nonzero_coords, treat explicit all-zero coordinates
+     * as the default instance, which uses unadjusted values (OFF 7.1). */
+    if (!hb_any (coords))
+      this->coords = {};
+  }
+
+  operator bool () const { return varStore && bool (coords); }
+
+  float operator[] (uint32_t varIdx) const
+  { return (*this) (varIdx); }
+
+  float operator() (uint32_t varIdx, unsigned short offset = 0) const
+  { return get_delta (varIdx, offset); }
+
+  double get_condition_delta (uint32_t varIdx) const
+  { return get_delta<double> (varIdx); }
+
+  template <typename Float = float>
+  Float get_delta (uint32_t varIdx, unsigned short offset = 0) const
+  {
+   /* Ordinary stores do not apply deltas at the default instance. */
+   if (!coords || varIdx == VarIdx::NO_VARIATION)
+     return Float (0);
+
+    varIdx += offset;
+    if (varIdxMap)
+      varIdx = varIdxMap->map (varIdx);
+    return varStore->get_delta<Float> (varIdx, coords, cache);
+  }
+
+  const ItemVariationStore *varStore;
+  const DeltaSetIndexMap *varIdxMap;
+  hb_array_t<const int> coords;
+  hb_scalar_cache_t *cache;
+};
+
+struct MultiItemVarStoreInstancer
+{
+  MultiItemVarStoreInstancer (const MultiItemVariationStore *varStore,
+                              const DeltaSetIndexMap *varIdxMap,
+                              hb_array_t<const int> coords,
+                              hb_scalar_cache_t *cache = nullptr) :
+    varStore (varStore), varIdxMap (varIdxMap), coords (coords), cache (cache)
+  {
+    if (!varStore)
+      varStore = &Null(MultiItemVariationStore);
+  }
+
+  operator bool () const { return varStore; }
+
+  double get_condition_delta (uint32_t varIdx) const
+  { return (double) (*this)[varIdx]; }
+
+  double operator[] (uint32_t varIdx) const
+  {
+    double v = 0;
+    (*this) (hb_array (&v, 1), varIdx);
+    return v;
+  }
+
+  void operator() (hb_array_t<double> out, uint32_t varIdx, unsigned short offset = 0) const
+  {
+    /* Static VARC fonts can have constant deltas even with empty coordinates. */
+    if (varIdx != VarIdx::NO_VARIATION)
+    {
+      varIdx += offset;
+      if (varIdxMap)
+        varIdx = varIdxMap->map (varIdx);
+      varStore->get_delta (varIdx, coords, out, cache);
+    }
+    else
+      for (unsigned i = 0; i < out.length; i++)
+        out.arrayZ[i] = 0.;
+  }
+
+  const MultiItemVariationStore *varStore;
+  const DeltaSetIndexMap *varIdxMap;
+  hb_array_t<const int> coords;
+  hb_scalar_cache_t *cache;
+};
+
 
 /*
  * Feature Variations
@@ -3278,7 +4288,24 @@ enum Cond_with_Var_flag_t
   DROP_RECORD_WITH_VAR = 3,
 };
 
-struct ConditionFormat1
+enum lookup_condition_subset_result_t
+{
+  LOOKUP_CONDITION_SUBSET_ERROR,
+  LOOKUP_CONDITION_SUBSET_FALSE,
+  LOOKUP_CONDITION_SUBSET_TRUE,
+  LOOKUP_CONDITION_SUBSET_KEEP,
+};
+
+struct Condition;
+
+template <typename Instancer>
+static bool
+_hb_recurse_condition_evaluate (const struct Condition &condition,
+                                const int *coords,
+                                unsigned int coord_len,
+                                Instancer *instancer);
+
+struct ConditionAxisRange
 {
   friend struct Condition;
 
@@ -3298,19 +4325,19 @@ struct ConditionFormat1
       return_trace (false);
 
     const hb_hashmap_t<hb_tag_t, Triple>& normalized_axes_location = c->plan->axes_location;
-    Triple axis_limit{-1.f, 0.f, 1.f};
+    Triple axis_limit{-1.0, 0.0, 1.0};
     Triple *normalized_limit;
     if (normalized_axes_location.has (*axis_tag, &normalized_limit))
       axis_limit = *normalized_limit;
 
     const hb_hashmap_t<hb_tag_t, TripleDistances>& axes_triple_distances = c->plan->axes_triple_distances;
-    TripleDistances axis_triple_distances{1.f, 1.f};
+    TripleDistances axis_triple_distances{1.0, 1.0};
     TripleDistances *triple_dists;
     if (axes_triple_distances.has (*axis_tag, &triple_dists))
       axis_triple_distances = *triple_dists;
 
-    float normalized_min = renormalizeValue (filterRangeMinValue.to_float (), axis_limit, axis_triple_distances, false);
-    float normalized_max = renormalizeValue (filterRangeMaxValue.to_float (), axis_limit, axis_triple_distances, false);
+    float normalized_min = renormalizeValue ((double) filterRangeMinValue.to_float (), axis_limit, axis_triple_distances, false);
+    float normalized_max = renormalizeValue ((double) filterRangeMaxValue.to_float (), axis_limit, axis_triple_distances, false);
     out->filterRangeMinValue.set_float (normalized_min);
     out->filterRangeMaxValue.set_float (normalized_max);
 
@@ -3328,10 +4355,14 @@ struct ConditionFormat1
 
     hb_tag_t axis_tag = c->axes_index_tag_map->get (axisIndex);
 
-    Triple axis_range (-1.f, 0.f, 1.f);
+    Triple axis_range (-1.0, 0.0, 1.0);
     Triple *axis_limit;
+    bool axis_set_by_user = false;
     if (c->axes_location->has (axis_tag, &axis_limit))
+    {
       axis_range = *axis_limit;
+      axis_set_by_user = true;
+    }
 
     float axis_min_val = axis_range.minimum;
     float axis_default_val = axis_range.middle;
@@ -3350,31 +4381,32 @@ struct ConditionFormat1
       return DROP_RECORD_WITH_VAR;
 
     //condition met and axis pinned, drop the condition
-    if (c->axes_location->has (axis_tag) &&
-        c->axes_location->get (axis_tag).is_point ())
+    if (axis_set_by_user && axis_range.is_point ())
       return DROP_COND_WITH_VAR;
 
     if (filter_max_val != axis_max_val || filter_min_val != axis_min_val)
     {
       // add axisIndex->value into the hashmap so we can check if the record is
       // unique with variations
-      int16_t int_filter_max_val = filterRangeMaxValue.to_int ();
-      int16_t int_filter_min_val = filterRangeMinValue.to_int ();
+      uint16_t int_filter_max_val = (uint16_t) filterRangeMaxValue.to_int ();
+      uint16_t int_filter_min_val = (uint16_t) filterRangeMinValue.to_int ();
       hb_codepoint_t val = (int_filter_max_val << 16) + int_filter_min_val;
 
       condition_map->set (axisIndex, val);
       return KEEP_COND_WITH_VAR;
     }
-
     return KEEP_RECORD_WITH_VAR;
   }
 
-  bool evaluate (const int *coords, unsigned int coord_len) const
+  template <typename Instancer>
+  bool evaluate (const int *coords, unsigned int coord_len,
+                 Instancer *instancer HB_UNUSED) const
   {
     int coord = axisIndex < coord_len ? coords[axisIndex] : 0;
     return filterRangeMinValue.to_int () <= coord && coord <= filterRangeMaxValue.to_int ();
   }
 
+  public:
   bool sanitize (hb_sanitize_context_t *c) const
   {
     TRACE_SANITIZE (this);
@@ -3390,32 +4422,325 @@ struct ConditionFormat1
   DEFINE_SIZE_STATIC (8);
 };
 
+struct ConditionValue
+{
+  friend struct Condition;
+
+  bool subset (hb_subset_context_t *c) const
+  {
+    TRACE_SUBSET (this);
+    auto *out = c->serializer->embed (this);
+    if (unlikely (!out)) return_trace (false);
+
+    if (varIdx == VarIdx::NO_VARIATION)
+      return_trace (true);
+
+    hb_pair_t<unsigned, int> *condition_value;
+    if (c->plan->layout_condition_idx_value_map.has ((uintptr_t) this, &condition_value))
+    {
+      out->defaultValue = condition_value->second;
+      out->varIdx = condition_value->first;
+      return_trace (true);
+    }
+
+    hb_pair_t<unsigned, int> *new_varidx_delta;
+    if (!c->plan->layout_variation_idx_delta_map.has (varIdx, &new_varidx_delta))
+      return_trace (false);
+
+    if (unlikely (!c->serializer->check_assign (
+                out->defaultValue,
+                defaultValue + hb_second (*new_varidx_delta),
+                HB_SERIALIZE_ERROR_INT_OVERFLOW)))
+      return_trace (false);
+    out->varIdx = hb_first (*new_varidx_delta);
+    return_trace (true);
+  }
+
+  private:
+  template <typename Instancer>
+  bool evaluate (const int *coords, unsigned int coord_len,
+                 Instancer *instancer) const
+  {
+    double value = defaultValue;
+    value += instancer->get_condition_delta (varIdx);
+    return value > 0;
+  }
+
+  public:
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (c->check_struct (this));
+  }
+
+  protected:
+  HBUINT16      format;         /* Format identifier--format = 2 */
+  HBINT16       defaultValue;   /* Value at default instance. */
+  VarIdx        varIdx;         /* Variation index */
+  public:
+  DEFINE_SIZE_STATIC (8);
+};
+
+struct ConditionAnd
+{
+  friend struct Condition;
+
+  bool subset (hb_subset_context_t *c) const
+  {
+    TRACE_SUBSET (this);
+    auto *out = c->serializer->start_embed (this);
+    if (unlikely (!out || !c->serializer->extend_min (out)))
+      return_trace (false);
+    out->format = format;
+
+    for (const auto &offset : conditions)
+    {
+      if (offset.is_null ())
+      {
+        auto *out_offset = out->conditions.serialize_append (c->serializer);
+        if (unlikely (!out_offset)) return_trace (false);
+        *out_offset = 0;
+      }
+      else if (unlikely (!subset_offset_array (c, out->conditions, this) (offset)))
+        return_trace (false);
+    }
+
+    return_trace (true);
+  }
+
+  private:
+  template <typename Instancer>
+  bool evaluate (const int *coords, unsigned int coord_len,
+                 Instancer *instancer) const
+  {
+    unsigned int count = conditions.len;
+    for (unsigned int i = 0; i < count; i++)
+      if (!_hb_recurse_condition_evaluate (this+conditions.arrayZ[i],
+                                           coords, coord_len,
+                                           instancer))
+        return false;
+    return true;
+  }
+
+  public:
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (conditions.sanitize (c, this));
+  }
+
+  protected:
+  HBUINT16      format;         /* Format identifier--format = 3 */
+  Array8OfOffset24To<struct Condition>  conditions;
+  public:
+  DEFINE_SIZE_ARRAY (3, conditions);
+};
+
+struct ConditionOr
+{
+  friend struct Condition;
+
+  bool subset (hb_subset_context_t *c) const
+  {
+    TRACE_SUBSET (this);
+    auto *out = c->serializer->start_embed (this);
+    if (unlikely (!out || !c->serializer->extend_min (out)))
+      return_trace (false);
+    out->format = format;
+
+    for (const auto &offset : conditions)
+    {
+      if (offset.is_null ())
+      {
+        auto *out_offset = out->conditions.serialize_append (c->serializer);
+        if (unlikely (!out_offset)) return_trace (false);
+        *out_offset = 0;
+      }
+      else if (unlikely (!subset_offset_array (c, out->conditions, this) (offset)))
+        return_trace (false);
+    }
+
+    return_trace (true);
+  }
+
+  private:
+  template <typename Instancer>
+  bool evaluate (const int *coords, unsigned int coord_len,
+                 Instancer *instancer) const
+  {
+    unsigned int count = conditions.len;
+    for (unsigned int i = 0; i < count; i++)
+      if (_hb_recurse_condition_evaluate (this+conditions.arrayZ[i],
+                                          coords, coord_len,
+                                          instancer))
+        return true;
+    return false;
+  }
+
+  public:
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (conditions.sanitize (c, this));
+  }
+
+  protected:
+  HBUINT16      format;         /* Format identifier--format = 4 */
+  Array8OfOffset24To<struct Condition>  conditions;
+  public:
+  DEFINE_SIZE_ARRAY (3, conditions);
+};
+
+struct ConditionNegate
+{
+  friend struct Condition;
+
+  bool subset (hb_subset_context_t *c) const
+  {
+    TRACE_SUBSET (this);
+    auto *out = c->serializer->embed (this);
+    if (unlikely (!out)) return_trace (false);
+    if (condition.is_null ())
+    {
+      out->condition = 0;
+      return_trace (true);
+    }
+    return_trace (out->condition.serialize_subset (c, condition, this));
+  }
+
+  private:
+  template <typename Instancer>
+  bool evaluate (const int *coords, unsigned int coord_len,
+                 Instancer *instancer) const
+  {
+    return !_hb_recurse_condition_evaluate (this+condition,
+                                            coords, coord_len,
+                                            instancer);
+  }
+
+  public:
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (condition.sanitize (c, this));
+  }
+
+  protected:
+  HBUINT16      format;         /* Format identifier--format = 5 */
+  Offset24To<struct Condition>  condition;
+  public:
+  DEFINE_SIZE_STATIC (5);
+};
+
 struct Condition
 {
-  bool evaluate (const int *coords, unsigned int coord_len) const
+  friend struct ConditionSet;
+
+  static bool serialize_constant (hb_serialize_context_t *c, bool value)
   {
-    switch (u.format) {
-    case 1: return u.format1.evaluate (coords, coord_len);
+    auto *out = c->start_embed<ConditionValue> ();
+    if (unlikely (!out || !c->extend_min (out))) return false;
+    out->format = 2;
+    out->defaultValue = value ? 1 : 0;
+    out->varIdx = VarIdx::NO_VARIATION;
+    return true;
+  }
+
+  lookup_condition_subset_result_t subset_lookup_condition (
+                                      hb_subset_context_t *c,
+                                      unsigned depth = HB_MAX_NESTING_LEVEL,
+                                      bool materialize_true = false) const;
+
+  template <typename Instancer>
+  bool evaluate (const int *coords, unsigned int coord_len,
+                 Instancer *instancer) const
+  {
+    switch (u.format.v) {
+    /* A null condition offset resolves to the nil Condition, whose reserved
+     * format 0 represents the True condition required by the specification. */
+    case 0: return true;
+    case 1: hb_barrier (); return u.format1.evaluate (coords, coord_len, instancer);
+    case 2: hb_barrier (); return u.format2.evaluate (coords, coord_len, instancer);
+    case 3: hb_barrier (); return u.format3.evaluate (coords, coord_len, instancer);
+    case 4: hb_barrier (); return u.format4.evaluate (coords, coord_len, instancer);
+    case 5: hb_barrier (); return u.format5.evaluate (coords, coord_len, instancer);
     default:return false;
     }
   }
 
   Cond_with_Var_flag_t keep_with_variations (hb_collect_feature_substitutes_with_var_context_t *c,
-                                             hb_map_t *condition_map /* OUT */) const
+                                             hb_map_t *condition_map /* OUT */,
+                                             unsigned depth = HB_MAX_NESTING_LEVEL) const
   {
-    switch (u.format) {
-    case 1: return u.format1.keep_with_variations (c, condition_map);
-    default: c->apply = false; return KEEP_COND_WITH_VAR;
+    if (unlikely (!depth))
+    {
+      c->apply = false;
+      return DROP_RECORD_WITH_VAR;
     }
+
+    switch (u.format.v) {
+    case 0: return KEEP_RECORD_WITH_VAR;
+    case 1: hb_barrier (); return u.format1.keep_with_variations (c, condition_map);
+    case 2: case 3: case 4: case 5: break;
+    default: c->apply = false; return DROP_RECORD_WITH_VAR;
+    }
+
+    hb_barrier ();
+    bool applies = evaluate (c->instancer->coords.arrayZ,
+                             c->instancer->coords.length, c->instancer);
+    c->apply &= applies;
+    if (c->all_axes_pinned)
+      return applies ? DROP_COND_WITH_VAR : DROP_RECORD_WITH_VAR;
+
+    if (u.format.v == 2)
+      return u.format2.varIdx == VarIdx::NO_VARIATION ||
+             !c->instancer->varStore->has_delta_set (u.format2.varIdx) ?
+             (applies ? KEEP_RECORD_WITH_VAR : DROP_RECORD_WITH_VAR) :
+             KEEP_COND_WITH_VAR;
+
+    auto classify_child = [c, condition_map, depth] (const Condition &child)
+    {
+      auto child_context = *c;
+      child_context.apply = true;
+      return child.keep_with_variations (&child_context, condition_map, depth - 1);
+    };
+
+    if (u.format.v == 5)
+    {
+      auto result = classify_child (&u.format5 + u.format5.condition);
+      return result == DROP_RECORD_WITH_VAR ? KEEP_RECORD_WITH_VAR :
+             result == KEEP_COND_WITH_VAR ? KEEP_COND_WITH_VAR :
+             DROP_RECORD_WITH_VAR;
+    }
+
+    bool is_and = u.format.v == 3;
+    bool variable = false;
+    const auto &conditions = is_and ? u.format3.conditions : u.format4.conditions;
+    const void *base = is_and ? (const void *) &u.format3 : (const void *) &u.format4;
+    for (const auto &offset : conditions)
+    {
+      auto result = classify_child (base + offset);
+      if (is_and && result == DROP_RECORD_WITH_VAR)
+        return DROP_RECORD_WITH_VAR;
+      if (!is_and && (result == DROP_COND_WITH_VAR || result == KEEP_RECORD_WITH_VAR))
+        return KEEP_RECORD_WITH_VAR;
+      variable |= result == KEEP_COND_WITH_VAR;
+    }
+    return variable ? KEEP_COND_WITH_VAR :
+           is_and ? KEEP_RECORD_WITH_VAR : DROP_RECORD_WITH_VAR;
   }
 
   template <typename context_t, typename ...Ts>
   typename context_t::return_t dispatch (context_t *c, Ts&&... ds) const
   {
-    if (unlikely (!c->may_dispatch (this, &u.format))) return c->no_dispatch_return_value ();
-    TRACE_DISPATCH (this, u.format);
-    switch (u.format) {
-    case 1: return_trace (c->dispatch (u.format1, std::forward<Ts> (ds)...));
+    if (unlikely (!c->may_dispatch (this, &u.format.v))) return c->no_dispatch_return_value ();
+    TRACE_DISPATCH (this, u.format.v);
+    switch (u.format.v) {
+    case 1: hb_barrier (); return_trace (c->dispatch (u.format1, std::forward<Ts> (ds)...));
+    case 2: hb_barrier (); return_trace (c->dispatch (u.format2, std::forward<Ts> (ds)...));
+    case 3: hb_barrier (); return_trace (c->dispatch (u.format3, std::forward<Ts> (ds)...));
+    case 4: hb_barrier (); return_trace (c->dispatch (u.format4, std::forward<Ts> (ds)...));
+    case 5: hb_barrier (); return_trace (c->dispatch (u.format5, std::forward<Ts> (ds)...));
     default:return_trace (c->default_return_value ());
     }
   }
@@ -3423,29 +4748,467 @@ struct Condition
   bool sanitize (hb_sanitize_context_t *c) const
   {
     TRACE_SANITIZE (this);
-    if (!u.format.sanitize (c)) return_trace (false);
-    switch (u.format) {
-    case 1: return_trace (u.format1.sanitize (c));
-    default:return_trace (true);
-    }
+
+    if (unlikely (!c->check_start_recursion (HB_MAX_NESTING_LEVEL)))
+      return_trace (c->no_dispatch_return_value ());
+
+    return_trace (c->end_recursion (this->dispatch (c)));
   }
+
+  bool collect_var_indices (hb_set_t *var_indices,
+                            unsigned depth = HB_MAX_NESTING_LEVEL,
+                            hb_hashmap_t<uintptr_t, hb_pair_t<unsigned, int>> *condition_values = nullptr) const;
+
+  bool serialize (hb_serialize_context_t *c,
+                  const Condition *src,
+                  const hb_map_t &varidx_map,
+                  const hb_map_t *axis_map = nullptr);
+
+  private:
+  lookup_condition_subset_result_t subset_lookup_condition_impl (
+                                      hb_subset_context_t *c,
+                                      unsigned depth) const;
 
   protected:
   union {
-  HBUINT16              format;         /* Format identifier */
-  ConditionFormat1      format1;
+  struct { HBUINT16 v; }        format;         /* Format identifier */
+  ConditionAxisRange    format1;
+  ConditionValue        format2;
+  ConditionAnd          format3;
+  ConditionOr           format4;
+  ConditionNegate       format5;
   } u;
   public:
-  DEFINE_SIZE_UNION (2, format);
+  DEFINE_SIZE_UNION (2, format.v);
 };
+
+template <typename Instancer>
+bool
+_hb_recurse_condition_evaluate (const struct Condition &condition,
+                                const int *coords,
+                                unsigned int coord_len,
+                                Instancer *instancer)
+{
+  return condition.evaluate (coords, coord_len, instancer);
+}
+
+struct ConditionList
+{
+  const Condition& operator[] (unsigned i) const
+  { return this+conditions[i]; }
+
+  unsigned get_count () const { return conditions.len; }
+
+  bool serialize (hb_serialize_context_t *c,
+                  const ConditionList *src,
+                  const hb_inc_bimap_t &condition_map,
+                  const hb_map_t &varidx_map,
+                  const hb_map_t *axis_map)
+  {
+    TRACE_SERIALIZE (this);
+    if (unlikely (!c->extend_min (this))) return_trace (false);
+    conditions.len = condition_map.get_population ();
+    if (unlikely (!c->extend (conditions))) return_trace (false);
+    for (unsigned i = 0; i < conditions.len; i++)
+    {
+      unsigned old_index = condition_map.backward (i);
+      if (unlikely (old_index >= src->conditions.len ||
+                    !conditions[i].serialize_serialize (
+                        c, &(src+src->conditions[old_index]), varidx_map, axis_map)))
+        return_trace (false);
+    }
+    return_trace (true);
+  }
+
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (conditions.sanitize (c, this));
+  }
+
+  protected:
+  Array32OfOffset32To<Condition> conditions;
+  public:
+  DEFINE_SIZE_ARRAY (4, conditions);
+};
+
+inline bool
+Condition::collect_var_indices (hb_set_t *var_indices, unsigned depth,
+                               hb_hashmap_t<uintptr_t, hb_pair_t<unsigned, int>> *condition_values) const
+{
+  if (unlikely (!depth)) return false;
+  switch (u.format.v)
+  {
+    case 0:
+    case 1:
+      return true;
+    case 2:
+      if (u.format2.varIdx != VarIdx::NO_VARIATION)
+      {
+        var_indices->add (u.format2.varIdx);
+        if (condition_values &&
+            !condition_values->set ((uintptr_t) &u.format2,
+                                    hb_pair (unsigned (u.format2.varIdx), int (u.format2.defaultValue))))
+          return false;
+      }
+      return !var_indices->in_error ();
+    case 3:
+      for (const auto &offset : u.format3.conditions)
+        if (unlikely (!(&u.format3+offset).collect_var_indices (var_indices,
+                                                             depth - 1, condition_values)))
+          return false;
+      return true;
+    case 4:
+      for (const auto &offset : u.format4.conditions)
+        if (unlikely (!(&u.format4+offset).collect_var_indices (var_indices,
+                                                             depth - 1, condition_values)))
+          return false;
+      return true;
+    case 5:
+      return (&u.format5+u.format5.condition).collect_var_indices (var_indices,
+                                                                  depth - 1, condition_values);
+    default:
+      return false;
+  }
+}
+
+inline bool
+Condition::serialize (hb_serialize_context_t *c,
+                      const Condition *src,
+                      const hb_map_t &varidx_map,
+                      const hb_map_t *axis_map)
+{
+  TRACE_SERIALIZE (this);
+  switch (src->u.format.v)
+  {
+    case 0:
+    {
+      auto *out = c->start_embed<ConditionValue> ();
+      if (unlikely (!out || !c->extend_min (out))) return_trace (false);
+      out->format = 2;
+      out->defaultValue = 1;
+      out->varIdx = VarIdx::NO_VARIATION;
+      return_trace (true);
+    }
+    case 1:
+    {
+      auto *out = c->embed (&src->u.format1);
+      if (unlikely (!out)) return_trace (false);
+      if (axis_map)
+      {
+        if (unlikely (!axis_map->has (out->axisIndex)))
+        {
+          c->err (HB_SERIALIZE_ERROR_OTHER);
+          return_trace (false);
+        }
+        if (unlikely (!c->check_assign (out->axisIndex, axis_map->get (out->axisIndex),
+                                      HB_SERIALIZE_ERROR_INT_OVERFLOW)))
+          return_trace (false);
+      }
+      return_trace (true);
+    }
+    case 2:
+    {
+      auto *out = c->embed (&src->u.format2);
+      if (unlikely (!out ||
+                    (src->u.format2.varIdx != VarIdx::NO_VARIATION &&
+                     !varidx_map.has (src->u.format2.varIdx))))
+        return_trace (false);
+      out->varIdx = src->u.format2.varIdx == VarIdx::NO_VARIATION ?
+                    src->u.format2.varIdx : varidx_map.get (src->u.format2.varIdx);
+      return_trace (true);
+    }
+    case 3:
+    {
+      auto *out = c->start_embed<ConditionAnd> ();
+      if (unlikely (!c->extend_min (out))) return_trace (false);
+      out->format = 3;
+      out->conditions.len = src->u.format3.conditions.len;
+      if (unlikely (!c->extend (out->conditions))) return_trace (false);
+      for (unsigned i = 0; i < out->conditions.len; i++)
+        if (unlikely (!out->conditions[i].serialize_serialize (
+                        c, &(&src->u.format3+src->u.format3.conditions[i]),
+                        varidx_map, axis_map)))
+          return_trace (false);
+      return_trace (true);
+    }
+    case 4:
+    {
+      auto *out = c->start_embed<ConditionOr> ();
+      if (unlikely (!c->extend_min (out))) return_trace (false);
+      out->format = 4;
+      out->conditions.len = src->u.format4.conditions.len;
+      if (unlikely (!c->extend (out->conditions))) return_trace (false);
+      for (unsigned i = 0; i < out->conditions.len; i++)
+        if (unlikely (!out->conditions[i].serialize_serialize (
+                        c, &(&src->u.format4+src->u.format4.conditions[i]),
+                        varidx_map, axis_map)))
+          return_trace (false);
+      return_trace (true);
+    }
+    case 5:
+    {
+      auto *out = c->embed (&src->u.format5);
+      if (unlikely (!out ||
+                    !out->condition.serialize_serialize (
+                        c, &(&src->u.format5+src->u.format5.condition),
+                        varidx_map, axis_map)))
+        return_trace (false);
+      return_trace (true);
+    }
+    default:
+      return_trace (false);
+  }
+}
+
+inline lookup_condition_subset_result_t
+Condition::subset_lookup_condition (hb_subset_context_t *c,
+                                    unsigned depth,
+                                    bool materialize_true) const
+{
+  auto snap = c->serializer->snapshot ();
+  lookup_condition_subset_result_t result =
+      subset_lookup_condition_impl (c, depth);
+  if (result == LOOKUP_CONDITION_SUBSET_KEEP)
+    return result;
+
+  c->serializer->revert (snap);
+  if (result != LOOKUP_CONDITION_SUBSET_TRUE || !materialize_true)
+    return result;
+
+  return serialize_constant (c->serializer, true) ?
+         LOOKUP_CONDITION_SUBSET_KEEP : LOOKUP_CONDITION_SUBSET_ERROR;
+}
+
+inline lookup_condition_subset_result_t
+Condition::subset_lookup_condition_impl (hb_subset_context_t *c,
+                                         unsigned depth) const
+{
+  if (unlikely (!depth))
+    return LOOKUP_CONDITION_SUBSET_ERROR;
+
+  auto subset_offset = [c, depth] (Array8OfOffset24To<Condition> &out,
+                                   const Condition &condition)
+      -> lookup_condition_subset_result_t
+  {
+    auto snap = c->serializer->snapshot ();
+    auto *offset = out.serialize_append (c->serializer);
+    if (unlikely (!offset))
+      return LOOKUP_CONDITION_SUBSET_ERROR;
+
+    c->serializer->push ();
+    lookup_condition_subset_result_t result =
+        condition.subset_lookup_condition (c, depth - 1);
+    if (result == LOOKUP_CONDITION_SUBSET_KEEP)
+      c->serializer->add_link (*offset, c->serializer->pop_pack ());
+    else
+    {
+      c->serializer->pop_discard ();
+      out.pop ();
+      c->serializer->revert (snap);
+    }
+    return result;
+  };
+
+  switch (u.format.v)
+  {
+    case 0:
+      return LOOKUP_CONDITION_SUBSET_TRUE;
+
+    case 1:
+    {
+      const ConditionAxisRange &src = u.format1;
+      if (c->plan->user_axes_location.is_empty ())
+        return c->serializer->embed (&src) ?
+               LOOKUP_CONDITION_SUBSET_KEEP :
+               LOOKUP_CONDITION_SUBSET_ERROR;
+
+      hb_codepoint_t *axis_tag;
+      if (!c->plan->axes_old_index_tag_map.has (src.axisIndex, &axis_tag))
+        return LOOKUP_CONDITION_SUBSET_ERROR;
+
+      Triple axis_limit {-1.f, 0.f, 1.f};
+      Triple *normalized_limit;
+      if (c->plan->axes_location.has (*axis_tag, &normalized_limit))
+        axis_limit = *normalized_limit;
+
+      float filter_min = src.filterRangeMinValue.to_float ();
+      float filter_max = src.filterRangeMaxValue.to_float ();
+      if (filter_min > filter_max)
+        return LOOKUP_CONDITION_SUBSET_FALSE;
+      if (axis_limit.is_point ())
+        return filter_min <= axis_limit.middle &&
+               axis_limit.middle <= filter_max ?
+               LOOKUP_CONDITION_SUBSET_TRUE :
+               LOOKUP_CONDITION_SUBSET_FALSE;
+      if (axis_limit.maximum < filter_min ||
+          filter_max < axis_limit.minimum)
+        return LOOKUP_CONDITION_SUBSET_FALSE;
+      if (filter_min <= axis_limit.minimum &&
+          axis_limit.maximum <= filter_max)
+        return LOOKUP_CONDITION_SUBSET_TRUE;
+      if (!c->plan->axes_index_map.has (src.axisIndex))
+        return LOOKUP_CONDITION_SUBSET_ERROR;
+
+      auto *out = c->serializer->embed (&src);
+      if (unlikely (!out))
+        return LOOKUP_CONDITION_SUBSET_ERROR;
+
+      TripleDistances axis_distances {1.f, 1.f};
+      TripleDistances *distances;
+      if (c->plan->axes_triple_distances.has (*axis_tag, &distances))
+        axis_distances = *distances;
+
+      out->filterRangeMinValue.set_float (
+          renormalizeValue (filter_min, axis_limit, axis_distances, false));
+      out->filterRangeMaxValue.set_float (
+          renormalizeValue (filter_max, axis_limit, axis_distances, false));
+      if (unlikely (!c->serializer->check_assign (
+                out->axisIndex,
+                c->plan->axes_index_map.get (src.axisIndex),
+                HB_SERIALIZE_ERROR_INT_OVERFLOW)))
+        return LOOKUP_CONDITION_SUBSET_ERROR;
+      return LOOKUP_CONDITION_SUBSET_KEEP;
+    }
+
+    case 2:
+    {
+      const ConditionValue &src = u.format2;
+      auto *out = c->serializer->embed (&src);
+      if (unlikely (!out))
+        return LOOKUP_CONDITION_SUBSET_ERROR;
+
+      if (src.varIdx == VarIdx::NO_VARIATION)
+        return c->plan->user_axes_location.is_empty () ?
+               LOOKUP_CONDITION_SUBSET_KEEP :
+               ((int) src.defaultValue > 0 ?
+                LOOKUP_CONDITION_SUBSET_TRUE :
+                LOOKUP_CONDITION_SUBSET_FALSE);
+
+      hb_pair_t<unsigned, int> *condition_value;
+      if (c->plan->layout_condition_idx_value_map.has ((uintptr_t) &src, &condition_value))
+      {
+        out->defaultValue = condition_value->second;
+        out->varIdx = condition_value->first;
+        if (out->varIdx == VarIdx::NO_VARIATION)
+          return out->defaultValue > 0 ? LOOKUP_CONDITION_SUBSET_TRUE :
+                                        LOOKUP_CONDITION_SUBSET_FALSE;
+        return LOOKUP_CONDITION_SUBSET_KEEP;
+      }
+
+      hb_pair_t<unsigned, int> *new_varidx_delta;
+      if (!c->plan->layout_variation_idx_delta_map.has (src.varIdx,
+                                                        &new_varidx_delta))
+        return c->plan->user_axes_location.is_empty () ?
+               LOOKUP_CONDITION_SUBSET_KEEP :
+               ((int) src.defaultValue > 0 ?
+                LOOKUP_CONDITION_SUBSET_TRUE :
+                LOOKUP_CONDITION_SUBSET_FALSE);
+
+      if (!c->plan->user_axes_location.is_empty () &&
+          hb_first (*new_varidx_delta) == VarIdx::NO_VARIATION)
+      {
+        // Conditions becoming constant depend on the unrounded sign, not
+        // the integer delta used to instance positioning values.
+        double value = (int) src.defaultValue +
+                      c->plan->layout_variation_delta (src.varIdx);
+        return value > 0 ? LOOKUP_CONDITION_SUBSET_TRUE :
+                          LOOKUP_CONDITION_SUBSET_FALSE;
+      }
+
+      int default_value = (int) src.defaultValue +
+                          hb_second (*new_varidx_delta);
+      if (unlikely (!c->serializer->check_assign (
+                out->defaultValue,
+                default_value,
+                HB_SERIALIZE_ERROR_INT_OVERFLOW)))
+        return LOOKUP_CONDITION_SUBSET_ERROR;
+      out->varIdx = hb_first (*new_varidx_delta);
+
+      return LOOKUP_CONDITION_SUBSET_KEEP;
+    }
+
+    case 3:
+    {
+      const ConditionAnd &src = u.format3;
+      auto *out = c->serializer->start_embed (&src);
+      if (unlikely (!out || !c->serializer->extend_min (out)))
+        return LOOKUP_CONDITION_SUBSET_ERROR;
+      out->format = 3;
+
+      for (const auto &offset : src.conditions)
+      {
+        lookup_condition_subset_result_t result =
+            subset_offset (out->conditions, &src + offset);
+        if (result == LOOKUP_CONDITION_SUBSET_ERROR ||
+            result == LOOKUP_CONDITION_SUBSET_FALSE)
+          return result;
+      }
+      return out->conditions ?
+             LOOKUP_CONDITION_SUBSET_KEEP :
+             LOOKUP_CONDITION_SUBSET_TRUE;
+    }
+
+    case 4:
+    {
+      const ConditionOr &src = u.format4;
+      auto *out = c->serializer->start_embed (&src);
+      if (unlikely (!out || !c->serializer->extend_min (out)))
+        return LOOKUP_CONDITION_SUBSET_ERROR;
+      out->format = 4;
+
+      for (const auto &offset : src.conditions)
+      {
+        lookup_condition_subset_result_t result =
+            subset_offset (out->conditions, &src + offset);
+        if (result == LOOKUP_CONDITION_SUBSET_ERROR ||
+            result == LOOKUP_CONDITION_SUBSET_TRUE)
+          return result;
+      }
+      return out->conditions ?
+             LOOKUP_CONDITION_SUBSET_KEEP :
+             LOOKUP_CONDITION_SUBSET_FALSE;
+    }
+
+    case 5:
+    {
+      const ConditionNegate &src = u.format5;
+      auto *out = c->serializer->embed (&src);
+      if (unlikely (!out))
+        return LOOKUP_CONDITION_SUBSET_ERROR;
+      out->condition = 0;
+
+      c->serializer->push ();
+      lookup_condition_subset_result_t result =
+          (&src + src.condition).subset_lookup_condition (c, depth - 1);
+      if (result == LOOKUP_CONDITION_SUBSET_KEEP)
+      {
+        c->serializer->add_link (out->condition,
+                                 c->serializer->pop_pack ());
+        return result;
+      }
+
+      c->serializer->pop_discard ();
+      if (result == LOOKUP_CONDITION_SUBSET_TRUE)
+        return LOOKUP_CONDITION_SUBSET_FALSE;
+      if (result == LOOKUP_CONDITION_SUBSET_FALSE)
+        return LOOKUP_CONDITION_SUBSET_TRUE;
+      return result;
+    }
+
+    default:
+      return LOOKUP_CONDITION_SUBSET_FALSE;
+  }
+}
 
 struct ConditionSet
 {
-  bool evaluate (const int *coords, unsigned int coord_len) const
+  bool evaluate (const int *coords, unsigned int coord_len,
+                 ItemVarStoreInstancer *instancer) const
   {
     unsigned int count = conditions.len;
     for (unsigned int i = 0; i < count; i++)
-      if (!(this+conditions.arrayZ[i]).evaluate (coords, coord_len))
+      if (!(this+conditions.arrayZ[i]).evaluate (coords, coord_len, instancer))
         return false;
     return true;
   }
@@ -3462,13 +5225,20 @@ struct ConditionSet
 
     c->apply = true;
     bool should_keep = false;
+    /* The range map cannot identify value or boolean expressions uniquely. */
+    bool can_deduplicate = true;
     unsigned num_kept_cond = 0, cond_idx = 0;
     for (const auto& offset : conditions)
     {
-      Cond_with_Var_flag_t ret = (this+offset).keep_with_variations (c, condition_map);
+      const Condition &condition = this+offset;
+      can_deduplicate &= condition.u.format.v <= 1;
+      Cond_with_Var_flag_t ret = condition.keep_with_variations (c, condition_map);
       // condition is not met or condition out of range, drop the entire record
       if (ret == DROP_RECORD_WITH_VAR)
+      {
+        c->apply = false;
         return;
+      }
 
       if (ret == KEEP_COND_WITH_VAR)
       {
@@ -3483,25 +5253,30 @@ struct ConditionSet
       cond_idx++;
     }
 
-    if (!should_keep) return;
+    /* Satisfied pinned conditions still terminate first-match processing.
+     * Keep their universal record when other axes remain variable. */
+    c->universal = num_kept_cond == 0;
+    if (!should_keep && c->all_axes_pinned) return;
 
     //check if condition_set is unique with variations
-    if (c->conditionset_map->has (p))
+    if (can_deduplicate && c->conditionset_map->has (p))
       //duplicate found, drop the entire record
       return;
 
-    c->conditionset_map->set (p, 1);
+    if (can_deduplicate)
+      c->conditionset_map->set (p, 1);
     c->record_cond_idx_map->set (c->cur_record_idx, s);
-    if (should_keep && num_kept_cond == 0)
-      c->universal = true;
   }
 
   bool subset (hb_subset_context_t *c,
-               hb_subset_layout_context_t *l) const
+               hb_subset_layout_context_t *l,
+               bool insert_catch_all) const
   {
     TRACE_SUBSET (this);
     auto *out = c->serializer->start_embed (this);
     if (unlikely (!out || !c->serializer->extend_min (out))) return_trace (false);
+
+    if (insert_catch_all) return_trace (true);
 
     hb_set_t *retained_cond_set = nullptr;
     if (l->feature_record_cond_idx_map != nullptr)
@@ -3512,7 +5287,28 @@ struct ConditionSet
     {
       if (retained_cond_set != nullptr && !retained_cond_set->has (i))
         continue;
-      subset_offset_array (c, out->conditions, this) (conditions[i]);
+      const Condition &condition = this+conditions[i];
+      if (condition.u.format.v == 1)
+      {
+        subset_offset_array (c, out->conditions, this) (conditions[i]);
+        continue;
+      }
+
+      auto *offset = out->conditions.serialize_append (c->serializer);
+      if (unlikely (!offset)) return_trace (false);
+      c->serializer->push ();
+      auto result = condition.subset_lookup_condition (c, HB_MAX_NESTING_LEVEL, true);
+      if (result == LOOKUP_CONDITION_SUBSET_FALSE)
+        /* A false condition must not become a null (true) ConditionSet. */
+        result = Condition::serialize_constant (c->serializer, false) ?
+                 LOOKUP_CONDITION_SUBSET_KEEP : LOOKUP_CONDITION_SUBSET_ERROR;
+      if (unlikely (result == LOOKUP_CONDITION_SUBSET_ERROR))
+      {
+        c->serializer->pop_discard ();
+        c->serializer->check_success (false);
+        return_trace (false);
+      }
+      c->serializer->add_link (*offset, c->serializer->pop_pack ());
     }
 
     return_trace (bool (out->conditions));
@@ -3522,6 +5318,15 @@ struct ConditionSet
   {
     TRACE_SANITIZE (this);
     return_trace (conditions.sanitize (c, this));
+  }
+
+  void collect_variation_indices (hb_collect_variation_indices_context_t *c) const
+  {
+    for (const auto &offset : conditions)
+      if (unlikely (!(this+offset).collect_var_indices (c->layout_variation_indices,
+                                                       HB_MAX_NESTING_LEVEL,
+                                                       c->condition_values)))
+        c->layout_variation_indices->err ();
   }
 
   protected:
@@ -3548,34 +5353,67 @@ struct FeatureTableSubstitutionRecord
   }
 
   void collect_feature_substitutes_with_variations (hb_hashmap_t<unsigned, const Feature*> *feature_substitutes_map,
+                                                    hb_set_t& catch_all_record_feature_idxes,
                                                     const hb_set_t *feature_indices,
                                                     const void *base) const
   {
     if (feature_indices->has (featureIndex))
+    {
       feature_substitutes_map->set (featureIndex, &(base+feature));
+      catch_all_record_feature_idxes.add (featureIndex);
+    }
+  }
+
+  bool serialize (hb_subset_layout_context_t *c,
+                  unsigned feature_index,
+                  const Feature *f, const Tag *tag)
+  {
+    TRACE_SERIALIZE (this);
+    hb_serialize_context_t *s = c->subset_context->serializer;
+    if (unlikely (!s->extend_min (this))) return_trace (false);
+
+    uint32_t *new_feature_idx;
+    if (!c->feature_map_w_duplicates->has (feature_index, &new_feature_idx))
+      return_trace (false);
+
+    if (!s->check_assign (featureIndex, *new_feature_idx, HB_SERIALIZE_ERROR_INT_OVERFLOW))
+      return_trace (false);
+
+    s->push ();
+    bool ret = f->subset (c->subset_context, c, tag);
+    if (ret) s->add_link (feature, s->pop_pack ());
+    else s->pop_discard ();
+
+    return_trace (ret);
   }
 
   bool subset (hb_subset_layout_context_t *c, const void *base) const
   {
     TRACE_SUBSET (this);
-    if (!c->feature_index_map->has (featureIndex) ||
-        c->feature_substitutes_map->has (featureIndex)) {
-      // Feature that is being substituted is not being retained, so we don't
-      // need this.
+    uint32_t *new_feature_index;
+    if (!c->feature_map_w_duplicates->has (featureIndex, &new_feature_index))
       return_trace (false);
-    }
 
     auto *out = c->subset_context->serializer->embed (this);
     if (unlikely (!out)) return_trace (false);
 
-    out->featureIndex = c->feature_index_map->get (featureIndex);
-    return_trace (out->feature.serialize_subset (c->subset_context, feature, base, c));
+    out->featureIndex = *new_feature_index;
+    hb_pair_t<const void*, const void*> *original;
+    if (!c->feature_idx_tag_map->has (featureIndex, &original))
+      return_trace (false);
+    const Tag *tag = reinterpret_cast<const Tag*> (original->second);
+    return_trace (out->feature.serialize_subset (c->subset_context, feature, base, c, tag));
   }
 
-  bool sanitize (hb_sanitize_context_t *c, const void *base) const
+  bool sanitize (hb_sanitize_context_t *c, const void *base,
+                 const FeatureList *feature_list) const
   {
     TRACE_SANITIZE (this);
-    return_trace (c->check_struct (this) && feature.sanitize (c, base));
+    if (unlikely (!c->check_struct (this))) return_trace (false);
+    hb_barrier ();
+    /* The substitute is read with the tag of the feature it replaces. */
+    const Record_sanitize_closure_t closure = {feature_list->get_tag (featureIndex), base};
+    return_trace (feature.sanitize (c, base, &closure));
   }
 
   protected:
@@ -3587,6 +5425,12 @@ struct FeatureTableSubstitutionRecord
 
 struct FeatureTableSubstitution
 {
+  void collect_feature_indices (hb_set_t *feature_indices) const
+  {
+    for (const FeatureTableSubstitutionRecord &record : substitutions)
+      feature_indices->add (record.featureIndex);
+  }
+
   const Feature *find_substitute (unsigned int feature_index) const
   {
     unsigned int count = substitutions.len;
@@ -3600,19 +5444,23 @@ struct FeatureTableSubstitution
   }
 
   void collect_lookups (const hb_set_t *feature_indexes,
-                        const hb_hashmap_t<unsigned, const Feature*> *feature_substitutes_map,
                         hb_set_t       *lookup_indexes /* OUT */) const
   {
     + hb_iter (substitutions)
     | hb_filter (feature_indexes, &FeatureTableSubstitutionRecord::featureIndex)
-    | hb_filter ([feature_substitutes_map] (const FeatureTableSubstitutionRecord& record)
-                 {
-                   if (feature_substitutes_map == nullptr) return true;
-                   return !feature_substitutes_map->has (record.featureIndex);
-                 })
     | hb_apply ([this, lookup_indexes] (const FeatureTableSubstitutionRecord& r)
                 { r.collect_lookups (this, lookup_indexes); })
     ;
+  }
+
+  template <typename TagGetter>
+  void collect_name_ids (const hb_map_t *feature_index_map,
+                         TagGetter get_tag,
+                         hb_set_t *nameids_to_retain) const
+  {
+    for (const FeatureTableSubstitutionRecord &record : substitutions)
+      if (feature_index_map->has (record.featureIndex))
+        (this+record.feature).collect_name_ids (get_tag (record.featureIndex), nameids_to_retain);
   }
 
   void closure_features (const hb_map_t *lookup_indexes,
@@ -3634,11 +5482,14 @@ struct FeatureTableSubstitution
   void collect_feature_substitutes_with_variations (hb_collect_feature_substitutes_with_var_context_t *c) const
   {
     for (const FeatureTableSubstitutionRecord& record : substitutions)
-      record.collect_feature_substitutes_with_variations (c->feature_substitutes_map, c->feature_indices, this);
+      record.collect_feature_substitutes_with_variations (c->feature_substitutes_map,
+                                                          c->catch_all_record_feature_idxes,
+                                                          c->feature_indices, this);
   }
 
   bool subset (hb_subset_context_t        *c,
-               hb_subset_layout_context_t *l) const
+               hb_subset_layout_context_t *l,
+               bool insert_catch_all) const
   {
     TRACE_SUBSET (this);
     auto *out = c->serializer->start_embed (*this);
@@ -3647,6 +5498,22 @@ struct FeatureTableSubstitution
     out->version.major = version.major;
     out->version.minor = version.minor;
 
+    if (insert_catch_all)
+    {
+      for (unsigned feature_index : *(l->catch_all_record_feature_idxes))
+      {
+        hb_pair_t<const void*, const void*> *p;
+        if (!l->feature_idx_tag_map->has (feature_index, &p))
+          return_trace (false);
+        auto *o = out->substitutions.serialize_append (c->serializer);
+        if (!o->serialize (l, feature_index,
+                           reinterpret_cast<const Feature*> (p->first),
+                           reinterpret_cast<const Tag*> (p->second)))
+          return_trace (false);
+      }
+      return_trace (true);
+    }
+
     + substitutions.iter ()
     | hb_apply (subset_record_array (l, &(out->substitutions), this))
     ;
@@ -3654,12 +5521,13 @@ struct FeatureTableSubstitution
     return_trace (bool (out->substitutions));
   }
 
-  bool sanitize (hb_sanitize_context_t *c) const
+  bool sanitize (hb_sanitize_context_t *c, const FeatureList *feature_list) const
   {
     TRACE_SANITIZE (this);
     return_trace (version.sanitize (c) &&
+                  hb_barrier () &&
                   likely (version.major == 1) &&
-                  substitutions.sanitize (c, this));
+                  substitutions.sanitize (c, this, feature_list));
   }
 
   protected:
@@ -3676,10 +5544,18 @@ struct FeatureVariationRecord
 
   void collect_lookups (const void     *base,
                         const hb_set_t *feature_indexes,
-                        const hb_hashmap_t<unsigned, const Feature*> *feature_substitutes_map,
                         hb_set_t       *lookup_indexes /* OUT */) const
   {
-    return (base+substitutions).collect_lookups (feature_indexes, feature_substitutes_map, lookup_indexes);
+    return (base+substitutions).collect_lookups (feature_indexes, lookup_indexes);
+  }
+
+  template <typename TagGetter>
+  void collect_name_ids (const void *base,
+                         const hb_map_t *feature_index_map,
+                         TagGetter get_tag,
+                         hb_set_t *nameids_to_retain) const
+  {
+    (base+substitutions).collect_name_ids (feature_index_map, get_tag, nameids_to_retain);
   }
 
   void closure_features (const void     *base,
@@ -3705,24 +5581,36 @@ struct FeatureVariationRecord
     }
   }
 
-  bool subset (hb_subset_layout_context_t *c, const void *base) const
+  bool subset (hb_subset_layout_context_t *c, const void *base,
+               bool insert_catch_all = false) const
   {
     TRACE_SUBSET (this);
     auto *out = c->subset_context->serializer->embed (this);
     if (unlikely (!out)) return_trace (false);
 
-    out->conditions.serialize_subset (c->subset_context, conditions, base, c);
-    out->substitutions.serialize_subset (c->subset_context, substitutions, base, c);
+    hb_set_t *retained_conditions = c->feature_record_cond_idx_map ?
+        c->feature_record_cond_idx_map->get (c->cur_feature_var_record_idx).get () : nullptr;
+    if (!insert_catch_all && retained_conditions && retained_conditions->is_empty ())
+      /* A null ConditionSet is the unconditional first-match record. */
+      out->conditions = 0;
+    else
+      out->conditions.serialize_subset (c->subset_context, conditions, base, c, insert_catch_all);
+    out->substitutions.serialize_subset (c->subset_context, substitutions, base, c, insert_catch_all);
 
     return_trace (true);
   }
 
-  bool sanitize (hb_sanitize_context_t *c, const void *base) const
+  bool sanitize (hb_sanitize_context_t *c, const void *base,
+                 const FeatureList *feature_list) const
   {
     TRACE_SANITIZE (this);
     return_trace (conditions.sanitize (c, base) &&
-                  substitutions.sanitize (c, base));
+                  substitutions.sanitize (c, base, feature_list));
   }
+
+  void collect_variation_indices (hb_collect_variation_indices_context_t *c,
+                                  const void *base) const
+  { (base+conditions).collect_variation_indices (c); }
 
   protected:
   Offset32To<ConditionSet>
@@ -3733,18 +5621,335 @@ struct FeatureVariationRecord
   DEFINE_SIZE_STATIC (8);
 };
 
+struct LookupIndexList
+{
+  void add_lookup_indexes_to (hb_set_t *lookup_indexes) const
+  { lookupIndices.add_indexes_to (lookup_indexes); }
+
+  bool intersects_lookup_indexes (const hb_map_t *lookup_indexes) const
+  { return lookupIndices.intersects (lookup_indexes); }
+
+  bool subset (hb_subset_context_t *c,
+               hb_subset_layout_context_t *l) const
+  {
+    TRACE_SUBSET (this);
+    auto *out = c->serializer->start_embed (this);
+    if (unlikely (!out || !c->serializer->extend_min (out)))
+      return_trace (false);
+
+    auto it =
+    + hb_iter (lookupIndices)
+    | hb_filter (l->lookup_index_map)
+    | hb_map (l->lookup_index_map)
+    ;
+    out->lookupIndices.serialize (c->serializer, l, it);
+    return_trace (bool (out->lookupIndices));
+  }
+
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (lookupIndices.sanitize (c));
+  }
+
+  protected:
+  IndexArray    lookupIndices;
+  public:
+  DEFINE_SIZE_ARRAY_SIZED (2, lookupIndices);
+};
+
+struct LookupConditionRecord
+{
+  unsigned get_condition_offset (const void *base, const void *variations) const
+  { return (const char *) &(base+condition) - (const char *) variations; }
+
+  template <typename Instancer>
+  bool evaluate (const void *base,
+                 const int *coords,
+                 unsigned int coord_len,
+                 Instancer *instancer) const
+  { return (base+condition).evaluate (coords, coord_len, instancer); }
+
+  bool evaluate (const void *base,
+                 const void *variations,
+                 hb_sorted_array_t<const unsigned> conditions) const
+  {
+    return !condition || hb_bsearch (get_condition_offset (base, variations),
+                                     conditions.arrayZ, conditions.length,
+                                     sizeof (unsigned),
+                                     _hb_cmp_operator<unsigned, unsigned>);
+  }
+
+  bool collect_condition (const void *base,
+                          const void *variations,
+                          const int *coords,
+                          unsigned int coord_len,
+                          ItemVarStoreInstancer *instancer,
+                          hb_set_t *visited,
+                          hb_vector_t<unsigned> *conditions) const
+  {
+    /* Null conditions always apply and need no key state. */
+    if (!condition) return true;
+
+    unsigned offset = get_condition_offset (base, variations);
+    if (visited->has (offset)) return true;
+    visited->add (offset);
+    if (unlikely (visited->in_error ())) return false;
+
+    if (evaluate (base, coords, coord_len, instancer))
+      conditions->push (offset);
+    return !conditions->in_error ();
+  }
+
+  void add_lookup_indexes_to (const void *base,
+                              hb_set_t *lookup_indexes) const
+  { (base+lookupIndices).add_lookup_indexes_to (lookup_indexes); }
+
+  bool intersects_lookup_indexes (const void *base,
+                                   const hb_map_t *lookup_indexes) const
+  { return (base+lookupIndices).intersects_lookup_indexes (lookup_indexes); }
+
+  void collect_variation_indices (hb_collect_variation_indices_context_t *c,
+                                  const void *base) const
+  {
+    if (unlikely (!(base+condition).collect_var_indices (c->layout_variation_indices,
+                                                        HB_MAX_NESTING_LEVEL,
+                                                        c->condition_values)))
+      c->layout_variation_indices->err ();
+  }
+
+  bool subset (hb_subset_context_t *c,
+               hb_subset_layout_context_t *l,
+               const void *base) const
+  {
+    TRACE_SUBSET (this);
+    auto *out = c->serializer->embed (this);
+    if (unlikely (!out)) return_trace (false);
+
+    out->condition = 0;
+    c->serializer->push ();
+    lookup_condition_subset_result_t result =
+        (base + condition).subset_lookup_condition (c,
+                                            HB_MAX_NESTING_LEVEL,
+                                            true);
+    if (result != LOOKUP_CONDITION_SUBSET_KEEP)
+    {
+      c->serializer->pop_discard ();
+      return_trace (false);
+    }
+    c->serializer->add_link (out->condition, c->serializer->pop_pack ());
+
+    return_trace (out->lookupIndices.serialize_subset (c, lookupIndices, base, l));
+  }
+
+  bool sanitize (hb_sanitize_context_t *c, const void *base) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (condition.sanitize (c, base) &&
+                  lookupIndices.sanitize (c, base));
+  }
+
+  protected:
+  Offset32To<Condition>         condition;
+  Offset32To<LookupIndexList>   lookupIndices;
+  public:
+  DEFINE_SIZE_STATIC (8);
+};
+
+struct FeatureLookupsTable
+{
+  bool adds_default_lookups () const { return flags & 0x0001u; }
+
+  bool collect_conditions (const void *variations,
+                           const int *coords,
+                           unsigned int coord_len,
+                           ItemVarStoreInstancer *instancer,
+                           hb_set_t *visited,
+                           hb_vector_t<unsigned> *conditions) const
+  {
+    for (const LookupConditionRecord &record : records)
+      if (unlikely (!record.collect_condition (this, variations, coords, coord_len,
+                                               instancer, visited, conditions)))
+        return false;
+    return true;
+  }
+
+  void collect_lookups (const void *variations,
+                       hb_sorted_array_t<const unsigned> conditions,
+                       hb_set_t *lookup_indexes) const
+  {
+    for (const LookupConditionRecord &record : records)
+      if (record.evaluate (this, variations, conditions))
+        record.add_lookup_indexes_to (this, lookup_indexes);
+  }
+
+  template <typename Instancer>
+  void collect_lookups (const int *coords,
+                        unsigned int coord_len,
+                        Instancer *instancer,
+                        hb_set_t *lookup_indexes) const
+  {
+    for (const LookupConditionRecord &record : records)
+      if (record.evaluate (this, coords, coord_len, instancer))
+        record.add_lookup_indexes_to (this, lookup_indexes);
+  }
+
+  void collect_lookups (hb_set_t *lookup_indexes) const
+  {
+    for (const LookupConditionRecord &record : records)
+      record.add_lookup_indexes_to (this, lookup_indexes);
+  }
+
+  bool intersects_lookup_indexes (const hb_map_t *lookup_indexes) const
+  {
+    for (const LookupConditionRecord &record : records)
+      if (record.intersects_lookup_indexes (this, lookup_indexes))
+        return true;
+    return false;
+  }
+
+  void collect_variation_indices (hb_collect_variation_indices_context_t *c) const
+  {
+    for (const LookupConditionRecord &record : records)
+      record.collect_variation_indices (c, this);
+  }
+
+  bool subset (hb_subset_context_t *c,
+               hb_subset_layout_context_t *l) const
+  {
+    TRACE_SUBSET (this);
+    auto *out = c->serializer->start_embed (this);
+    if (unlikely (!out || !c->serializer->extend_min (out)))
+      return_trace (false);
+
+    out->version.major = version.major;
+    out->version.minor = version.minor;
+    out->flags = flags;
+
+    for (const LookupConditionRecord &record : records)
+    {
+      auto snap = c->serializer->snapshot ();
+      if (record.subset (c, l, this))
+        out->records.len++;
+      else
+        c->serializer->revert (snap);
+    }
+
+    return_trace (true);
+  }
+
+  bool sanitize (hb_sanitize_context_t *c) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (version.sanitize (c) &&
+                  hb_barrier () &&
+                  likely (version.major == 1) &&
+                  records.sanitize (c, this));
+  }
+
+  protected:
+  FixedVersion<>        version;        /* Version--0x00010000u */
+  HBUINT16      flags;
+  Array32Of<LookupConditionRecord>
+                records;
+  public:
+  DEFINE_SIZE_ARRAY (10, records);
+};
+
+struct LookupVariationRecord
+{
+  friend struct FeatureVariations;
+
+  unsigned get_feature_index () const { return featureIndex; }
+
+  void collect_lookups (const void *base,
+                       const Feature &feature,
+                       hb_sorted_array_t<const unsigned> conditions,
+                       hb_set_t *lookup_indexes) const
+  {
+    const FeatureLookupsTable &feature_lookups = base+featureLookups;
+    if (feature_lookups.adds_default_lookups ())
+      feature.add_lookup_indexes_to (lookup_indexes);
+    feature_lookups.collect_lookups (base, conditions, lookup_indexes);
+  }
+
+  void collect_lookups (const void *base,
+                        const hb_set_t *feature_indexes,
+                        hb_set_t *lookup_indexes) const
+  {
+    if (feature_indexes->has (featureIndex))
+      (base+featureLookups).collect_lookups (lookup_indexes);
+  }
+
+  void closure_features (const void *base,
+                         const hb_map_t *lookup_indexes,
+                         hb_set_t *feature_indexes) const
+  {
+    if ((base+featureLookups).intersects_lookup_indexes (lookup_indexes))
+      feature_indexes->add (featureIndex);
+  }
+
+  void collect_variation_indices (hb_collect_variation_indices_context_t *c,
+                                  const void *base) const
+  { (base+featureLookups).collect_variation_indices (c); }
+
+  bool subset (hb_subset_layout_context_t *l, const void *base) const
+  {
+    hb_subset_context_t *c = l->subset_context;
+    TRACE_SUBSET (this);
+    uint32_t *new_feature_index;
+    if (!l->feature_map_w_duplicates->has (featureIndex, &new_feature_index))
+      return_trace (false);
+
+    auto *out = c->serializer->embed (this);
+    if (unlikely (!out ||
+                  !c->serializer->check_assign (out->featureIndex,
+                                                *new_feature_index,
+                                                HB_SERIALIZE_ERROR_INT_OVERFLOW)))
+      return_trace (false);
+
+    return_trace (out->featureLookups.serialize_subset (c, featureLookups, base, l));
+  }
+
+  bool sanitize (hb_sanitize_context_t *c, const void *base) const
+  {
+    TRACE_SANITIZE (this);
+    return_trace (c->check_struct (this) &&
+                  featureLookups.sanitize (c, base));
+  }
+
+  protected:
+  HBUINT16                      featureIndex;
+  Offset32To<FeatureLookupsTable>       featureLookups;
+  public:
+  DEFINE_SIZE_STATIC (6);
+};
+
 struct FeatureVariations
 {
   static constexpr unsigned NOT_FOUND_INDEX = 0xFFFFFFFFu;
 
+  const Array32Of<LookupVariationRecord> &get_lookup_variation_records () const
+  {
+    if (version.to_int () < 0x00010001u)
+      return Null (Array32Of<LookupVariationRecord>);
+    return StructAfter<Array32Of<LookupVariationRecord>> (varRecords);
+  }
+
+  unsigned record_count () const
+  {
+    return varRecords.len;
+  }
+
   bool find_index (const int *coords, unsigned int coord_len,
-                   unsigned int *index) const
+                   unsigned int *index,
+                   ItemVarStoreInstancer *instancer) const
   {
     unsigned int count = varRecords.len;
     for (unsigned int i = 0; i < count; i++)
     {
       const FeatureVariationRecord &record = varRecords.arrayZ[i];
-      if ((this+record.conditions).evaluate (coords, coord_len))
+      if ((this+record.conditions).evaluate (coords, coord_len, instancer))
       {
         *index = i;
         return true;
@@ -3761,6 +5966,47 @@ struct FeatureVariations
     return (this+record.substitutions).find_substitute (feature_index);
   }
 
+  bool collect_lookup_conditions (const int *coords,
+                                  unsigned int coord_len,
+                                  ItemVarStoreInstancer *instancer,
+                                  hb_vector_t<unsigned> *state) const
+  {
+    hb_set_t visited_tables, visited_conditions;
+    for (const LookupVariationRecord &record : get_lookup_variation_records ())
+    {
+      unsigned offset = record.featureLookups;
+      if (visited_tables.has (offset)) continue;
+      visited_tables.add (offset);
+      if (unlikely (visited_tables.in_error ())) return false;
+
+      const FeatureLookupsTable &feature_lookups = this+record.featureLookups;
+      if (unlikely (!feature_lookups.collect_conditions (this, coords, coord_len,
+                                                         instancer, &visited_conditions,
+                                                         state)))
+        return false;
+    }
+
+    /* Key size depends on distinct conditions, not expanded lookup sets.
+     * Sorting makes it independent of their first traversal order. */
+    state->qsort (_hb_cmp_operator<unsigned, unsigned>);
+    return true;
+  }
+
+  bool get_lookup_variations (unsigned feature_index,
+                              const Feature &feature,
+                              hb_sorted_array_t<const unsigned> conditions,
+                              hb_set_t *lookup_indexes) const
+  {
+    for (const LookupVariationRecord &record : get_lookup_variation_records ())
+    {
+      if (record.featureIndex != feature_index) continue;
+
+      record.collect_lookups (this, feature, conditions, lookup_indexes);
+      return true;
+    }
+    return false;
+  }
+
   void collect_feature_substitutes_with_variations (hb_collect_feature_substitutes_with_var_context_t *c) const
   {
     unsigned int count = varRecords.len;
@@ -3771,9 +6017,8 @@ struct FeatureVariations
       if (c->universal)
         break;
     }
-    if (c->variation_applied && !c->universal &&
-        !c->record_cond_idx_map->is_empty ())
-      c->insert_catch_all_feature_variation_record = true;
+    if (c->universal || c->record_cond_idx_map->is_empty ())
+      c->catch_all_record_feature_idxes.reset ();
   }
 
   FeatureVariations* copy (hb_serialize_context_t *c) const
@@ -3783,11 +6028,40 @@ struct FeatureVariations
   }
 
   void collect_lookups (const hb_set_t *feature_indexes,
-                        const hb_hashmap_t<unsigned, const Feature*> *feature_substitutes_map,
+                        const hb_hashmap_t<unsigned, hb::shared_ptr<hb_set_t>> *feature_record_cond_idx_map,
                         hb_set_t       *lookup_indexes /* OUT */) const
   {
-    for (const FeatureVariationRecord& r : varRecords)
-      r.collect_lookups (this, feature_indexes, feature_substitutes_map, lookup_indexes);
+    unsigned count = varRecords.len;
+    for (unsigned int i = 0; i < count; i++)
+    {
+      if (feature_record_cond_idx_map &&
+          !feature_record_cond_idx_map->has (i))
+        continue;
+      varRecords[i].collect_lookups (this, feature_indexes, lookup_indexes);
+    }
+
+    collect_lookup_variation_lookups (feature_indexes, lookup_indexes);
+  }
+
+  template <typename TagGetter>
+  void collect_name_ids (const hb_map_t *feature_index_map,
+                         const hb_hashmap_t<unsigned, hb::shared_ptr<hb_set_t>> *feature_record_cond_idx_map,
+                         TagGetter get_tag,
+                         hb_set_t *nameids_to_retain) const
+  {
+    for (unsigned i = 0; i < varRecords.len; i++)
+    {
+      if (feature_record_cond_idx_map && !feature_record_cond_idx_map->has (i))
+        continue;
+      varRecords[i].collect_name_ids (this, feature_index_map, get_tag, nameids_to_retain);
+    }
+  }
+
+  void collect_lookup_variation_lookups (const hb_set_t *feature_indexes,
+                                         hb_set_t *lookup_indexes /* OUT */) const
+  {
+    for (const LookupVariationRecord &record : get_lookup_variation_records ())
+      record.collect_lookups (this, feature_indexes, lookup_indexes);
   }
 
   void closure_features (const hb_map_t *lookup_indexes,
@@ -3802,6 +6076,35 @@ struct FeatureVariations
         continue;
       varRecords[i].closure_features (this, lookup_indexes, feature_indexes);
     }
+
+    for (const LookupVariationRecord &record : get_lookup_variation_records ())
+      record.closure_features (this, lookup_indexes, feature_indexes);
+  }
+
+  void collect_variation_indices (hb_collect_variation_indices_context_t *c) const
+  {
+    for (const FeatureVariationRecord &record : varRecords)
+      record.collect_variation_indices (c, this);
+    for (const LookupVariationRecord &record : get_lookup_variation_records ())
+      record.collect_variation_indices (c, this);
+  }
+
+  void collect_feature_indices (hb_set_t *feature_indices) const
+  {
+    for (const FeatureVariationRecord &record : varRecords)
+      (this+record.substitutions).collect_feature_indices (feature_indices);
+  }
+
+  bool has_lookup_variations (unsigned feature_index) const
+  {
+    for (const LookupVariationRecord &record : get_lookup_variation_records ())
+    {
+      if (record.featureIndex == feature_index)
+        return true;
+      if (record.featureIndex > feature_index)
+        break;
+    }
+    return false;
   }
 
   bool subset (hb_subset_context_t *c,
@@ -3816,7 +6119,7 @@ struct FeatureVariations
 
     int keep_up_to = -1;
     for (int i = varRecords.len - 1; i >= 0; i--) {
-      if (varRecords[i].intersects_features (this, l->feature_index_map)) {
+      if (varRecords[i].intersects_features (this, l->feature_map_w_duplicates)) {
         keep_up_to = i;
         break;
       }
@@ -3832,15 +6135,38 @@ struct FeatureVariations
       l->cur_feature_var_record_idx = i;
       subset_record_array (l, &(out->varRecords), this) (varRecords[i]);
     }
-    return_trace (bool (out->varRecords));
+
+    if (out->varRecords.len && !l->catch_all_record_feature_idxes->is_empty ())
+    {
+      bool insert_catch_all_record = true;
+      subset_record_array (l, &(out->varRecords), this, insert_catch_all_record) (varRecords[0]);
+    }
+
+    Array32Of<LookupVariationRecord> *out_lookup_records = nullptr;
+    if (version.minor >= 1)
+    {
+      out_lookup_records = &StructAfter<Array32Of<LookupVariationRecord>> (out->varRecords);
+      if (unlikely (!c->serializer->extend_min (out_lookup_records)))
+        return_trace (false);
+
+      + get_lookup_variation_records ().iter ()
+      | hb_apply (subset_record_array (l, out_lookup_records, this))
+      ;
+    }
+
+    return_trace (bool (out->varRecords) ||
+                  (out_lookup_records && bool (*out_lookup_records)));
   }
 
-  bool sanitize (hb_sanitize_context_t *c) const
+  bool sanitize (hb_sanitize_context_t *c, const FeatureList *feature_list) const
   {
     TRACE_SANITIZE (this);
     return_trace (version.sanitize (c) &&
+                  hb_barrier () &&
                   likely (version.major == 1) &&
-                  varRecords.sanitize (c, this));
+                  varRecords.sanitize (c, this, feature_list) &&
+                  (version.minor < 1 ||
+                   get_lookup_variation_records ().sanitize (c, this)));
   }
 
   protected:
@@ -3870,7 +6196,7 @@ struct HintingDevice
 
   public:
 
-  unsigned int get_size () const
+  size_t get_size () const
   {
     unsigned int f = deltaFormat;
     if (unlikely (f < 1 || f > 3 || startSize > endSize)) return 3 * HBUINT16::static_size;
@@ -3945,14 +6271,24 @@ struct VariationDevice
   private:
 
   hb_position_t get_x_delta (hb_font_t *font,
-                             const VariationStore &store,
-                             VariationStore::cache_t *store_cache = nullptr) const
-  { return font->em_scalef_x (get_delta (font, store, store_cache)); }
+                             const ItemVariationStore &store,
+                             hb_scalar_cache_t *store_cache = nullptr) const
+  { return !font->has_nonzero_coords ? 0 : font->em_scalef_x (get_delta (font, store, store_cache)); }
 
   hb_position_t get_y_delta (hb_font_t *font,
-                             const VariationStore &store,
-                             VariationStore::cache_t *store_cache = nullptr) const
-  { return font->em_scalef_y (get_delta (font, store, store_cache)); }
+                             const ItemVariationStore &store,
+                             hb_scalar_cache_t *store_cache = nullptr) const
+  { return !font->has_nonzero_coords ? 0 : font->em_scalef_y (get_delta (font, store, store_cache)); }
+
+  float get_x_delta_f (hb_font_t *font,
+                       const ItemVariationStore &store,
+                       hb_scalar_cache_t *store_cache) const
+  { return !font->has_nonzero_coords ? 0.f : font->em_fscalef_x (get_delta (font, store, store_cache)); }
+
+  float get_y_delta_f (hb_font_t *font,
+                       const ItemVariationStore &store,
+                       hb_scalar_cache_t *store_cache) const
+  { return !font->has_nonzero_coords ? 0.f : font->em_fscalef_y (get_delta (font, store, store_cache)); }
 
   VariationDevice* copy (hb_serialize_context_t *c,
                          const hb_hashmap_t<unsigned, hb_pair_t<unsigned, int>> *layout_variation_idx_delta_map) const
@@ -3962,6 +6298,11 @@ struct VariationDevice
 
     hb_pair_t<unsigned, int> *v;
     if (!layout_variation_idx_delta_map->has (varIdx, &v))
+      return_trace (nullptr);
+    /* The varidx was mapped to "no variations" during instancing (e.g. the
+     * instantiated row is all zeros). Drop the device instead of emitting one
+     * with an out-of-range varidx. */
+    if (hb_first (*v) == HB_OT_LAYOUT_NO_VARIATIONS_INDEX)
       return_trace (nullptr);
 
     c->start_zerocopy (this->static_size);
@@ -3985,14 +6326,14 @@ struct VariationDevice
   private:
 
   float get_delta (hb_font_t *font,
-                   const VariationStore &store,
-                   VariationStore::cache_t *store_cache = nullptr) const
+                   const ItemVariationStore &store,
+                   hb_scalar_cache_t *store_cache = nullptr) const
   {
-    return store.get_delta (varIdx, font->coords, font->num_coords, (VariationStore::cache_t *) store_cache);
+    return store.get_delta (varIdx, font->coords, font->num_coords, store_cache);
   }
 
   protected:
-  VarIdx        varIdx;
+  VarIdx        varIdx;         /* Variation index */
   HBUINT16      deltaFormat;    /* Format identifier for this table: 0x0x8000 */
   public:
   DEFINE_SIZE_STATIC (6);
@@ -4011,18 +6352,50 @@ struct DeviceHeader
 
 struct Device
 {
+  // Anchors retain fractional coordinates until their difference is rounded.
+  // Hinting adjustments and value records keep their integer semantics.
+  float get_x_delta_f (hb_font_t *font,
+                       const ItemVariationStore &store,
+                       hb_scalar_cache_t *store_cache = nullptr) const
+  {
+#ifndef HB_NO_VAR
+    if (u.b.format == 0x8000)
+    {
+      hb_barrier ();
+      return u.variation.get_x_delta_f (font, store, store_cache);
+    }
+#endif
+    return get_x_delta (font, store, store_cache);
+  }
+
+  float get_y_delta_f (hb_font_t *font,
+                       const ItemVariationStore &store,
+                       hb_scalar_cache_t *store_cache = nullptr) const
+  {
+#ifndef HB_NO_VAR
+    if (u.b.format == 0x8000)
+    {
+      hb_barrier ();
+      return u.variation.get_y_delta_f (font, store, store_cache);
+    }
+#endif
+    return get_y_delta (font, store, store_cache);
+  }
+
   hb_position_t get_x_delta (hb_font_t *font,
-                             const VariationStore &store=Null (VariationStore),
-                             VariationStore::cache_t *store_cache = nullptr) const
+                             const ItemVariationStore &store=Null (ItemVariationStore),
+                             hb_scalar_cache_t *store_cache = nullptr) const
   {
     switch (u.b.format)
     {
 #ifndef HB_NO_HINTING
     case 1: case 2: case 3:
+      hb_barrier ();
       return u.hinting.get_x_delta (font);
 #endif
 #ifndef HB_NO_VAR
     case 0x8000:
+      hb_barrier ();
       return u.variation.get_x_delta (font, store, store_cache);
 #endif
     default:
@@ -4030,17 +6403,19 @@ struct Device
     }
   }
   hb_position_t get_y_delta (hb_font_t *font,
-                             const VariationStore &store=Null (VariationStore),
-                             VariationStore::cache_t *store_cache = nullptr) const
+                             const ItemVariationStore &store=Null (ItemVariationStore),
+                             hb_scalar_cache_t *store_cache = nullptr) const
   {
     switch (u.b.format)
     {
     case 1: case 2: case 3:
 #ifndef HB_NO_HINTING
+      hb_barrier ();
       return u.hinting.get_y_delta (font);
 #endif
 #ifndef HB_NO_VAR
     case 0x8000:
+      hb_barrier ();
       return u.variation.get_y_delta (font, store, store_cache);
 #endif
     default:
@@ -4055,10 +6430,12 @@ struct Device
     switch (u.b.format) {
 #ifndef HB_NO_HINTING
     case 1: case 2: case 3:
+      hb_barrier ();
       return_trace (u.hinting.sanitize (c));
 #endif
 #ifndef HB_NO_VAR
     case 0x8000:
+      hb_barrier ();
       return_trace (u.variation.sanitize (c));
 #endif
     default:
@@ -4075,10 +6452,12 @@ struct Device
     case 1:
     case 2:
     case 3:
+      hb_barrier ();
       return_trace (reinterpret_cast<Device *> (u.hinting.copy (c)));
 #endif
 #ifndef HB_NO_VAR
     case 0x8000:
+      hb_barrier ();
       return_trace (reinterpret_cast<Device *> (u.variation.copy (c, layout_variation_idx_delta_map)));
 #endif
     default:
@@ -4097,6 +6476,7 @@ struct Device
 #endif
 #ifndef HB_NO_VAR
     case 0x8000:
+      hb_barrier ();
       u.variation.collect_variation_index (c);
       return;
 #endif
@@ -4110,10 +6490,23 @@ struct Device
     switch (u.b.format) {
 #ifndef HB_NO_VAR
     case 0x8000:
+      hb_barrier ();
       return u.variation.varIdx;
 #endif
     default:
       return HB_OT_LAYOUT_NO_VARIATIONS_INDEX;
+    }
+  }
+
+  bool is_variation_device () const
+  {
+    switch (u.b.format) {
+#ifndef HB_NO_VAR
+    case 0x8000:
+      return true;
+#endif
+    default:
+      return false;
     }
   }
 

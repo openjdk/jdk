@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -36,23 +36,18 @@ final class LibFallback {
 
     static final boolean SUPPORTED = tryLoadLibrary();
 
-    @SuppressWarnings("removal")
+    @SuppressWarnings({"restricted"})
     private static boolean tryLoadLibrary() {
-        return java.security.AccessController.doPrivileged(
-                new java.security.PrivilegedAction<>() {
-                    public Boolean run() {
-                        try {
-                            System.loadLibrary("fallbackLinker");
-                        } catch (UnsatisfiedLinkError ule) {
-                            return false;
-                        }
-                        if (!init()) {
-                            // library failed to initialize. Do not silently mark as unsupported
-                            throw new ExceptionInInitializerError("Fallback library failed to initialize");
-                        }
-                        return true;
-                    }
-                });
+        try {
+            System.loadLibrary("fallbackLinker");
+        } catch (UnsatisfiedLinkError ule) {
+            return false;
+        }
+        if (!init()) {
+            // library failed to initialize. Do not silently mark as unsupported
+            throw new ExceptionInInitializerError("Fallback library failed to initialize");
+        }
+        return true;
     }
 
     static int defaultABI() { return NativeConstants.DEFAULT_ABI; }
@@ -62,7 +57,9 @@ final class LibFallback {
     static MemorySegment uint16Type() { return NativeConstants.UINT16_TYPE; }
     static MemorySegment sint16Type() { return NativeConstants.SINT16_TYPE; }
     static MemorySegment sint32Type() { return NativeConstants.SINT32_TYPE; }
+    static MemorySegment uint32Type() { return NativeConstants.UINT32_TYPE; }
     static MemorySegment sint64Type() { return NativeConstants.SINT64_TYPE; }
+    static MemorySegment uint64Type() { return NativeConstants.UINT64_TYPE; }
     static MemorySegment floatType() { return NativeConstants.FLOAT_TYPE; }
     static MemorySegment doubleType() { return NativeConstants.DOUBLE_TYPE; }
     static MemorySegment pointerType() { return NativeConstants.POINTER_TYPE; }
@@ -73,8 +70,11 @@ final class LibFallback {
     static int intSize() { return NativeConstants.SIZEOF_INT; }
     static int longSize() {return NativeConstants.SIZEOF_LONG; }
     static int wcharSize() {return NativeConstants.SIZEOF_WCHAR; }
+    static boolean wcharIsUnsigned() {return NativeConstants.WCHAR_IS_UNSIGNED; }
+    static boolean charIsUnsigned() {return NativeConstants.CHAR_IS_UNSIGNED; }
     static int longLongAlign() { return NativeConstants.ALIGNOF_LONG_LONG; }
     static int doubleAlign() { return NativeConstants.ALIGNOF_DOUBLE; }
+    static int int64Align() { return NativeConstants.ALIGNOF_INT64; }
 
     static short structTag() { return NativeConstants.STRUCT_TAG; }
 
@@ -95,10 +95,11 @@ final class LibFallback {
      * @see jdk.internal.foreign.abi.CapturableState
      */
     static void doDowncall(MemorySegment cif, MemorySegment target, MemorySegment retPtr, MemorySegment argPtrs,
-                           MemorySegment capturedState, int capturedStateMask,
+                           Object captureStateHeapBase, MemorySegment capturedState, int capturedStateMask,
                            Object[] heapBases, int numArgs) {
             doDowncall(cif.address(), target.address(),
                        retPtr == null ? 0 : retPtr.address(), argPtrs.address(),
+                       captureStateHeapBase,
                        capturedState == null ? 0 : capturedState.address(), capturedStateMask,
                        heapBases, numArgs);
     }
@@ -106,7 +107,7 @@ final class LibFallback {
     /**
      * Wrapper for {@code ffi_prep_cif}
      *
-     * @param returnType a pointer to an @{code ffi_type} describing the return type
+     * @param returnType a pointer to an {@code ffi_type} describing the return type
      * @param numArgs the number of arguments
      * @param paramTypes a pointer to an array of pointers, which each point to an {@code ffi_type} describing a
      *                parameter type
@@ -126,7 +127,7 @@ final class LibFallback {
     /**
      * Wrapper for {@code ffi_prep_cif_var}. The variadic version of prep_cif
      *
-     * @param returnType a pointer to an @{code ffi_type} describing the return type
+     * @param returnType a pointer to an {@code ffi_type} describing the return type
      * @param numFixedArgs the number of fixed arguments
      * @param numTotalArgs the number of total arguments
      * @param paramTypes a pointer to an array of pointers, which each point to an {@code ffi_type} describing a
@@ -217,7 +218,7 @@ final class LibFallback {
     private static native int createClosure(long cif, Object userData, long[] ptrs);
     private static native void freeClosure(long closureAddress, long globalTarget);
     private static native void doDowncall(long cif, long fn, long rvalue, long avalues,
-                                          long capturedState, int capturedStateMask,
+                                          Object captureStateHeapBase, long capturedState, int capturedStateMask,
                                           Object[] heapBases, int numArgs);
 
     private static native int ffi_prep_cif(long cif, int abi, int nargs, long rtype, long atypes);
@@ -243,9 +244,12 @@ final class LibFallback {
     private static native int ffi_sizeof_int();
     private static native int ffi_sizeof_long();
     private static native int ffi_sizeof_wchar();
+    private static native boolean ffi_wchar_is_unsigned();
+    private static native boolean ffi_char_is_unsigned();
 
     private static native int alignof_long_long();
     private static native int alignof_double();
+    private static native int alignof_int64();
 
     // put these in a separate class to avoid an UnsatisfiedLinkError
     // when LibFallback is initialized but the library is not present
@@ -258,7 +262,9 @@ final class LibFallback {
         static final MemorySegment SINT8_TYPE = MemorySegment.ofAddress(ffi_type_sint8());
         static final MemorySegment UINT16_TYPE = MemorySegment.ofAddress(ffi_type_uint16());
         static final MemorySegment SINT16_TYPE = MemorySegment.ofAddress(ffi_type_sint16());
+        static final MemorySegment UINT32_TYPE = MemorySegment.ofAddress(ffi_type_uint32());
         static final MemorySegment SINT32_TYPE = MemorySegment.ofAddress(ffi_type_sint32());
+        static final MemorySegment UINT64_TYPE = MemorySegment.ofAddress(ffi_type_uint64());
         static final MemorySegment SINT64_TYPE = MemorySegment.ofAddress(ffi_type_sint64());
         static final MemorySegment FLOAT_TYPE = MemorySegment.ofAddress(ffi_type_float());
         static final MemorySegment DOUBLE_TYPE = MemorySegment.ofAddress(ffi_type_double());
@@ -267,9 +273,12 @@ final class LibFallback {
         static final int SIZEOF_INT = ffi_sizeof_int();
         static final int SIZEOF_LONG = ffi_sizeof_long();
         static final int SIZEOF_WCHAR = ffi_sizeof_wchar();
+        static final boolean WCHAR_IS_UNSIGNED = ffi_wchar_is_unsigned();
+        static final boolean CHAR_IS_UNSIGNED = ffi_char_is_unsigned();
 
         static final int ALIGNOF_LONG_LONG = alignof_long_long();
         static final int ALIGNOF_DOUBLE = alignof_double();
+        static final int ALIGNOF_INT64 = alignof_int64();
 
         static final MemorySegment VOID_TYPE = MemorySegment.ofAddress(ffi_type_void());
         static final short STRUCT_TAG = ffi_type_struct();

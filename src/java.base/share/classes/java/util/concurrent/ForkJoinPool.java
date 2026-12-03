@@ -37,24 +37,21 @@ package java.util.concurrent;
 
 import java.lang.Thread.UncaughtExceptionHandler;
 import java.lang.reflect.Field;
-import java.security.AccessController;
-import java.security.AccessControlContext;
-import java.security.Permission;
-import java.security.Permissions;
-import java.security.PrivilegedAction;
-import java.security.ProtectionDomain;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.locks.LockSupport;
+import jdk.internal.access.JavaLangAccess;
 import jdk.internal.access.JavaUtilConcurrentFJPAccess;
 import jdk.internal.access.SharedSecrets;
 import jdk.internal.misc.Unsafe;
 import jdk.internal.vm.SharedThreadContainer;
+import static java.util.concurrent.DelayScheduler.ScheduledForkJoinTask;
 
 /**
  * An {@link ExecutorService} for running {@link ForkJoinTask}s.
@@ -138,11 +135,34 @@ import jdk.internal.vm.SharedThreadContainer;
  *  </tr>
  * </table>
  *
+ * <p>Additionally, this class supports {@link
+ * ScheduledExecutorService} methods to delay or periodically execute
+ * tasks, as well as method {@link #submitWithTimeout} to cancel tasks
+ * that take too long. The scheduled functions or actions may create
+ * and invoke other {@linkplain ForkJoinTask ForkJoinTasks}. Delayed
+ * actions become enabled for execution and behave as ordinary submitted
+ * tasks when their delays elapse.  Scheduling methods return
+ * {@linkplain ForkJoinTask ForkJoinTasks} that implement the {@link
+ * ScheduledFuture} interface. Resource exhaustion encountered after
+ * initial submission results in task cancellation. When time-based
+ * methods are used, shutdown policies match the default policies of
+ * class {@link ScheduledThreadPoolExecutor}: upon {@link #shutdown},
+ * existing periodic tasks will not re-execute, and the pool
+ * terminates when quiescent and existing delayed tasks
+ * complete. Method {@link #cancelDelayedTasksOnShutdown} may be used
+ * to disable all delayed tasks upon shutdown, and method {@link
+ * #shutdownNow} may be used to instead unconditionally initiate pool
+ * termination. Monitoring methods such as {@link #getQueuedTaskCount}
+ * do not include scheduled tasks that are not yet enabled for execution,
+ * which are reported separately by method {@link
+ * #getDelayedTaskCount}.
+ *
  * <p>The parameters used to construct the common pool may be controlled by
  * setting the following {@linkplain System#getProperty system properties}:
  * <ul>
  * <li>{@systemProperty java.util.concurrent.ForkJoinPool.common.parallelism}
- * - the parallelism level, a non-negative integer
+ * - the parallelism level, a non-negative integer. Usage is discouraged.
+ *   Use {@link #setParallelism} instead.
  * <li>{@systemProperty java.util.concurrent.ForkJoinPool.common.threadFactory}
  * - the class name of a {@link ForkJoinWorkerThreadFactory}.
  * The {@linkplain ClassLoader#getSystemClassLoader() system class loader}
@@ -158,16 +178,13 @@ import jdk.internal.vm.SharedThreadContainer;
  * If no thread factory is supplied via a system property, then the
  * common pool uses a factory that uses the system class loader as the
  * {@linkplain Thread#getContextClassLoader() thread context class loader}.
- * In addition, if a {@link SecurityManager} is present, then
- * the common pool uses a factory supplying threads that have no
- * {@link Permissions} enabled, and are not guaranteed to preserve
- * the values of {@link java.lang.ThreadLocal} variables across tasks.
  *
  * Upon any error in establishing these settings, default parameters
- * are used. It is possible to disable or limit the use of threads in
- * the common pool by setting the parallelism property to zero, and/or
- * using a factory that may return {@code null}. However doing so may
- * cause unjoined tasks to never be executed.
+ * are used. It is possible to disable use of threads by using a
+ * factory that may return {@code null}, in which case some tasks may
+ * never execute. While possible, it is strongly discouraged to set
+ * the parallelism property to zero, which may be internally
+ * overridden in the presence of intrinsically async tasks.
  *
  * @implNote This implementation restricts the maximum number of
  * running threads to 32767. Attempts to create pools with greater
@@ -180,7 +197,8 @@ import jdk.internal.vm.SharedThreadContainer;
  * @since 1.7
  * @author Doug Lea
  */
-public class ForkJoinPool extends AbstractExecutorService {
+public class ForkJoinPool extends AbstractExecutorService
+    implements ScheduledExecutorService {
 
     /*
      * Implementation Overview
@@ -200,18 +218,31 @@ public class ForkJoinPool extends AbstractExecutorService {
      * thread wakes up (which can be a long time) can take the task
      * instead.  Preference rules give first priority to processing
      * tasks from their own queues (LIFO or FIFO, depending on mode),
-     * then to randomized FIFO steals of tasks in other queues.  This
-     * framework began as vehicle for supporting tree-structured
-     * parallelism using work-stealing.  Over time, its scalability
-     * advantages led to extensions and changes to better support more
-     * diverse usage contexts.  Here's a brief history of major
-     * revisions, each also with other minor features and changes.
+     * then to randomized FIFO steals of tasks in other queues.
+     *
+     * This framework began as vehicle for supporting structured
+     * parallelism using work-stealing, designed to work best when
+     * tasks are dag-structured (wrt completion dependencies), nested
+     * (generated using recursion or completions), of reasonable
+     * granularity, independent (wrt memory and resources) and where
+     * callers participate in task execution. These are properties
+     * that anyone aiming for efficient parallel multicore execution
+     * should design for.  Over time, the scalability advantages of
+     * this framework led to extensions to better support more diverse
+     * usage contexts, amounting to weakenings or violations of each
+     * of these properties. Accommodating them may compromise
+     * performance, but mechanics discussed below include tradeoffs
+     * attempting to arrange that no single performance issue dominates.
+     *
+     * Here's a brief history of major revisions, each also with other
+     * minor features and changes.
      *
      * 1. Only handle recursively structured computational tasks
      * 2. Async (FIFO) mode and striped submission queues
      * 3. Completion-based tasks (mainly CountedCompleters)
      * 4. CommonPool and parallelStream support
      * 5. InterruptibleTasks for externally submitted tasks
+     * 6. Support ScheduledExecutorService methods
      *
      * Most changes involve adaptions of base algorithms using
      * combinations of static and dynamic bitwise mode settings (both
@@ -241,19 +272,14 @@ public class ForkJoinPool extends AbstractExecutorService {
      * The main differences ultimately stem from GC requirements that
      * we null out taken slots as soon as we can, to maintain as small
      * a footprint as possible even in programs generating huge
-     * numbers of tasks. To accomplish this, we shift the CAS
-     * arbitrating pop vs poll (steal) from being on the indices
-     * ("base" and "top") to the slots themselves. These provide the
-     * primary required memory ordering -- see "Correct and Efficient
-     * Work-Stealing for Weak Memory Models" by Le, Pop, Cohen, and
-     * Nardelli, PPoPP 2013
+     * numbers of tasks, requiring atomic operations on queue
+     * slots. These provide the primary required memory ordering --
+     * see "Correct and Efficient Work-Stealing for Weak Memory
+     * Models" by Le, Pop, Cohen, and Nardelli, PPoPP 2013
      * (http://www.di.ens.fr/~zappa/readings/ppopp13.pdf) for an
      * analysis of memory ordering requirements in work-stealing
      * algorithms similar to the one used here.  We use per-operation
-     * ordered writes of various kinds for updates, but usually use
-     * explicit load fences for reads, to cover access of several
-     * fields of possibly several objects without further constraining
-     * read-by-read ordering.
+     * ordered writes of various kinds for accesses when required.
      *
      * We also support a user mode in which local task processing is
      * in FIFO, not LIFO order, simply by using a local version of
@@ -282,99 +308,55 @@ public class ForkJoinPool extends AbstractExecutorService {
      * of the nextLocalTask method, that instead does a local-poll
      * in FIFO mode.
      *
-     * The poll operation is, basically:
-     *   if (CAS nonnull task t = q.array[k = q.base % length] to null)
-     *       increment base and return task;
+     * Unlike push and pop, the poll operation is not lock-free.
+     * Basically:
+     *   if (slot at q.base % length appears to be non-null &&
+     *      tryLock(busy)) {
+     *      if ((task = getAndSet(q.array, q.base % length, null)) != null)
+     *         increment base, unlock busy and return task;
+     *      else unlock busy
+     *   }
      *
-     * However, there are several more cases that must be dealt with.
-     * Some of them are just due to asynchrony; others reflect
-     * contention and stealing policies. Stepping through them
-     * illustrates some of the implementation decisions in this class.
+     * where "busy" status uses upper bits (including sign bit) of the
+     * "base" field, serving as a versioned lock or reservation. The
+     * lock ensures that the getAndSet competes only against producer
+     * operations; using it as an atomically updated part of base
+     * field ensures that base does not change while attempting the
+     * poll.  It is also used to avoid contention and improve locality
+     * when many worker threads are scanning for tasks, in different
+     * ways in different contexts (which is why there is not a single
+     * method of exactly the above form). Further notes:
      *
-     *  * Slot k must be read with an acquiring read, which it must
-     *    anyway to dereference and run the task if the (acquiring)
-     *    CAS succeeds, but uses an explicit acquire fence to support
-     *    the following rechecks even if the CAS is not attempted.  To
-     *    more easily distinguish among kinds of CAS failures, we use
-     *    the compareAndExchange version, and usually handle null
-     *    returns (indicating contention) separately from others.
+     *  * It is OK for the getAndSet in an attempted poll to fail
+     *    during resizing, when the producer atomically polls from the
+     *    old and places in the new array (finally swapping in the new
+     *    array), in which case the poller will try other queues
+     *    before re-encountering.
      *
-     *  * q.base may change between reading and using its value to
-     *    index the slot. To avoid trying to use the wrong t, the
-     *    index and slot must be reread (not necessarily immediately)
-     *    until consistent, unless this is a local poll by owner, in
-     *    which case this form of inconsistency can only appear as t
-     *    being null, below.
-     *
-     *  * Similarly, q.array may change (due to a resize), unless this
-     *    is a local poll by owner. Otherwise, when t is present, this
-     *    only needs consideration on CAS failure (since a CAS
-     *    confirms the non-resized case.)
-     *
-     *  * t may appear null because a previous poll operation has not
-     *    yet incremented q.base, so the read is from an already-taken
-     *    index. This form of stall reflects the non-lock-freedom of
-     *    the poll operation. Stalls can be detected by observing that
-     *    q.base doesn't change on repeated reads of null t and when
-     *    no other alternatives apply, spin-wait for it to settle.  To
-     *    reduce producing these kinds of stalls by other stealers, we
-     *    encourage timely writes to indices using otherwise
-     *    unnecessarily strong writes.
-     *
-     *  * The CAS may fail, in which case we may want to retry unless
-     *    there is too much contention. One goal is to balance and
-     *    spread out the many forms of contention that may be
-     *    encountered across polling and other operations to avoid
-     *    sustained performance degradations. Across all cases where
-     *    alternatives exist, a bounded number of CAS misses or stalls
-     *    are tolerated (for slots, ctl, and elsewhere described
-     *    below) before taking alternative action. These may move
-     *    contention or retries elsewhere, which is still preferable
-     *    to single-point bottlenecks.
-     *
-     *  * Even though the check "top == base" is quiescently accurate
-     *    to determine whether a queue is empty, it is not of much use
-     *    when deciding whether to try to poll or repoll after a
-     *    failure.  Both top and base may move independently, and both
-     *    lag updates to the underlying array. To reduce memory
-     *    contention, non-owners avoid reading the "top" when
-     *    possible, by using one-ahead reads to check whether to
-     *    repoll, relying on the fact that a non-empty queue does not
-     *    have two null slots in a row, except in cases (resizes and
-     *    shifts) that can be detected with a secondary recheck that
-     *    is less likely to conflict with owner writes.
-     *
-     * The poll operations in q.poll(), scan(), helpJoin(), and
-     * elsewhere differ with respect to whether other queues are
-     * available to try, and the presence or nature of screening steps
-     * when only some kinds of tasks can be taken. When alternatives
-     * (or failing) is an option, they uniformly give up after
-     * bounded numbers of stalls and/or CAS failures, which reduces
-     * contention when too many workers are polling too few tasks.
-     * Overall, in the aggregate, we ensure probabilistic
-     * non-blockingness of work-stealing at least until checking
-     * quiescence (which is intrinsically blocking): If an attempted
-     * steal fails in these ways, a scanning thief chooses a different
-     * target to try next. In contexts where alternatives aren't
-     * available, and when progress conditions can be isolated to
-     * values of a single variable, simple spinloops (using
-     * Thread.onSpinWait) are used to reduce memory traffic.
+     *  * Several variants of the poll operation are needed for cases
+     *    in which we must look at the task at base slot to check if
+     *    a task can be taken, and then use compareAndSet, not getAndSet to
+     *    extract if still available. Usages within helpJoin,
+     *    helpComplete, helpAsyncBlocker are all of this form. Across
+     *    all of them, we minimize contention windows in part by
+     *    postponing reference casts in and out of Unsafe untyped
+     *    Reference methods.
      *
      * WorkQueues are also used in a similar way for tasks submitted
      * to the pool. We cannot mix these tasks in the same queues used
      * by workers. Instead, we randomly associate submission queues
-     * with submitting threads, using a form of hashing.  The
-     * ThreadLocalRandom probe value serves as a hash code for
-     * choosing existing queues, and may be randomly repositioned upon
-     * contention with other submitters.  In essence, submitters act
-     * like workers except that they are restricted to executing local
-     * tasks that they submitted (or when known, subtasks thereof).
-     * Insertion of tasks in shared mode requires a lock. We use only
-     * a simple spinlock (as one role of field "phase") because
-     * submitters encountering a busy queue move to a different
-     * position to use or create other queues.  They (spin) block when
-     * registering new queues, or indirectly elsewhere, by revisiting
-     * later.
+     * with submitting threads (or carriers when using VirtualThreads)
+     * using a form of hashing.  The ThreadLocalRandom probe value
+     * serves as a hash code for choosing existing queues, and may be
+     * randomly repositioned upon contention with other submitters.
+     * In essence, submitters act like workers except that they are
+     * restricted to executing local tasks that they submitted (or
+     * when known, subtasks thereof).  Insertion of tasks in shared
+     * mode requires a lock. We use only a simple spinlock (as one
+     * role of field "phase") because submitters encountering a busy
+     * queue move to a different position to use or create other
+     * queues.  They (spin) block when registering new queues, or
+     * indirectly elsewhere, by revisiting later.
      *
      * Management
      * ==========
@@ -404,24 +386,27 @@ public class ForkJoinPool extends AbstractExecutorService {
      *
      * Field "runState" and per-WorkQueue field "phase" play similar
      * roles, as lockable, versioned counters. Field runState also
-     * includes monotonic event bits (SHUTDOWN, STOP, and TERMINATED).
-     * The version tags enable detection of state changes (by
-     * comparing two reads) modulo bit wraparound. The bit range in
-     * each case suffices for purposes of determining quiescence,
-     * termination, avoiding ABA-like errors, and signal control, most
-     * of which are ultimately based on at most 15bit ranges (due to
-     * 32767 max total workers). RunState updates do not need to be
-     * atomic with respect to ctl updates, but because they are not,
-     * some care is required to avoid stalls. The seqLock properties
-     * detect changes and conditionally upgrade to coordinate with
-     * updates. It is typically held for less than a dozen
-     * instructions unless the queue array is being resized, during
-     * which contention is rare. To be conservative, lockRunState is
-     * implemented as a spin/sleep loop. Here and elsewhere spin
-     * constants are short enough to apply even on systems with few
-     * available processors.  In addition to checking pool status,
-     * reads of runState sometimes serve as acquire fences before
-     * reading other fields.
+     * includes monotonic event bits: * SHUTDOWN: no more external
+     * tasks accepted; STOP when quiescent * STOP: no more tasks run,
+     * and deregister all workers * TERMINATED: all workers
+     * deregistered and all queues cleaned The version tags enable
+     * detection of state changes (by comparing two reads) modulo bit
+     * wraparound. The bit range in each case suffices for purposes of
+     * determining quiescence, termination, avoiding ABA-like errors,
+     * and signal control, most of which are ultimately based on at
+     * most 15bit ranges (due to 32767 max total workers). RunState
+     * updates do not need to be atomic with respect to ctl updates,
+     * but because they are not, some care is required to avoid
+     * stalls. The seqLock properties detect changes and conditionally
+     * upgrade to coordinate with updates. It is typically held for
+     * less than a dozen instructions unless the queue array is being
+     * resized, during which contention is rare. To be conservative,
+     * lockRunState is implemented as a spin/sleep loop. Here and
+     * elsewhere spin constants are short enough to apply even on
+     * systems with few available processors, but also use
+     * Thread.yield to be more cautious.  In addition to checking
+     * pool status, reads of runState sometimes serve as acquire
+     * fences before reading other fields.
      *
      * Field "parallelism" holds the target parallelism (normally
      * corresponding to pool size). Users can dynamically reset target
@@ -490,7 +475,7 @@ public class ForkJoinPool extends AbstractExecutorService {
      * and/or running tasks (we cannot accurately determine
      * which). Unreleased ("available") workers are recorded in the
      * ctl stack. These workers are made eligible for signalling by
-     * enqueuing in ctl (see method runWorker).  This "queue" is a
+     * enqueuing in ctl (see method deactivate).  This "queue" is a
      * form of Treiber stack. This is ideal for activating threads in
      * most-recently used order, and improves performance and
      * locality, outweighing the disadvantages of being prone to
@@ -504,14 +489,13 @@ public class ForkJoinPool extends AbstractExecutorService {
      * Creating workers. To create a worker, we pre-increment counts
      * (serving as a reservation), and attempt to construct a
      * ForkJoinWorkerThread via its factory. On starting, the new
-     * thread first invokes registerWorker, where it constructs a
-     * WorkQueue and is assigned an index in the queues array
-     * (expanding the array if necessary).  Upon any exception across
-     * these steps, or null return from factory, deregisterWorker
-     * adjusts counts and records accordingly.  If a null return, the
-     * pool continues running with fewer than the target number
-     * workers. If exceptional, the exception is propagated, generally
-     * to some external caller.
+     * thread first invokes registerWorker, where it is assigned an
+     * index in the queues array (expanding the array if necessary).
+     * Upon any exception across these steps, or null return from
+     * factory, deregisterWorker adjusts counts and records
+     * accordingly.  If a null return, the pool continues running with
+     * fewer than the target number workers. If exceptional, the
+     * exception is propagated, generally to some external caller.
      *
      * WorkQueue field "phase" encodes the queue array id in lower
      * bits, and otherwise acts similarly to the pool runState field:
@@ -541,82 +525,128 @@ public class ForkJoinPool extends AbstractExecutorService {
      *  * If computations are purely tree structured, it suffices for
      *    every worker to activate another when it pushes a task into
      *    an empty queue, resulting in O(log(#threads)) steps to full
-     *    activation. Emptiness must be conservatively approximated,
-     *    sometimes resulting in unnecessary signals.  Also, to reduce
-     *    resource usages in some cases, at the expense of slower
-     *    startup in others, activation of an idle thread is preferred
-     *    over creating a new one, here and elsewhere.
+     *    activation. Emptiness must be conservatively (and somewhat
+     *    expensively) approximated using a Dekker-like construction
+     *    checking emptiness of previous slot, which may result in
+     *    unnecessary signals.  Also, to reduce resource usages in
+     *    some cases, at the expense of slower startup in others,
+     *    activation of an idle thread is preferred over creating a
+     *    new one, here and elsewhere.
      *
-     *  * If instead, tasks come in serially from only a single
-     *    producer, each worker taking its first (since the last
-     *    activation) task from a queue should propagate a signal if
-     *    there are more tasks in that queue. This is equivalent to,
+     *  * At the other extreme, if "flat" tasks (those that do not in
+     *    turn generate others) come in serially from only a single
+     *    producer, each worker taking a task from a queue should
+     *    propagate a signal if there are more tasks in that queue
+     *    (again using an adjacent-slot check).  This is equivalent to,
      *    but generally faster than, arranging the stealer take
      *    multiple tasks, re-pushing one or more on its own queue, and
      *    signalling (because its queue is empty), also resulting in
-     *    logarithmic full activation time
+     *    logarithmic full activation time.
      *
      * * Because we don't know about usage patterns (or most commonly,
-     *    mixtures), we use both approaches, which present even more
-     *    opportunities to over-signal.  Note that in either of these
-     *    contexts, signals may be (and often are) unnecessary because
-     *    active workers continue scanning after running tasks without
-     *    the need to be signalled (which is one reason work stealing
-     *    is often faster than alternatives), so additional workers
-     *    aren't needed. We filter out some of these cases by exiting
-     *    retry loops in signalWork if the task responsible for the
-     *    signal has already been taken.
+     *    mixtures), we use both approaches, which present more
+     *    opportunities to over-signal. Across these contexts, signals
+     *    may be (and often are) unnecessary because active workers
+     *    continue scanning after running tasks without the need to be
+     *    signalled (which is one reason work stealing is often faster
+     *    than alternatives). In most cases, additional workers aren't
+     *    needed, but must be signalled in case stolen tasks don't
+     *    complete in a timely manner (or ever). This accentuates the
+     *    need for contention reduction when too many workers look for
+     *    too few tasks.
      *
-     * * For rapidly branching tasks that require full pool resources,
-     *   oversignalling is OK, because signalWork will soon have no
-     *   more workers to create or reactivate. But for others (mainly
-     *   externally submitted tasks), overprovisioning may cause very
-     *   noticeable slowdowns due to contention and resource
-     *   wastage. All remedies are intrinsically heuristic. We use a
-     *   strategy that works well in most cases: We track "sources"
-     *   (queue ids) of non-empty (usually polled) queues while
-     *   scanning. These are maintained in the "source" field of
-     *   WorkQueues for use in method helpJoin and elsewhere (see
-     *   below). We also maintain them as arguments/results of
-     *   top-level polls (argument "window" in method scan, with setup
-     *   in method runWorker) as an encoded sliding window of current
-     *   and previous two sources (or INVALID_ID if none), and stop
-     *   signalling when all were from the same source. These
-     *   mechanisms may result in transiently too few workers, but
-     *   once workers poll from a new source, they rapidly reactivate
-     *   others.
-     *
-     * * Despite these, signal contention and overhead effects still
-     *   occur during ramp-up and ramp-down of small computations.
-     *
-     * Scanning. Method scan performs top-level scanning for (and
+     * Scanning. Method scan() performs top-level scanning for (and
      * execution of) tasks by polling a pseudo-random permutation of
      * the array (by starting at a given index, and using a constant
-     * cyclically exhaustive stride.)  It uses the same basic polling
-     * method as WorkQueue.poll(), but restarts with a different
+     * cyclically exhaustive stride) restarts with a different
      * permutation on each invocation.  The pseudorandom generator
      * need not have high-quality statistical properties in the long
      * term. We use Marsaglia XorShifts, seeded with the Weyl sequence
      * from ThreadLocalRandom probes, which are cheap and
-     * suffice. Scans do not otherwise explicitly take into account
-     * core affinities, loads, cache localities, etc, However, they do
-     * exploit temporal locality (which usually approximates these) by
-     * preferring to re-poll from the same queue (either in method
-     * tryPoll() or scan) after a successful poll before trying others
-     * (see method topLevelExec), which also reduces bookkeeping,
-     * cache traffic, and scanning overhead. But it also reduces
-     * fairness, which is partially counteracted by giving up on
-     * contention.
+     * suffice. Each queue's polling attempts to avoid becoming stuck
+     * when other scanners/pollers stall.  Scans do not otherwise
+     * explicitly take into account core affinities, loads, cache
+     * localities, etc, However, they do exploit temporal locality
+     * (which usually approximates these) by preferring to re-poll
+     * from the same queue after a successful poll before trying
+     * others, which also reduces bookkeeping, cache traffic, and
+     * scanning overhead. But it also reduces fairness, which is
+     * partially counteracted by giving up on detected interference
+     * and by limiting runs to a bound (MAX_CONSEC_STEALS) large
+     * enough not to much impact locality, while still avoiding
+     * indefinite unfairness.
      *
-     * Deactivation. When method scan indicates that no tasks are
-     * found by a worker, it tries to deactivate (in awaitWork),
-     * giving up (and rescanning) on ctl contention. To avoid missed
-     * signals during deactivation, the method rescans and reactivates
-     * if there may have been a missed signal during deactivation,
-     * filtering out most cases in which this is unnecessary. Because
-     * idle workers are often not yet blocked (parked), we use the
-     * WorkQueue parking field to advertise that a waiter actually
-     * needs unparking upon signal.
+     * Contention reduction. When stealers don't stay out of each
+     * others way, or out of the way of task producers, the resulting
+     * memory and CAS contention can overwhelm performance.  We take
+     * the following steps to reduce this, while still avoiding cases
+     * where available tasks are never taken (which would be the
+     * result of any form of strict isolation):
+     *
+     *  * Checking the BUSY status on the base field base allows
+     *    stealers to quickly move elsewhere when others are in
+     *    progress. The base field absorbs most of this form of
+     *    contention, so is isolated (using @Contended).  We further
+     *    reduce memory flailing by avoiding reads of base in most
+     *    WorkQueue owner operations, and vice versa for reading top
+     *    or other fields (grouped together in a different @Contended
+     *    region) by stealers.
+     *  * During scanning poll operations, we normally need to decide
+     *    whether the poller should retry by first rechecking other
+     *    queues and later re-encountering, or instead give up and
+     *    await reactivation when new tasks appear. To further reduce
+     *    memory contention, we do this by probing nearby slots before
+     *    (more expensively) checking queue sizes of this and other
+     *    queues. This in part relies on the fact that a non-empty
+     *    queue does not have two null slots in a row, except in cases
+     *    (resizes and shifts) that can be detected with a secondary
+     *    check that is less likely to conflict with owner writes.
+     *    Method localPoll cannot look anywhere else, so must
+     *    spin-wait for slot availability.
+     *  * To preemptively reduce contention on the same queue during
+     *    top-level scans, we track whether the base has moved between
+     *    successful steals (see "otherStealers") and move if this
+     *    happens more than once.
+     *  * Rescans in the above cases restart at random origins,
+     *    naturally providing a form of uniform random backoff.
+     *
+     * Deactivation. When no tasks are found by a worker, it tries to
+     * deactivate(). Deactivation may have been a mistake, because new
+     * tasks could have arrived between the scan and setting state
+     * (phase) to IDLE and enqueing in ctl. So method deactivate must
+     * recheck whether any tasks exist that the worker needs to take
+     * to maintain liveness without any signal, and if so
+     * re-activating. If not, it blocks in awaitWork() waiting for a
+     * signal (or termination). This presents some engineering
+     * tradeoffs:
+     *
+     *  * If workers give up too soon in runWorker and then
+     *    reactivate, the resulting constant flickering leads to
+     *    massive contention on "ctl" and other fields.
+     *  * If workers do not give up soon enough, they waste a lot of
+     *    CPU, and slow down ramp-down and termination.
+     *  * When task producers momentarily stall on GC or phase
+     *    changes, ramping many workers down then back up reduces
+     *    throughput.
+     *  * Blocking and unblocking using Unsafe.park is generally very
+     *    slow and dependent on the policies of underlying OS
+     *    scheduler.
+     *
+     * Among the heuristics to deal with these:
+     *
+     *  * To increase the chances of keeping busy threads busy and
+     *    others out of their way, workers that have found tasks
+     *    perform more scans before trying to deactivate.
+     *  * To reduce some flickering, attempts to deactivate give up if
+     *    there was an intervening signal.
+     *  * Unnecessary reactivation is avoided in many cases in which
+     *    other workers will take available tasks, by relying on retries
+     *    that are avoided when there aren't any such tasks.
+     *  * To reduce park/unpark impact, workers may spin and/or yield
+     *    before parking.
+     *  * Because idle workers are often not yet blocked (parked), we
+     *    use a WorkQueue field to advertise that a waiter actually
+     *    needs unparking upon signal.
      *
      * Quiescence. Workers scan looking for work, giving up when they
      * don't find any, without being sure that none are available.
@@ -628,49 +658,60 @@ public class ForkJoinPool extends AbstractExecutorService {
      * themselves do not guarantee that the pool is in a quiescent
      * state with respect to methods isQuiescent, shutdown (which
      * begins termination when quiescent), helpQuiesce, and indirectly
-     * others including tryCompensate. Method quiescent() is
-     * used in all of these contexts. It provides checks that all
-     * workers are idle and there are no submissions that they could
-     * poll if they were not idle, retrying on inconsistent reads of
-     * queues and using the runState seqLock to retry on queue array
-     * updates.  (It also reports quiescence if the pool is
-     * terminating.) A true report means only that there was a moment
-     * at which quiescence held.  False negatives are inevitable (for
-     * example when queues indices lag updates, as described above),
-     * which is accommodated when (tentatively) idle by scanning for
-     * work etc, and then re-invoking. This includes cases in which
-     * the final unparked thread (in awaitWork) uses quiescent()
-     * to check for tasks that could have been added during a race
-     * window that would not be accompanied by a signal, in which case
-     * re-activating itself (or any other worker) to rescan. Method
-     * helpQuiesce acts similarly but cannot rely on ctl counts to
-     * determine that all workers are inactive because the caller and
-     * any others executing helpQuiesce are not included in counts.
+     * others including tryCompensate. Method quiescent() is used in
+     * all of these contexts. It provides checks that all workers are
+     * idle and there are no submissions that they could poll if they
+     * were not idle, retrying on inconsistent reads of queues and
+     * using the runState seqLock to retry on queue array updates.
+     * (It also reports quiescence if the pool is terminating.) A true
+     * report means only that there was a moment at which quiescence
+     * held.  False negatives are inevitable (for example when queues
+     * indices lag updates, as described above), which is accommodated
+     * when (tentatively) idle by scanning for work etc, and then
+     * re-invoking. This includes cases in which the final unparked
+     * thread (in deactivate()) uses quiescent() to check for tasks
+     * that could have been added during a race window that would not
+     * be accompanied by a signal, in which case re-activating itself
+     * (or any other worker) to rescan. Method helpQuiesce acts
+     * similarly but cannot rely on ctl counts to determine that all
+     * workers are inactive because the caller and any others
+     * executing helpQuiesce are not included in counts.
      *
-     * Termination. A call to shutdownNow invokes tryTerminate to
-     * atomically set a runState mode bit.  However, the process of
-     * termination is intrinsically non-atomic. The calling thread, as
-     * well as other workers thereafter terminating help cancel queued
-     * tasks and interrupt other workers. These actions race with
-     * unterminated workers.  By default, workers check for
-     * termination only when accessing pool state.  This may take a
-     * while but suffices for structured computational tasks.  But not
-     * necessarily for others. Class InterruptibleTask (see below)
-     * further arranges runState checks before executing task bodies,
-     * and ensures interrupts while terminating. Even so, there are no
-     * guarantees after an abrupt shutdown that remaining tasks
-     * complete normally or exceptionally or are cancelled.
-     * Termination may fail to complete if running tasks ignore both
-     * task status and interrupts and/or produce more tasks after
-     * others that could cancel them have exited.
+     * Termination. Termination is initiated by setting STOP in one of
+     * three ways (via methods tryTerminate and quiescent):
+     * * A call to shutdownNow, in which case all workers are
+     *   interrupted, first ensuring that the queues array is stable,
+     *   to avoid missing any workers.
+     * * A call to shutdown when quiescent, in which case method
+     *   releaseWaiters is used to dequeue them, at which point they notice
+     *   STOP state and return from runWorker to deregister();
+     * * The pool becomes quiescent() sometime after shutdown has
+     *   been called, in which case releaseWaiters is also used to
+     *   propagate as they deregister.
+     *
+     * Upon STOP, each worker, as well as external callers to
+     * tryTerminate (via close() etc) helps to ensure that all workers
+     * have completed and all tasks in all queues have been cancelled.
+     * Because abrupt termination may entail a lot of work
+     * interrupting workers and cancelling all their tasks (sometimes
+     * millions of them), each caller of tryTerminate helps out, while
+     * also avoiding contention storms: Each caller checks for
+     * unreleased workers, and also checks every queue for uncancelled
+     * tasks, but give up on polling contention (unless the pool is
+     * otherwise empty, in which case retrying until complete).
+     * Because shutdownNow-based termination relies on interrupts,
+     * there is no guarantee that workers will stop if their tasks
+     * ignore interrupts.  Class InterruptibleTask (see below) further
+     * arranges runState checks before executing task bodies, and
+     * ensures interrupts while terminating. Even so, there are no
+     * guarantees because tasks may internally enter unbounded loops.
      *
      * Trimming workers. To release resources after periods of lack of
      * use, a worker starting to wait when the pool is quiescent will
      * time out and terminate if the pool has remained quiescent for
      * period given by field keepAlive (default 60sec), which applies
-     * to the first timeout of a fully populated pool. Subsequent (or
-     * other) cases use delays such that, if still quiescent, all will
-     * be released before one additional keepAlive unit elapses.
+     * to the first timeout of a quiescent pool. Subsequent workers
+     * set TRIM_ON_EMPTY to immediately drop unless tasks are found.
      *
      * Joining Tasks
      * =============
@@ -713,7 +754,9 @@ public class ForkJoinPool extends AbstractExecutorService {
      * helping".  Each worker records (in field "source") the index of
      * the internal queue from which it last stole a task. (Note:
      * because chains cannot include even-numbered external queues,
-     * they are ignored, and 0 is an OK default.) The scan in method
+     * they are ignored, and 0 is an OK default. However, the source
+     * field is set anyway, or eventually to DROPPED, to ensure
+     * volatile memory synchronization effects.) The scan in method
      * helpJoin uses these markers to try to find a worker to help
      * (i.e., steal back a task from and execute it) that could make
      * progress toward completion of the actively joined task.  Thus,
@@ -729,7 +772,8 @@ public class ForkJoinPool extends AbstractExecutorService {
      * adding to per-task overhead.  For CountedCompleters, the
      * analogous method helpComplete doesn't need stealer-tracking,
      * but requires a similar (but simpler) check of completion
-     * chains.
+     * chains. Both are limited to MAX_DEPENDENCE steps to avoid
+     * becoming stuck under circular dependecies.
      *
      * In either case, searches can fail to locate stealers when
      * stalls delay recording sources or issuing subtasks. We avoid
@@ -788,9 +832,7 @@ public class ForkJoinPool extends AbstractExecutorService {
      * initialization.  Since it (or any other created pool) need
      * never be used, we minimize initial construction overhead and
      * footprint to the setup of about a dozen fields, although with
-     * some System property parsing and security processing that takes
-     * far longer than the actual construction when SecurityManagers
-     * are used or properties are set. The common pool is
+     * some System property parsing properties are set. The common pool is
      * distinguished by having a null workerNamePrefix (which is an
      * odd convention, but avoids the need to decode status in factory
      * classes).  It also has PRESET_SIZE config set if parallelism
@@ -812,22 +854,28 @@ public class ForkJoinPool extends AbstractExecutorService {
      * fashion or use CountedCompleters (as is true for jdk
      * parallelStreams). Support infiltrates several methods,
      * including those that retry helping steps until we are sure that
-     * none apply if there are no workers.
+     * none apply if there are no workers. To deal with conflicting
+     * requirements, uses of the commonPool that require async because
+     * caller-runs need not apply, ensure threads are enabled (by
+     * setting parallelism) via method asyncCommonPool before
+     * proceeding. (In principle, overriding zero parallelism needs to
+     * ensure at least one worker, but due to other backward
+     * compatibility contraints, ensures two.)
      *
      * As a more appropriate default in managed environments, unless
      * overridden by system properties, we use workers of subclass
-     * InnocuousForkJoinWorkerThread when there is a SecurityManager
-     * present. These workers have no permissions set, do not belong
-     * to any user-defined ThreadGroup, and clear all ThreadLocals
-     * after executing any top-level task.  The associated mechanics
-     * may be JVM-dependent and must access particular Thread class
-     * fields to achieve this effect.
+     * InnocuousForkJoinWorkerThread for the commonPool.  These
+     * workers do not belong to any user-defined ThreadGroup, and
+     * clear all ThreadLocals and reset the ContextClassLoader before
+     * (re)activating to execute top-level tasks.  The associated
+     * mechanics may be JVM-dependent and must access particular
+     * Thread class fields to achieve this effect.
      *
      * InterruptibleTasks
      * ====================
      *
      * Regular ForkJoinTasks manage task cancellation (method cancel)
-     * independently from the interrupt status of threads running
+     * independently from the interrupted status of threads running
      * tasks.  Interrupts are issued internally only while
      * terminating, to wake up workers and cancel queued tasks.  By
      * default, interrupts are cleared only when necessary to ensure
@@ -837,7 +885,8 @@ public class ForkJoinPool extends AbstractExecutorService {
      * To comply with ExecutorService specs, we use subclasses of
      * abstract class InterruptibleTask for tasks that require
      * stronger interruption and cancellation guarantees.  External
-     * submitters never run these tasks, even if in the common pool.
+     * submitters never run these tasks, even if in the common pool
+     * (as indicated by ForkJoinTask.noUserHelp status bit).
      * InterruptibleTasks include a "runner" field (implemented
      * similarly to FutureTask) to support cancel(true).  Upon pool
      * shutdown, runners are interrupted so they can cancel. Since
@@ -849,9 +898,9 @@ public class ForkJoinPool extends AbstractExecutorService {
      * with results accessed via join() differ from those via get(),
      * which differ from those invoked using pool submit methods by
      * non-workers (which comply with Future.get() specs). Internal
-     * usages of ForkJoinTasks ignore interrupt status when executing
+     * usages of ForkJoinTasks ignore interrupted status when executing
      * or awaiting completion.  Otherwise, reporting task results or
-     * exceptions is preferred to throwing InterruptedExecptions,
+     * exceptions is preferred to throwing InterruptedExceptions,
      * which are in turn preferred to timeouts. Similarly, completion
      * status is preferred to reporting cancellation.  Cancellation is
      * reported as an unchecked exception by join(), and by worker
@@ -864,12 +913,33 @@ public class ForkJoinPool extends AbstractExecutorService {
      * writing, virtual thread bodies are by default run as some form
      * of InterruptibleTask.
      *
+     * DelayScheduler
+     * ================
+     *
+     * This class supports ScheduledExecutorService methods by
+     * creating and starting a DelayScheduler on first use of these
+     * methods (via startDelayScheduler). The scheduler operates
+     * independently in its own thread, relaying tasks to the pool to
+     * execute when their delays elapse (see method
+     * executeEnabledScheduledTask).  The only other interactions with
+     * the delayScheduler are to control shutdown and maintain
+     * shutdown-related policies in methods quiescent() and
+     * tryTerminate(). In particular, processing must deal with cases
+     * in which tasks are submitted before shutdown, but not enabled
+     * until afterwards, in which case they must bypass some screening
+     * to be allowed to run. Conversely, the DelayScheduler checks
+     * runState status and when enabled, completes termination, using
+     * only methods shutdownStatus and tryStopIfShutdown. All of these
+     * methods are final and have signatures referencing
+     * DelaySchedulers, so cannot conflict with those of any existing
+     * FJP subclasses.
+     *
      * Memory placement
      * ================
      *
      * Performance is very sensitive to placement of instances of
      * ForkJoinPool and WorkQueues and their queue arrays, as well as
-     * the placement of their fields. Caches misses and contention due
+     * the placement of their fields. Cache misses and contention due
      * to false-sharing have been observed to slow down some programs
      * by more than a factor of four. Effects may vary across initial
      * memory configuarations, applications, and different garbage
@@ -886,21 +956,26 @@ public class ForkJoinPool extends AbstractExecutorService {
      * contention effects are first, offsetting those that otherwise
      * would be, while also reducing total footprint vs using
      * multiple @Contended regions, which tends to slow down
-     * less-contended applications. For class WorkQueue, an
-     * embedded @Contended region segregates fields most heavily
-     * updated by owners from those most commonly read by stealers or
-     * other management.  Initial sizing and resizing of WorkQueue
-     * arrays is an even more delicate tradeoff because the best
-     * strategy systematically varies across garbage collectors. Small
-     * arrays are better for locality and reduce GC scan time, but
-     * large arrays reduce both direct false-sharing and indirect
-     * cases due to GC bookkeeping (cardmarks etc), and reduce the
-     * number of resizes, which are not especially fast because they
-     * require atomic transfers.  Currently, arrays are initialized to
-     * be fairly small.  (Maintenance note: any changes in fields,
-     * queues, or their uses, or JVM layout policies, must be
-     * accompanied by re-evaluation of these placement and sizing
-     * decisions.)
+     * less-contended applications. To help arrange this, some
+     * non-reference fields are declared as "long" even when ints or
+     * shorts would suffice.  For class WorkQueue, the base field is
+     * given its own @Contended region and another segregates fields
+     * most heavily updated by owners from those most commonly read by
+     * stealers or other management.
+     *
+     * Initial sizing and resizing of WorkQueue arrays is an even more
+     * delicate tradeoff because the best strategy systematically
+     * varies across garbage collectors. Small arrays are better for
+     * locality and reduce GC scan time, but large arrays reduce both
+     * direct false-sharing and indirect cases due to GC bookkeeping
+     * (cardmarks etc), and reduce the number of resizes, which are
+     * not especially fast because they require atomic transfers.
+     * Currently, arrays for workers are initialized to be large
+     * enough to avoid resizing in most tree-structured tasks, and
+     * expand by factors of 4 (not 2) until much larger. (Maintenance
+     * note: any changes in fields, queues, or their uses, or JVM
+     * layout policies, must be accompanied by re-evaluation of these
+     * placement and sizing decisions.)
      *
      * Style notes
      * ===========
@@ -928,7 +1003,9 @@ public class ForkJoinPool extends AbstractExecutorService {
      * Nearly all explicit checks lead to bypass/return, not exception
      * throws, because they may legitimately arise during shutdown. A
      * few unusual loop constructions encourage (with varying
-     * effectiveness) JVMs about where (not) to place safepoints.
+     * effectiveness) JVMs about where (not) to place safepoints. All
+     * public methods screen arguments (mainly null checks) before
+     * creating or executing tasks.
      *
      * There is a lot of representation-level coupling among classes
      * ForkJoinPool, ForkJoinWorkerThread, and ForkJoinTask.  The
@@ -954,24 +1031,6 @@ public class ForkJoinPool extends AbstractExecutorService {
      * (7) Exported methods
      * (8) Static block initializing statics in minimally dependent order
      *
-     * Revision notes
-     * ==============
-     *
-     * The main sources of differences from previous version are:
-     *
-     * * New abstract class ForkJoinTask.InterruptibleTask ensures
-     *   handling of tasks submitted under the ExecutorService
-     *   API are consistent with specs.
-     * * Method quiescent() replaces previous quiescence-related
-     *   checks, relying on versioning and sequence locking instead
-     *   of ReentrantLock.
-     * * Termination processing now ensures that internal data
-     *   structures are maintained consistently enough while stopping
-     *   to interrupt all workers and cancel all tasks. It also uses a
-     *   CountDownLatch instead of a Condition for termination because
-     *   of lock change.
-     * * Many other changes to avoid performance regressions due
-     *   to the above.
      */
 
     // static configuration constants
@@ -983,7 +1042,8 @@ public class ForkJoinPool extends AbstractExecutorService {
     static final long DEFAULT_KEEPALIVE = 60_000L;
 
     /**
-     * Undershoot tolerance for idle timeouts
+     * Undershoot tolerance for idle timeouts, also serving as the
+     * minimum allowed timeout value.
      */
     static final long TIMEOUT_SLOP = 20L;
 
@@ -998,8 +1058,8 @@ public class ForkJoinPool extends AbstractExecutorService {
     static final int DEFAULT_COMMON_MAX_SPARES = 256;
 
     /**
-     * Initial capacity of work-stealing queue array.  Must be a power
-     * of two, at least 2. See above.
+     * Initial capacity of work-stealing queue array.
+     * Must be a power of two, at least 2. See above.
      */
     static final int INITIAL_QUEUE_CAPACITY = 1 << 6;
 
@@ -1009,18 +1069,20 @@ public class ForkJoinPool extends AbstractExecutorService {
     static final long UMASK           = ~LMASK;      // upper 32 bits
 
     // masks and sentinels for queue indices
-    static final int MAX_CAP          = 0x7fff;   // max # workers
-    static final int EXTERNAL_ID_MASK = 0x3ffe;   // max external queue id
-    static final int INVALID_ID       = 0x4000;   // unused external queue id
+    static final int MAX_CAP          = 0x7fff;     // max # workers
+    static final int EXTERNAL_ID_MASK = 0x3ffe;     // max external queue id
 
     // pool.runState bits
-    static final int STOP             = 1 <<  0;   // terminating
-    static final int SHUTDOWN         = 1 <<  1;   // terminate when quiescent
-    static final int TERMINATED       = 1 <<  2;   // only set if STOP also set
-    static final int RS_LOCK          = 1 <<  3;   // lowest seqlock bit
+    static final long STOP            = 1L <<  0;   // terminating
+    static final long SHUTDOWN        = 1L <<  1;   // terminate when quiescent
+    static final long TERMINATED      = 1L <<  2;   // only set if STOP also set
+    static final long RS_LOCK         = 1L <<  3;   // lowest seqlock bit
+
+    // lock and activity flag for queue base and related contexts
+    static final long BUSY            = 1L << 63;   // must be negative
 
     // spin/sleep limits for runState locking and elsewhere
-    static final int SPIN_WAITS       = 1 <<  7;   // max calls to onSpinWait
+    static final int SPIN_WAITS       = 1 <<  8;   // max onSpinWaits for locks
     static final int MIN_SLEEP        = 1 << 10;   // approx 1 usec as nanos
     static final int MAX_SLEEP        = 1 << 20;   // approx 1 sec  as nanos
 
@@ -1029,17 +1091,17 @@ public class ForkJoinPool extends AbstractExecutorService {
     static final int CLEAR_TLS        = 1 << 1;   // set for Innocuous workers
     static final int PRESET_SIZE      = 1 << 2;   // size was set by property
 
-    // source history window packing used in scan() and runWorker()
-    static final long RESCAN          = 1L << 63; // must be negative
-    static final long HMASK           = ((((long)SMASK) << 32) |
-                                         (((long)SMASK) << 16)); // history bits
-    static final long NO_HISTORY      = ((((long)INVALID_ID) << 32) | // no 3rd
-                                         (((long)INVALID_ID) << 16)); // no 2nd
+    // sentinel values for sources in scan() and related methods
+    static final int NOSOURCE         = 1 << 31;  // unscanned
+    static final int TRIM_ON_EMPTY    = NOSOURCE | (1 << 17);
+    static final int DROPPED          = NOSOURCE | (1 << 18); // removed from ctl counts
 
     // others
-    static final int DEREGISTERED     = 1 << 31;  // worker terminating
     static final int UNCOMPENSATE     = 1 << 16;  // tryCompensate return
     static final int IDLE             = 1 << 16;  // phase seqlock/version count
+    static final int MAX_CONSEC_STEALS= 1 << 16;  // bound consecutive steals to same source
+    static final int MIN_QUEUES_SIZE  = 1 << 4;   // ensure external slots
+    static final int MAX_DEPENDENCE   = 1 << 10;  // bound helping joins and completions
 
     /*
      * Bits and masks for ctl and bounds are packed with 4 16 bit subfields:
@@ -1083,23 +1145,8 @@ public class ForkJoinPool extends AbstractExecutorService {
      * Returns the array offset corresponding to the given index for
      * Unsafe task queue operations
      */
-    static long slotOffset(int index) {
-        return ((long)index << ASHIFT) + ABASE;
-    }
-
-    /**
-     * If there is a security manager, makes sure caller has
-     * permission to modify threads.
-     */
-    @SuppressWarnings("removal")
-    private static void checkPermission() {
-        SecurityManager security; RuntimePermission perm;
-        if ((security = System.getSecurityManager()) != null) {
-            if ((perm = modifyThreadPermission) == null)
-                modifyThreadPermission = perm = // races OK
-                    new RuntimePermission("modifyThread");
-            security.checkPermission(perm);
-        }
+    static long slotOffset(long index) {
+        return (index << ASHIFT) + ABASE;
     }
 
     // Nested classes
@@ -1137,64 +1184,9 @@ public class ForkJoinPool extends AbstractExecutorService {
     static final class DefaultForkJoinWorkerThreadFactory
         implements ForkJoinWorkerThreadFactory {
         public final ForkJoinWorkerThread newThread(ForkJoinPool pool) {
-            boolean isCommon = (pool.workerNamePrefix == null);
-            @SuppressWarnings("removal")
-            SecurityManager sm = System.getSecurityManager();
-            if (sm != null && isCommon)
-                return newCommonWithACC(pool);
-            else
-                return newRegularWithACC(pool);
-        }
-
-        /*
-         * Create and use static AccessControlContexts only if there
-         * is a SecurityManager. (These can be removed if/when
-         * SecurityManagers are removed from platform.) The ACCs are
-         * immutable and equivalent even when racily initialized, so
-         * they don't require locking, although with the chance of
-         * needlessly duplicate construction.
-         */
-        @SuppressWarnings("removal")
-        static volatile AccessControlContext regularACC, commonACC;
-
-        @SuppressWarnings("removal")
-        static ForkJoinWorkerThread newRegularWithACC(ForkJoinPool pool) {
-            AccessControlContext acc = regularACC;
-            if (acc == null) {
-                Permissions ps = new Permissions();
-                ps.add(new RuntimePermission("getClassLoader"));
-                ps.add(new RuntimePermission("setContextClassLoader"));
-                regularACC = acc =
-                    new AccessControlContext(new ProtectionDomain[] {
-                            new ProtectionDomain(null, ps) });
-            }
-            return AccessController.doPrivileged(
-                new PrivilegedAction<>() {
-                    public ForkJoinWorkerThread run() {
-                        return new ForkJoinWorkerThread(null, pool, true, false);
-                    }}, acc);
-        }
-
-        @SuppressWarnings("removal")
-        static ForkJoinWorkerThread newCommonWithACC(ForkJoinPool pool) {
-            AccessControlContext acc = commonACC;
-            if (acc == null) {
-                Permissions ps = new Permissions();
-                ps.add(new RuntimePermission("getClassLoader"));
-                ps.add(new RuntimePermission("setContextClassLoader"));
-                ps.add(new RuntimePermission("modifyThread"));
-                ps.add(new RuntimePermission("enableContextClassLoaderOverride"));
-                ps.add(new RuntimePermission("modifyThreadGroup"));
-                commonACC = acc =
-                    new AccessControlContext(new ProtectionDomain[] {
-                            new ProtectionDomain(null, ps) });
-            }
-            return AccessController.doPrivileged(
-                new PrivilegedAction<>() {
-                    public ForkJoinWorkerThread run() {
-                        return new ForkJoinWorkerThread.
-                            InnocuousForkJoinWorkerThread(pool);
-                    }}, acc);
+            return ((pool.workerNamePrefix == null) ? // is commonPool
+                    new ForkJoinWorkerThread.InnocuousForkJoinWorkerThread(pool) :
+                    new ForkJoinWorkerThread(null, pool, true, false));
         }
     }
 
@@ -1206,18 +1198,20 @@ public class ForkJoinPool extends AbstractExecutorService {
         // fields declared in order of their likely layout on most VMs
         final ForkJoinWorkerThread owner; // null if shared
         ForkJoinTask<?>[] array;   // the queued tasks; power of 2 size
-        int base;                  // index of next slot for poll
         final int config;          // mode bits
+
+        @jdk.internal.vm.annotation.Contended("b")
+        volatile long base;         // index of next slot for poll + lock bit
 
         // fields otherwise causing more unnecessary false-sharing cache misses
         @jdk.internal.vm.annotation.Contended("w")
-        int top;                   // index of next slot for push
+        volatile int top;          // index of next slot for push
         @jdk.internal.vm.annotation.Contended("w")
         volatile int phase;        // versioned active status
         @jdk.internal.vm.annotation.Contended("w")
         int stackPred;             // pool stack (ctl) predecessor link
         @jdk.internal.vm.annotation.Contended("w")
-        volatile int source;       // source queue id (or DEREGISTERED)
+        volatile int source;       // source queue id (or NOSOURCE or DROPPED)
         @jdk.internal.vm.annotation.Contended("w")
         int nsteals;               // number of steals from other queues
         @jdk.internal.vm.annotation.Contended("w")
@@ -1225,23 +1219,14 @@ public class ForkJoinPool extends AbstractExecutorService {
 
         // Support for atomic operations
         private static final Unsafe U;
-        private static final long PHASE;
         private static final long BASE;
         private static final long TOP;
+        private static final long PHASE;
         private static final long SOURCE;
         private static final long ARRAY;
 
-        final void updateBase(int v) {
-            U.putIntVolatile(this, BASE, v);
-        }
-        final void updateTop(int v) {
-            U.putIntOpaque(this, TOP, v);
-        }
-        final void forgetSource() {
-            U.putIntOpaque(this, SOURCE, 0);
-        }
-        final void updateArray(ForkJoinTask<?>[] a) {
-            U.getAndSetReference(this, ARRAY, a);
+        final long cmpxBase(long c, long v) {
+            return U.compareAndExchangeLong(this, BASE, c, v);
         }
         final void unlockPhase() {
             U.getAndAddInt(this, PHASE, IDLE);
@@ -1258,12 +1243,10 @@ public class ForkJoinPool extends AbstractExecutorService {
          */
         WorkQueue(ForkJoinWorkerThread owner, int id, int cfg,
                   boolean clearThreadLocals) {
-            if (clearThreadLocals)
-                cfg |= CLEAR_TLS;
-            this.config = cfg;
-            top = base = 1;
-            this.phase = id;
+            this.array = new ForkJoinTask<?>[INITIAL_QUEUE_CAPACITY];
+            this.config = (clearThreadLocals) ? cfg | CLEAR_TLS : cfg;
             this.owner = owner;
+            this.phase = id;
         }
 
         /**
@@ -1276,88 +1259,126 @@ public class ForkJoinPool extends AbstractExecutorService {
         /**
          * Returns the approximate number of tasks in the queue.
          */
-        final int queueSize() {
-            int unused = phase;             // for ordering effect
-            return Math.max(top - base, 0); // ignore transient negative
+        final int queueSize() {  // ignore transient negative
+            return Math.max(top - (int)base, 0);
         }
 
         /**
          * Pushes a task. Called only by owner or if already locked
          *
-         * @param task the task. Caller must ensure non-null.
+         * @param task the task; caller must ensure nonnull
          * @param pool the pool to signal if was previously empty, else null
          * @param internal if caller owns this queue
          * @throws RejectedExecutionException if array could not be resized
          */
-        final void push(ForkJoinTask<?> task, ForkJoinPool pool,
-                        boolean internal) {
-            int s = top, b = base, cap, m, p, room, newCap; ForkJoinTask<?>[] a;
-            if ((a = array) == null || (cap = a.length) <= 0 ||
-                (room = (m = cap - 1) - (s - b)) < 0) { // could not resize
+        final void push(ForkJoinTask<?> task, ForkJoinPool pool, boolean internal) {
+            ForkJoinTask<?>[] a;
+            int s = U.getInt(this, TOP), m;
+            if ((a = array) != null && (m = a.length - 1) >= 0) {
+                U.putIntRelease(this, TOP, s + 1);
+                U.putReferenceVolatile(a, slotOffset(s & m), task);
+                if (U.getReferenceVolatile(a, slotOffset((s - 1) & m)) != null) {
+                    if (U.getReference(a, slotOffset((s + 2) & m)) != null)
+                        growArray(a, m, s);
+                    else
+                        pool = null;
+                }
                 if (!internal)
-                    unlockPhase();
-                throw new RejectedExecutionException("Queue capacity exceeded");
+                    U.getAndAddInt(this, PHASE, IDLE);
+                if (pool != null)
+                    pool.signalWork();
             }
-            top = s + 1;
-            long pos = slotOffset(p = m & s);
-            if (!internal)
-                U.putReference(a, pos, task);         // inside lock
-            else
-                U.getAndSetReference(a, pos, task);   // fully fenced
-            if (room == 0 && (newCap = cap << 1) > 0) {
-                ForkJoinTask<?>[] newArray = null;
-                try {                                 // resize for next time
-                    newArray = new ForkJoinTask<?>[newCap];
-                } catch (OutOfMemoryError ex) {
-                }
-                if (newArray != null) {               // else throw on next push
-                    int newMask = newCap - 1;         // poll old, push to new
-                    for (int k = s, j = cap; j > 0; --j, --k) {
-                        ForkJoinTask<?> u;
-                        if ((u = (ForkJoinTask<?>)U.getAndSetReference(
-                                 a, slotOffset(k & m), null)) == null)
-                            break;                    // lost to pollers
-                        newArray[k & newMask] = u;
-                    }
-                    updateArray(newArray);            // fully fenced
-                }
-                a = null;                             // always signal
-            }
-            if (!internal)
-                unlockPhase();
-            if ((a == null || a[m & (s - 1)] == null) && pool != null)
-                pool.signalWork(a, p);
         }
 
         /**
-         * Takes next task, if one exists, in order specified by mode,
-         * so acts as either local-pop or local-poll. Called only by owner.
-         * @param fifo nonzero if FIFO mode
+         * Resizes the queue array unless out of memory.
          */
-        private ForkJoinTask<?> nextLocalTask(int fifo) {
-            ForkJoinTask<?> t = null;
-            ForkJoinTask<?>[] a = array;
-            int b = base, p = top, cap;
-            if (a != null && (cap = a.length) > 0) {
-                for (int m = cap - 1, s, nb; p - b > 0; ) {
-                    if (fifo == 0 || (nb = b + 1) == p) {
-                        if ((t = (ForkJoinTask<?>)U.getAndSetReference(
-                                 a, slotOffset(m & (s = p - 1)), null)) != null)
-                            updateTop(s);       // else lost race for only task
+        private void growArray(ForkJoinTask<?>[] a, int mask, int s) {
+            int cap = mask + 1, newCap = (cap < (1 << 16))? cap << 2 : cap << 1;
+            if (a != null && a.length == cap && cap > 0) {
+                ForkJoinTask<?>[] newArray = null;
+                if (newCap > 0) {
+                    try {
+                        newArray = new ForkJoinTask<?>[newCap];
+                    } catch (OutOfMemoryError ex) {
+                    }
+                }
+                if (newArray != null) {
+                    for (int newMask = newCap - 1, j = cap; j > 0; --j) {
+                        Object u;            // poll old, push to new
+                        if ((u = U.getAndSetReference(
+                                 a, slotOffset(s & mask), null)) == null)
+                            break;
+                        newArray[s-- & newMask] = (ForkJoinTask<?>)u;
+                    }
+                    U.putReferenceVolatile(this, ARRAY, newArray);
+                }
+                else if (U.getAndSetReference(a, slotOffset(s & mask), null) != null) {
+                    top = s;                 // backout
+                    if ((phase & 1) == 0)
+                        U.getAndAddInt(this, PHASE, IDLE);
+                    throw new RejectedExecutionException("Queue capacity exceeded");
+                }
+            }
+        }
+
+        /**
+         * Takes next task, if one exists, in lifo order.
+         */
+        private ForkJoinTask<?> localPop() {
+            ForkJoinTask<?>[] a; long k; Object t;
+            int s = U.getInt(this, TOP) - 1, cap;
+            if ((a = array) != null && (cap = a.length) > 0 &&
+                U.getReference(a, k = slotOffset((cap - 1) & s)) != null &&
+                (t = U.getAndSetReference(a, k, null)) != null) {
+                top = s;
+                return (ForkJoinTask<?>)t;
+            }
+            return null;
+        }
+
+        /**
+         * Takes next task, if one exists, in fifo order.
+         */
+        private ForkJoinTask<?> localPoll() {
+            int s = U.getInt(this, TOP) - 1, cap; ForkJoinTask<?>[] a;
+            if ((a = array) != null && (cap = a.length) > 0) {
+                int m = cap - 1, spins = 0;
+                for (long b = base;;) {
+                    int d; Object t; long k, bp;
+                    if ((d = s - (int)b) < 0)
+                        break;
+                    else if (d == 0) {             // act as pop
+                        if (U.getReference(a, k = slotOffset(m & s)) != null &&
+                            (t = U.getAndSetReference(a, k, null)) != null) {
+                            top = s;
+                            return (ForkJoinTask<?>)t;
+                        }
                         break;
                     }
-                    if ((t = (ForkJoinTask<?>)U.getAndSetReference(
-                             a, slotOffset(m & b), null)) != null) {
-                        updateBase(nb);
-                        break;
+                    else if (b >= 0 &&
+                             U.getReference(a, bp = slotOffset(m & b)) != null) {
+                        long nb = (b + 1) & ~BUSY;
+                        if (b == (b = cmpxBase(b, nb | BUSY))) {
+                            t = U.getAndSetReference(a, bp, null);
+                            base = (t == null) ? b : nb;
+                            if (t != null)
+                                return (ForkJoinTask<?>)t;
+                        }
                     }
-                    while (b == (b = base)) {
-                        U.loadFence();
-                        Thread.onSpinWait();    // spin to reduce memory traffic
+                    else {
+                        while (b == (b = base)) {  // reduce memory traffic
+                            if (++spins < SPIN_WAITS)
+                                Thread.onSpinWait();
+                            else {
+                                Thread.yield();
+                                spins = 0;
+                            }
+                        }
                     }
                 }
             }
-            return t;
+            return null;
         }
 
         /**
@@ -1365,7 +1386,7 @@ public class ForkJoinPool extends AbstractExecutorService {
          * (Always internal, never called for Common pool.)
          */
         final ForkJoinTask<?> nextLocalTask() {
-            return nextLocalTask(config & FIFO);
+            return (config & FIFO) == 0 ? localPop() : localPoll();
         }
 
         /**
@@ -1376,15 +1397,13 @@ public class ForkJoinPool extends AbstractExecutorService {
         final boolean tryUnpush(ForkJoinTask<?> task, boolean internal) {
             boolean taken = false;
             ForkJoinTask<?>[] a = array;
-            int p = top, s = p - 1, cap, k;
+            int h = U.getInt(this, TOP), s = h - 1, cap; long k;
             if (a != null && (cap = a.length) > 0 &&
-                a[k = (cap - 1) & s] == task &&
+                U.getReference(a, k = slotOffset((cap - 1) & s)) == task &&
                 (internal || tryLockPhase())) {
-                if (top == p &&
-                    U.compareAndSetReference(a, slotOffset(k), task, null)) {
-                    taken = true;
-                    updateTop(s);
-                }
+                if ((internal || top == h) &&
+                    (taken = U.compareAndSetReference(a, k, task, null)))
+                    top = s;
                 if (!internal)
                     unlockPhase();
             }
@@ -1396,7 +1415,7 @@ public class ForkJoinPool extends AbstractExecutorService {
          */
         final ForkJoinTask<?> peek() {
             ForkJoinTask<?>[] a = array;
-            int b = base, cfg = config, p = top, cap;
+            int b = (int)base, cfg = config, p = top, cap;
             if (p != b && a != null && (cap = a.length) > 0) {
                 if ((cfg & FIFO) == 0)
                     return a[(cap - 1) & (p - 1)];
@@ -1411,88 +1430,34 @@ public class ForkJoinPool extends AbstractExecutorService {
             return null;
         }
 
-        /**
-         * Polls for a task. Used only by non-owners.
-         *
-         * @param pool if nonnull, pool to signal if more tasks exist
-         */
-        final ForkJoinTask<?> poll(ForkJoinPool pool) {
-            for (;;) {
-                ForkJoinTask<?>[] a = array;
-                int b = base, cap, k;
-                if (a == null || (cap = a.length) <= 0)
-                    break;
-                ForkJoinTask<?> t = a[k = b & (cap - 1)];
-                U.loadFence();
-                if (base == b) {
-                    Object o;
-                    int nb = b + 1, nk = nb & (cap - 1);
-                    if (t == null)
-                        o = a[k];
-                    else if (t == (o = U.compareAndExchangeReference(
-                                       a, slotOffset(k), t, null))) {
-                        updateBase(nb);
-                        if (a[nk] != null && pool != null)
-                            pool.signalWork(a, nk); // propagate
-                        return t;
-                    }
-                    if (o == null && a[nk] == null && array == a &&
-                        (phase & (IDLE | 1)) != 0 && top - base <= 0)
-                        break;                    // empty
-                }
-            }
-            return null;
-        }
-
-        /**
-         * Tries to poll next task in FIFO order, failing without
-         * retries on contention or stalls. Used only by topLevelExec
-         * to repoll from the queue obtained from pool.scan.
-         */
-        private ForkJoinTask<?> tryPoll() {
-            ForkJoinTask<?>[] a; int cap;
-            if ((a = array) != null && (cap = a.length) > 0) {
-                for (int b = base, k;;) {  // loop only if inconsistent
-                    ForkJoinTask<?> t = a[k = b & (cap - 1)];
-                    U.loadFence();
-                    if (b == (b = base)) {
-                        Object o;
-                        if (t == null)
-                            o = a[k];
-                        else if (t == (o = U.compareAndExchangeReference(
-                                           a, slotOffset(k), t, null))) {
-                            updateBase(b + 1);
-                            return t;
-                        }
-                        if (o == null)
-                            break;
-                    }
-                }
-            }
-            return null;
-        }
-
         // specialized execution methods
 
         /**
-         * Runs the given (stolen) task if nonnull, as well as
-         * remaining local tasks and/or others available from the
-         * given queue, if any.
+         * Runs the given task, as well as remaining local tasks
          */
-        final void topLevelExec(ForkJoinTask<?> task, WorkQueue src, int srcId) {
-            int cfg = config, fifo = cfg & FIFO, nstolen = nsteals + 1;
-            if ((srcId & 1) != 0) // don't record external sources
-                source = srcId;
-            if ((cfg & CLEAR_TLS) != 0)
-                ThreadLocalRandom.eraseThreadLocals(Thread.currentThread());
+        final void topLevelExec(ForkJoinTask<?> task) {
+            int fifo = config & FIFO;
             while (task != null) {
                 task.doExec();
-                if ((task = nextLocalTask(fifo)) == null && src != null &&
-                    (task = src.tryPoll()) != null)
-                    ++nstolen;
+                task = (fifo == 0) ? localPop() : localPoll();
             }
-            nsteals = nstolen;
-            forgetSource();
+        }
+
+        /**
+         * Updates state after one or more task executions
+         * @param stolen number of stolen tasks
+         * @return last known source queue id;
+         */
+        final int postTopLevelExec(int stolen) {
+            ForkJoinWorkerThread f = (config & CLEAR_TLS) == 0 ? null : owner;
+            nsteals += stolen;
+            int src = U.getInt(this, SOURCE);
+            U.putInt(this, SOURCE, NOSOURCE);
+            if (f != null) {
+                f.resetThreadLocals();
+                Thread.interrupted();
+            }
+            return src;
         }
 
         /**
@@ -1500,30 +1465,40 @@ public class ForkJoinPool extends AbstractExecutorService {
          * runs task if present.
          */
         final void tryRemoveAndExec(ForkJoinTask<?> task, boolean internal) {
-            ForkJoinTask<?>[] a = array;
-            int b = base, p = top, s = p - 1, d = p - b, cap;
-            if (a != null && (cap = a.length) > 0) {
-                for (int m = cap - 1, i = s; d > 0; --i, --d) {
-                    ForkJoinTask<?> t; int k; boolean taken;
-                    if ((t = a[k = i & m]) == null)
+            ForkJoinTask<?>[] a;
+            int ptop = U.getInt(this, TOP), s = ptop - 1, cap;
+            if ((a = array) != null && (cap = a.length) > 0) {
+                for (int m = cap - 1, j = cap, i = s; j > 0; --j, --i) {
+                    long k, b; Object t;
+                    if ((t = U.getReference(a, k = slotOffset(i & m))) == null)
                         break;
                     if (t == task) {
-                        long pos = slotOffset(k);
-                        if (!internal && !tryLockPhase())
-                            break;                  // fail if locked
-                        if (taken =
-                            (top == p &&
-                             U.compareAndSetReference(a, pos, task, null))) {
-                            if (i == s)             // act as pop
-                                updateTop(s);
-                            else if (i == base)     // act as poll
-                                updateBase(i + 1);
-                            else {                  // swap with top
-                                U.putReferenceVolatile(
-                                    a, pos, (ForkJoinTask<?>)
-                                    U.getAndSetReference(
-                                        a, slotOffset(s & m), null));
-                                updateTop(s);
+                        boolean canTake = true, taken = false;
+                        if (!internal) {
+                            if (!tryLockPhase())
+                                break;                // fail if locked
+                            else if (top != ptop)
+                                canTake = false;      // or interfered
+                        }
+                        if (canTake) {
+                            if (i == s) {             // act as pop
+                                if (taken = U.compareAndSetReference(a, k, task, null))
+                                    top = s;
+                            } else if (i == (int)(b = base) && b >= 0) { // act as poll
+                                long nb = (b + 1) & ~BUSY;
+                                if (b == cmpxBase(b, nb | BUSY)) {
+                                    taken = U.compareAndSetReference(a, k, task, null);
+                                    base = (taken) ? nb : b;
+                                }
+                            } else {                 // try to swap with top
+                                long sk = slotOffset(s & m);
+                                ForkJoinTask<?> p = (ForkJoinTask<?>)U.getReference(a, sk);
+                                if (p != null && U.compareAndSetReference(a, sk, p, null)) {
+                                    if (taken = U.compareAndSetReference(a, k, task, p))
+                                        top = s;
+                                    else             // back out if now empty
+                                        U.putReferenceVolatile(a, sk, p);
+                                }
                             }
                         }
                         if (!internal)
@@ -1547,32 +1522,31 @@ public class ForkJoinPool extends AbstractExecutorService {
         final int helpComplete(ForkJoinTask<?> task, boolean internal, int limit) {
             int status = 0;
             if (task != null) {
-                outer: for (;;) {
-                    ForkJoinTask<?>[] a; ForkJoinTask<?> t; boolean taken;
-                    int stat, p, s, cap, k;
-                    if ((stat = task.status) < 0) {
-                        status = stat;
-                        break;
-                    }
+                outer: while ((status = task.status) >= 0) {
+                    ForkJoinTask<?>[] a; Object o;
+                    int ptop = U.getInt(this, TOP), s = ptop - 1, cap;
                     if ((a = array) == null || (cap = a.length) <= 0)
                         break;
-                    if ((t = a[k = (cap - 1) & (s = (p = top) - 1)]) == null)
+                    long k = slotOffset((cap - 1) & s);
+                    if (!((o = U.getReference(a, k)) instanceof CountedCompleter))
                         break;
-                    if (!(t instanceof CountedCompleter))
-                        break;
-                    CountedCompleter<?> f = (CountedCompleter<?>)t;
-                    for (int steps = cap;;) {       // bound path
+                    CountedCompleter<?> t = (CountedCompleter<?>)o, f = t;
+                    for (int steps = MAX_DEPENDENCE;;) {
                         if (f == task)
                             break;
                         if ((f = f.completer) == null || --steps == 0)
                             break outer;
                     }
-                    if (!internal && !tryLockPhase())
-                        break;
-                    if (taken =
-                        (top == p &&
-                         U.compareAndSetReference(a, slotOffset(k), t, null)))
-                        updateTop(s);
+                    boolean canTake = true, taken = false;
+                    if (!internal) {
+                        if (!tryLockPhase())
+                            break;
+                        if (top != ptop)
+                            canTake = false;
+                    }
+                    if (canTake &&
+                        (taken = U.compareAndSetReference(a, k, t, null)))
+                        top = s;
                     if (!internal)
                         unlockPhase();
                     if (!taken)
@@ -1581,6 +1555,8 @@ public class ForkJoinPool extends AbstractExecutorService {
                     if (limit != 0 && --limit == 0)
                         break;
                 }
+                if (status >= 0)
+                    status = task.status;
             }
             return status;
         }
@@ -1592,30 +1568,89 @@ public class ForkJoinPool extends AbstractExecutorService {
          * @param blocker the blocker
          */
         final void helpAsyncBlocker(ManagedBlocker blocker) {
-            for (;;) {
-                ForkJoinTask<?>[] a; int b, cap, k;
-                if ((a = array) == null || (cap = a.length) <= 0)
-                    break;
-                ForkJoinTask<?> t = a[k = (b = base) & (cap - 1)];
-                U.loadFence();
-                if (t == null) {
-                    if (top - b <= 0)
+            if (blocker != null) {
+                int spins = 0;
+                for (long b = base;;) {
+                    ForkJoinTask<?> t; ForkJoinTask<?>[] a; int cap; long bp;
+                    if (top - (int)b <= 0 ||
+                        (a = array) == null || (cap = a.length) <= 0)
                         break;
-                }
-                else if (!(t instanceof CompletableFuture
-                           .AsynchronousCompletionTask))
-                    break;
-                if (blocker != null && blocker.isReleasable())
-                    break;
-                if (base == b && t != null &&
-                    U.compareAndSetReference(a, slotOffset(k), t, null)) {
-                    updateBase(b + 1);
-                    t.doExec();
+                    else if (b < 0 ||
+                             (t = (ForkJoinTask<?>)U.getReference(
+                                 a, bp = slotOffset((cap - 1) & b))) == null) {
+                        Thread.onSpinWait();
+                        b = base;
+                    }
+                    else if (!(t instanceof CompletableFuture
+                               .AsynchronousCompletionTask))
+                        break;
+                    else if (blocker.isReleasable())
+                        break;
+                    else if (U.getReference(a, bp) != t)
+                        b = base;
+                    else {
+                        long nb = (b + 1) & ~BUSY;
+                        if (b == (b = cmpxBase(b, nb | BUSY))) {
+                            boolean taken = U.compareAndSetReference(a, bp, t, null);
+                            base = (taken) ? nb : b;
+                            if (taken) {
+                                t.doExec();
+                                b = base;
+                            }
+                        }
+                    }
                 }
             }
         }
 
         // misc
+
+        /**
+         * Cancels all local tasks. Called only by owner.
+         */
+        final void cancelTasks() {
+            for (ForkJoinTask<?> t; (t = localPop()) != null; ) {
+                try {
+                    t.cancel(false);
+                } catch (Throwable ignore) {
+                }
+            }
+        }
+
+        /**
+         * Polls for and cancels tasks, giving up on contention
+         * @return true if now empty and quiescent
+         */
+        final boolean helpCleanQueue() {
+            for (long b = base;;) {
+                long nb, bp; ForkJoinTask<?>[] a; int cap, m; Object t;
+                if (b < 0)
+                    return false;
+                if ((a = array) == null || (cap = a.length) <= 0)
+                    break;
+                long np = slotOffset((m = cap - 1) & (nb = (b + 1) & ~BUSY));
+                if (U.getReferenceAcquire(a, bp = slotOffset(m & b)) == null) {
+                    boolean hasNext = (U.getReferenceVolatile(a, np) != null);
+                    if (b == (b = base) && U.getReference(a, bp) == null) {
+                        if (hasNext || top - (int)b > 0 || (phase & (IDLE|1)) == 0)
+                            return false;
+                        break;
+                    }
+                }
+                else if (b == (b = cmpxBase(b, nb | BUSY))) {
+                    boolean taken = ((t = U.getAndSetReference(a, bp, null)) != null);
+                    base = (taken) ? nb : b;
+                    if (!taken)
+                        return false;
+                    try {
+                        ((ForkJoinTask<?>)t).cancel(false);
+                    } catch (Throwable ignore) {
+                    }
+                    b = base;
+                }
+            }
+            return true;
+        }
 
         /**
          * Returns true if internal and not known to be blocked.
@@ -1662,10 +1697,9 @@ public class ForkJoinPool extends AbstractExecutorService {
     private static volatile int poolIds;
 
     /**
-     * Permission required for callers of methods that may start or
-     * kill threads. Lazily constructed.
+     * For VirtualThread intrinsics
      */
-    static volatile RuntimePermission modifyThreadPermission;
+    private static final JavaLangAccess JLA;
 
     // fields declared in order of their likely layout on most VMs
     volatile CountDownLatch termination; // lazily constructed
@@ -1674,12 +1708,15 @@ public class ForkJoinPool extends AbstractExecutorService {
     final UncaughtExceptionHandler ueh;  // per-worker UEH
     final SharedThreadContainer container;
     final String workerNamePrefix;       // null for common pool
+    final String poolName;
+    volatile DelayScheduler delayScheduler;  // lazily constructed
     WorkQueue[] queues;                  // main registry
+    volatile long runState;              // versioned, lockable
     final long keepAlive;                // milliseconds before dropping if idle
     final long config;                   // static configuration bits
     volatile long stealCount;            // collects worker nsteals
     volatile long threadIds;             // for worker thread names
-    volatile int runState;               // versioned, lockable
+
     @jdk.internal.vm.annotation.Contended("fjpctl") // segregate
     volatile long ctl;                   // main pool control
     @jdk.internal.vm.annotation.Contended("fjpctl") // colocate
@@ -1723,27 +1760,29 @@ public class ForkJoinPool extends AbstractExecutorService {
 
     // runState operations
 
-    private int getAndBitwiseOrRunState(int v) { // for status bits
-        return U.getAndBitwiseOrInt(this, RUNSTATE, v);
+    private long getAndBitwiseOrRunState(long v) { // for status bits
+        return U.getAndBitwiseOrLong(this, RUNSTATE, v);
     }
-    private boolean casRunState(int c, int v) {
-        return U.compareAndSetInt(this, RUNSTATE, c, v);
+    private boolean casRunState(long c, long v) {
+        return U.compareAndSetLong(this, RUNSTATE, c, v);
     }
     private void unlockRunState() {              // increment lock bit
-        U.getAndAddInt(this, RUNSTATE, RS_LOCK);
+        U.getAndAddLong(this, RUNSTATE, RS_LOCK);
     }
-    private int lockRunState() {                // lock and return current state
-        int s, u;                               // locked when RS_LOCK set
-        if (((s = runState) & RS_LOCK) == 0 && casRunState(s, u = s + RS_LOCK))
+    private long lockRunState() {                // lock and return current state
+        long s, u;                               // locked when RS_LOCK set
+        if (((s = runState) & RS_LOCK) == 0L && casRunState(s, u = s + RS_LOCK))
             return u;
         else
             return spinLockRunState();
     }
-    private int spinLockRunState() {            // spin/sleep
-        for (int waits = 0, s, u;;) {
-            if (((s = runState) & RS_LOCK) == 0) {
+    private long spinLockRunState() {            // spin/sleep
+        for (int waits = 0;;) {
+            long s, u;
+            if (((s = runState) & RS_LOCK) == 0L) {
                 if (casRunState(s, u = s + RS_LOCK))
                     return u;
+                Thread.yield();
                 waits = 0;
             } else if (waits < SPIN_WAITS) {
                 ++waits;
@@ -1759,7 +1798,7 @@ public class ForkJoinPool extends AbstractExecutorService {
     }
 
     static boolean poolIsStopping(ForkJoinPool p) { // Used by ForkJoinTask
-        return p != null && (p.runState & STOP) != 0;
+        return p != null && (p.runState & STOP) != 0L;
     }
 
     // Creating, registering, and deregistering workers
@@ -1777,7 +1816,7 @@ public class ForkJoinPool extends AbstractExecutorService {
         Throwable ex = null;
         ForkJoinWorkerThread wt = null;
         try {
-            if ((runState & STOP) == 0 &&  // avoid construction if terminating
+            if ((runState & STOP) == 0L &&  // avoid construction if terminating
                 fac != null && (wt = fac.newThread(this)) != null) {
                 if (ctr != null)
                     ctr.start(wt);
@@ -1804,21 +1843,23 @@ public class ForkJoinPool extends AbstractExecutorService {
     }
 
     /**
-     * Finishes initializing and records internal queue.
+     * Finishes initializing and records internal queue. Called only
+     * during ForkJoinWorkerThread initialization.
      *
      * @param w caller's WorkQueue
      */
     final void registerWorker(WorkQueue w) {
-        if (w != null) {
-            w.array = new ForkJoinTask<?>[INITIAL_QUEUE_CAPACITY];
-            ThreadLocalRandom.localInit();
-            int seed = w.stackPred = ThreadLocalRandom.getProbe();
-            int phaseSeq = seed & ~((IDLE << 1) - 1); // initial phase tag
-            int id = ((seed << 1) | 1) & SMASK; // base of linear-probe-like scan
-            int stop = lockRunState() & STOP;
+        ThreadLocalRandom.localInit();
+        int seed = ThreadLocalRandom.getProbe();
+        int phaseSeq = seed & ~((IDLE << 1) - 1); // initial phase tag
+        int id = ((seed << 1) | 1) & SMASK; // base of linear-probe-like scan
+        if ((runState & STOP) == 0L && w != null) {
+            w.stackPred = seed;
+            w.source = NOSOURCE;
+            long stop = lockRunState() & STOP;
             try {
                 WorkQueue[] qs; int n;
-                if (stop == 0 && (qs = queues) != null && (n = qs.length) > 0) {
+                if (stop == 0L && (qs = queues) != null && (n = qs.length) > 0) {
                     for (int k = n, m = n - 1;  ; id += 2) {
                         if (qs[id &= m] == null)
                             break;
@@ -1861,79 +1902,67 @@ public class ForkJoinPool extends AbstractExecutorService {
      * @param ex the exception causing failure, or null if none
      */
     final void deregisterWorker(ForkJoinWorkerThread wt, Throwable ex) {
-        WorkQueue w = null;
-        int src = 0, phase = 0;
-        boolean replaceable = false;
+        WorkQueue w = null;                // null if not created
+        int phase = 0, src = 0;            // phase 0 if not registered
         if (wt != null && (w = wt.workQueue) != null) {
-            phase = w.phase;
-            if ((src = w.source) != DEREGISTERED) { // else trimmed on timeout
-                w.source = DEREGISTERED;
-                if (phase != 0) {         // else failed to start
-                    replaceable = true;
-                    if ((phase & IDLE) != 0)
-                        reactivate(w);    // pool stopped before released
-                }
-            }
+            src = w.source;                // DROPPED if ctl already set
+            if ((phase = w.phase) != 0 && (phase & IDLE) != 0)
+                releaseWaiters();          // ensure released
         }
-        long c = ctl;
-        if (src != DEREGISTERED)          // decrement counts
+        if (w == null || src != DROPPED) {
+            long c = ctl;                  // decrement counts
             do {} while (c != (c = compareAndExchangeCtl(
                                    c, ((RC_MASK & (c - RC_UNIT)) |
                                        (TC_MASK & (c - TC_UNIT)) |
                                        (LMASK & c)))));
-        else if ((int)c != 0)
-            replaceable = true;           // signal below to cascade timeouts
-        if (w != null) {                  // cancel remaining tasks
-            for (ForkJoinTask<?> t; (t = w.nextLocalTask()) != null; ) {
-                try {
-                    t.cancel(false);
-                } catch (Throwable ignore) {
+        }
+        if (phase != 0 && w != null) {
+            if ((runState & STOP) == 0L) {
+                WorkQueue[] qs; int n, i;  // remove index unless terminating
+                long ns = w.nsteals & 0xffffffffL;
+                if ((lockRunState() & STOP) == 0L &&
+                    (qs = queues) != null && (n = qs.length) > 0 &&
+                    qs[i = phase & SMASK & (n - 1)] == w) {
+                    qs[i] = null;
+                    stealCount += ns;      // accumulate steals
                 }
+                unlockRunState();
             }
+            w.cancelTasks();               // clean queue
         }
-        if ((tryTerminate(false, false) & STOP) == 0 && w != null) {
-            WorkQueue[] qs; int n, i;     // remove index unless terminating
-            long ns = w.nsteals & 0xffffffffL;
-            int stop = lockRunState() & STOP;
-            if (stop == 0 && (qs = queues) != null && (n = qs.length) > 0 &&
-                qs[i = phase & SMASK & (n - 1)] == w) {
-                qs[i] = null;
-                stealCount += ns;         // accumulate steals
-            }
-            unlockRunState();
-        }
-        if ((runState & STOP) == 0 && replaceable)
-            signalWork(null, 0); // may replace unless trimmed or uninitialized
+        if ((tryTerminate(false, false) & STOP) == 0L &&
+            src != DROPPED && w != null)
+            signalWork();                  // possibly replace
         if (ex != null)
             ForkJoinTask.rethrow(ex);
     }
 
     /**
-     * Releases an idle worker, or creates one if not enough exist,
-     * returning on contention if a signal task is already taken.
-     *
-     * @param a if nonnull, a task array holding task signalled
-     * @param k index of task in array
+     * Releases an idle worker, or creates one if not enough exist.
      */
-    final void signalWork(ForkJoinTask<?>[] a, int k) {
+    final void signalWork() {
         int pc = parallelism;
         for (long c = ctl;;) {
             WorkQueue[] qs = queues;
             long ac = (c + RC_UNIT) & RC_MASK, nc;
             int sp = (int)c, i = sp & SMASK;
-            if (qs == null || qs.length <= i)
+            if ((short)(c >>> RC_SHIFT) >= pc)
+                break;
+            if (qs == null)
+                break;
+            if (qs.length <= i)
                 break;
             WorkQueue w = qs[i], v = null;
             if (sp == 0) {
                 if ((short)(c >>> TC_SHIFT) >= pc)
                     break;
-                nc = ((c + TC_UNIT) & TC_MASK);
+                nc = (((c + TC_UNIT) & TC_MASK)) | ac;
             }
-            else if ((short)(c >>> RC_SHIFT) >= pc || (v = w) == null)
+            else if ((v = w) == null)
                 break;
             else
-                nc = (v.stackPred & LMASK) | (c & TC_MASK);
-            if (c == (c = compareAndExchangeCtl(c, nc | ac))) {
+                nc = ((v.stackPred & LMASK) | (c & TC_MASK)) | ac;
+            if (c == (c = compareAndExchangeCtl(c, nc))) {
                 if (v == null)
                     createWorker();
                 else {
@@ -1943,29 +1972,22 @@ public class ForkJoinPool extends AbstractExecutorService {
                 }
                 break;
             }
-            if (a != null && k >= 0 && k < a.length && a[k] == null)
-                break;
         }
     }
 
     /**
-     * Reactivates the given worker, and possibly others if not top of
-     * ctl stack. Called only during shutdown to ensure release on
-     * termination.
+     * Releases all waiting workers. Called only during shutdown.
      */
-    private void reactivate(WorkQueue w) {
+    private void releaseWaiters() {
         for (long c = ctl;;) {
             WorkQueue[] qs; WorkQueue v; int sp, i;
-            if ((qs = queues) == null || (sp = (int)c) == 0 ||
-                qs.length <= (i = sp & SMASK) || (v = qs[i]) == null ||
-                (v != w && w != null && (w.phase & IDLE) == 0))
+            if ((sp = (int)c) == 0 || (qs = queues) == null ||
+                qs.length <= (i = sp & SMASK) || (v = qs[i]) == null)
                 break;
             if (c == (c = compareAndExchangeCtl(
                           c, ((UMASK & (c + RC_UNIT)) | (c & TC_MASK) |
                               (v.stackPred & LMASK))))) {
                 v.phase = sp;
-                if (v == w)
-                    break;
                 if (v.parking != 0)
                     U.unpark(v.owner);
             }
@@ -1974,43 +1996,52 @@ public class ForkJoinPool extends AbstractExecutorService {
 
     /**
      * Internal version of isQuiescent and related functionality.
-     * @return true if terminating or all workers are inactive and
-     * submission queues are empty and unlocked; if so, setting STOP
-     * if shutdown is enabled
+     * @return positive if stopping, nonnegative if terminating or all
+     * workers are inactive and submission queues are empty and
+     * unlocked; if so, setting STOP if shutdown is enabled
      */
-    private boolean quiescent() {
-        outer: for (;;) {
+    private int quiescent() {
+        for (;;) {
             long phaseSum = 0L;
             boolean swept = false;
-            for (int e, prevRunState = 0; ; prevRunState = e) {
+            for (long e, prevRunState = 0L; ; prevRunState = e) {
+                DelayScheduler ds = delayScheduler;
                 long c = ctl;
-                if (((e = runState) & STOP) != 0)
-                    return true;                          // terminating
+                if (((e = runState) & STOP) != 0L)
+                    return 1;                             // terminating
                 else if ((c & RC_MASK) > 0L)
-                    return false;                         // at least one active
+                    return -1;                            // at least one active
                 else if (!swept || e != prevRunState || (e & RS_LOCK) != 0) {
+                    swept = true;
                     long sum = c;
-                    WorkQueue[] qs = queues; WorkQueue q;
+                    WorkQueue[] qs = queues;
                     int n = (qs == null) ? 0 : qs.length;
                     for (int i = 0; i < n; ++i) {         // scan queues
+                        WorkQueue q;
                         if ((q = qs[i]) != null) {
-                            int p = q.phase, s = q.top, b = q.base;
-                            sum += (p & 0xffffffffL) | ((long)b << 32);
-                            if ((p & IDLE) == 0 || s - b > 0) {
-                                if ((i & 1) == 0 && compareAndSetCtl(c, c))
-                                    signalWork(null, 0);  // ensure live
-                                return false;
+                            int p = q.phase, s = q.top; long b;
+                            if ((p & IDLE) == 0)
+                                return -1;
+                            if ((b = q.base) < 0) {       // unstable
+                                swept = false;
+                                break;
                             }
+                            if (s - (int)b > 0)
+                                return -1;
+                            sum += (long)p ^ ((b + s) << 32);
                         }
                     }
-                    swept = (phaseSum == (phaseSum = sum));
+                    if (swept && phaseSum != (phaseSum = sum))
+                        swept = false;
                 }
                 else if ((e & SHUTDOWN) == 0)
-                    return true;
-                else if (compareAndSetCtl(c, c) && casRunState(e, e | STOP)) {
-                    interruptAll();                       // confirmed
-                    return true;                          // enable termination
-                }
+                    return 0;
+                else if (delayScheduler != ds)
+                    swept = false;
+                else if (ds != null && !ds.canShutDown())
+                    return 0;
+                else if (compareAndSetCtl(c, c) && casRunState(e, e | STOP))
+                    return 1;                             // enable termination
                 else
                     break;                                // restart
             }
@@ -2025,144 +2056,258 @@ public class ForkJoinPool extends AbstractExecutorService {
      */
     final void runWorker(WorkQueue w) {
         if (w != null) {
-            int phase = w.phase, r = w.stackPred; // seed from registerWorker
-            long window = (long)((r >>> 16) & SMASK) | NO_HISTORY;
-            do {
+            int phase = w.phase, r = w.stackPred;
+            int index = r & SMASK, prevSrc = index;
+            boolean running = false;
+            while ((runState & STOP) == 0L) {
+                long stat; int stolen;
                 r ^= r << 13; r ^= r >>> 17; r ^= r << 5; // xorshift
-            } while ((runState & STOP) == 0 &&
-                     (((window = scan(w, window, r)) < 0L ||
-                       ((phase = awaitWork(w, phase)) & IDLE) == 0)));
+                if ((stat = scan(w, running, index, r | 1)) != 0L) {
+                    index = (int)(stat >> 32) & SMASK;
+                    if ((stolen = (int)stat) != 0) {
+                        prevSrc = w.postTopLevelExec(stolen);
+                        running = true;
+                    }
+                }
+                else if (running)
+                    running = false;
+                else if ((phase = deactivate(w, phase, r)) != 0)
+                    index = prevSrc;
+                else
+                    break;
+            }
         }
     }
 
     /**
-     * Scans for and if found executes top-level tasks: Tries to poll
-     * each queue starting at initial index with random stride,
-     * returning next scan window and retry indicator.
-     *
-     * @param w caller's WorkQueue
-     * @param window up to three queue indices
-     * @param r random seed
-     * @return the next window to use, with RESCAN set for rescan
+     * Scans for and if found executes top-level tasks
+     * @param w the worker
+     * @param running true if worker has run tasks since last empty scan
+     * @param index index of first queue to scan
+     * @param stride random scan order step
+     * @return packed: (next index, #stolen) or 0 on empty scan
      */
-    private long scan(WorkQueue w, long window, int r) {
-        WorkQueue[] qs = queues;
-        int n = (qs == null) ? 0 : qs.length, step = (r << 1) | 1;
-        long next = window & ~RESCAN;
-        outer: for (int i = (short)window, l = n; l > 0; --l, i += step) {
-            int j, cap; WorkQueue q; ForkJoinTask<?>[] a;
-            if ((q = qs[j = i & SMASK & (n - 1)]) != null &&
-                (a = q.array) != null && (cap = a.length) > 0) {
-                for (int b = q.base;;) {
-                    int nb = b + 1, nk = nb & (cap - 1), k;
-                    ForkJoinTask<?> t = a[k = b & (cap - 1)];
-                    U.loadFence();                // re-read b and t
-                    if (b == (b = q.base)) {      // else inconsistent; retry
-                        Object o;
-                        if (t == null)
-                            o = a[k];
-                        else if (t == (o = U.compareAndExchangeReference(
-                                           a, slotOffset(k), t, null))) {
-                            q.updateBase(nb);
-                            next = RESCAN | ((window << 16) & HMASK) | j;
-                            if (window != next && a[nk] != null)
-                                signalWork(a, nk); // limit propagation
-                            if (w != null)        // always true
-                                w.topLevelExec(t, q, j);
-                            break outer;
+    private long scan(WorkQueue w, boolean running, int index, int stride) {
+        WorkQueue[] qs; int n;
+        if ((qs = queues) == null || (n = qs.length) <= 0 || w == null)
+            return 0L;
+        int polls = (running) ? n << 2 : n, stolen = 0;
+        scan: for (boolean otherStealers = false;;) {
+            WorkQueue q;
+            int qid = index & (n - 1);
+            index += stride;
+            if ((q = qs[qid]) != null) {
+                for (long b = q.base;;) {
+                    ForkJoinTask<?>[] a; int cap, m; long nb, bp; Object t;
+                    if (b < 0 || (a = q.array) == null || (cap = a.length) <= 0)
+                        break scan;            // busy
+                    long np = slotOffset((m = cap - 1) & (nb = (b + 1) & ~BUSY));
+                    if (U.getReferenceAcquire(a, bp = slotOffset(m & b)) == null) {
+                        boolean hasNext = (U.getReferenceVolatile(a, np) != null);
+                        if (b == (b = q.base) && U.getReference(a, bp) == null) {
+                            if (hasNext || stolen != 0 || (!running && q.top - (int)b > 0))
+                                break scan;
+                            break;             // probably empty
                         }
-                        if (o == null) {
-                            if (next >= 0L && a[nk] != null)
-                                next |= RESCAN;
-                            break;
-                        }
+                    }
+                    else if (b == (b = q.cmpxBase(b, nb | BUSY))) {
+                        boolean taken = ((t = U.getAndSetReference(a, bp, null)) != null);
+                        boolean signal = (U.getReferenceAcquire(a, np) != null);
+                        q.base = (taken)? nb : b;
+                        if (!taken)
+                            break scan;        // contended
+                        if (signal)
+                            signalWork();
+                        if (stolen == 0)
+                            w.source = qid;
+                        w.topLevelExec((ForkJoinTask<?>)t);
+                        b = q.base;
+                        if (++stolen == MAX_CONSEC_STEALS)
+                            break scan;        // bound unfairness
+                        if (b == nb)
+                            otherStealers = false;
+                        else if (!otherStealers)
+                            otherStealers = true;
+                        else
+                            break scan;        // reduce interference
                     }
                 }
             }
+            if (--polls == 0)
+                return 0L;
         }
-        return next;
+        return BUSY | ((long)index << 32) | (long)stolen;
     }
 
     /**
-     * Tries to inactivate, and if successful, awaits signal or termination.
+     * Deactivates and if necessary awaits signal or termination.
      *
-     * @param w the worker (may be null if already terminated)
+     * @param w the worker
      * @param phase current phase
-     * @return current phase, with IDLE set if worker should exit
+     * @return current phase, or 0 if worker should exit
+     */
+    private int deactivate(WorkQueue w, int phase, int r) {
+        if (w == null)                        // currently impossible
+            return 0;
+        w.phase = phase | IDLE;
+        long ap = (phase + (IDLE << 1)) & LMASK, qc;
+        for (long pc = ctl, ac = pc & RC_MASK;;) { // try to enqueue
+            qc = ((pc - RC_UNIT) & UMASK) | ap;
+            w.stackPred = (int)pc;            // set ctl stack link
+            if (pc == (pc = compareAndExchangeCtl(pc, qc)))
+                break;
+            if (ac <= (ac = pc & RC_MASK))
+                return w.phase = phase;       // back out on possible signal
+        }
+        long checkSum = 0L;
+        for (int i = phase;;) {               // missed signal check
+            WorkQueue[] qs; int n;
+            if ((runState & STOP) != 0L || (qs = queues) == null ||
+                (n = qs.length) <= 0)
+                return 0;
+            r ^= r << 6; r ^= r >>> 21; r ^= r << 7;
+            long sum = 0L;
+            for (int stride = r | 1, polls = n;;) {
+                WorkQueue q; ForkJoinTask<?>[] a; int qid, m; long b, bp;
+                if ((polls & 0x7) == 0 && ((phase = w.phase) & IDLE) == 0)
+                    return phase;             // poll while scanning
+                if ((q = qs[qid = (i += stride) & (n - 1)]) != null){
+                    if ((b = q.base) < 0 ||   // revisit if busy
+                        (a = q.array) == null || (m = a.length - 1) < 0)
+                        break;
+                    if (U.getReferenceVolatile(a, bp = slotOffset(m & b)) != null) {
+                        int sp; long c; WorkQueue v;
+                        if ((sp = (int)(c = ctl)) == 0 ||
+                            (v = qs[sp & (n - 1)]) == null || queues != qs)
+                            break;            // stale
+                        long nc = (v.stackPred & LMASK) | ((c + RC_UNIT) & UMASK);
+                        if (q.base != b)
+                            break;            // stale
+                        if (((phase = w.phase) & IDLE) == 0)
+                            return phase;
+                        if (U.getReferenceVolatile(a, bp) == null)
+                            break;            // stale
+                        if (!U.compareAndSetLong(this, CTL, c, nc))
+                            break;            // lost to another signal
+                        v.phase = sp;
+                        if (v == w)
+                            return phase = sp;
+                        if (v.parking != 0)
+                            U.unpark(v.owner);
+                        break;
+                    }
+                    if (U.getReferenceVolatile(a, slotOffset(m & (b + 1))) != null)
+                        break;
+                    sum += b * (qid + 1) + m; // for stability check
+                }
+                if (--polls == 0) {
+                    long e;
+                    if (((e = runState) & STOP) != 0L ||
+                        ((e & SHUTDOWN) != 0L && (ctl & RC_MASK) == 0L &&
+                         quiescent() > 0))
+                        return 0;             // quiescent termination
+                    if (checkSum != 0L) {     // reduce unproductive rescanning
+                        int spins = SPIN_WAITS | ((r >>> 16) & (SPIN_WAITS - 1));
+                        while (((phase = w.phase) & IDLE) != 0 && --spins != 0)
+                            Thread.onSpinWait();
+                        if ((phase & IDLE) == 0)
+                            return phase;
+                    }
+                    if (checkSum != (checkSum = sum))
+                        break;                // unstable
+                    return awaitWork(w, phase);
+                }
+            }
+        }
+    }
+
+    /**
+     * Awaits signal or termination
+     *
+     * @param w the work queue
+     * @param phase w's phase
+     * @return phase, or 0 on exit
      */
     private int awaitWork(WorkQueue w, int phase) {
-        boolean quiet;                           // true if possibly quiescent
-        int active = phase + (IDLE << 1), p = phase | IDLE, e;
-        if (w != null) {
-            w.phase = p;                         // deactivate
-            long np = active & LMASK, pc = ctl;  // try to enqueue
-            long qc = np | ((pc - RC_UNIT) & UMASK);
-            w.stackPred = (int)pc;               // set ctl stack link
-            if (pc != (pc = compareAndExchangeCtl(pc, qc))) {
-                qc = np | ((pc - RC_UNIT) & UMASK);
-                w.stackPred = (int)pc;           // retry once
-                if (pc != (pc = compareAndExchangeCtl(pc, qc)))
-                    p = w.phase = phase;         // back out
+        if (w == null)                   // currently impossible
+            return 0;
+        long deadline = 0L;
+        int parked = 0, activePhase = phase + IDLE;
+        for (;;) {
+            boolean trimmable; long d, c;
+            Thread.interrupted();        // clear status
+            if ((runState & STOP) != 0L) {
+                phase = 0;
+                break;
             }
-            if (p != phase && ((e = runState) & STOP) == 0 &&
-                (!(quiet = (qc & RC_MASK) <= 0L) || (e & SHUTDOWN) == 0 ||
-                 !(quiet = quiescent()) || (runState & STOP) == 0)) {
-                long deadline = 0L;              // not terminating
-                if (quiet) {                     // use timeout if trimmable
-                    int nt = (short)(qc >>> TC_SHIFT);
-                    long delay = keepAlive;      // scale if not at target
-                    if (nt != (nt = Math.max(nt, parallelism)) && nt > 0)
-                        delay = Math.max(TIMEOUT_SLOP, delay / nt);
-                    if ((deadline = delay + System.currentTimeMillis()) == 0L)
-                        deadline = 1L;           // avoid zero
-                }
-                boolean release = quiet;
-                WorkQueue[] qs = queues;         // recheck queues
-                int n = (qs == null) ? 0 : qs.length;
-                for (int l = -n, j = active; l < n; ++l, ++j) {
-                    WorkQueue q; ForkJoinTask<?>[] a; int cap;
-                    if ((p = w.phase) == active) // interleave signal checks
-                        break;
-                    if ((q = qs[j & (n - 1)]) != null &&
-                        (a = q.array) != null && (cap = a.length) > 0 &&
-                        a[q.base & (cap - 1)] != null) {
-                        if (release && qc == ctl && compareAndSetCtl(qc, pc)) {
-                            p = w.phase = active;
-                            break;               // possible missed signal
-                        }
-                        release = true;          // track multiple or reencounter
+            if (trimmable =
+                (((c = ctl) & RC_MASK) == 0L && (int)c == activePhase)) {
+                boolean canTrim = false;
+                long now = System.currentTimeMillis();
+                if (parked == 0) {
+                    d = deadline = now + keepAlive;
+                    if (w.source == TRIM_ON_EMPTY) {
+                        w.source = NOSOURCE;
+                        canTrim = true;
                     }
-                    Thread.onSpinWait();         // reduce memory traffic
                 }
-                if (p != active) {               // emulate LockSupport.park
-                    LockSupport.setCurrentBlocker(this);
-                    w.parking = 1;
-                    for (;;) {
-                        if ((runState & STOP) != 0 || (p = w.phase) == active)
-                            break;
-                        U.park(deadline != 0L, deadline);
-                        if ((p = w.phase) == active || (runState & STOP) != 0)
-                            break;
-                        Thread.interrupted();    // clear for next park
-                        if (deadline != 0L && TIMEOUT_SLOP >
-                            deadline - System.currentTimeMillis()) {
-                            long sp = w.stackPred & LMASK, c = ctl;
-                            long nc = sp | (UMASK & (c - TC_UNIT));
-                            if (((int)c & SMASK) == (active & SMASK) &&
-                                compareAndSetCtl(c, nc)) {
-                                w.source = DEREGISTERED;
-                                w.phase = active;
-                                break;           // trimmed on timeout
-                            }
-                            deadline = 0L;       // no longer trimmable
-                        }
-                    }
-                    w.parking = 0;
-                    LockSupport.setCurrentBlocker(null);
+                else if ((d = deadline) - now <= TIMEOUT_SLOP)
+                    canTrim = true;
+                if (canTrim && tryTrim(w, c, activePhase)) {
+                    phase = 0;
+                    break;
                 }
+            }
+            else
+                d = 0L;
+            if (((phase = w.phase) & IDLE) == 0)
+                break;
+            if (parked == 0) {
+                Thread.yield();          // yield before park
+                if (((phase = w.phase) & IDLE) == 0)
+                    break;
+                LockSupport.setCurrentBlocker(this);
+                w.parking = parked = 1;  // must recheck
+                if (((phase = w.phase) & IDLE) == 0)
+                    break;
+            }
+            U.park(trimmable, d);
+            if (((phase = w.phase) & IDLE) == 0)
+                break;
+        }
+        if (parked != 0) {
+            w.parking = 0;
+            LockSupport.setCurrentBlocker(null);
+        }
+        return phase;
+    }
+
+    /**
+     * Tries to remove and deregister worker after timeout, and release
+     * another to do the same unless new tasks are found.
+     * @return true if trimmed
+     */
+    private boolean tryTrim(WorkQueue w, long c, int activePhase) {
+        if (w != null) {
+            int vp, i; WorkQueue[] vs; WorkQueue v;
+            long nc = ((w.stackPred & LMASK) |
+                       ((RC_MASK & c) | (TC_MASK & (c - TC_UNIT))));
+            if (U.compareAndSetLong(this, CTL, c, nc)) {
+                w.source = DROPPED;
+                w.phase = activePhase;
+                if ((vp = (int)nc) != 0 && (vs = queues) != null &&
+                    vs.length > (i = vp & SMASK) && (v = vs[i]) != null &&
+                    U.compareAndSetLong(this, CTL, // try to wake up next waiter
+                        nc, ((v.stackPred & LMASK) |
+                             ((UMASK & (nc + RC_UNIT)) | (nc & TC_MASK))))) {
+                    v.source = TRIM_ON_EMPTY;
+                    v.phase = vp;
+                    U.unpark(v.owner);
+                }
+                return true;
             }
         }
-        return p;
+        return false;
     }
 
     /**
@@ -2173,22 +2318,49 @@ public class ForkJoinPool extends AbstractExecutorService {
      * @param submissionsOnly if true, only scan submission queues
      */
     private ForkJoinTask<?> pollScan(boolean submissionsOnly) {
-        if ((runState & STOP) == 0) {
-            WorkQueue[] qs; int n; WorkQueue q; ForkJoinTask<?> t;
-            int r = ThreadLocalRandom.nextSecondarySeed();
-            if (submissionsOnly)                 // even indices only
-                r &= ~1;
-            int step = (submissionsOnly) ? 2 : 1;
-            if ((qs = queues) != null && (n = qs.length) > 0) {
-                for (int i = n; i > 0; i -= step, r += step) {
-                    if ((q = qs[r & (n - 1)]) != null &&
-                        (t = q.poll(this)) != null)
-                        return t;
+        outer: for (long e; ((e = runState) & STOP) == 0L; ) {
+            WorkQueue[] qs; int n;
+            boolean rescan = false;
+            int i = 0, r = ThreadLocalRandom.nextSecondarySeed();
+            int stride = (!submissionsOnly) ? r | 1 : (r | 2) & ~1;
+            if ((qs = queues) == null || (n = qs.length) <= 0)
+                break;
+            for (int polls = n << 1; ;) {
+                WorkQueue q;
+                if ((q = qs[(i += stride) & (n - 1)]) != null) {
+                    long b, nb, bp; int cap, m; ForkJoinTask<?>[] a; Object t;
+                    if ((b = q.base) < 0 ||
+                        (a = q.array) == null || (cap = a.length) <= 0)
+                        rescan = true;
+                    else {
+                         long np = slotOffset((m = cap - 1) & (nb = (b + 1) & ~BUSY));
+                         if (U.getReferenceAcquire(a, bp = slotOffset(m & b)) == null) {
+                            if (!rescan &&
+                                (U.getReferenceVolatile(a, np) != null ||
+                                 q.base != b || q.top - (int)b > 0))
+                                rescan = true;
+                        }
+                        else {
+                            rescan = true;
+                            if (b == q.cmpxBase(b, nb | BUSY)) {
+                                boolean taken =
+                                    ((t = U.getAndSetReference(a, bp, null)) != null);
+                                q.base = (taken) ? nb : b;
+                                if (taken)
+                                    return (ForkJoinTask<?>)t;
+                            }
+                        }
+                    }
+                }
+                if (--polls == 0) {
+                    if (rescan || (e & RS_LOCK) != 0L || runState != e)
+                        break;
+                    break outer;
                 }
             }
         }
         return null;
-    }
+     }
 
     /**
      * Tries to decrement counts (sometimes implicitly) and possibly
@@ -2228,10 +2400,16 @@ public class ForkJoinPool extends AbstractExecutorService {
         }
         else if (total < maxTotal && total < MAX_CAP) { // try to expand pool
             long nc = ((c + TC_UNIT) & TC_MASK) | (c & ~TC_MASK);
-            if ((runState & STOP) != 0)                 // terminating
+            if ((runState & STOP) != 0L)                // terminating
                 stat = 0;
-            else if (compareAndSetCtl(c, nc))
-                stat = createWorker() ? UNCOMPENSATE : 0;
+            else if (compareAndSetCtl(c, nc)) {
+                if (createWorker())
+                    stat = UNCOMPENSATE;
+                else {                                  // back out
+                    getAndAddCtl(RC_UNIT);
+                    stat = 0;
+                }
+            }
         }
         else if (!compareAndSetCtl(c, c))               // validate
             ;
@@ -2261,70 +2439,73 @@ public class ForkJoinPool extends AbstractExecutorService {
      * @param internal true if w is owned by a ForkJoinWorkerThread
      * @return task status on exit, or UNCOMPENSATE for compensated blocking
      */
-
     final int helpJoin(ForkJoinTask<?> task, WorkQueue w, boolean internal) {
-        if (w != null)
-            w.tryRemoveAndExec(task, internal);
         int s = 0;
-        if (task != null && (s = task.status) >= 0 && internal && w != null) {
-            int wid = w.phase & SMASK, r = wid + 2, wsrc = w.source;
-            long sctl = 0L;                             // track stability
-            outer: for (boolean rescan = true;;) {
-                if ((s = task.status) < 0)
-                    break;
-                if (!rescan) {
-                    if ((runState & STOP) != 0)
+        if (w != null && task != null) {
+            w.tryRemoveAndExec(task, internal);
+            if ((s = task.status) >= 0 && internal) {
+                int wid = w.phase & SMASK, wsrc = w.source, r = wid + 2;
+                long sctl = 0L, e = 0L;                      // track stability
+                outer: for (boolean rescan = true, found = true;;) {
+                    WorkQueue[] qs; int n; long rs;
+                    if ((s = task.status) < 0)
                         break;
-                    if (sctl == (sctl = ctl) && (s = tryCompensate(sctl)) >= 0)
+                    if (((rs = runState) & STOP) != 0L)
                         break;
-                }
-                rescan = false;
-                WorkQueue[] qs = queues;
-                int n = (qs == null) ? 0 : qs.length;
-                scan: for (int l = n >>> 1; l > 0; --l, r += 2) {
-                    int j; WorkQueue q;
-                    if ((q = qs[j = r & SMASK & (n - 1)]) != null) {
-                        for (;;) {
-                            int sq = q.source, b, cap, k; ForkJoinTask<?>[] a;
-                            if ((a = q.array) == null || (cap = a.length) <= 0)
-                                break;
-                            ForkJoinTask<?> t = a[k = (b = q.base) & (cap - 1)];
-                            U.loadFence();
-                            boolean eligible = false;
-                            if (t == task)
-                                eligible = true;
-                            else if (t != null) {       // check steal chain
-                                for (int v = sq, d = cap;;) {
-                                    WorkQueue p;
-                                    if (v == wid) {
-                                        eligible = true;
-                                        break;
-                                    }
-                                    if ((v & 1) == 0 || // external or none
-                                        --d < 0 ||      // bound depth
-                                        (p = qs[v & (n - 1)]) == null)
-                                        break;
-                                    v = p.source;
-                                }
-                            }
-                            if ((s = task.status) < 0)
-                                break outer;            // validate
-                            if (q.source == sq && q.base == b && a[k] == t) {
-                                int nb = b + 1, nk = nb & (cap - 1);
-                                if (!eligible) {        // revisit if nonempty
-                                    if (!rescan && t == null &&
-                                        (a[nk] != null || q.top - b > 0))
-                                        rescan = true;
+                    if (e == (e = rs) && (e & RS_LOCK) == 0L && !rescan &&
+                        sctl == (sctl = ctl) &&
+                        (s = tryCompensate(sctl)) >= 0)
+                        break;
+                    if (!found)
+                        r = ThreadLocalRandom.nextSecondarySeed() & ~1;
+                    int stride = ((r >>> 16) & ~1) | 2;
+                    if ((qs = queues) == null || (n = qs.length) <= 0)
+                        break;
+                    rescan = found = false;
+                    for (int polls = n; polls != 0; --polls, r += stride) {
+                        int qid, sq; WorkQueue q; boolean eligible;
+                        if ((polls & 0x7) == 0 && (s = task.status) < 0)
+                            break outer;
+                        if ((q = qs[qid = r & (n - 1)]) != null) {
+                            for (int v = sq = q.source, d = MAX_DEPENDENCE;;) {
+                                WorkQueue p;
+                                if (v == wid) {
+                                    eligible = true;
                                     break;
                                 }
-                                if (U.compareAndSetReference(
-                                        a, slotOffset(k), t, null)) {
-                                    q.updateBase(nb);
-                                    w.source = j;
-                                    t.doExec();
-                                    w.source = wsrc;
-                                    rescan = true;   // restart at index r
-                                    break scan;
+                                if ((v & 1) == 0 || // external or none
+                                    --d < 0 ||      // bound depth
+                                    (p = qs[v & (n - 1)]) == null) {
+                                    eligible = false;
+                                    break;
+                                }
+                                v = p.source;
+                            }
+                            if (eligible) {
+                                long b, bp; ForkJoinTask<?>[] a; int cap; ForkJoinTask<?> t;
+                                if ((b = q.base) < 0 ||
+                                    (a = q.array) == null || (cap = a.length) <= 0)
+                                    rescan = true;
+                                else if ((t = (ForkJoinTask<?>)U.getReferenceVolatile(
+                                              a, bp = slotOffset((cap - 1) & b))) == null) {
+                                    if (!rescan && (q.base != b || q.top - (int)b > 0))
+                                        rescan = true;
+                                }
+                                else {
+                                    rescan = true;
+                                    long nb = (b + 1) & ~BUSY;
+                                    if (q.base == b && q.source == sq &&
+                                        q.array == a && task.status >= 0 &&
+                                        b == q.cmpxBase(b, nb | BUSY)) {
+                                        found = U.compareAndSetReference(a, bp, t, null);
+                                        q.base = (found) ? nb : b;
+                                        if (found) {
+                                            w.source = qid;
+                                            t.doExec();
+                                            w.source = wsrc;
+                                        }
+                                    }
+                                    break;
                                 }
                             }
                         }
@@ -2345,62 +2526,68 @@ public class ForkJoinPool extends AbstractExecutorService {
      */
     final int helpComplete(ForkJoinTask<?> task, WorkQueue w, boolean internal) {
         int s = 0;
-        if (task != null && (s = task.status) >= 0 && w != null) {
+        if (w != null && task != null) {
+            long sctl = 0L, e = 0L;                       // track stability
             int r = w.phase + 1;                          // for indexing
-            long sctl = 0L;                               // track stability
-            outer: for (boolean rescan = true, locals = true;;) {
-                if (locals && (s = w.helpComplete(task, internal, 0)) < 0)
-                    break;
+            boolean rescan = true, locals = true;
+            outer: for (;;) {
+                WorkQueue[] qs; int n; long rs;
                 if ((s = task.status) < 0)
                     break;
-                if (!rescan) {
-                    if ((runState & STOP) != 0)
-                        break;
-                    if (sctl == (sctl = ctl) &&
-                        (!internal || (s = tryCompensate(sctl)) >= 0))
-                        break;
-                }
+                if (locals && (s = w.helpComplete(task, internal, 0)) < 0)
+                    break;
+                if (((rs = runState) & STOP) != 0L)
+                    break;
+                if (e == (e = rs) && (e & RS_LOCK) == 0L && !rescan &&
+                    sctl == (sctl = ctl) &&
+                    (!internal || (s = tryCompensate(sctl)) >= 0))
+                    break;
+                if (!locals)
+                    r = ThreadLocalRandom.nextSecondarySeed();
+                int stride = (r >>> 16) | 1;
+                if ((qs = queues) == null || (n = qs.length) <= 0)
+                    break;
                 rescan = locals = false;
-                WorkQueue[] qs = queues;
-                int n = (qs == null) ? 0 : qs.length;
-                scan: for (int l = n; l > 0; --l, ++r) {
-                    int j; WorkQueue q;
-                    if ((q = qs[j = r & SMASK & (n - 1)]) != null) {
-                        for (;;) {
-                            ForkJoinTask<?>[] a; int b, cap, k;
-                            if ((a = q.array) == null || (cap = a.length) <= 0)
-                                break;
-                            ForkJoinTask<?> t = a[k = (b = q.base) & (cap - 1)];
-                            U.loadFence();
-                            boolean eligible = false;
-                            if (t instanceof CountedCompleter) {
-                                CountedCompleter<?> f = (CountedCompleter<?>)t;
-                                for (int steps = cap; steps > 0; --steps) {
+                for (int polls = n; polls != 0; --polls, r += stride) {
+                    WorkQueue q;
+                    if ((polls & 0x7) == 0 && (s = task.status) < 0)
+                        break outer;
+                    if ((q = qs[r & (n - 1)]) != null) {
+                        long b, nb, bp; int cap, m; ForkJoinTask<?>[] a; Object o;
+                        if ((b = q.base) < 0 ||
+                            (a = q.array) == null || (cap = a.length) <= 0)
+                            rescan = true;
+                        else {
+                            long np = slotOffset((m = cap - 1) & (nb = (b + 1) & ~BUSY));
+                            if ((o = U.getReferenceAcquire(a, bp = slotOffset(m & b))) == null) {
+                                if (!rescan &&
+                                    (U.getReferenceVolatile(a, np) != null ||
+                                     q.base != b || q.top - (int)b > 0))
+                                    rescan = true;
+                            }
+                            else if (o instanceof CountedCompleter) {
+                                CountedCompleter<?> t = (CountedCompleter<?>)o, f = t;
+                                boolean eligible;
+                                for (int steps = MAX_DEPENDENCE;;) {
                                     if (f == task) {
                                         eligible = true;
                                         break;
                                     }
-                                    if ((f = f.completer) == null)
+                                    if ((f = f.completer) == null ||
+                                        --steps == 0) {
+                                        eligible = false;
                                         break;
-                                }
-                            }
-                            if ((s = task.status) < 0)    // validate
-                                break outer;
-                            if (q.base == b) {
-                                int nb = b + 1, nk = nb & (cap - 1);
-                                if (eligible) {
-                                    if (U.compareAndSetReference(
-                                            a, slotOffset(k), t, null)) {
-                                        q.updateBase(nb);
-                                        t.doExec();
-                                        locals = rescan = true;
-                                        break scan;
                                     }
                                 }
-                                else if (a[k] == t) {
-                                    if (!rescan && t == null &&
-                                        (a[nk] != null || q.top - b > 0))
-                                        rescan = true;    // revisit
+                                if (eligible) {
+                                    rescan = true;
+                                    if (q.base == b && task.status >= 0 &&
+                                        b == q.cmpxBase(b, nb | BUSY)) {
+                                        locals = U.compareAndSetReference(a, bp, t, null);
+                                        q.base = (locals) ? nb : b;
+                                        if (locals)
+                                            t.doExec();
+                                    }
                                     break;
                                 }
                             }
@@ -2432,61 +2619,73 @@ public class ForkJoinPool extends AbstractExecutorService {
         int activePhase = phase, inactivePhase = phase + IDLE;
         int r = phase + 1, waits = 0, returnStatus = 1;
         boolean locals = true;
-        for (int e = runState;;) {
-            if ((e & STOP) != 0)
+        for (long e = runState;;) {
+            WorkQueue[] qs; int n;
+            if ((e & STOP) != 0L)
                 break;                      // terminating
             if (interruptible && Thread.interrupted()) {
                 returnStatus = -1;
                 break;
             }
-            if (locals) {                   // run local tasks before (re)polling
-                locals = false;
+            if (!locals)
+                r = ThreadLocalRandom.nextSecondarySeed();
+            else {
                 for (ForkJoinTask<?> u; (u = w.nextLocalTask()) != null;)
-                    u.doExec();
+                    u.doExec(); // run local tasks before (re)polling
             }
-            WorkQueue[] qs = queues;
-            int n = (qs == null) ? 0 : qs.length;
             long phaseSum = 0L;
-            boolean rescan = false, busy = false;
-            scan: for (int l = n; l > 0; --l, ++r) {
-                int j; WorkQueue q;
-                if ((q = qs[j = r & SMASK & (n - 1)]) != null && q != w) {
-                    for (;;) {
-                        ForkJoinTask<?>[] a; int b, cap, k;
-                        if ((a = q.array) == null || (cap = a.length) <= 0)
-                            break;
-                        ForkJoinTask<?> t = a[k = (b = q.base) & (cap - 1)];
-                        if (t != null && phase == inactivePhase) // reactivate
-                            w.phase = phase = activePhase;
-                        U.loadFence();
-                        if (q.base == b && a[k] == t) {
-                            int nb = b + 1;
-                            if (t == null) {
-                                if (!rescan) {
-                                    int qp = q.phase, mq = qp & (IDLE | 1);
-                                    phaseSum += qp;
-                                    if (mq == 0 || q.top - b > 0)
-                                        rescan = true;
-                                    else if (mq == 1)
-                                        busy = true;
-                                }
+            int stride = (r >>> 16) | 1;
+            boolean rescan = false, busy = locals = false;
+            if ((qs = queues) != null && (n = qs.length) > 0) {
+                scan: for (int polls = n; polls != 0; --polls, r += stride) {
+                    int qid; WorkQueue q;
+                    if ((q = qs[qid = r & (n - 1)]) != null) {
+                        for (long b = q.base;;) {
+                            long nb, bp; ForkJoinTask<?>[] a; int cap, m, s; Object t;
+                            if (b < 0 || (a = q.array) == null || (cap = a.length) <= 0) {
+                                rescan = true;
                                 break;
                             }
-                            if (U.compareAndSetReference(
-                                    a, slotOffset(k), t, null)) {
-                                q.updateBase(nb);
-                                w.source = j;
-                                t.doExec();
-                                w.source = wsrc;
-                                rescan = locals = true;
+                            long np = slotOffset((m = cap - 1) & (nb = (b + 1) & ~BUSY));
+                            if (U.getReferenceAcquire(a, bp = slotOffset(m & b)) == null) {
+                                boolean hasNext = (U.getReferenceVolatile(a, np) != null);
+                                if (b == (b = q.base) && U.getReference(a, bp) == null) {
+                                    if (!hasNext && (s = q.top) - (int)b <= 0) {
+                                        if (!rescan) {
+                                            int qp = q.phase, mq = qp & (IDLE | 1);
+                                            phaseSum += qp + ((b + s) << 32);
+                                            if (mq == 0)
+                                                rescan = true;
+                                            else if (mq == 1)
+                                                busy = true;
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                            else if (phase == inactivePhase) { // reactivate
+                                w.phase = phase = activePhase;
+                                b = q.base;
+                            }
+                            else if (b == (b = q.cmpxBase(b, nb | BUSY))) {
+                                rescan = true;
+                                boolean taken =
+                                    ((t = U.getAndSetReference(a, bp, null)) != null);
+                                q.base = (taken) ? nb : b;
+                                if (taken) {
+                                    w.source = qid;
+                                    ((ForkJoinTask<?>)t).doExec();
+                                    w.source = wsrc;
+                                    locals = true;
+                                }
                                 break scan;
                             }
                         }
                     }
                 }
             }
-            if (e != (e = runState) || prevSum != (prevSum = phaseSum) ||
-                rescan || (e & RS_LOCK) != 0)
+            if (rescan || e != (e = runState) || prevSum != (prevSum = phaseSum) ||
+                (e & RS_LOCK) != 0L)
                 ;                   // inconsistent
             else if (!busy)
                 break;
@@ -2518,7 +2717,7 @@ public class ForkJoinPool extends AbstractExecutorService {
      * @return positive if quiescent, negative if interrupted, else 0
      */
     private int externalHelpQuiesce(long nanos, boolean interruptible) {
-        if (!quiescent()) {
+        if (quiescent() < 0) {
             long startTime = System.nanoTime();
             long maxSleep = Math.min(nanos >>> 8, MAX_SLEEP);
             for (int waits = 0;;) {
@@ -2529,7 +2728,7 @@ public class ForkJoinPool extends AbstractExecutorService {
                     waits = 0;
                     t.doExec();
                 }
-                else if (quiescent())
+                else if (quiescent() >= 0)
                     break;
                 else if (System.nanoTime() - startTime > nanos)
                     return 0;
@@ -2581,71 +2780,80 @@ public class ForkJoinPool extends AbstractExecutorService {
     // External operations
 
     /**
-     * Finds and locks a WorkQueue for an external submitter, or
-     * throws RejectedExecutionException if shutdown or terminating.
+     * Finds and locks a WorkQueue for an external submitter, or null
+     * if stopping. Called only on initialization or interference.
      * @param r current ThreadLocalRandom.getProbe() value
-     * @param isSubmit false if this is for a common pool fork
      */
     private WorkQueue submissionQueue(int r) {
         if (r == 0) {
             ThreadLocalRandom.localInit();           // initialize caller's probe
             r = ThreadLocalRandom.getProbe();
         }
-        for (;;) {
+        WorkQueue w = null;
+        for (boolean preferCreate = true; ;) {
             int n, i, id; WorkQueue[] qs; WorkQueue q;
             if ((qs = queues) == null)
                 break;
             if ((n = qs.length) <= 0)
                 break;
             if ((q = qs[i = (id = r & EXTERNAL_ID_MASK) & (n - 1)]) == null) {
-                WorkQueue w = new WorkQueue(null, id, 0, false);
-                w.array = new ForkJoinTask<?>[INITIAL_QUEUE_CAPACITY];
-                int stop = lockRunState() & STOP;
-                if (stop == 0 && queues == qs && qs[i] == null)
-                    q = qs[i] = w;                   // else discard; retry
+                if (w == null)
+                    w = new WorkQueue(null, id, 0, false);
+                else
+                    w.phase = id;
+                long stop = lockRunState() & STOP;
+                if (stop == 0L && queues == qs && qs[i] == null)
+                    q = qs[i] = w;                   // else lost race to install
                 unlockRunState();
                 if (q != null)
                     return q;
-                if (stop != 0)
+                if (stop != 0L)
                     break;
             }
-            else if (!q.tryLockPhase())              // move index
-                r = ThreadLocalRandom.advanceProbe(r);
-            else if ((runState & SHUTDOWN) != 0) {
-                q.unlockPhase();                     // check while q lock held
-                break;
-            }
-            else
+            else if (!preferCreate && q.tryLockPhase())
                 return q;
+            preferCreate = false;
+            r = ThreadLocalRandom.advanceProbe(r);
         }
-        tryTerminate(false, false);
-        throw new RejectedExecutionException();
+        return null;
     }
 
-    private void poolSubmit(boolean signalIfEmpty, ForkJoinTask<?> task) {
+    /**
+     * Returns queue for an external submission, bypassing call to
+     * submissionQueue if already established and unlocked.
+     * @param rejectOnShutdown if true return null
+     *        when shutdown (else only if terminating)
+     */
+    final WorkQueue externalSubmissionQueue(boolean rejectOnShutdown) {
+        WorkQueue[] qs; WorkQueue q; int n;
+        int r = ThreadLocalRandom.getProbe();
+        if ((qs = queues) == null || (n = qs.length) <= 0 ||
+            (q = qs[r & EXTERNAL_ID_MASK & (n - 1)]) == null || r == 0 ||
+            !q.tryLockPhase())
+            q = submissionQueue(r);
+        if (q != null) {
+            if (!rejectOnShutdown || (runState & SHUTDOWN) == 0L)
+                return q;
+            q.unlockPhase();
+        }
+        return null;
+    }
+
+    private <T> ForkJoinTask<T> poolSubmit(boolean signalIfEmpty, ForkJoinTask<T> task) {
         Thread t; ForkJoinWorkerThread wt; WorkQueue q; boolean internal;
-        if (((t = Thread.currentThread()) instanceof ForkJoinWorkerThread) &&
+        if (((t = JLA.currentCarrierThread()) instanceof ForkJoinWorkerThread) &&
             (wt = (ForkJoinWorkerThread)t).pool == this) {
             internal = true;
             q = wt.workQueue;
         }
         else {                     // find and lock queue
             internal = false;
-            q = submissionQueue(ThreadLocalRandom.getProbe());
+            q = externalSubmissionQueue(true);
         }
+        if (q == null)
+            throw new RejectedExecutionException();
         q.push(task, signalIfEmpty ? this : null, internal);
-    }
-
-    /**
-     * Returns queue for an external submission, bypassing call to
-     * submissionQueue if already established and unlocked.
-     */
-    final WorkQueue externalSubmissionQueue() {
-        WorkQueue[] qs; WorkQueue q; int n;
-        int r = ThreadLocalRandom.getProbe();
-        return (((qs = queues) != null && (n = qs.length) > 0 &&
-                 (q = qs[r & EXTERNAL_ID_MASK & (n - 1)]) != null && r != 0 &&
-                 q.tryLockPhase()) ? q : submissionQueue(r));
+        return task;
     }
 
     /**
@@ -2659,6 +2867,57 @@ public class ForkJoinPool extends AbstractExecutorService {
         return (p != null && (qs = p.queues) != null &&
                 (n = qs.length) > 0 && r != 0) ?
             qs[r & EXTERNAL_ID_MASK & (n - 1)] : null;
+    }
+
+    /**
+     * Finds a random available queue and submits task unless stopping
+     * @param lazy if false signals or cancels if stopping
+     */
+    private void randomExternalSubmit(ForkJoinTask<?> task, boolean lazy) {
+        if (task != null) {
+            WorkQueue submissionQueue = null, w = null;
+            for (;;) {
+                int n, i, id; WorkQueue[] qs; WorkQueue q;
+                int r = ThreadLocalRandom.nextSecondarySeed();
+                if ((runState & STOP) != 0L)
+                    break;
+                if ((qs = queues) == null)
+                    break;
+                if ((n = qs.length) <= 0)
+                    break;
+                if ((q = qs[i = (id = r & EXTERNAL_ID_MASK) & (n - 1)]) == null) {
+                    if (w == null)
+                        w = new WorkQueue(null, id, 0, false);
+                    else
+                        w.phase = id;
+                    long stop = lockRunState() & STOP;
+                    if (stop == 0L && queues == qs && qs[i] == null)
+                        q = qs[i] = w;
+                    unlockRunState();
+                    if (q != null) {
+                        submissionQueue = q;
+                        break;
+                    }
+                    if (stop != 0L)
+                        break;
+                }
+                else if (q.tryLockPhase()) {
+                    submissionQueue = q;
+                    break;
+                }
+            }
+            if (submissionQueue != null) {
+                if ((runState & STOP) == 0L) {
+                    submissionQueue.push(task, (lazy) ? null : this, false);
+                    return;
+                }
+                submissionQueue.unlockPhase();
+            }
+            if (!lazy)
+                task.trySetCancelled();
+            else
+                throw new RejectedExecutionException();
+        }
     }
 
     /**
@@ -2731,7 +2990,7 @@ public class ForkJoinPool extends AbstractExecutorService {
         if (((t = Thread.currentThread()) instanceof ForkJoinWorkerThread) &&
             (pool = (wt = (ForkJoinWorkerThread)t).pool) != null &&
             (q = wt.workQueue) != null) {
-            int n = q.top - q.base;
+            int n = q.queueSize();
             int p = pool.parallelism;
             int a = (short)(pool.ctl >>> RC_SHIFT);
             return n - (a > (p >>>= 1) ? 0 :
@@ -2753,69 +3012,81 @@ public class ForkJoinPool extends AbstractExecutorService {
      * @param enable if true, terminate when next possible
      * @return runState on exit
      */
-    private int tryTerminate(boolean now, boolean enable) {
-        int e = runState;
-        if ((e & STOP) == 0) {
-            if (now) {
-                int s = lockRunState();
-                runState = e = (s + RS_LOCK) | STOP | SHUTDOWN;
-                if ((s & STOP) == 0)
-                    interruptAll();
-            }
-            else {
-                int isShutdown = (e & SHUTDOWN);
-                if (isShutdown == 0 && enable)
-                    getAndBitwiseOrRunState(isShutdown = SHUTDOWN);
-                if (isShutdown != 0)
-                    quiescent();                 // may trigger STOP
-                e = runState;
-            }
+    private long tryTerminate(boolean now, boolean enable) {
+        long e, isShutdown;
+        if (((e = runState) & TERMINATED) != 0L)
+            now = false;
+        else if ((e & STOP) != 0L)
+            now = true;
+        else if (!now && ((isShutdown = (e & SHUTDOWN)) != 0L || enable)) {
+            long quiet; DelayScheduler ds;
+            if (isShutdown == 0L)
+                getAndBitwiseOrRunState(SHUTDOWN);
+            if ((quiet = quiescent()) > 0)
+                now = true;
+            else if (quiet == 0 && (ds = delayScheduler) != null)
+                ds.signal();
+            e = runState;
         }
-        if ((e & (STOP | TERMINATED)) == STOP) { // help cancel tasks
-            int r = (int)Thread.currentThread().threadId(); // stagger traversals
-            WorkQueue[] qs = queues;
-            int n = (qs == null) ? 0 : qs.length;
-            for (int l = n; l > 0; --l, ++r) {
-                int j = r & SMASK & (n - 1); WorkQueue q; ForkJoinTask<?> t;
-                while ((q = qs[j]) != null && q.source != DEREGISTERED &&
-                       (t = q.poll(null)) != null) {
-                    try {
-                        t.cancel(false);
-                    } catch (Throwable ignore) {
+
+        if (now) {
+            WorkQueue[] qs; int n; long ps;
+            if ((e & STOP) == 0L &&     // trigger stop
+                ((ps = getAndBitwiseOrRunState(SHUTDOWN|STOP)) & STOP) == 0L) {
+                if ((ps & RS_LOCK) != 0L) {
+                    spinLockRunState(); // ensure queues array stable after stop
+                    unlockRunState();
+                }
+                if ((qs = queues) != null && (n = qs.length) > 0) {
+                    Thread current = Thread.currentThread();
+                    for (int i = 1; i < n; i += 2) {
+                        WorkQueue q; ForkJoinWorkerThread f;
+                        if ((q = qs[i]) != null && (f = q.owner) != null && f != current) {
+                            try {
+                                f.interrupt();
+                            } catch (Throwable ignore) {
+                            }
+                        }
                     }
                 }
             }
-            if (((e = runState) & TERMINATED) == 0 && ctl == 0L) {
-                if ((getAndBitwiseOrRunState(TERMINATED) & TERMINATED) == 0) {
-                    CountDownLatch done; SharedThreadContainer ctr;
-                    if ((done = termination) != null)
-                        done.countDown();
-                    if ((ctr = container) != null)
-                        ctr.close();
+            long r = Thread.currentThread().threadId();
+            r ^= r << 13; r ^= r >> 7; r ^= r << 17; // xorshift
+            int stride = (int)r | 1, index = 0;      // stagger traversals
+            while (((e = runState) & TERMINATED) == 0L) {
+                DelayScheduler ds;
+                releaseWaiters();
+                if ((ds = delayScheduler) != null)
+                    ds.signal();
+                boolean clean = true;                // clean queues
+                if ((qs = queues) != null && (n = qs.length) > 0) {
+                    for (int polls = n; polls != 0; --polls) {
+                        WorkQueue q;
+                        if ((q = qs[(index += stride) & (n - 1)]) != null &&
+                            !q.helpCleanQueue()) {
+                            clean = false;
+                            break;
+                        }
+                    }
                 }
-                e = runState;
+                if (ctl != 0L)
+                    break;
+                if ((ds = delayScheduler) != null && ds.signal() >= 0)
+                    break;
+                if (clean) {
+                    e |= TERMINATED;
+                    if ((getAndBitwiseOrRunState(TERMINATED) & TERMINATED) == 0L) {
+                        CountDownLatch done; SharedThreadContainer ctr;
+                        if ((done = termination) != null)
+                            done.countDown();
+                        if ((ctr = container) != null)
+                            ctr.close();
+                    }
+                    break;
+                }
             }
         }
         return e;
-    }
-
-    /**
-     * Interrupts all workers
-     */
-    private void interruptAll() {
-        Thread current = Thread.currentThread();
-        WorkQueue[] qs = queues;
-        int n = (qs == null) ? 0 : qs.length;
-        for (int i = 1; i < n; i += 2) {
-            WorkQueue q; Thread o;
-            if ((q = qs[i]) != null && (o = q.owner) != null && o != current &&
-                q.source != DEREGISTERED) {
-                try {
-                    o.interrupt();
-                } catch (Throwable ignore) {
-                }
-            }
-        }
     }
 
     /**
@@ -2839,11 +3110,6 @@ public class ForkJoinPool extends AbstractExecutorService {
      * other parameters (see {@link #ForkJoinPool(int,
      * ForkJoinWorkerThreadFactory, UncaughtExceptionHandler, boolean,
      * int, int, int, Predicate, long, TimeUnit)}).
-     *
-     * @throws SecurityException if a security manager exists and
-     *         the caller is not permitted to modify threads
-     *         because it does not hold {@link
-     *         java.lang.RuntimePermission}{@code ("modifyThread")}
      */
     public ForkJoinPool() {
         this(Math.min(MAX_CAP, Runtime.getRuntime().availableProcessors()),
@@ -2861,10 +3127,6 @@ public class ForkJoinPool extends AbstractExecutorService {
      * @param parallelism the parallelism level
      * @throws IllegalArgumentException if parallelism less than or
      *         equal to zero, or greater than implementation limit
-     * @throws SecurityException if a security manager exists and
-     *         the caller is not permitted to modify threads
-     *         because it does not hold {@link
-     *         java.lang.RuntimePermission}{@code ("modifyThread")}
      */
     public ForkJoinPool(int parallelism) {
         this(parallelism, defaultForkJoinWorkerThreadFactory, null, false,
@@ -2893,10 +3155,6 @@ public class ForkJoinPool extends AbstractExecutorService {
      * @throws IllegalArgumentException if parallelism less than or
      *         equal to zero, or greater than implementation limit
      * @throws NullPointerException if the factory is null
-     * @throws SecurityException if a security manager exists and
-     *         the caller is not permitted to modify threads
-     *         because it does not hold {@link
-     *         java.lang.RuntimePermission}{@code ("modifyThread")}
      */
     public ForkJoinPool(int parallelism,
                         ForkJoinWorkerThreadFactory factory,
@@ -2926,12 +3184,9 @@ public class ForkJoinPool extends AbstractExecutorService {
      * event-style asynchronous tasks.  For default value, use {@code
      * false}.
      *
-     * @param corePoolSize the number of threads to keep in the pool
-     * (unless timed out after an elapsed keep-alive). Normally (and
-     * by default) this is the same value as the parallelism level,
-     * but may be set to a larger value to reduce dynamic overhead if
-     * tasks regularly block. Using a smaller value (for example
-     * {@code 0}) has the same effect as the default.
+     * @param corePoolSize ignored: used in previous releases of this
+     * class but no longer applicable. Using {@code 0} maintains
+     * compatibility across releases.
      *
      * @param maximumPoolSize the maximum number of threads allowed.
      * When the maximum is reached, attempts to replace blocked
@@ -2978,10 +3233,6 @@ public class ForkJoinPool extends AbstractExecutorService {
      *         or if maximumPoolSize is less than parallelism,
      *         of if the keepAliveTime is less than or equal to zero.
      * @throws NullPointerException if the factory is null
-     * @throws SecurityException if a security manager exists and
-     *         the caller is not permitted to modify threads
-     *         because it does not hold {@link
-     *         java.lang.RuntimePermission}{@code ("modifyThread")}
      * @since 9
      */
     public ForkJoinPool(int parallelism,
@@ -2994,13 +3245,13 @@ public class ForkJoinPool extends AbstractExecutorService {
                         Predicate<? super ForkJoinPool> saturate,
                         long keepAliveTime,
                         TimeUnit unit) {
-        checkPermission();
         int p = parallelism;
         if (p <= 0 || p > MAX_CAP || p > maximumPoolSize || keepAliveTime <= 0L)
             throw new IllegalArgumentException();
         if (factory == null || unit == null)
             throw new NullPointerException();
-        int size = 1 << (33 - Integer.numberOfLeadingZeros(p - 1));
+        int size = Math.max(MIN_QUEUES_SIZE,
+                            1 << (33 - Integer.numberOfLeadingZeros(p - 1)));
         this.parallelism = p;
         this.factory = factory;
         this.ueh = handler;
@@ -3014,6 +3265,7 @@ public class ForkJoinPool extends AbstractExecutorService {
         this.queues = new WorkQueue[size];
         String pid = Integer.toString(getAndAddPoolIds(1) + 1);
         String name = "ForkJoinPool-" + pid;
+        this.poolName = name;
         this.workerNamePrefix = name + "-worker-";
         this.container = SharedThreadContainer.create(name);
     }
@@ -3023,6 +3275,7 @@ public class ForkJoinPool extends AbstractExecutorService {
      * overridden by system properties
      */
     private ForkJoinPool(byte forCommonPoolOnly) {
+        String name = "ForkJoinPool.commonPool";
         ForkJoinWorkerThreadFactory fac = defaultForkJoinWorkerThreadFactory;
         UncaughtExceptionHandler handler = null;
         int maxSpares = DEFAULT_COMMON_MAX_SPARES;
@@ -3056,7 +3309,9 @@ public class ForkJoinPool extends AbstractExecutorService {
         if (preset == 0)
             pc = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
         int p = Math.min(pc, MAX_CAP);
-        int size = (p == 0) ? 1 : 1 << (33 - Integer.numberOfLeadingZeros(p-1));
+        int size = Math.max(MIN_QUEUES_SIZE,
+                            (p == 0) ? 1 :
+                            1 << (33 - Integer.numberOfLeadingZeros(p-1)));
         this.parallelism = p;
         this.config = ((preset & LMASK) | (((long)maxSpares) << TC_SHIFT) |
                        (1L << RC_SHIFT));
@@ -3065,8 +3320,9 @@ public class ForkJoinPool extends AbstractExecutorService {
         this.keepAlive = DEFAULT_KEEPALIVE;
         this.saturate = null;
         this.workerNamePrefix = null;
+        this.poolName = name;
         this.queues = new WorkQueue[size];
-        this.container = SharedThreadContainer.create("ForkJoinPool.commonPool");
+        this.container = SharedThreadContainer.create(name);
     }
 
     /**
@@ -3085,6 +3341,16 @@ public class ForkJoinPool extends AbstractExecutorService {
     public static ForkJoinPool commonPool() {
         // assert common != null : "static init error";
         return common;
+    }
+
+    /**
+     * Package-private access to commonPool overriding zero parallelism
+     */
+    static ForkJoinPool asyncCommonPool() {
+        ForkJoinPool cp; int p;
+        if ((p = (cp = common).parallelism) == 0)
+            U.compareAndSetInt(cp, PARALLELISM, 0, 2);
+        return cp;
     }
 
     // Execution methods
@@ -3107,8 +3373,7 @@ public class ForkJoinPool extends AbstractExecutorService {
      *         scheduled for execution
      */
     public <T> T invoke(ForkJoinTask<T> task) {
-        Objects.requireNonNull(task);
-        poolSubmit(true, task);
+        poolSubmit(true, Objects.requireNonNull(task));
         try {
             return task.join();
         } catch (RuntimeException | Error unchecked) {
@@ -3127,8 +3392,7 @@ public class ForkJoinPool extends AbstractExecutorService {
      *         scheduled for execution
      */
     public void execute(ForkJoinTask<?> task) {
-        Objects.requireNonNull(task);
-        poolSubmit(true, task);
+        poolSubmit(true, Objects.requireNonNull(task));
     }
 
     // AbstractExecutorService methods
@@ -3141,7 +3405,8 @@ public class ForkJoinPool extends AbstractExecutorService {
     @Override
     @SuppressWarnings("unchecked")
     public void execute(Runnable task) {
-        poolSubmit(true, (task instanceof ForkJoinTask<?>)
+        poolSubmit(true,
+                   (Objects.requireNonNull(task) instanceof ForkJoinTask<?>)
                    ? (ForkJoinTask<Void>) task // avoid re-wrap
                    : new ForkJoinTask.RunnableExecuteAction(task));
     }
@@ -3161,9 +3426,7 @@ public class ForkJoinPool extends AbstractExecutorService {
      *         scheduled for execution
      */
     public <T> ForkJoinTask<T> submit(ForkJoinTask<T> task) {
-        Objects.requireNonNull(task);
-        poolSubmit(true, task);
-        return task;
+        return poolSubmit(true, Objects.requireNonNull(task));
     }
 
     /**
@@ -3173,12 +3436,12 @@ public class ForkJoinPool extends AbstractExecutorService {
      */
     @Override
     public <T> ForkJoinTask<T> submit(Callable<T> task) {
-        ForkJoinTask<T> t =
+        Objects.requireNonNull(task);
+        return poolSubmit(
+            true,
             (Thread.currentThread() instanceof ForkJoinWorkerThread) ?
             new ForkJoinTask.AdaptedCallable<T>(task) :
-            new ForkJoinTask.AdaptedInterruptibleCallable<T>(task);
-        poolSubmit(true, t);
-        return t;
+            new ForkJoinTask.AdaptedInterruptibleCallable<T>(task));
     }
 
     /**
@@ -3188,12 +3451,12 @@ public class ForkJoinPool extends AbstractExecutorService {
      */
     @Override
     public <T> ForkJoinTask<T> submit(Runnable task, T result) {
-        ForkJoinTask<T> t =
+        Objects.requireNonNull(task);
+        return poolSubmit(
+            true,
             (Thread.currentThread() instanceof ForkJoinWorkerThread) ?
             new ForkJoinTask.AdaptedRunnable<T>(task, result) :
-            new ForkJoinTask.AdaptedInterruptibleRunnable<T>(task, result);
-        poolSubmit(true, t);
-        return t;
+            new ForkJoinTask.AdaptedInterruptibleRunnable<T>(task, result));
     }
 
     /**
@@ -3204,13 +3467,14 @@ public class ForkJoinPool extends AbstractExecutorService {
     @Override
     @SuppressWarnings("unchecked")
     public ForkJoinTask<?> submit(Runnable task) {
-        ForkJoinTask<?> f = (task instanceof ForkJoinTask<?>) ?
+        Objects.requireNonNull(task);
+        return poolSubmit(
+            true,
+            (task instanceof ForkJoinTask<?>) ?
             (ForkJoinTask<Void>) task : // avoid re-wrap
             ((Thread.currentThread() instanceof ForkJoinWorkerThread) ?
              new ForkJoinTask.AdaptedRunnable<Void>(task, null) :
-             new ForkJoinTask.AdaptedInterruptibleRunnable<Void>(task, null));
-        poolSubmit(true, f);
-        return f;
+             new ForkJoinTask.AdaptedInterruptibleRunnable<Void>(task, null)));
     }
 
     /**
@@ -3231,8 +3495,11 @@ public class ForkJoinPool extends AbstractExecutorService {
      * @since 20
      */
     public <T> ForkJoinTask<T> externalSubmit(ForkJoinTask<T> task) {
+        WorkQueue q;
         Objects.requireNonNull(task);
-        externalSubmissionQueue().push(task, this, false);
+        if ((q = externalSubmissionQueue(true)) == null)
+            throw new RejectedExecutionException();
+        q.push(task, this, false);
         return task;
     }
 
@@ -3253,8 +3520,16 @@ public class ForkJoinPool extends AbstractExecutorService {
      * @since 19
      */
     public <T> ForkJoinTask<T> lazySubmit(ForkJoinTask<T> task) {
+        return poolSubmit(false,  Objects.requireNonNull(task));
+    }
+
+    /**
+     * Finds a random available queue and submits task unless stopping
+     * @param lazy if false signals or cancels if stopping
+     */
+    final <T> ForkJoinTask<T> randomSubmit(ForkJoinTask<T> task, boolean lazy) {
         Objects.requireNonNull(task);
-        poolSubmit(false, task);
+        randomExternalSubmit(task, lazy);
         return task;
     }
 
@@ -3275,19 +3550,17 @@ public class ForkJoinPool extends AbstractExecutorService {
      *         #commonPool()} and parallelism level was set by System
      *         property {@systemProperty
      *         java.util.concurrent.ForkJoinPool.common.parallelism}.
-     * @throws SecurityException if a security manager exists and
-     *         the caller is not permitted to modify threads
-     *         because it does not hold {@link
-     *         java.lang.RuntimePermission}{@code ("modifyThread")}
      * @since 19
      */
     public int setParallelism(int size) {
+        int prevSize;
         if (size < 1 || size > MAX_CAP)
             throw new IllegalArgumentException();
         if ((config & PRESET_SIZE) != 0)
             throw new UnsupportedOperationException("Cannot override System property");
-        checkPermission();
-        return getAndSetParallelism(size);
+        if ((prevSize = getAndSetParallelism(size)) < size)
+            signalWork(); // trigger worker activation
+        return prevSize;
     }
 
     /**
@@ -3398,6 +3671,337 @@ public class ForkJoinPool extends AbstractExecutorService {
             .invokeAny(tasks, this, true, unit.toNanos(timeout));
     }
 
+    // Support for delayed tasks
+
+    /**
+     * Returns STOP and SHUTDOWN status (zero if neither), masking or
+     * truncating out other bits.
+     */
+    final int shutdownStatus(DelayScheduler ds) {
+        return (int)(runState & (SHUTDOWN | STOP));
+    }
+
+    /**
+     * Tries to stop and possibly terminate if already enabled, return success.
+     */
+    final boolean tryStopIfShutdown(DelayScheduler ds) {
+        return (tryTerminate(false, false) & STOP) != 0L;
+    }
+
+    /**
+     *  Creates and starts DelayScheduler
+     */
+    private DelayScheduler startDelayScheduler() {
+        DelayScheduler ds;
+        if ((ds = delayScheduler) == null) {
+            boolean start = false;
+            String name = poolName + "-delayScheduler";
+            if (workerNamePrefix == null)
+                asyncCommonPool();  // override common parallelism zero
+            long isShutdown = lockRunState() & SHUTDOWN;
+            try {
+                if (isShutdown == 0L && (ds = delayScheduler) == null) {
+                    ds = delayScheduler = new DelayScheduler(this, name);
+                    start = true;
+                }
+            } finally {
+                unlockRunState();
+            }
+            if (start) { // start outside of lock
+                SharedThreadContainer ctr;
+                try {
+                    if ((ctr = container) != null)
+                        ctr.start(ds);
+                    else
+                        ds.start();
+                } catch (RuntimeException | Error ex) { // back out
+                    lockRunState();
+                    ds = delayScheduler = null;
+                    unlockRunState();
+                    tryTerminate(false, false);
+                    if (ex instanceof Error)
+                        throw ex;
+                }
+            }
+        }
+        return ds;
+    }
+
+    /**
+     * Arranges execution of a ScheduledForkJoinTask whose delay has
+     * elapsed unless pool is stopping
+     */
+    final void executeEnabledScheduledTask(ScheduledForkJoinTask<?> task) {
+        if (task != null) {
+            WorkQueue q;
+            if ((runState & STOP) != 0L ||
+                (q = externalSubmissionQueue(false)) == null)
+                task.trySetCancelled();
+            else
+                q.push(task, this, false);
+        }
+    }
+
+    /**
+     * Arranges delayed execution of a ScheduledForkJoinTask via the
+     * DelayScheduler, creating and starting it if necessary.
+     * @return the task
+     */
+    final <T> ScheduledForkJoinTask<T> scheduleDelayedTask(ScheduledForkJoinTask<T> task) {
+        DelayScheduler ds;
+        if (((ds = delayScheduler) == null &&
+             (ds = startDelayScheduler()) == null) ||
+            (runState & SHUTDOWN) != 0L)
+            throw new RejectedExecutionException();
+        ds.pend(task);
+        return task;
+    }
+
+    /**
+     * Submits a one-shot task that becomes enabled for execution after the given
+     * delay.  At that point it will execute unless explicitly
+     * cancelled, or fail to execute (eventually reporting
+     * cancellation) when encountering resource exhaustion, or the
+     * pool is {@link #shutdownNow}, or is {@link #shutdown} when
+     * otherwise quiescent and {@link #cancelDelayedTasksOnShutdown}
+     * is in effect.
+     *
+     * @param command the task to execute
+     * @param delay the time from now to delay execution
+     * @param unit the time unit of the delay parameter
+     * @return a ForkJoinTask implementing the ScheduledFuture
+     *         interface, whose {@code get()} method will return
+     *         {@code null} upon normal completion.
+     * @throws RejectedExecutionException if the pool is shutdown or
+     *         submission encounters resource exhaustion.
+     * @throws NullPointerException if command or unit is null
+     * @since 25
+     */
+    public ScheduledFuture<?> schedule(Runnable command,
+                                       long delay, TimeUnit unit) {
+        return scheduleDelayedTask(
+            new ScheduledForkJoinTask<Void>(
+                unit.toNanos(delay), 0L, false, // implicit null check of unit
+                Objects.requireNonNull(command), null, this));
+    }
+
+    /**
+     * Submits a value-returning one-shot task that becomes enabled for execution
+     * after the given delay. At that point it will execute unless
+     * explicitly cancelled, or fail to execute (eventually reporting
+     * cancellation) when encountering resource exhaustion, or the
+     * pool is {@link #shutdownNow}, or is {@link #shutdown} when
+     * otherwise quiescent and {@link #cancelDelayedTasksOnShutdown}
+     * is in effect.
+     *
+     * @param callable the function to execute
+     * @param delay the time from now to delay execution
+     * @param unit the time unit of the delay parameter
+     * @param <V> the type of the callable's result
+     * @return a ForkJoinTask implementing the ScheduledFuture
+     *         interface, whose {@code get()} method will return the
+     *         value from the callable upon normal completion.
+     * @throws RejectedExecutionException if the pool is shutdown or
+     *         submission encounters resource exhaustion.
+     * @throws NullPointerException if command or unit is null
+     * @since 25
+     */
+    public <V> ScheduledFuture<V> schedule(Callable<V> callable,
+                                           long delay, TimeUnit unit) {
+        return scheduleDelayedTask(
+            new ScheduledForkJoinTask<V>(
+                unit.toNanos(delay), 0L, false, null,  // implicit null check of unit
+                Objects.requireNonNull(callable), this));
+    }
+
+    /**
+     * Submits a periodic action that becomes enabled for execution first after the
+     * given initial delay, and subsequently with the given period;
+     * that is, executions will commence after
+     * {@code initialDelay}, then {@code initialDelay + period}, then
+     * {@code initialDelay + 2 * period}, and so on.
+     *
+     * <p>The sequence of task executions continues indefinitely until
+     * one of the following exceptional completions occur:
+     * <ul>
+     * <li>The task is {@linkplain Future#cancel explicitly cancelled}
+     * <li>Method {@link #shutdownNow} is called
+     * <li>Method {@link #shutdown} is called and the pool is
+     * otherwise quiescent, in which case existing executions continue
+     * but subsequent executions do not.
+     * <li>An execution or the task encounters resource exhaustion.
+     * <li>An execution of the task throws an exception.  In this case
+     * calling {@link Future#get() get} on the returned future will throw
+     * {@link ExecutionException}, holding the exception as its cause.
+     * </ul>
+     * Subsequent executions are suppressed.  Subsequent calls to
+     * {@link Future#isDone isDone()} on the returned future will
+     * return {@code true}.
+     *
+     * <p>If any execution of this task takes longer than its period, then
+     * subsequent executions may start late, but will not concurrently
+     * execute.
+     * @param command the task to execute
+     * @param initialDelay the time to delay first execution
+     * @param period the period between successive executions
+     * @param unit the time unit of the initialDelay and period parameters
+     * @return a ForkJoinTask implementing the ScheduledFuture
+     *         interface.  The future's {@link Future#get() get()}
+     *         method will never return normally, and will throw an
+     *         exception upon task cancellation or abnormal
+     *         termination of a task execution.
+     * @throws RejectedExecutionException if the pool is shutdown or
+     *         submission encounters resource exhaustion.
+     * @throws NullPointerException if command or unit is null
+     * @throws IllegalArgumentException if period less than or equal to zero
+     * @since 25
+     */
+    public ScheduledFuture<?> scheduleAtFixedRate(Runnable command,
+                                                  long initialDelay,
+                                                  long period, TimeUnit unit) {
+        if (period <= 0L)
+            throw new IllegalArgumentException();
+        return scheduleDelayedTask(
+            new ScheduledForkJoinTask<Void>(
+                unit.toNanos(initialDelay),  // implicit null check of unit
+                unit.toNanos(period), false,
+                Objects.requireNonNull(command), null, this));
+    }
+
+    /**
+     * Submits a periodic action that becomes enabled for execution first after the
+     * given initial delay, and subsequently with the given delay
+     * between the termination of one execution and the commencement of
+     * the next.
+     * <p>The sequence of task executions continues indefinitely until
+     * one of the following exceptional completions occur:
+     * <ul>
+     * <li>The task is {@linkplain Future#cancel explicitly cancelled}
+     * <li>Method {@link #shutdownNow} is called
+     * <li>Method {@link #shutdown} is called and the pool is
+     * otherwise quiescent, in which case existing executions continue
+     * but subsequent executions do not.
+     * <li>An execution or the task encounters resource exhaustion.
+     * <li>An execution of the task throws an exception.  In this case
+     * calling {@link Future#get() get} on the returned future will throw
+     * {@link ExecutionException}, holding the exception as its cause.
+     * </ul>
+     * Subsequent executions are suppressed.  Subsequent calls to
+     * {@link Future#isDone isDone()} on the returned future will
+     * return {@code true}.
+     * @param command the task to execute
+     * @param initialDelay the time to delay first execution
+     * @param delay the delay between the termination of one
+     * execution and the commencement of the next
+     * @param unit the time unit of the initialDelay and delay parameters
+     * @return a ForkJoinTask implementing the ScheduledFuture
+     *         interface.  The future's {@link Future#get() get()}
+     *         method will never return normally, and will throw an
+     *         exception upon task cancellation or abnormal
+     *         termination of a task execution.
+     * @throws RejectedExecutionException if the pool is shutdown or
+     *         submission encounters resource exhaustion.
+     * @throws NullPointerException if command or unit is null
+     * @throws IllegalArgumentException if delay less than or equal to zero
+     * @since 25
+     */
+    public ScheduledFuture<?> scheduleWithFixedDelay(Runnable command,
+                                                     long initialDelay,
+                                                     long delay, TimeUnit unit) {
+        if (delay <= 0L)
+            throw new IllegalArgumentException();
+        return scheduleDelayedTask(
+            new ScheduledForkJoinTask<Void>(
+                unit.toNanos(initialDelay),  // implicit null check of unit
+                -unit.toNanos(delay), false, // negative for fixed delay
+                Objects.requireNonNull(command), null, this));
+    }
+
+    /**
+     * Body of a task performed on timeout of another task
+     */
+    static final class TimeoutAction<V> implements Runnable {
+        // set after construction, nulled after use
+        ForkJoinTask.CallableWithTimeout<V> task;
+        Consumer<? super ForkJoinTask<V>> action;
+        TimeoutAction(Consumer<? super ForkJoinTask<V>> action) {
+            this.action = action;
+        }
+        public void run() {
+            ForkJoinTask.CallableWithTimeout<V> t = task;
+            Consumer<? super ForkJoinTask<V>> a = action;
+            task = null;
+            action = null;
+            if (t != null && t.status >= 0) {
+                if (a == null)
+                    t.cancel(true);
+                else {
+                    a.accept(t);
+                    t.interruptIfRunning(true);
+                }
+            }
+        }
+    }
+
+    /**
+     * Submits a task executing the given function, cancelling the
+     * task or performing a given timeoutAction if not completed
+     * within the given timeout period. If the optional {@code
+     * timeoutAction} is null, the task is cancelled (via {@code
+     * cancel(true)}.  Otherwise, the action is applied and the task
+     * may be interrupted if running. Actions may include {@link
+     * ForkJoinTask#complete} to set a replacement value or {@link
+     * ForkJoinTask#completeExceptionally} to throw an appropriate
+     * exception. Note that these can succeed only if the task has
+     * not already completed when the timeoutAction executes.
+     *
+     * @param callable the function to execute
+     * @param <V> the type of the callable's result
+     * @param timeout the time to wait before cancelling if not completed
+     * @param timeoutAction if nonnull, an action to perform on
+     *        timeout, otherwise the default action is to cancel using
+     *        {@code cancel(true)}.
+     * @param unit the time unit of the timeout parameter
+     * @return a Future that can be used to extract result or cancel
+     * @throws RejectedExecutionException if the task cannot be
+     *         scheduled for execution
+     * @throws NullPointerException if callable or unit is null
+     * @since 25
+     */
+    public <V> ForkJoinTask<V> submitWithTimeout(Callable<V> callable,
+                                                 long timeout, TimeUnit unit,
+                                                 Consumer<? super ForkJoinTask<V>> timeoutAction) {
+        ForkJoinTask.CallableWithTimeout<V> task; TimeoutAction<V> onTimeout;
+        Objects.requireNonNull(callable);
+        ScheduledForkJoinTask<Void> timeoutTask =
+            new ScheduledForkJoinTask<Void>(
+                unit.toNanos(timeout), 0L, true,
+                onTimeout = new TimeoutAction<V>(timeoutAction), null, this);
+        onTimeout.task = task =
+            new ForkJoinTask.CallableWithTimeout<V>(callable, timeoutTask);
+        scheduleDelayedTask(timeoutTask);
+        return poolSubmit(true, task);
+    }
+
+    /**
+     * Arranges that scheduled tasks that are not executing and have
+     * not already been enabled for execution will not be executed and
+     * will be cancelled upon {@link #shutdown} (unless this pool is
+     * the {@link #commonPool()} which never shuts down). This method
+     * may be invoked either before {@link #shutdown} to take effect
+     * upon the next call, or afterwards to cancel such tasks, which
+     * may then allow termination. Note that subsequent executions of
+     * periodic tasks are always disabled upon shutdown, so this
+     * method applies meaningfully only to non-periodic tasks.
+     * @since 25
+     */
+    public void cancelDelayedTasksOnShutdown() {
+        DelayScheduler ds;
+        if ((ds = delayScheduler) != null ||
+            (ds = startDelayScheduler()) != null)
+            ds.cancelDelayedTasksOnShutdown();
+    }
+
     /**
      * Returns the factory used for constructing new workers.
      *
@@ -3469,7 +4073,7 @@ public class ForkJoinPool extends AbstractExecutorService {
     public int getRunningThreadCount() {
         WorkQueue[] qs; WorkQueue q;
         int rc = 0;
-        if ((runState & TERMINATED) == 0 && (qs = queues) != null) {
+        if ((runState & TERMINATED) == 0L && (qs = queues) != null) {
             for (int i = 1; i < qs.length; i += 2) {
                 if ((q = qs[i]) != null && q.isApparentlyUnblocked())
                     ++rc;
@@ -3501,7 +4105,7 @@ public class ForkJoinPool extends AbstractExecutorService {
      * @return {@code true} if all threads are currently idle
      */
     public boolean isQuiescent() {
-        return quiescent();
+        return quiescent() >= 0;
     }
 
     /**
@@ -3533,15 +4137,17 @@ public class ForkJoinPool extends AbstractExecutorService {
      * to the pool that have not begun executing). This value is only
      * an approximation, obtained by iterating across all threads in
      * the pool. This method may be useful for tuning task
-     * granularities.
+     * granularities.The returned count does not include scheduled
+     * tasks that are not yet ready to execute, which are reported
+     * separately by method {@link getDelayedTaskCount}.
      *
      * @return the number of queued tasks
      * @see ForkJoinWorkerThread#getQueuedTaskCount()
      */
     public long getQueuedTaskCount() {
         WorkQueue[] qs; WorkQueue q;
-        int count = 0;
-        if ((runState & TERMINATED) == 0 && (qs = queues) != null) {
+        long count = 0;
+        if ((runState & TERMINATED) == 0L && (qs = queues) != null) {
             for (int i = 1; i < qs.length; i += 2) {
                 if ((q = qs[i]) != null)
                     count += q.queueSize();
@@ -3560,13 +4166,27 @@ public class ForkJoinPool extends AbstractExecutorService {
     public int getQueuedSubmissionCount() {
         WorkQueue[] qs; WorkQueue q;
         int count = 0;
-        if ((runState & TERMINATED) == 0 && (qs = queues) != null) {
+        if ((runState & TERMINATED) == 0L && (qs = queues) != null) {
             for (int i = 0; i < qs.length; i += 2) {
                 if ((q = qs[i]) != null)
                     count += q.queueSize();
             }
         }
         return count;
+    }
+
+    /**
+     * Returns an estimate of the number of delayed (including
+     * periodic) tasks scheduled in this pool that are not yet ready
+     * to submit for execution. The returned value is inaccurate while
+     * delayed tasks are being processed.
+     *
+     * @return an estimate of the number of delayed tasks
+     * @since 25
+     */
+    public long getDelayedTaskCount() {
+        DelayScheduler ds;
+        return ((ds = delayScheduler) == null ? 0 : ds.lastStableSize());
     }
 
     /**
@@ -3577,7 +4197,7 @@ public class ForkJoinPool extends AbstractExecutorService {
      */
     public boolean hasQueuedSubmissions() {
         WorkQueue[] qs; WorkQueue q;
-        if ((runState & STOP) == 0 && (qs = queues) != null) {
+        if ((runState & STOP) == 0L && (qs = queues) != null) {
             for (int i = 0; i < qs.length; i += 2) {
                 if ((q = qs[i]) != null && q.queueSize() > 0)
                     return true;
@@ -3632,7 +4252,8 @@ public class ForkJoinPool extends AbstractExecutorService {
      */
     public String toString() {
         // Use a single pass through queues to collect counts
-        int e = runState;
+        DelayScheduler ds;
+        long e = runState;
         long st = stealCount;
         long qt = 0L, ss = 0L; int rc = 0;
         WorkQueue[] qs; WorkQueue q;
@@ -3651,16 +4272,17 @@ public class ForkJoinPool extends AbstractExecutorService {
                 }
             }
         }
-
+        String delayed = ((ds = delayScheduler) == null ? "" :
+                          ", delayed = " + ds.lastStableSize());
         int pc = parallelism;
         long c = ctl;
         int tc = (short)(c >>> TC_SHIFT);
         int ac = (short)(c >>> RC_SHIFT);
         if (ac < 0) // ignore transient negative
             ac = 0;
-        String level = ((e & TERMINATED) != 0 ? "Terminated" :
-                        (e & STOP)       != 0 ? "Terminating" :
-                        (e & SHUTDOWN)   != 0 ? "Shutting down" :
+        String level = ((e & TERMINATED) != 0L ? "Terminated" :
+                        (e & STOP)       != 0L ? "Terminating" :
+                        (e & SHUTDOWN)   != 0L ? "Shutting down" :
                         "Running");
         return super.toString() +
             "[" + level +
@@ -3671,6 +4293,7 @@ public class ForkJoinPool extends AbstractExecutorService {
             ", steals = " + st +
             ", tasks = " + qt +
             ", submissions = " + ss +
+            delayed +
             "]";
     }
 
@@ -3682,14 +4305,8 @@ public class ForkJoinPool extends AbstractExecutorService {
      * already shut down.  Tasks that are in the process of being
      * submitted concurrently during the course of this method may or
      * may not be rejected.
-     *
-     * @throws SecurityException if a security manager exists and
-     *         the caller is not permitted to modify threads
-     *         because it does not hold {@link
-     *         java.lang.RuntimePermission}{@code ("modifyThread")}
      */
     public void shutdown() {
-        checkPermission();
         if (workerNamePrefix != null) // not common pool
             tryTerminate(false, true);
     }
@@ -3707,13 +4324,8 @@ public class ForkJoinPool extends AbstractExecutorService {
      * (unlike the case for some other Executors).
      *
      * @return an empty list
-     * @throws SecurityException if a security manager exists and
-     *         the caller is not permitted to modify threads
-     *         because it does not hold {@link
-     *         java.lang.RuntimePermission}{@code ("modifyThread")}
      */
     public List<Runnable> shutdownNow() {
-        checkPermission();
         if (workerNamePrefix != null) // not common pool
             tryTerminate(true, true);
         return Collections.emptyList();
@@ -3751,7 +4363,7 @@ public class ForkJoinPool extends AbstractExecutorService {
      * @return {@code true} if this pool has been shut down
      */
     public boolean isShutdown() {
-        return (runState & SHUTDOWN) != 0;
+        return (runState & SHUTDOWN) != 0L;
     }
 
     /**
@@ -3779,7 +4391,7 @@ public class ForkJoinPool extends AbstractExecutorService {
         }
         else if ((tryTerminate(false, false) & TERMINATED) != 0 ||
                  (done = terminationSignal()) == null ||
-                 (runState & TERMINATED) != 0)
+                 (runState & TERMINATED) != 0L)
             return true;
         else
             return done.await(nanos, TimeUnit.NANOSECONDS);
@@ -3812,22 +4424,14 @@ public class ForkJoinPool extends AbstractExecutorService {
      * method stops all executing tasks as if by invoking {@link
      * #shutdownNow()}. It then continues to wait until all actively
      * executing tasks have completed. Tasks that were awaiting
-     * execution are not executed. The interrupt status will be
+     * execution are not executed. The interrupted status will be
      * re-asserted before this method returns.
      *
-     * @throws SecurityException if a security manager exists and
-     *         shutting down this ExecutorService may manipulate
-     *         threads that the caller is not permitted to modify
-     *         because it does not hold {@link
-     *         java.lang.RuntimePermission}{@code ("modifyThread")},
-     *         or the security manager's {@code checkAccess} method
-     *         denies access.
      * @since 19
      */
     @Override
     public void close() {
         if (workerNamePrefix != null) {
-            checkPermission();
             CountDownLatch done = null;
             boolean interrupted = false;
             while ((tryTerminate(interrupted, true) & TERMINATED) == 0) {
@@ -3968,7 +4572,7 @@ public class ForkJoinPool extends AbstractExecutorService {
             long c = ctl;
             if (blocker.isReleasable())
                 break;
-            if ((runState & STOP) != 0)
+            if ((runState & STOP) != 0L)
                 throw new InterruptedException();
             if ((comp = tryCompensate(c)) >= 0) {
                 try {
@@ -3988,6 +4592,7 @@ public class ForkJoinPool extends AbstractExecutorService {
      * compensate for a thread that performs a blocking operation. When the
      * blocking operation is done then endCompensatedBlock must be invoked
      * with the value returned by this method to re-adjust the parallelism.
+     * @return value to use in endCompensatedBlock
      */
     final long beginCompensatedBlock() {
         int c;
@@ -3997,6 +4602,7 @@ public class ForkJoinPool extends AbstractExecutorService {
 
     /**
      * Re-adjusts parallelism after a blocking operation completes.
+     * @param post value from beginCompensatedBlock
      */
     void endCompensatedBlock(long post) {
         if (post > 0L) {
@@ -4013,6 +4619,7 @@ public class ForkJoinPool extends AbstractExecutorService {
 
     @Override
     protected <T> RunnableFuture<T> newTaskFor(Runnable runnable, T value) {
+        Objects.requireNonNull(runnable);
         return (Thread.currentThread() instanceof ForkJoinWorkerThread) ?
             new ForkJoinTask.AdaptedRunnable<T>(runnable, value) :
             new ForkJoinTask.AdaptedInterruptibleRunnable<T>(runnable, value);
@@ -4020,6 +4627,7 @@ public class ForkJoinPool extends AbstractExecutorService {
 
     @Override
     protected <T> RunnableFuture<T> newTaskFor(Callable<T> callable) {
+        Objects.requireNonNull(callable);
         return (Thread.currentThread() instanceof ForkJoinWorkerThread) ?
             new ForkJoinTask.AdaptedCallable<T>(callable) :
             new ForkJoinTask.AdaptedInterruptibleCallable<T>(callable);
@@ -4047,15 +4655,9 @@ public class ForkJoinPool extends AbstractExecutorService {
         if ((scale & (scale - 1)) != 0)
             throw new Error("array index scale not a power of two");
 
-        defaultForkJoinWorkerThreadFactory =
-            new DefaultForkJoinWorkerThreadFactory();
-        @SuppressWarnings("removal")
-        ForkJoinPool p = common = (System.getSecurityManager() == null) ?
-            new ForkJoinPool((byte)0) :
-            AccessController.doPrivileged(new PrivilegedAction<>() {
-                    public ForkJoinPool run() {
-                        return new ForkJoinPool((byte)0); }});
+        Class<?> dep = LockSupport.class; // ensure loaded
         // allow access to non-public methods
+        JLA = SharedSecrets.getJavaLangAccess();
         SharedSecrets.setJavaUtilConcurrentFJPAccess(
             new JavaUtilConcurrentFJPAccess() {
                 @Override
@@ -4066,6 +4668,8 @@ public class ForkJoinPool extends AbstractExecutorService {
                     pool.endCompensatedBlock(post);
                 }
             });
-        Class<?> dep = LockSupport.class; // ensure loaded
+        defaultForkJoinWorkerThreadFactory =
+            new DefaultForkJoinWorkerThreadFactory();
+        common = new ForkJoinPool((byte)0);
     }
 }

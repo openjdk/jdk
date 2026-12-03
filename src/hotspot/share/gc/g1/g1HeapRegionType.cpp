@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2014, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,16 +22,15 @@
  *
  */
 
-#include "precompiled.hpp"
 #include "gc/g1/g1HeapRegionTraceType.hpp"
 #include "gc/g1/g1HeapRegionType.hpp"
 
-const HeapRegionType HeapRegionType::Eden      = HeapRegionType(EdenTag);
-const HeapRegionType HeapRegionType::Survivor  = HeapRegionType(SurvTag);
-const HeapRegionType HeapRegionType::Old       = HeapRegionType(OldTag);
-const HeapRegionType HeapRegionType::Humongous = HeapRegionType(StartsHumongousTag);
+const G1HeapRegionType G1HeapRegionType::Eden      = G1HeapRegionType(EdenTag);
+const G1HeapRegionType G1HeapRegionType::Survivor  = G1HeapRegionType(SurvTag);
+const G1HeapRegionType G1HeapRegionType::Old       = G1HeapRegionType(OldTag);
+const G1HeapRegionType G1HeapRegionType::Humongous = G1HeapRegionType(StartsHumongousTag);
 
-bool HeapRegionType::is_valid(Tag tag) {
+bool G1HeapRegionType::is_valid(Tag tag) {
   switch (tag) {
     case FreeTag:
     case EdenTag:
@@ -45,9 +44,8 @@ bool HeapRegionType::is_valid(Tag tag) {
   }
 }
 
-const char* HeapRegionType::get_str() const {
-  hrt_assert_is_valid(_tag);
-  switch (_tag) {
+const char* G1HeapRegionType::get_str() const {
+  switch (get()) {
     case FreeTag:               return "FREE";
     case EdenTag:               return "EDEN";
     case SurvTag:               return "SURV";
@@ -60,9 +58,8 @@ const char* HeapRegionType::get_str() const {
   }
 }
 
-const char* HeapRegionType::get_short_str() const {
-  hrt_assert_is_valid(_tag);
-  switch (_tag) {
+const char* G1HeapRegionType::get_short_str() const {
+  switch (get()) {
     case FreeTag:               return "F";
     case EdenTag:               return "E";
     case SurvTag:               return "S";
@@ -75,9 +72,8 @@ const char* HeapRegionType::get_short_str() const {
   }
 }
 
-G1HeapRegionTraceType::Type HeapRegionType::get_trace_type() {
-  hrt_assert_is_valid(_tag);
-  switch (_tag) {
+G1HeapRegionTraceType::Type G1HeapRegionType::get_trace_type() {
+  switch (get()) {
     case FreeTag:               return G1HeapRegionTraceType::Free;
     case EdenTag:               return G1HeapRegionTraceType::Eden;
     case SurvTag:               return G1HeapRegionTraceType::Survivor;

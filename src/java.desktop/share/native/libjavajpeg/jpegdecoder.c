@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1995, 2017, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1995, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -298,7 +298,7 @@ sun_jpeg_fill_input_buffer(j_decompress_ptr cinfo)
     ret = (*env)->CallIntMethod(env, src->hInputStream, InputStream_readID,
                                 src->hInputBuffer, 0, buflen);
     if (ret > buflen) ret = buflen;
-    if ((*env)->ExceptionOccurred(env) || !GET_ARRAYS(env, src)) {
+    if ((*env)->ExceptionCheck(env) || !GET_ARRAYS(env, src)) {
         cinfo->err->error_exit((struct jpeg_common_struct *) cinfo);
     }
     if (ret <= 0) {
@@ -334,7 +334,7 @@ sun_jpeg_fill_suspended_buffer(j_decompress_ptr cinfo)
     RELEASE_ARRAYS(env, src);
     ret = (*env)->CallIntMethod(env, src->hInputStream,
                                 InputStream_availableID);
-    if ((*env)->ExceptionOccurred(env) || !GET_ARRAYS(env, src)) {
+    if ((*env)->ExceptionCheck(env) || !GET_ARRAYS(env, src)) {
         cinfo->err->error_exit((struct jpeg_common_struct *) cinfo);
     }
     if (ret < 0 || (unsigned int)ret <= src->remaining_skip) {
@@ -349,8 +349,12 @@ sun_jpeg_fill_suspended_buffer(j_decompress_ptr cinfo)
         memmove(src->inbuf, src->pub.next_input_byte, offset);
     }
     RELEASE_ARRAYS(env, src);
-    buflen = (*env)->GetArrayLength(env, src->hInputBuffer) - offset;
-    if (buflen <= 0) {
+    buflen = (*env)->GetArrayLength(env, src->hInputBuffer);
+    if (offset > buflen) {
+        ERREXIT(cinfo, JERR_BUFFER_SIZE);
+    }
+    buflen -= offset;
+    if (buflen == 0) {
         if (!GET_ARRAYS(env, src)) {
             cinfo->err->error_exit((struct jpeg_common_struct *) cinfo);
         }
@@ -359,12 +363,15 @@ sun_jpeg_fill_suspended_buffer(j_decompress_ptr cinfo)
     ret = (*env)->CallIntMethod(env, src->hInputStream, InputStream_readID,
                                 src->hInputBuffer, offset, buflen);
     if ((ret > 0) && ((unsigned int)ret > buflen)) ret = (int)buflen;
-    if ((*env)->ExceptionOccurred(env) || !GET_ARRAYS(env, src)) {
+    if ((*env)->ExceptionCheck(env) || !GET_ARRAYS(env, src)) {
         cinfo->err->error_exit((struct jpeg_common_struct *) cinfo);
     }
     if (ret <= 0) {
         /* Silently accept truncated JPEG files */
         WARNMS(cinfo, JWRN_JPEG_EOF);
+        if (buflen < 2) {
+            ERREXIT(cinfo, JERR_INPUT_EOF);
+        }
         src->inbuf[offset] = (JOCTET) 0xFF;
         src->inbuf[offset + 1] = (JOCTET) JPEG_EOI;
         ret = 2;
@@ -439,7 +446,7 @@ sun_jpeg_skip_input_data(j_decompress_ptr cinfo, long num_bytes)
                                     InputStream_readID,
                                     src->hInputBuffer, 0, buflen);
         if (ret > buflen) ret = buflen;
-        if ((*env)->ExceptionOccurred(env)) {
+        if ((*env)->ExceptionCheck(env)) {
             cinfo->err->error_exit((struct jpeg_common_struct *) cinfo);
         }
         if (ret < 0) {
@@ -538,7 +545,7 @@ Java_sun_awt_image_JPEGImageDecoder_readImage(JNIEnv *env,
      */
     jpeg_destroy_decompress(&cinfo);
     RELEASE_ARRAYS(env, &jsrc);
-    if (!(*env)->ExceptionOccurred(env)) {
+    if (!(*env)->ExceptionCheck(env)) {
         char buffer[JMSG_LENGTH_MAX];
         (*cinfo.err->format_message) ((struct jpeg_common_struct *) &cinfo,
                                       buffer);
@@ -584,7 +591,7 @@ Java_sun_awt_image_JPEGImageDecoder_readImage(JNIEnv *env,
   ret = (*env)->CallBooleanMethod(env, this, sendHeaderInfoID,
                                   cinfo.image_width, cinfo.image_height,
                                   grayscale, hasalpha, buffered_mode);
-  if ((*env)->ExceptionOccurred(env) || !ret) {
+  if ((*env)->ExceptionCheck(env) || !ret) {
     /* No more interest in this image... */
     jpeg_destroy_decompress(&cinfo);
     return;
@@ -694,7 +701,7 @@ Java_sun_awt_image_JPEGImageDecoder_readImage(JNIEnv *env,
                                               jsrc.hOutputBuffer,
                                               cinfo.output_scanline - 1);
           }
-          if ((*env)->ExceptionOccurred(env) || !ret ||
+          if ((*env)->ExceptionCheck(env) || !ret ||
               !GET_ARRAYS(env, &jsrc)) {
               /* No more interest in this image... */
               jpeg_destroy_decompress(&cinfo);

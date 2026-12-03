@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2024, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -37,8 +37,6 @@ import java.awt.image.LookupTable;
 import java.awt.image.RasterOp;
 import java.awt.image.Raster;
 import java.awt.image.WritableRaster;
-import java.security.AccessController;
-import java.security.PrivilegedAction;
 
 /**
  * This class provides a hook to access platform-specific
@@ -51,7 +49,7 @@ import java.security.PrivilegedAction;
  * (in which case our java code will be executed) or may throw
  * an exception.
  */
-@SuppressWarnings("removal")
+@SuppressWarnings("restricted")
 public class ImagingLib {
 
     static boolean useLib = true;
@@ -79,10 +77,23 @@ public class ImagingLib {
     public static native int transformRaster(Raster src, Raster dst,
                                              double[] matrix,
                                              int interpType);
-    public static native int convolveBI(BufferedImage src, BufferedImage dst,
-                                        Kernel kernel, int edgeHint);
-    public static native int convolveRaster(Raster src, Raster dst,
-                                            Kernel kernel, int edgeHint);
+    private static native int convolveBINative(BufferedImage src, BufferedImage dst,
+                                        int width, int height, float[] data, int edgeHint);
+    public static int convolveBI(BufferedImage src, BufferedImage dst,
+                                Kernel kernel, int edgeHint) {
+        return convolveBINative(src, dst, kernel.getWidth(),
+                kernel.getHeight(), kernel.getKernelData(null), edgeHint);
+    }
+
+    private static native int convolveRasterNative(Raster src, Raster dst,
+                                            int width, int height, float[] data, int edgeHint);
+
+    public static int convolveRaster(Raster src, Raster dst,
+                                    Kernel kernel, int edgeHint) {
+        return convolveRasterNative(src, dst, kernel.getWidth(),
+                kernel.getHeight(), kernel.getKernelData(null), edgeHint);
+    }
+
     public static native int lookupByteBI(BufferedImage src, BufferedImage dst,
                                         byte[][] table);
     public static native int lookupByteRaster(Raster src, Raster dst,
@@ -90,20 +101,14 @@ public class ImagingLib {
 
     static {
 
-        PrivilegedAction<Boolean> doMlibInitialization =
-            new PrivilegedAction<Boolean>() {
-                public Boolean run() {
-                    try {
-                        System.loadLibrary("mlib_image");
-                    } catch (UnsatisfiedLinkError e) {
-                        return Boolean.FALSE;
-                    }
-                    boolean success = init();
-                    return Boolean.valueOf(success);
-                }
-            };
+        boolean success = false;
+        try {
+            System.loadLibrary("mlib_image");
+            success = init();
+        } catch (UnsatisfiedLinkError e) {
+        }
 
-        useLib = AccessController.doPrivileged(doMlibInitialization);
+        useLib = success;
 
         //
         // Cache the class references of the operations we know about
@@ -256,7 +261,7 @@ public class ImagingLib {
           case CONVOLVE_OP:
             ConvolveOp cOp = (ConvolveOp) op;
             if (convolveBI(src, dst, cOp.getKernel(),
-                           cOp.getEdgeCondition()) > 0) {
+                        cOp.getEdgeCondition()) > 0) {
                 retBI = dst;
             }
             break;

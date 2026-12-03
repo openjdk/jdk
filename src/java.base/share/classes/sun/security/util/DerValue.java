@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1996, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1996, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -33,6 +33,7 @@ import sun.util.calendar.CalendarSystem;
 import java.io.*;
 import java.math.BigInteger;
 import java.nio.charset.Charset;
+import java.time.Instant;
 import java.util.*;
 
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
@@ -67,6 +68,7 @@ public class DerValue {
 
     /** The tag class types */
     public static final byte TAG_UNIVERSAL = (byte)0x000;
+    public static final byte TAG_CONSTRUCT = (byte)0x020;
     public static final byte TAG_APPLICATION = (byte)0x040;
     public static final byte TAG_CONTEXT = (byte)0x080;
     public static final byte TAG_PRIVATE = (byte)0x0c0;
@@ -155,6 +157,9 @@ public class DerValue {
      * "SET OF" (one to N members, order does not matter).
      */
     public static final byte    tag_SetOf = 0x31;
+
+    // Max nested depth for constructed data
+    private static final int MAX_CONSTRUCTED_NEST = 30;
 
     // This class is mostly immutable except that:
     //
@@ -563,6 +568,14 @@ public class DerValue {
      * @return the octet string held in this DER value
      */
     public byte[] getOctetString() throws IOException {
+        return getOctetString(0);
+    }
+
+    private byte[] getOctetString(int limit) throws IOException {
+        if (++limit > MAX_CONSTRUCTED_NEST) {
+            throw new IOException("Nested OctetString limit reached ("
+                + MAX_CONSTRUCTED_NEST + ").");
+        }
 
         if (tag != tag_OctetString && !isConstructed(tag_OctetString)) {
             throw new IOException(
@@ -581,7 +594,7 @@ public class DerValue {
             ByteArrayOutputStream bout = new ByteArrayOutputStream();
             DerInputStream dis = data();
             while (dis.available() > 0) {
-                bout.write(dis.getDerValue().getOctetString());
+                bout.write(dis.getDerValue().getOctetString(limit));
             }
             return bout.toByteArray();
         }
@@ -859,6 +872,22 @@ public class DerValue {
     }
 
     /**
+     * Checks that the BMPString does not contain any surrogate characters,
+     * which are outside the Basic Multilingual Plane.
+     *
+     * @throws IOException if illegal characters are detected
+     */
+    public void validateBMPString() throws IOException {
+        String bmpString = getBMPString();
+        for (int i = 0; i < bmpString.length(); i++) {
+            if (Character.isSurrogate(bmpString.charAt(i))) {
+                throw new IOException(
+                    "Illegal character in BMPString, index: " + i);
+            }
+         }
+     }
+
+    /**
      * Reads the ASN.1 NULL value
      */
     public void getNull() throws IOException {
@@ -871,11 +900,11 @@ public class DerValue {
     }
 
     /**
-     * Private helper routine to extract time from the der value.
+     * Private helper routine to extract time from the der value as an Instant.
      * @param generalized true if Generalized Time is to be read, false
      * if UTC Time is to be read.
      */
-    private Date getTimeInternal(boolean generalized) throws IOException {
+    private Instant getTimeInternal(boolean generalized) throws IOException {
 
         /*
          * UTC time encoded as ASCII chars:
@@ -1047,7 +1076,7 @@ public class DerValue {
             default:
                 throw new IOException("Parse " + type + " time, garbage offset");
         }
-        return new Date(time);
+        return Instant.ofEpochMilli(time);
     }
 
     /**
@@ -1063,11 +1092,11 @@ public class DerValue {
     }
 
     /**
-     * Determines whether Date was encoded as UTC or Generalized time and
-     * calls getUTCTime or getGeneralizedTime accordingly
+     * Determines whether {@code Instant} was encoded as UTC or Generalized time
+     * and calls getUTCInstant or getGeneralizedInstant accordingly.
      */
-    public Date getTime() throws IOException {
-        return (tag == tag_UtcTime) ? getUTCTime() : getGeneralizedTime();
+    public Instant getInstant() throws IOException {
+        return (tag == tag_UtcTime) ? getUTCInstant() : getGeneralizedInstant();
     }
 
     /**
@@ -1076,6 +1105,15 @@ public class DerValue {
      * @return the Date held in this DER value
      */
     public Date getUTCTime() throws IOException {
+        return Date.from(getUTCInstant());
+    }
+
+    /**
+     * Returns an Instant if the DerValue is UtcTime.
+     *
+     * @return the Instant held in this DER value
+     */
+    public Instant getUTCInstant() throws IOException {
         if (tag != tag_UtcTime) {
             throw new IOException("DerValue.getUTCTime, not a UtcTime: " + tag);
         }
@@ -1092,6 +1130,15 @@ public class DerValue {
      * @return the Date held in this DER value
      */
     public Date getGeneralizedTime() throws IOException {
+        return Date.from(getGeneralizedInstant());
+    }
+
+    /**
+     * Returns an Instant if the DerValue is GeneralizedTime.
+     *
+     * @return the Instant held in this DER value
+     */
+    public Instant getGeneralizedInstant() throws IOException {
         if (tag != tag_GeneralizedTime) {
             throw new IOException(
                 "DerValue.getGeneralizedTime, not a GeneralizedTime: " + tag);
@@ -1267,7 +1314,7 @@ public class DerValue {
      */
     @Override
     public int hashCode() {
-        return ArraysSupport.vectorizedHashCode(buffer, start, end - start, tag, ArraysSupport.T_BYTE);
+        return ArraysSupport.hashCode(buffer, start, end - start, tag);
     }
 
     /**

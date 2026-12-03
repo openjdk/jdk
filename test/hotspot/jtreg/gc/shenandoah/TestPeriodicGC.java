@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2017, 2020, Red Hat, Inc. All rights reserved.
+ * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -45,11 +46,28 @@ public class TestPeriodicGC {
         OutputAnalyzer output = ProcessTools.executeLimitedTestJava(cmds);
 
         output.shouldHaveExitValue(0);
-        if (periodic && !output.getOutput().contains("Trigger: Time since last GC")) {
-            throw new AssertionError(msg + ": Should have periodic GC in logs");
+        if (periodic) {
+            output.shouldContain("Trigger: Guaranteed Interval.");
         }
-        if (!periodic && output.getOutput().contains("Trigger: Time since last GC")) {
-            throw new AssertionError(msg + ": Should not have periodic GC in logs");
+        if (!periodic) {
+            output.shouldNotContain("Trigger: Guaranteed Interval.");
+        }
+    }
+
+    public static void testGenerational(boolean periodic, String... args) throws Exception {
+        String[] cmds = Arrays.copyOf(args, args.length + 2);
+        cmds[args.length] = TestPeriodicGC.class.getName();
+        cmds[args.length + 1] = "test";
+        ProcessBuilder pb = ProcessTools.createLimitedTestJavaProcessBuilder(cmds);
+
+        OutputAnalyzer output = new OutputAnalyzer(pb.start());
+        output.shouldHaveExitValue(0);
+        if (periodic) {
+            output.shouldContain("Trigger (Young): Guaranteed Interval.");
+            output.shouldContain("Trigger (Old): Guaranteed Interval.");
+        } else {
+            output.shouldNotContain("Trigger (Young): Guaranteed Interval.");
+            output.shouldNotContain("Trigger (Old): Guaranteed Interval.");
         }
     }
 
@@ -61,8 +79,7 @@ public class TestPeriodicGC {
 
         String[] enabled = new String[] {
                 "adaptive",
-                "compact",
-                "static",
+                "compact"
         };
 
         for (String h : enabled) {
@@ -72,6 +89,7 @@ public class TestPeriodicGC {
                     "-XX:+UnlockDiagnosticVMOptions",
                     "-XX:+UnlockExperimentalVMOptions",
                     "-XX:+UseShenandoahGC",
+                    "-XX:ShenandoahGCMode=satb",
                     "-XX:ShenandoahGCHeuristics=" + h,
                     "-XX:ShenandoahGuaranteedGCInterval=0"
             );
@@ -82,6 +100,7 @@ public class TestPeriodicGC {
                     "-XX:+UnlockDiagnosticVMOptions",
                     "-XX:+UnlockExperimentalVMOptions",
                     "-XX:+UseShenandoahGC",
+                    "-XX:ShenandoahGCMode=satb",
                     "-XX:ShenandoahGCHeuristics=" + h,
                     "-XX:ShenandoahGuaranteedGCInterval=1000"
             );
@@ -92,40 +111,11 @@ public class TestPeriodicGC {
                     "-XX:+UnlockDiagnosticVMOptions",
                     "-XX:+UnlockExperimentalVMOptions",
                     "-XX:+UseShenandoahGC",
+                    "-XX:ShenandoahGCMode=satb",
                     "-XX:ShenandoahGCHeuristics=" + h,
                     "-XX:ShenandoahGuaranteedGCInterval=100000" // deliberately too long
             );
         }
-
-        testWith("Zero interval with iu mode",
-                 false,
-                 "-Xlog:gc",
-                 "-XX:+UnlockDiagnosticVMOptions",
-                 "-XX:+UnlockExperimentalVMOptions",
-                 "-XX:+UseShenandoahGC",
-                 "-XX:ShenandoahGCMode=iu",
-                 "-XX:ShenandoahGuaranteedGCInterval=0"
-        );
-
-        testWith("Short interval with iu mode",
-                 true,
-                 "-Xlog:gc",
-                 "-XX:+UnlockDiagnosticVMOptions",
-                 "-XX:+UnlockExperimentalVMOptions",
-                 "-XX:+UseShenandoahGC",
-                 "-XX:ShenandoahGCMode=iu",
-                 "-XX:ShenandoahGuaranteedGCInterval=1000"
-        );
-
-        testWith("Long interval with iu mode",
-                 false,
-                 "-Xlog:gc",
-                 "-XX:+UnlockDiagnosticVMOptions",
-                 "-XX:+UnlockExperimentalVMOptions",
-                 "-XX:+UseShenandoahGC",
-                 "-XX:ShenandoahGCMode=iu",
-                 "-XX:ShenandoahGuaranteedGCInterval=100000" // deliberately too long
-        );
 
         testWith("Short interval with aggressive",
                  false,
@@ -133,6 +123,7 @@ public class TestPeriodicGC {
                  "-XX:+UnlockDiagnosticVMOptions",
                  "-XX:+UnlockExperimentalVMOptions",
                  "-XX:+UseShenandoahGC",
+                 "-XX:ShenandoahGCMode=satb",
                  "-XX:ShenandoahGCHeuristics=aggressive",
                  "-XX:ShenandoahGuaranteedGCInterval=1000"
         );
@@ -155,6 +146,26 @@ public class TestPeriodicGC {
                  "-XX:+UseShenandoahGC",
                  "-XX:ShenandoahGCMode=passive",
                  "-XX:ShenandoahGuaranteedGCInterval=1000"
+        );
+
+        testGenerational(true,
+                         "-Xlog:gc",
+                         "-XX:+UnlockDiagnosticVMOptions",
+                         "-XX:+UnlockExperimentalVMOptions",
+                         "-XX:+UseShenandoahGC",
+                         "-XX:ShenandoahGCMode=generational",
+                         "-XX:ShenandoahGuaranteedYoungGCInterval=1000",
+                         "-XX:ShenandoahGuaranteedOldGCInterval=1500"
+        );
+
+        testGenerational(false,
+                         "-Xlog:gc",
+                         "-XX:+UnlockDiagnosticVMOptions",
+                         "-XX:+UnlockExperimentalVMOptions",
+                         "-XX:+UseShenandoahGC",
+                         "-XX:ShenandoahGCMode=generational",
+                         "-XX:ShenandoahGuaranteedYoungGCInterval=0",
+                         "-XX:ShenandoahGuaranteedOldGCInterval=0"
         );
     }
 

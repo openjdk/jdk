@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2020, 2023, Arm Limited. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -74,14 +74,26 @@ public class PerfMapTest {
         }
 
         // Sanity check the file contents
+        boolean sawCallStub = false;
+        boolean sawVtableStub = false;
         try {
             for (String entry : Files.readAllLines(path)) {
                 Matcher m = LINE_PATTERN.matcher(entry);
                 Assert.assertTrue(m.matches(), "Invalid file format: " + entry);
+                if (m.group(3).contains("StubRoutines call_stub")) {
+                    sawCallStub = true;
+                }
+                if (m.group(3).contains("vtable stub [")) {
+                    sawVtableStub = true;
+                }
             }
         } catch (IOException e) {
             Assert.fail(e.toString());
         }
+        Assert.assertTrue(sawCallStub,
+                          "Expected StubRoutines call_stub entry in " + path);
+        Assert.assertTrue(sawVtableStub,
+                          "Expected vtable stub entry in " + path);
     }
 
     @Test
@@ -112,5 +124,17 @@ public class PerfMapTest {
         Path path = Paths.get("/tmp/perf-<pid>.map");
         run(new JMXExecutor(), "Compiler.perfmap " + path.toString(), path);
         Files.deleteIfExists(path);
+    }
+
+    @Test
+    public void logErrorsDcmdOutputStream() throws IOException {
+        String test_dir = System.getProperty("test.dir", ".");
+        Path path = Paths.get("nonexistent", test_dir);
+        try {
+            OutputAnalyzer output = new JMXExecutor().execute("Compiler.perfmap %s".formatted(path));
+            output.shouldContain("Warning: Failed to create nonexistent/%s for perf map".formatted(test_dir));
+        } finally {
+            Files.deleteIfExists(path);
+        }
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,20 +22,20 @@
  *
  */
 
-#include "precompiled.hpp"
+#include "logging/log.hpp"
+#include "logging/logConfiguration.hpp"
 #include "memory/allocation.hpp"
 #include "memory/resourceArea.hpp"
-#include "oops/oop.inline.hpp"
 #include "oops/instanceKlass.hpp"
 #include "oops/method.hpp"
+#include "oops/oop.inline.hpp"
+#include "runtime/atomicAccess.hpp"
 #include "runtime/mutexLocker.hpp"
 #include "services/classLoadingService.hpp"
 #include "services/memoryService.hpp"
+#include "utilities/defaultStream.hpp"
 #include "utilities/dtrace.hpp"
 #include "utilities/macros.hpp"
-#include "utilities/defaultStream.hpp"
-#include "logging/log.hpp"
-#include "logging/logConfiguration.hpp"
 
 #ifdef DTRACE_ENABLED
 
@@ -128,6 +128,22 @@ bool ClassLoadingService::set_verbose(bool verbose) {
   return verbose;
 }
 
+bool ClassLoadingService::get_verbose() {
+  for (LogTagSet* ts = LogTagSet::first(); ts != nullptr; ts = ts->next()) {
+    // set_verbose looks for a non-exact match for class+load,
+    // so look for all tag sets that match class+load*
+    if (ts->contains(LogTag::_class) &&
+        ts->contains(LogTag::_load)) {
+      LogLevelType l = ts->level_for(LogConfiguration::StdoutLog);
+      if (l != LogLevel::Info && l != LogLevel::Debug && l != LogLevel::Trace) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
 // Caller to this function must own Management_lock
 void ClassLoadingService::reset_trace_class_unloading() {
   assert(Management_lock->owned_by_self(), "Must own the Management_lock");
@@ -136,12 +152,24 @@ void ClassLoadingService::reset_trace_class_unloading() {
   LogConfiguration::configure_stdout(level, false, LOG_TAGS(class, unload));
 }
 
+// Class-count readers can run concurrently with loading and unloading.
+static jlong read_class_count(PerfCounter* counter) {
+  return AtomicAccess::load(static_cast<jlong*>(counter->get_address()));
+}
+
+// Loading increments are serialized by Compile_lock.
+// Unloading increments run under ClassLoaderDataGraph_lock or at a safepoint.
+static void increment_class_count(PerfCounter* counter) {
+  jlong* const address = static_cast<jlong*>(counter->get_address());
+  AtomicAccess::store(address, AtomicAccess::load(address) + 1);
+}
+
 jlong ClassLoadingService::loaded_class_count() {
-  return _classes_loaded_count->get_value() + _shared_classes_loaded_count->get_value();
+  return read_class_count(_classes_loaded_count) + read_class_count(_shared_classes_loaded_count);
 }
 
 jlong ClassLoadingService::unloaded_class_count() {
-  return _classes_unloaded_count->get_value() + _shared_classes_unloaded_count->get_value();
+  return read_class_count(_classes_unloaded_count) + read_class_count(_shared_classes_unloaded_count);
 }
 
 jlong ClassLoadingService::loaded_class_bytes() {
@@ -153,11 +181,11 @@ jlong ClassLoadingService::unloaded_class_bytes() {
 }
 
 jlong ClassLoadingService::loaded_shared_class_count() {
-  return _shared_classes_loaded_count->get_value();
+  return read_class_count(_shared_classes_loaded_count);
 }
 
 jlong ClassLoadingService::unloaded_shared_class_count() {
-  return _shared_classes_unloaded_count->get_value();
+  return read_class_count(_shared_classes_unloaded_count);
 }
 
 jlong ClassLoadingService::loaded_shared_class_bytes() {
@@ -191,11 +219,13 @@ static size_t compute_class_size(InstanceKlass* k) {
 }
 
 void ClassLoadingService::notify_class_loaded(InstanceKlass* k, bool shared_class) {
+  assert_lock_strong(Compile_lock);
+  assert(k->init_state() == InstanceKlass::loaded, "invariant");
   DTRACE_CLASSLOAD_PROBE(loaded, k, shared_class);
   PerfCounter* classes_counter = (shared_class ? _shared_classes_loaded_count
                                                : _classes_loaded_count);
   // increment the count
-  classes_counter->inc();
+  increment_class_count(classes_counter);
 
   if (UsePerfData) {
     PerfCounter* classbytes_counter = (shared_class ? _shared_classbytes_loaded
@@ -207,9 +237,10 @@ void ClassLoadingService::notify_class_loaded(InstanceKlass* k, bool shared_clas
 }
 
 void ClassLoadingService::notify_class_unloaded(InstanceKlass* k) {
+  assert_locked_or_safepoint(ClassLoaderDataGraph_lock);
   DTRACE_CLASSLOAD_PROBE(unloaded, k, false);
   // Classes that can be unloaded must be non-shared
-  _classes_unloaded_count->inc();
+  increment_class_count(_classes_unloaded_count);
 
   if (UsePerfData) {
     // add the class size

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2023 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -23,6 +23,7 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+
 package jdk.internal.foreign.abi.ppc64.linux;
 
 import jdk.internal.foreign.abi.AbstractLinker;
@@ -35,13 +36,13 @@ import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
-import java.nio.ByteOrder;
 import java.util.Map;
 
 public final class LinuxPPC64leLinker extends AbstractLinker {
 
     static final Map<String, MemoryLayout> CANONICAL_LAYOUTS =
-            SharedUtils.canonicalLayouts(ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT);
+            SharedUtils.canonicalLayouts(ValueLayout.JAVA_LONG, ULONG,
+                    UBYTE, ValueLayout.JAVA_INT);
 
     public static LinuxPPC64leLinker getInstance() {
         final class Holder {
@@ -53,6 +54,13 @@ public final class LinuxPPC64leLinker extends AbstractLinker {
 
     private LinuxPPC64leLinker() {
         // Ensure there is only one instance
+    }
+
+    @Override
+    protected ValueLayout maybeEraseSign(ValueLayout valueLayout) {
+        return valueLayout.byteSize() < 8 // smaller than long
+                ? valueLayout // keep, if any
+                : super.maybeEraseSign(valueLayout);
     }
 
     @Override

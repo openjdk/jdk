@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,8 +22,8 @@
  *
  */
 
-#ifndef SHARE_VM_GC_G1_NUMA_HPP
-#define SHARE_VM_GC_G1_NUMA_HPP
+#ifndef SHARE_GC_G1_G1NUMA_HPP
+#define SHARE_GC_G1_G1NUMA_HPP
 
 #include "gc/g1/g1HeapRegion.hpp"
 #include "gc/g1/g1NUMAStats.hpp"
@@ -32,21 +32,35 @@
 
 class LogStream;
 
+// Provides helpers for NUMA support.
+//
+// * mapping between preferred OS NUMA node ids and an internal zero-based index and back.
+//
+//   Preferred OS NUMA node ids for the current process may be sparse sets of integers. To avoid
+//   unnecessary pollution of caches, we map these to internal indexes, that are then used to access
+//   internal NUMA data structures.
+//
+// * finding internal node index for a given G1HeapRegion or an address in the Java heap.
+//
+// * assigning memory to preferred NUMA nodes
+//
+// * statistics
+//
 class G1NUMA: public CHeapObj<mtGC> {
-  // Mapping of available node ids to  0-based index which can be used for
-  // fast resource management. I.e. for every node id provides a unique value in
-  // the range from [0, {# of nodes-1}].
-  // For invalid node id, return UnknownNodeIndex.
+  // Mapping of preferred OS NUMA node ids to a zero-based index which is internally used for
+  // faster resource management.
+  // Allowed OS NUMA node ids may be more than the preferred ones so this array conservatively covers
+  // all possible OS NUMA node ids. OS NUMA node ids outside the preferred set map to UnknownNodeIndex.
   uint* _node_id_to_index_map;
-  // Length of _num_active_node_ids_id to index map.
-  uint _len_node_id_to_index_map;
+  // Maximum number of (OS) NUMA nodes in the system, size of the _node_id_to_index_map.
+  uint _max_num_node_ids;
 
   // Current active node ids.
   uint* _node_ids;
   // Total number of node ids.
   uint _num_active_node_ids;
 
-  // HeapRegion size
+  // G1HeapRegion size
   size_t _region_size;
   // Necessary when touching memory.
   size_t _page_size;
@@ -58,7 +72,6 @@ class G1NUMA: public CHeapObj<mtGC> {
   size_t page_size() const;
 
   // Returns node index of the given node id.
-  // Precondition: node_id is an active node id.
   inline uint index_of_node_id(uint node_id) const;
 
   static G1NUMA* _inst;
@@ -94,9 +107,9 @@ public:
   // Returns node index of current calling thread.
   uint index_of_current_thread() const;
 
-  // Returns the preferred index for the given HeapRegion index.
-  // This assumes that HeapRegions are evenly spit, so we can decide preferred index
-  // with the given HeapRegion index.
+  // Returns the preferred index for the given G1HeapRegion index.
+  // This assumes that heap regions are evenly spit, so we can decide preferred index
+  // with the given G1HeapRegion index.
   // Result is less than num_active_nodes().
   uint preferred_node_index_for_index(uint region_index) const;
 
@@ -107,7 +120,7 @@ public:
 
   // If AlwaysPreTouch is enabled, return actual node index via system call.
   // If disabled, return preferred node index of the given heap region.
-  uint index_for_region(HeapRegion* hr) const;
+  uint index_for_region(G1HeapRegion* hr) const;
 
   // Requests the given memory area to be located at the given node index.
   void request_memory_on_node(void* aligned_address, size_t size_in_bytes, uint region_index);
@@ -127,7 +140,7 @@ public:
   void print_statistics() const;
 };
 
-class G1NodeIndexCheckClosure : public HeapRegionClosure {
+class G1NodeIndexCheckClosure : public G1HeapRegionClosure {
   const char* _desc;
   G1NUMA* _numa;
   // Records matched count of each node.
@@ -143,7 +156,7 @@ public:
   G1NodeIndexCheckClosure(const char* desc, G1NUMA* numa, LogStream* ls);
   ~G1NodeIndexCheckClosure();
 
-  bool do_heap_region(HeapRegion* hr);
+  bool do_heap_region(G1HeapRegion* hr);
 };
 
-#endif // SHARE_VM_GC_G1_NUMA_HPP
+#endif // SHARE_GC_G1_G1NUMA_HPP

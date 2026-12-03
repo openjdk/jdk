@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1999, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1999, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -32,8 +32,6 @@ import javax.naming.ldap.*;
 import javax.naming.ldap.LdapName;
 import javax.naming.ldap.Rdn;
 
-import java.security.AccessController;
-import java.security.PrivilegedAction;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Locale;
@@ -220,7 +218,7 @@ public final class LdapCtx extends ComponentDirContext
 
     // System property value
     private static final String ALLOWED_MECHS_SP_VALUE =
-            getMechsAllowedToSendCredentials();
+            System.getProperty(ALLOWED_MECHS_SP);
 
     // Set of authentication mechanisms allowed by the system property
     private static final Set<String> MECHS_ALLOWED_BY_SP =
@@ -388,6 +386,16 @@ public final class LdapCtx extends ComponentDirContext
         netscapeSchemaBug = existing.netscapeSchemaBug;
 
         initEnv();
+    }
+
+    /**
+     * Whether this LDAP provider implementation trusts serial data.
+     * See {@linkplain java.naming/ java.naming module info} for more info.
+     *
+     * @return true if this LDAP provider implementation trusts serial data
+     */
+    public static boolean trustSerialData() {
+        return Obj.trustSerialData();
     }
 
     public LdapContext newInstance(Control[] reqCtls) throws NamingException {
@@ -1115,7 +1123,7 @@ public final class LdapCtx extends ComponentDirContext
 
         try {
             return NamingManagerHelper.getDirObjectInstance(obj, name, this,
-                    envprops, attrs, ObjectFactoriesFilter::checkLdapFilter);
+                    envprops, attrs, ObjectFactoriesFilter.ldapFactoryFilter());
 
         } catch (NamingException e) {
             throw cont.fillInException(e);
@@ -1229,7 +1237,6 @@ public final class LdapCtx extends ComponentDirContext
 
             // process the referrals sequentially
             while (true) {
-                @SuppressWarnings("unchecked")
                 LdapReferralContext refCtx =
                     (LdapReferralContext)e.getReferralContext(envprops, bindCtls);
 
@@ -1729,15 +1736,16 @@ public final class LdapCtx extends ComponentDirContext
 
         Attribute schemaEntryAttr =
             result.getAttributes().get("subschemasubentry");
-        //System.err.println("schema entry attrs: " + schemaEntryAttr);
 
-        if (schemaEntryAttr == null || schemaEntryAttr.size() < 0) {
-            if (currentDN.length() == 0 && name.isEmpty()) {
+        // either the attribute is absent or doesn't have any value
+        if (schemaEntryAttr == null || schemaEntryAttr.size() == 0) {
+            if (!relative || (currentDN.isEmpty() && name.isEmpty())) {
                 // the server doesn't have a subschemasubentry in its root DSE.
                 // therefore, it doesn't support schema.
                 throw new OperationNotSupportedException(
                     "Cannot read subschemasubentry of root DSE");
             } else {
+                // look for the subschemasubentry in the root DSE
                 return getSchemaEntry(new CompositeName(), false);
             }
         }
@@ -1888,7 +1896,6 @@ public final class LdapCtx extends ComponentDirContext
             // process the referrals sequentially
             while (true) {
 
-                @SuppressWarnings("unchecked")
                 LdapReferralContext refCtx = (LdapReferralContext)
                         e.getReferralContext(envprops, bindCtls);
 
@@ -2704,13 +2711,6 @@ public final class LdapCtx extends ComponentDirContext
 
         sharable = false;  // can't share with existing contexts
         ensureOpen();      // open or reauthenticated
-    }
-
-    // Load 'mechsAllowedToSendCredentials' system property value
-    @SuppressWarnings("removal")
-    private static String getMechsAllowedToSendCredentials() {
-        PrivilegedAction<String> pa = () -> System.getProperty(ALLOWED_MECHS_SP);
-        return System.getSecurityManager() == null ? pa.run() : AccessController.doPrivileged(pa);
     }
 
     // Get set of allowed authentication mechanism names from the property value

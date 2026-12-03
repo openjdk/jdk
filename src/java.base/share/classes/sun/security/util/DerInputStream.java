@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1996, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1996, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -28,6 +28,7 @@ package sun.security.util;
 import java.io.InputStream;
 import java.io.IOException;
 import java.math.BigInteger;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.Optional;
@@ -114,7 +115,7 @@ public class DerInputStream {
             // to the end of return value by DerIndefLenConverter::convertBytes
             // and stay inside result.buffer.
             int unused = result.buffer.length - result.end;
-            this.pos = this.data.length - unused;
+            this.pos = this.end - unused;
         } else {
             this.pos = result.end;
         }
@@ -189,16 +190,24 @@ public class DerInputStream {
         return getDerValue().getGeneralString();
     }
 
-    public Date getTime() throws IOException {
-        return getDerValue().getTime();
+    public Instant getInstant() throws IOException {
+        return getDerValue().getInstant();
     }
 
     public Date getUTCTime() throws IOException {
         return getDerValue().getUTCTime();
     }
 
+    public Instant getUTCInstant() throws IOException {
+        return getDerValue().getUTCInstant();
+    }
+
     public Date getGeneralizedTime() throws IOException {
         return getDerValue().getGeneralizedTime();
+    }
+
+    public Instant getGeneralizedInstant() throws IOException {
+        return getDerValue().getGeneralizedInstant();
     }
 
     // Read a series of DerValue objects which is the sub-elements

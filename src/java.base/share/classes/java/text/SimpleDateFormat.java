@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1996, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1996, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -41,7 +41,9 @@ package java.text;
 import java.io.IOException;
 import java.io.InvalidObjectException;
 import java.io.ObjectInputStream;
-import static java.text.DateFormatSymbols.*;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.GregorianCalendar;
@@ -53,9 +55,12 @@ import java.util.TimeZone;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import sun.util.calendar.CalendarUtils;
+import sun.util.calendar.ZoneInfo;
 import sun.util.calendar.ZoneInfoFile;
 import sun.util.locale.provider.LocaleProviderAdapter;
 import sun.util.locale.provider.TimeZoneNameUtility;
+
+import static java.text.DateFormatSymbols.*;
 
 /**
  * {@code SimpleDateFormat} is a concrete class for formatting and
@@ -91,7 +96,10 @@ import sun.util.locale.provider.TimeZoneNameUtility;
  * <p>
  * The following pattern letters are defined (all other characters from
  * {@code 'A'} to {@code 'Z'} and from {@code 'a'} to
- * {@code 'z'} are reserved):
+ * {@code 'z'} not in the table below are reserved). {@link #applyPattern(String)},
+ * {@link #applyLocalizedPattern(String)}, and the {@link #SimpleDateFormat(String)
+ * SimpleDateFormat constructors} throw {@code IllegalArgumentException} when
+ * passed a pattern containing an unquoted reserved character.
  * <blockquote>
  * <table class="striped">
  * <caption style="display:none">Chart shows pattern letters, date/time component, presentation, and examples.</caption>
@@ -623,7 +631,7 @@ public class SimpleDateFormat extends DateFormat {
 
         initializeCalendar(locale);
         this.pattern = pattern;
-        this.formatData = DateFormatSymbols.getInstanceRef(locale);
+        formatData = DateFormatSymbols.getInstance(locale);
         this.locale = locale;
         initialize(locale);
     }
@@ -644,7 +652,7 @@ public class SimpleDateFormat extends DateFormat {
         }
 
         this.pattern = pattern;
-        this.formatData = (DateFormatSymbols) formatSymbols.clone();
+        formatData = (DateFormatSymbols) formatSymbols.clone();
         this.locale = Locale.getDefault(Locale.Category.FORMAT);
         initializeCalendar(this.locale);
         initialize(this.locale);
@@ -915,10 +923,15 @@ public class SimpleDateFormat extends DateFormat {
     }
 
     /**
-     * Sets the 100-year period 2-digit years will be interpreted as being in
-     * to begin on the date the user specifies.
+     * Sets the start date of the 100-year period used to interpret 2-digit years.
+     * <p>
+     * For example, given a {@code SimpleDateFormat} with a {@code GregorianCalendar},
+     * if the start date is set to January 1, 1950, 2-digit years are
+     * interpreted as falling within the 100-year range from 1950 through 2049.
+     * In that case, 50 is interpreted as 1950, 99 as 1999, 00 as 2000, and 49
+     * as 2049.
      *
-     * @param startDate During parsing, two digit years will be placed in the range
+     * @param startDate During parsing, 2-digit years will be placed in the range
      * {@code startDate} to {@code startDate + 100 years}.
      * @see #get2DigitYearStart
      * @throws NullPointerException if {@code startDate} is {@code null}.
@@ -929,11 +942,8 @@ public class SimpleDateFormat extends DateFormat {
     }
 
     /**
-     * Returns the beginning date of the 100-year period 2-digit years are interpreted
-     * as being within.
+     * {@return the start date of the 100-year period used to interpret 2-digit years}
      *
-     * @return the start of the 100-year period into which two digit years are
-     * parsed
      * @see #set2DigitYearStart
      * @since 1.2
      */
@@ -968,11 +978,18 @@ public class SimpleDateFormat extends DateFormat {
                                FieldPosition pos)
     {
         pos.beginIndex = pos.endIndex = 0;
+        return format(date, StringBufFactory.of(toAppendTo), pos.getFieldDelegate()).asStringBuffer();
+    }
+
+    @Override
+    final StringBuf format(Date date, StringBuf toAppendTo,
+                           FieldPosition pos) {
+        pos.beginIndex = pos.endIndex = 0;
         return format(date, toAppendTo, pos.getFieldDelegate());
     }
 
     // Called from Format after creating a FieldDelegate
-    private StringBuffer format(Date date, StringBuffer toAppendTo,
+    private StringBuf format(Date date, StringBuf toAppendTo,
                                 FieldDelegate delegate) {
         // Convert input date to time field list
         calendar.setTime(date);
@@ -1024,7 +1041,7 @@ public class SimpleDateFormat extends DateFormat {
      */
     @Override
     public AttributedCharacterIterator formatToCharacterIterator(Object obj) {
-        StringBuffer sb = new StringBuffer();
+        StringBuf sb = StringBufFactory.of();
         CharacterIteratorFieldDelegate delegate = new
                          CharacterIteratorFieldDelegate();
 
@@ -1130,7 +1147,7 @@ public class SimpleDateFormat extends DateFormat {
      * Private member function that does the real date/time formatting.
      */
     private void subFormat(int patternCharIndex, int count,
-                           FieldDelegate delegate, StringBuffer buffer,
+                           FieldDelegate delegate, StringBuf buffer,
                            boolean useDateFormatSymbols)
     {
         int     maxIntCount = Integer.MAX_VALUE;
@@ -1283,15 +1300,21 @@ public class SimpleDateFormat extends DateFormat {
 
         case PATTERN_ZONE_NAME: // 'z'
             if (current == null) {
+                TimeZone tz = calendar.getTimeZone();
+                String tzid = tz.getID();
+                int zoneOffset = calendar.get(Calendar.ZONE_OFFSET);
+                int dstOffset = calendar.get(Calendar.DST_OFFSET) + zoneOffset;
+
+                ZoneOffset explicitDstOffset = getExplicitDstOffset(tz);
+                boolean daylight = explicitDstOffset != null ?
+                    dstOffset == explicitDstOffset.getTotalSeconds() * 1_000 :
+                    dstOffset != zoneOffset;
                 if (formatData.locale == null || formatData.isZoneStringsSet) {
-                    int zoneIndex =
-                        formatData.getZoneIndex(calendar.getTimeZone().getID());
+                    int zoneIndex = formatData.getZoneIndex(tzid);
                     if (zoneIndex == -1) {
-                        value = calendar.get(Calendar.ZONE_OFFSET) +
-                            calendar.get(Calendar.DST_OFFSET);
-                        buffer.append(ZoneInfoFile.toCustomID(value));
+                        buffer.append(ZoneInfoFile.toCustomID(dstOffset));
                     } else {
-                        int index = (calendar.get(Calendar.DST_OFFSET) == 0) ? 1: 3;
+                        int index = daylight ? 3 : 1;
                         if (count < 4) {
                             // Use the short name
                             index++;
@@ -1300,8 +1323,6 @@ public class SimpleDateFormat extends DateFormat {
                         buffer.append(zoneStrings[zoneIndex][index]);
                     }
                 } else {
-                    TimeZone tz = calendar.getTimeZone();
-                    boolean daylight = (calendar.get(Calendar.DST_OFFSET) != 0);
                     int tzstyle = (count < 4 ? TimeZone.SHORT : TimeZone.LONG);
                     buffer.append(tz.getDisplayName(daylight, tzstyle, formatData.locale));
                 }
@@ -1320,7 +1341,11 @@ public class SimpleDateFormat extends DateFormat {
             }
 
             int num = (value / 60) * 100 + (value % 60);
-            CalendarUtils.sprintf0d(buffer, num, width);
+            if (buffer.isProxyStringBuilder()) {
+                CalendarUtils.sprintf0d(buffer.asStringBuilder(), num, width);
+            } else {
+                CalendarUtils.sprintf0d(buffer.asStringBuffer(), num, width);
+            }
             break;
 
         case PATTERN_ISO_ZONE:   // 'X'
@@ -1340,7 +1365,11 @@ public class SimpleDateFormat extends DateFormat {
                 value = -value;
             }
 
-            CalendarUtils.sprintf0d(buffer, value / 60, 2);
+            if (buffer.isProxyStringBuilder()) {
+                CalendarUtils.sprintf0d(buffer.asStringBuilder(), value / 60, 2);
+            } else {
+                CalendarUtils.sprintf0d(buffer.asStringBuffer(), value / 60, 2);
+            }
             if (count == 1) {
                 break;
             }
@@ -1348,7 +1377,11 @@ public class SimpleDateFormat extends DateFormat {
             if (count == 3) {
                 buffer.append(':');
             }
-            CalendarUtils.sprintf0d(buffer, value % 60, 2);
+            if (buffer.isProxyStringBuilder()) {
+                CalendarUtils.sprintf0d(buffer.asStringBuilder(), value % 60, 2);
+            } else {
+                CalendarUtils.sprintf0d(buffer.asStringBuffer(), value % 60, 2);
+            }
             break;
 
         default:
@@ -1382,7 +1415,7 @@ public class SimpleDateFormat extends DateFormat {
     /**
      * Formats a number with the specified minimum and maximum number of digits.
      */
-    private void zeroPaddingNumber(int value, int minDigits, int maxDigits, StringBuffer buffer)
+    private void zeroPaddingNumber(int value, int minDigits, int maxDigits, StringBuf buffer)
     {
         // Optimization for 1, 2 and 4 digit numbers. This should
         // cover most cases of formatting date/time related items.
@@ -1425,7 +1458,17 @@ public class SimpleDateFormat extends DateFormat {
 
         numberFormat.setMinimumIntegerDigits(minDigits);
         numberFormat.setMaximumIntegerDigits(maxDigits);
-        numberFormat.format((long)value, buffer, DontCareFieldPosition.INSTANCE);
+        if (buffer.isProxyStringBuilder()) {
+            //User can set numberFormat with a user-defined NumberFormat which
+            //not override format(long, StringBuf, FieldPosition).
+            if ("java.text".equals(numberFormat.getClass().getPackageName())) {
+                numberFormat.format((long) value, buffer, DontCareFieldPosition.INSTANCE);
+            } else {
+                buffer.append(numberFormat.format((long) value, new StringBuffer(), DontCareFieldPosition.INSTANCE));
+            }
+        } else {
+            numberFormat.format((long) value, buffer.asStringBuffer(), DontCareFieldPosition.INSTANCE);
+        }
     }
 
 
@@ -1474,6 +1517,7 @@ public class SimpleDateFormat extends DateFormat {
         int textLength = text.length();
 
         boolean[] ambiguousYear = {false};
+        int[] matchedName = {0};
 
         CalendarBuilder calb = new CalendarBuilder();
 
@@ -1545,7 +1589,7 @@ public class SimpleDateFormat extends DateFormat {
                     }
                 }
                 start = subParse(text, start, tag, count, obeyCount,
-                                 ambiguousYear, pos,
+                                 ambiguousYear, matchedName, pos,
                                  useFollowingMinusSignAsDelimiter, calb);
                 if (start < 0) {
                     pos.index = oldStart;
@@ -1562,12 +1606,15 @@ public class SimpleDateFormat extends DateFormat {
 
         Date parsedDate;
         try {
-            parsedDate = calb.establish(calendar).getTime();
+            parsedDate = resolveExplicitDstOffset(
+                    calb, matchedName, calb.establish(calendar).getTime());
+
             // If the year value is ambiguous,
             // then the two-digit year == the default start year
             if (ambiguousYear[0]) {
                 if (parsedDate.before(defaultCenturyStart)) {
-                    parsedDate = calb.addYear(100).establish(calendar).getTime();
+                    parsedDate = resolveExplicitDstOffset(calb,
+                            matchedName, calb.addYear(100).establish(calendar).getTime());
                 }
             }
         }
@@ -1734,7 +1781,7 @@ public class SimpleDateFormat extends DateFormat {
      * find time zone 'text' matched zoneStrings and set to internal
      * calendar.
      */
-    private int subParseZoneString(String text, int start, CalendarBuilder calb) {
+    private int subParseZoneString(String text, int start, CalendarBuilder calb, int[] matchedName) {
         boolean useSameName = false; // true if standard and daylight time use the same abbreviation.
         TimeZone currentTimeZone = getTimeZone();
 
@@ -1786,15 +1833,30 @@ public class SimpleDateFormat extends DateFormat {
             if (!tz.equals(currentTimeZone)) {
                 setTimeZone(tz);
             }
-            // If the time zone matched uses the same name
-            // (abbreviation) for both standard and daylight time,
-            // let the time zone in the Calendar decide which one.
-            //
-            // Also if tz.getDSTSaving() returns 0 for DST, use tz to
-            // determine the local time. (6645292)
-            int dstAmount = (nameIndex >= 3) ? tz.getDSTSavings() : 0;
-            if (!(useSameName || (nameIndex >= 3 && dstAmount == 0))) {
-                calb.clear(Calendar.ZONE_OFFSET).set(Calendar.DST_OFFSET, dstAmount);
+            matchedName[0] = 0;
+            ZoneOffset explicitDstOffset = getExplicitDstOffset(tz);
+            // If we have an explicit dstOffset, let the zone rules determine
+            // the eventual offset instead of the parsed zone name from the text.
+            // Note that we retain the matched name to handle the transition period.
+            if (explicitDstOffset == null) {
+                // If the time zone matched uses the same name
+                // (abbreviation) for both standard and daylight time,
+                // let the time zone in the Calendar decide which one.
+                //
+                // Also if tz.getDSTSaving() returns 0 for DST, use tz to
+                // determine the local time. (6645292)
+                int dstAmount = (nameIndex >= 3) ? tz.getDSTSavings() : 0;
+                if (!(useSameName || (nameIndex >= 3 && dstAmount == 0))) {
+                    calb.clear(Calendar.ZONE_OFFSET).set(Calendar.DST_OFFSET, dstAmount);
+                }
+            } else {
+                // If the names are identical, they cannot be used to help resolve
+                // the correct offset during the transition period. (Practically, this
+                // will likely never happen for an explicit dstOffset CLDR zone).
+                if (!useSameName) {
+                    matchedName[0] = nameIndex < 3 ? 1 : 2;
+                    calb.clear(Calendar.ZONE_OFFSET).clear(Calendar.DST_OFFSET);
+                }
             }
             return (start + zoneNames[nameIndex].length());
         }
@@ -1887,6 +1949,9 @@ public class SimpleDateFormat extends DateFormat {
      * and we should use the count to know when to stop parsing.
      * @param ambiguousYear return parameter; upon return, if ambiguousYear[0]
      * is true, then a two-digit year was parsed and may need to be readjusted.
+     * @param matchedName return parameter; upon return, if matchedName[0]
+     * is 0, then either the names were identical or no name was matched. If
+     * 1, then a standard name was matched, and if 2, then a daylight name was matched.
      * @param origPos origPos.errorIndex is used to return an error index
      * at which a parse error occurred, if matching failure occurs.
      * @return the new start position if matching succeeded; -1 indicating
@@ -1894,7 +1959,7 @@ public class SimpleDateFormat extends DateFormat {
      * an error index is set to origPos.errorIndex.
      */
     private int subParse(String text, int start, int patternCharIndex, int count,
-                         boolean obeyCount, boolean[] ambiguousYear,
+                         boolean obeyCount, boolean[] ambiguousYear, int[] matchedName,
                          ParsePosition origPos,
                          boolean useFollowingMinusSignAsDelimiter, CalendarBuilder calb) {
         Number number;
@@ -2148,11 +2213,25 @@ public class SimpleDateFormat extends DateFormat {
                             sign = -1;
                         }
                         if (sign == 0) {
-                            // Try parsing a custom time zone "GMT+hh:mm" or "GMT".
-                            if ((c == 'G' || c == 'g')
+                            var upperC = Character.toUpperCase(c);
+                            var gmtZero = TimeZoneNameUtility.gmtZeroFormat(locale);
+                            // Try parsing a custom time zone "GMT+hh:mm" or "GMT",
+                            // or a localized gmt zero format followed by an offset.
+                            String gmtText = null;
+                            if (upperC == 'G'
                                 && (text.length() - start) >= GMT.length()
                                 && text.regionMatches(true, start, GMT, 0, GMT.length())) {
-                                pos.index = start + GMT.length();
+                                gmtText = GMT;
+                            } else if (upperC == Character.toUpperCase(gmtZero.charAt(0))
+                                && (text.length() - start) > gmtZero.length()
+                                && text.regionMatches(true, start, gmtZero, 0, gmtZero.length())
+                                && (text.charAt(start + gmtZero.length()) == '+' || text.charAt(start + gmtZero.length()) == '-')) {
+                                // Currently, localized GMT text is supported only as a prefix to an
+                                // offset using ASCII signs and digits and ':' as the separator.
+                                gmtText = gmtZero;
+                            }
+                            if (gmtText != null) {
+                                pos.index = start + gmtText.length();
 
                                 if ((text.length() - pos.index) > 0) {
                                     c = text.charAt(pos.index);
@@ -2179,7 +2258,7 @@ public class SimpleDateFormat extends DateFormat {
                             } else {
                                 // Try parsing the text as a time zone
                                 // name or abbreviation.
-                                int i = subParseZoneString(text, pos.index, calb);
+                                int i = subParseZoneString(text, pos.index, calb, matchedName);
                                 if (i > 0) {
                                     return i;
                                 }
@@ -2498,6 +2577,59 @@ public class SimpleDateFormat extends DateFormat {
     }
 
     /**
+     * Obtains the dstOffset for a time zone if it exists, otherwise null.
+     */
+    private ZoneOffset getExplicitDstOffset(TimeZone tz) {
+        ZoneOffset explicitDstOffset = null;
+        // Check if an explicit metazone DST offset exists.
+        // Only check against instances of ZoneInfo, since the standard JDK timezones
+        // are guaranteed to extend this internal type.
+        if (tz instanceof ZoneInfo zi) {
+            explicitDstOffset = TimeZoneNameUtility.explicitDstOffset(tz.getID());
+            if (explicitDstOffset != null) {
+                // The time zone ID has an explicit dst offset. Ensure that
+                // our current TimeZone is canonical.
+                if (!ZoneInfo.hasCanonicalRule(zi)) {
+                    explicitDstOffset = null;
+                }
+            }
+        }
+        return explicitDstOffset;
+    }
+
+    /**
+     * Apply the explicit dst offset if the zone is applicable and is needed to resolve
+     * an ambiguous date during a transition period. This method does nothing to the passed date
+     * if none of the preconditions are relevant, which occurs for the majority of cases.
+     */
+    private Date resolveExplicitDstOffset(CalendarBuilder calb, int[] matchedName, Date parsedDate) {
+        // For explicit dstOffset cases, we need to use the name in the text
+        // to determine which offset to use during transition periods.
+        var tz = calendar.getTimeZone();
+        ZoneOffset explicitDstOffset;
+        if (!calb.isSet(Calendar.ZONE_OFFSET) && matchedName[0] != 0
+                && (explicitDstOffset = getExplicitDstOffset(tz)) != null) {
+            var ldt = LocalDateTime.ofInstant(parsedDate.toInstant(), tz.toZoneId());
+            var offs = tz.toZoneId().getRules().getValidOffsets(ldt);
+            // If size is 2, then we have multiple offsets at the date, implying
+            // a transition period. Pick the offset that aligns with the matched name.
+            if (offs.size() == 2 && offs.contains(explicitDstOffset)) {
+                if (matchedName[0] == 1) {
+                    // standard
+                    var stdOffset = explicitDstOffset.equals(offs.get(0)) ?
+                            offs.get(1) : offs.get(0);
+                    parsedDate = Date.from(Instant.from(ldt.atOffset(stdOffset)));
+                } else if (matchedName[0] == 2) {
+                    // daylight
+                    parsedDate = Date.from(Instant.from(ldt.atOffset(explicitDstOffset)));
+                }
+                calendar.setTime(parsedDate);
+            }
+        }
+        return parsedDate;
+    }
+
+    /**
      * After reading an object from the input stream, the format
      * pattern in the object is verified.
      *
@@ -2565,5 +2697,4 @@ public class SimpleDateFormat extends DateFormat {
             originalNumberFormat = numberFormat;
         }
     }
-
 }

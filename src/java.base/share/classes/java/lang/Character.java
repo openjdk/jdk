@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2002, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2002, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,6 +26,10 @@
 package java.lang;
 
 import jdk.internal.misc.CDS;
+import jdk.internal.misc.PreviewFeatures;
+import jdk.internal.value.Deserializer;
+import jdk.internal.value.ValueClass;
+import jdk.internal.vm.annotation.AOTSafeClassInitializer;
 import jdk.internal.vm.annotation.IntrinsicCandidate;
 import jdk.internal.vm.annotation.Stable;
 
@@ -43,12 +47,12 @@ import static java.lang.constant.ConstantDescs.CD_char;
 import static java.lang.constant.ConstantDescs.DEFAULT_NAME;
 
 /**
- * The {@code Character} class wraps a value of the primitive
- * type {@code char} in an object. An object of class
- * {@code Character} contains a single field whose type is
- * {@code char}.
- * <p>
- * In addition, this class provides a large number of static methods for
+ * The {@code Character} class is the {@linkplain
+ * java.lang##wrapperClass wrapper class} for values of the primitive
+ * type {@code char}. An object of type {@code Character} contains a
+ * single field whose type is {@code char}.
+ *
+ * <p>In addition, this class provides a large number of static methods for
  * determining a character's category (lowercase letter, digit, etc.)
  * and for converting characters from uppercase to lowercase and vice
  * versa.
@@ -63,36 +67,76 @@ import static java.lang.constant.ConstantDescs.DEFAULT_NAME;
  * from the Unicode Consortium at
  * <a href="http://www.unicode.org">http://www.unicode.org</a>.
  * <p>
- * Character information is based on the Unicode Standard, version 15.1.
+ * Character information is based on the Unicode Standard, version 18.0.
  * <p>
  * The Java platform has supported different versions of the Unicode
- * Standard over time. Upgrades to newer versions of the Unicode Standard
- * occurred in the following Java releases, each indicating the new version:
+ * Standard over time. The following tables list the version of Unicode used
+ * in each Java release. Unless otherwise specified, all update releases in a
+ * given Java release family use the same Unicode version.
  * <table class="striped">
+ * <!-- The expanded table should include the current Java release, followed
+ * by commonly used releases, with other releases listed in the details
+ * section -->
  * <caption style="display:none">Shows Java releases and supported Unicode versions</caption>
  * <thead>
  * <tr><th scope="col">Java release</th>
  *     <th scope="col">Unicode version</th></tr>
  * </thead>
  * <tbody>
+ * <tr><th scope="row" style="text-align:left">Java SE 28</th>
+ *     <td>Unicode 18.0</td></tr>
+ * <tr><th scope="row" style="text-align:left">Java SE 26</th>
+ *     <td>Unicode 17.0</td></tr>
+ * <tr><th scope="row" style="text-align:left">Java SE 25</th>
+ *     <td>Unicode 16.0</td></tr>
+ * <tr><th scope="row" style="text-align:left">Java SE 21</th>
+ *     <td>Unicode 15.0</td></tr>
+ * <tr><th scope="row" style="text-align:left">Java SE 17</th>
+ *     <td>Unicode 13.0</td></tr>
+ * <tr><th scope="row" style="text-align:left">Java SE 11</th>
+ *     <td>Unicode 10.0</td></tr>
+ * <tr><th scope="row" style="text-align:left">Java SE 8</th>
+ *     <td>Unicode 6.2</td></tr>
+ * </tbody>
+ * </table>
+ * <details>
+ * <summary>Show other Java releases</summary>
+ * <p>Java releases prior to Java SE 8 are listed only if they upgraded the
+ * Unicode version</p>
+ * <table class="striped">
+ * <caption style="display:none">Shows other Java releases and supported Unicode
+ * versions</caption>
+ * <thead>
+ * <tr><th scope="col">Java release</th>
+ *     <th scope="col">Unicode version</th></tr>
+ * </thead>
+ * <tbody>
+ * <tr><th scope="row" style="text-align:left">Java SE 24</th>
+ *     <td>Unicode 16.0</td></tr>
+ * <tr><th scope="row" style="text-align:left">Java SE 23</th>
+ *     <td>Unicode 15.1</td></tr>
  * <tr><th scope="row" style="text-align:left">Java SE 22</th>
  *     <td>Unicode 15.1</td></tr>
  * <tr><th scope="row" style="text-align:left">Java SE 20</th>
  *     <td>Unicode 15.0</td></tr>
  * <tr><th scope="row" style="text-align:left">Java SE 19</th>
  *     <td>Unicode 14.0</td></tr>
+ * <tr><th scope="row" style="text-align:left">Java SE 18</th>
+ *     <td>Unicode 13.0</td></tr>
+ * <tr><th scope="row" style="text-align:left">Java SE 16</th>
+ *     <td>Unicode 13.0</td></tr>
  * <tr><th scope="row" style="text-align:left">Java SE 15</th>
  *     <td>Unicode 13.0</td></tr>
+ * <tr><th scope="row" style="text-align:left">Java SE 14</th>
+ *     <td>Unicode 12.1</td></tr>
  * <tr><th scope="row" style="text-align:left">Java SE 13</th>
  *     <td>Unicode 12.1</td></tr>
  * <tr><th scope="row" style="text-align:left">Java SE 12</th>
  *     <td>Unicode 11.0</td></tr>
- * <tr><th scope="row" style="text-align:left">Java SE 11</th>
- *     <td>Unicode 10.0</td></tr>
+ * <tr><th scope="row" style="text-align:left">Java SE 10</th>
+ *     <td>Unicode 8.0</td></tr>
  * <tr><th scope="row" style="text-align:left">Java SE 9</th>
  *     <td>Unicode 8.0</td></tr>
- * <tr><th scope="row" style="text-align:left">Java SE 8</th>
- *     <td>Unicode 6.2</td></tr>
  * <tr><th scope="row" style="text-align:left">Java SE 7</th>
  *     <td>Unicode 6.0</td></tr>
  * <tr><th scope="row" style="text-align:left">Java SE 5.0</th>
@@ -105,6 +149,8 @@ import static java.lang.constant.ConstantDescs.DEFAULT_NAME;
  *     <td>Unicode 1.1.5</td></tr>
  * </tbody>
  * </table>
+ * </details>
+ * <p>
  * Variations from these base Unicode versions, such as recognized appendixes,
  * are documented elsewhere.
  * <h2><a id="unicode">Unicode Character Representations</a></h2>
@@ -115,11 +161,9 @@ import static java.lang.constant.ConstantDescs.DEFAULT_NAME;
  * fixed-width 16-bit entities. The Unicode Standard has since been
  * changed to allow for characters whose representation requires more
  * than 16 bits.  The range of legal <em>code point</em>s is now
- * U+0000 to U+10FFFF, known as <em>Unicode scalar value</em>.
- * (Refer to the <a
- * href="http://www.unicode.org/reports/tr27/#notation"><i>
- * definition</i></a> of the U+<i>n</i> notation in the Unicode
- * Standard.)
+ * U+0000 to U+10FFFF, known as
+ * <em><a href="https://www.unicode.org/glossary/#unicode_scalar_value">
+ * Unicode scalar value</a></em>.
  *
  * <p><a id="BMP">The set of characters from U+0000 to U+FFFF</a> is
  * sometimes referred to as the <em>Basic Multilingual Plane (BMP)</em>.
@@ -166,12 +210,20 @@ import static java.lang.constant.ConstantDescs.DEFAULT_NAME;
  * <a href="http://www.unicode.org/glossary/">Unicode Glossary</a>.
  *
  * <p>This is a <a href="{@docRoot}/java.base/java/lang/doc-files/ValueBased.html">value-based</a>
- * class; programmers should treat instances that are
- * {@linkplain #equals(Object) equal} as interchangeable and should not
- * use instances for synchronization, or unpredictable behavior may
- * occur. For example, in a future release, synchronization may fail.
+ * class; programmers should treat instances that are {@linkplain #equals(Object) equal}
+ * as interchangeable and should not use instances for synchronization or
+ * with {@linkplain java.lang.ref.Reference object references}.
  *
- * @spec https://www.unicode.org/reports/tr27 Unicode 3.1.0
+ * <div class="preview-block">
+ *      <div class="preview-comment">
+ *          When preview features are enabled, {@code Character} is a {@linkplain Class#isValue value class}.
+ *          Use of value class instances for synchronization or with
+ *          {@linkplain java.lang.ref.Reference object references} result in
+ *          {@link IdentityException}.
+ *      </div>
+ * </div>
+ *
+ * @spec https://www.unicode.org/reports/tr44 Unicode Character Database
  * @author  Lee Boynton
  * @author  Guy Steele
  * @author  Akira Tanaka
@@ -180,8 +232,9 @@ import static java.lang.constant.ConstantDescs.DEFAULT_NAME;
  * @since   1.0
  */
 @jdk.internal.ValueBased
-public final
-class Character implements java.io.Serializable, Comparable<Character>, Constable {
+// See doc/value-class-preview.md for an overview of value class generation
+public final /*value*/ class Character
+        implements java.io.Serializable, Comparable<Character>, Constable {
     /**
      * The minimum radix available for conversion to and from strings.
      * The constant value of this field is the smallest value permitted
@@ -232,8 +285,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      *
      * @since   1.1
      */
-    @SuppressWarnings("unchecked")
-    public static final Class<Character> TYPE = (Class<Character>) Class.getPrimitiveClass("char");
+    public static final Class<Character> TYPE = Class.getPrimitiveClass("char");
 
     /*
      * Normative general types
@@ -742,11 +794,12 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      */
     public static final class UnicodeBlock extends Subset {
         /**
-         * NUM_ENTITIES should match the total number of UnicodeBlocks.
+         * NUM_ENTITIES should match the total number of UnicodeBlock identifier
+         * names plus their aliases.
          * It should be adjusted whenever the Unicode Character Database
          * is upgraded.
          */
-        private static final int NUM_ENTITIES = 759;
+        private static final int NUM_ENTITIES = 821;
         private static Map<String, UnicodeBlock> map = HashMap.newHashMap(NUM_ENTITIES);
 
         /**
@@ -3623,6 +3676,243 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
                              "CJK UNIFIED IDEOGRAPHS EXTENSION I",
                              "CJKUNIFIEDIDEOGRAPHSEXTENSIONI");
 
+        /**
+         * Constant for the "Todhri" Unicode
+         * character block.
+         * @since 24
+         */
+        public static final UnicodeBlock TODHRI =
+                new UnicodeBlock("TODHRI");
+
+        /**
+         * Constant for the "Garay" Unicode
+         * character block.
+         * @since 24
+         */
+        public static final UnicodeBlock GARAY =
+                new UnicodeBlock("GARAY");
+
+        /**
+         * Constant for the "Tulu-Tigalari" Unicode
+         * character block.
+         * @since 24
+         */
+        public static final UnicodeBlock TULU_TIGALARI =
+                new UnicodeBlock("TULU_TIGALARI",
+                        "TULU-TIGALARI");
+
+        /**
+         * Constant for the "Myanmar Extended-C" Unicode
+         * character block.
+         * @since 24
+         */
+        public static final UnicodeBlock MYANMAR_EXTENDED_C =
+                new UnicodeBlock("MYANMAR_EXTENDED_C",
+                        "MYANMAR EXTENDED-C",
+                        "MYANMAREXTENDED-C");
+
+        /**
+         * Constant for the "Sunuwar" Unicode
+         * character block.
+         * @since 24
+         */
+        public static final UnicodeBlock SUNUWAR =
+                new UnicodeBlock("SUNUWAR");
+
+        /**
+         * Constant for the "Egyptian Hieroglyphs Extended-A" Unicode
+         * character block.
+         * @since 24
+         */
+        public static final UnicodeBlock EGYPTIAN_HIEROGLYPHS_EXTENDED_A =
+                new UnicodeBlock("EGYPTIAN_HIEROGLYPHS_EXTENDED_A",
+                        "EGYPTIAN HIEROGLYPHS EXTENDED-A",
+                        "EGYPTIANHIEROGLYPHSEXTENDED-A");
+
+        /**
+         * Constant for the "Gurung Khema" Unicode
+         * character block.
+         * @since 24
+         */
+        public static final UnicodeBlock GURUNG_KHEMA =
+                new UnicodeBlock("GURUNG_KHEMA",
+                        "GURUNG KHEMA",
+                        "GURUNGKHEMA");
+
+        /**
+         * Constant for the "Kirat Rai" Unicode
+         * character block.
+         * @since 24
+         */
+        public static final UnicodeBlock KIRAT_RAI =
+                new UnicodeBlock("KIRAT_RAI",
+                        "KIRAT RAI",
+                        "KIRATRAI");
+
+        /**
+         * Constant for the "Symbols for Legacy Computing Supplement" Unicode
+         * character block.
+         * @since 24
+         */
+        public static final UnicodeBlock SYMBOLS_FOR_LEGACY_COMPUTING_SUPPLEMENT =
+                new UnicodeBlock("SYMBOLS_FOR_LEGACY_COMPUTING_SUPPLEMENT",
+                        "SYMBOLS FOR LEGACY COMPUTING SUPPLEMENT",
+                        "SYMBOLSFORLEGACYCOMPUTINGSUPPLEMENT");
+
+        /**
+         * Constant for the "Ol Onal" Unicode
+         * character block.
+         * @since 24
+         */
+        public static final UnicodeBlock OL_ONAL =
+                new UnicodeBlock("OL_ONAL",
+                        "OL ONAL",
+                        "OLONAL");
+
+        /**
+         * Constant for the "Sidetic" Unicode
+         * character block.
+         * @since 26
+         */
+        public static final UnicodeBlock SIDETIC =
+            new UnicodeBlock("SIDETIC");
+
+        /**
+         * Constant for the "Sharada Supplement" Unicode
+         * character block.
+         * @since 26
+         */
+        public static final UnicodeBlock SHARADA_SUPPLEMENT =
+            new UnicodeBlock("SHARADA_SUPPLEMENT",
+                "SHARADA SUPPLEMENT",
+                "SHARADASUPPLEMENT");
+
+        /**
+         * Constant for the "Tolong Siki" Unicode
+         * character block.
+         * @since 26
+         */
+        public static final UnicodeBlock TOLONG_SIKI =
+            new UnicodeBlock("TOLONG_SIKI",
+                "TOLONG SIKI",
+                "TOLONGSIKI");
+
+        /**
+         * Constant for the "Beria Erfe" Unicode
+         * character block.
+         * @since 26
+         */
+        public static final UnicodeBlock BERIA_ERFE =
+            new UnicodeBlock("BERIA_ERFE",
+                "BERIA ERFE",
+                "BERIAERFE");
+
+        /**
+         * Constant for the "Tangut Components Supplement" Unicode
+         * character block.
+         * @since 26
+         */
+        public static final UnicodeBlock TANGUT_COMPONENTS_SUPPLEMENT =
+            new UnicodeBlock("TANGUT_COMPONENTS_SUPPLEMENT",
+                "TANGUT COMPONENTS SUPPLEMENT",
+                "TANGUTCOMPONENTSSUPPLEMENT");
+
+        /**
+         * Constant for the "Miscellaneous Symbols Supplement" Unicode
+         * character block.
+         * @since 26
+         */
+        public static final UnicodeBlock MISCELLANEOUS_SYMBOLS_SUPPLEMENT =
+            new UnicodeBlock("MISCELLANEOUS_SYMBOLS_SUPPLEMENT",
+                "MISCELLANEOUS SYMBOLS SUPPLEMENT",
+                "MISCELLANEOUSSYMBOLSSUPPLEMENT");
+
+        /**
+         * Constant for the "Tai Yo" Unicode
+         * character block.
+         * @since 26
+         */
+        public static final UnicodeBlock TAI_YO =
+            new UnicodeBlock("TAI_YO",
+                "TAI YO",
+                "TAIYO");
+
+        /**
+         * Constant for the "CJK Unified Ideographs Extension J" Unicode
+         * character block.
+         * @since 26
+         */
+        public static final UnicodeBlock CJK_UNIFIED_IDEOGRAPHS_EXTENSION_J =
+            new UnicodeBlock("CJK_UNIFIED_IDEOGRAPHS_EXTENSION_J",
+                "CJK UNIFIED IDEOGRAPHS EXTENSION J",
+                "CJKUNIFIEDIDEOGRAPHSEXTENSIONJ");
+
+        /**
+         * Constant for the "Bengali Supplement" Unicode
+         * character block.
+         * @since 28
+         */
+        public static final UnicodeBlock BENGALI_SUPPLEMENT =
+            new UnicodeBlock("BENGALI_SUPPLEMENT",
+                "BENGALI SUPPLEMENT",
+                "BENGALISUPPLEMENT");
+
+        /**
+         * Constant for the "Archaic Cuneiform Numerals" Unicode
+         * character block.
+         * @since 28
+         */
+        public static final UnicodeBlock ARCHAIC_CUNEIFORM_NUMERALS =
+            new UnicodeBlock("ARCHAIC_CUNEIFORM_NUMERALS",
+                "ARCHAIC CUNEIFORM NUMERALS",
+                "ARCHAICCUNEIFORMNUMERALS");
+
+        /**
+         * Constant for the "Jurchen" Unicode
+         * character block.
+         * @since 28
+         */
+        public static final UnicodeBlock JURCHEN =
+            new UnicodeBlock("JURCHEN");
+
+        /**
+         * Constant for the "Jurchen Radicals" Unicode
+         * character block.
+         * @since 28
+         */
+        public static final UnicodeBlock JURCHEN_RADICALS =
+            new UnicodeBlock("JURCHEN_RADICALS",
+                "JURCHEN RADICALS",
+                "JURCHENRADICALS");
+
+        /**
+         * Constant for the "Musical Symbols Supplement" Unicode
+         * character block.
+         * @since 28
+         */
+        public static final UnicodeBlock MUSICAL_SYMBOLS_SUPPLEMENT =
+            new UnicodeBlock("MUSICAL_SYMBOLS_SUPPLEMENT",
+                "MUSICAL SYMBOLS SUPPLEMENT",
+                "MUSICALSYMBOLSSUPPLEMENT");
+
+        /**
+         * Constant for the "Miscellaneous Symbols and Arrows Extended" Unicode
+         * character block.
+         * @since 28
+         */
+        public static final UnicodeBlock MISCELLANEOUS_SYMBOLS_AND_ARROWS_EXTENDED =
+            new UnicodeBlock("MISCELLANEOUS_SYMBOLS_AND_ARROWS_EXTENDED",
+                "MISCELLANEOUS SYMBOLS AND ARROWS EXTENDED",
+                "MISCELLANEOUSSYMBOLSANDARROWSEXTENDED");
+
+        /**
+         * Constant for the "Seal" Unicode
+         * character block.
+         * @since 28
+         */
+        public static final UnicodeBlock SEAL =
+            new UnicodeBlock("SEAL");
+
         private static final int[] blockStarts = {
             0x0000,   // 0000..007F; Basic Latin
             0x0080,   // 0080..00FF; Latin-1 Supplement
@@ -3812,7 +4102,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x10500,  // 10500..1052F; Elbasan
             0x10530,  // 10530..1056F; Caucasian Albanian
             0x10570,  // 10570..105BF; Vithkuqi
-            0x105C0,  //               unassigned
+            0x105C0,  // 105C0..105FF; Todhri
             0x10600,  // 10600..1077F; Linear A
             0x10780,  // 10780..107BF; Latin Extended-F
             0x107C0,  //               unassigned
@@ -3824,7 +4114,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x108E0,  // 108E0..108FF; Hatran
             0x10900,  // 10900..1091F; Phoenician
             0x10920,  // 10920..1093F; Lydian
-            0x10940,  //               unassigned
+            0x10940,  // 10940..1095F; Sidetic
+            0x10960,  //               unassigned
             0x10980,  // 10980..1099F; Meroitic Hieroglyphs
             0x109A0,  // 109A0..109FF; Meroitic Cursive
             0x10A00,  // 10A00..10A5F; Kharoshthi
@@ -3841,7 +4132,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x10C50,  //               unassigned
             0x10C80,  // 10C80..10CFF; Old Hungarian
             0x10D00,  // 10D00..10D3F; Hanifi Rohingya
-            0x10D40,  //               unassigned
+            0x10D40,  // 10D40..10D8F; Garay
+            0x10D90,  //               unassigned
             0x10E60,  // 10E60..10E7F; Rumi Numeral Symbols
             0x10E80,  // 10E80..10EBF; Yezidi
             0x10EC0,  // 10EC0..10EFF; Arabic Extended-C
@@ -3862,7 +4154,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x11280,  // 11280..112AF; Multani
             0x112B0,  // 112B0..112FF; Khudawadi
             0x11300,  // 11300..1137F; Grantha
-            0x11380,  //               unassigned
+            0x11380,  // 11380..113FF; Tulu-Tigalari
             0x11400,  // 11400..1147F; Newa
             0x11480,  // 11480..114DF; Tirhuta
             0x114E0,  //               unassigned
@@ -3870,7 +4162,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x11600,  // 11600..1165F; Modi
             0x11660,  // 11660..1167F; Mongolian Supplement
             0x11680,  // 11680..116CF; Takri
-            0x116D0,  //               unassigned
+            0x116D0,  // 116D0..116FF; Myanmar Extended-C
             0x11700,  // 11700..1174F; Ahom
             0x11750,  //               unassigned
             0x11800,  // 11800..1184F; Dogra
@@ -3884,13 +4176,17 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x11AB0,  // 11AB0..11ABF; Unified Canadian Aboriginal Syllabics Extended-A
             0x11AC0,  // 11AC0..11AFF; Pau Cin Hau
             0x11B00,  // 11B00..11B5F; Devanagari Extended-A
-            0x11B60,  //               unassigned
+            0x11B60,  // 11B60..11B7F; Sharada Supplement
+            0x11B80,  //               unassigned
+            0x11BC0,  // 11BC0..11BFF; Sunuwar
             0x11C00,  // 11C00..11C6F; Bhaiksuki
             0x11C70,  // 11C70..11CBF; Marchen
             0x11CC0,  //               unassigned
             0x11D00,  // 11D00..11D5F; Masaram Gondi
             0x11D60,  // 11D60..11DAF; Gunjala Gondi
-            0x11DB0,  //               unassigned
+            0x11DB0,  // 11DB0..11DEF; Tolong Siki
+            0x11DF0,  // 11DF0..11DFF; Bengali Supplement
+            0x11E00,  //               unassigned
             0x11EE0,  // 11EE0..11EFF; Makasar
             0x11F00,  // 11F00..11F5F; Kawi
             0x11F60,  //               unassigned
@@ -3899,21 +4195,27 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x12000,  // 12000..123FF; Cuneiform
             0x12400,  // 12400..1247F; Cuneiform Numbers and Punctuation
             0x12480,  // 12480..1254F; Early Dynastic Cuneiform
-            0x12550,  //               unassigned
+            0x12550,  // 12550..1268F; Archaic Cuneiform Numerals
+            0x12690,  //               unassigned
             0x12F90,  // 12F90..12FFF; Cypro-Minoan
             0x13000,  // 13000..1342F; Egyptian Hieroglyphs
             0x13430,  // 13430..1345F; Egyptian Hieroglyph Format Controls
-            0x13460,  //               unassigned
+            0x13460,  // 13460..143FF; Egyptian Hieroglyphs Extended-A
             0x14400,  // 14400..1467F; Anatolian Hieroglyphs
             0x14680,  //               unassigned
+            0x16100,  // 16100..1613F; Gurung Khema
+            0x16140,  //               unassigned
             0x16800,  // 16800..16A3F; Bamum Supplement
             0x16A40,  // 16A40..16A6F; Mro
             0x16A70,  // 16A70..16ACF; Tangsa
             0x16AD0,  // 16AD0..16AFF; Bassa Vah
             0x16B00,  // 16B00..16B8F; Pahawh Hmong
             0x16B90,  //               unassigned
+            0x16D40,  // 16D40..16D7F; Kirat Rai
+            0x16D80,  //               unassigned
             0x16E40,  // 16E40..16E9F; Medefaidrin
-            0x16EA0,  //               unassigned
+            0x16EA0,  // 16EA0..16EDF; Beria Erfe
+            0x16EE0,  //               unassigned
             0x16F00,  // 16F00..16F9F; Miao
             0x16FA0,  //               unassigned
             0x16FE0,  // 16FE0..16FFF; Ideographic Symbols and Punctuation
@@ -3921,7 +4223,10 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x18800,  // 18800..18AFF; Tangut Components
             0x18B00,  // 18B00..18CFF; Khitan Small Script
             0x18D00,  // 18D00..18D7F; Tangut Supplement
-            0x18D80,  //               unassigned
+            0x18D80,  // 18D80..18DFF; Tangut Components Supplement
+            0x18E00,  // 18E00..1919F; Jurchen
+            0x191A0,  // 191A0..191DF; Jurchen Radicals
+            0x191E0,  //               unassigned
             0x1AFF0,  // 1AFF0..1AFFF; Kana Extended-B
             0x1B000,  // 1B000..1B0FF; Kana Supplement
             0x1B100,  // 1B100..1B12F; Kana Extended-A
@@ -3931,12 +4236,15 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1BC00,  // 1BC00..1BC9F; Duployan
             0x1BCA0,  // 1BCA0..1BCAF; Shorthand Format Controls
             0x1BCB0,  //               unassigned
+            0x1CC00,  // 1CC00..1CEBF; Symbols for Legacy Computing Supplement
+            0x1CEC0,  // 1CEC0..1CEFF; Miscellaneous Symbols Supplement
             0x1CF00,  // 1CF00..1CFCF; Znamenny Musical Notation
             0x1CFD0,  //               unassigned
             0x1D000,  // 1D000..1D0FF; Byzantine Musical Symbols
             0x1D100,  // 1D100..1D1FF; Musical Symbols
             0x1D200,  // 1D200..1D24F; Ancient Greek Musical Notation
-            0x1D250,  //               unassigned
+            0x1D250,  // 1D250..1D28F; Musical Symbols Supplement
+            0x1D290,  //               unassigned
             0x1D2C0,  // 1D2C0..1D2DF; Kaktovik Numerals
             0x1D2E0,  // 1D2E0..1D2FF; Mayan Numerals
             0x1D300,  // 1D300..1D35F; Tai Xuan Jing Symbols
@@ -3945,6 +4253,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1D400,  // 1D400..1D7FF; Mathematical Alphanumeric Symbols
             0x1D800,  // 1D800..1DAAF; Sutton SignWriting
             0x1DAB0,  //               unassigned
+            0x1DB00,  // 1DB00..1DBFF; Miscellaneous Symbols and Arrows Extended
+            0x1DC00,  //               unassigned
             0x1DF00,  // 1DF00..1DFFF; Latin Extended-G
             0x1E000,  // 1E000..1E02F; Glagolitic Supplement
             0x1E030,  // 1E030..1E08F; Cyrillic Extended-D
@@ -3956,6 +4266,10 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1E300,  //               unassigned
             0x1E4D0,  // 1E4D0..1E4FF; Nag Mundari
             0x1E500,  //               unassigned
+            0x1E5D0,  // 1E5D0..1E5FF; Ol Onal
+            0x1E600,  //               unassigned
+            0x1E6C0,  // 1E6C0..1E6FF; Tai Yo
+            0x1E700,  //               unassigned
             0x1E7E0,  // 1E7E0..1E7FF; Ethiopic Extended-B
             0x1E800,  // 1E800..1E8DF; Mende Kikakui
             0x1E8E0,  //               unassigned
@@ -3996,7 +4310,10 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x2FA20,  //               unassigned
             0x30000,  // 30000..3134F; CJK Unified Ideographs Extension G
             0x31350,  // 31350..323AF; CJK Unified Ideographs Extension H
-            0x323B0,  //               unassigned
+            0x323B0,  // 323B0..3347F; CJK Unified Ideographs Extension J
+            0x33480,  //               unassigned
+            0x3D000,  // 3D000..3FC3F; Seal
+            0x3FC40,  //               unassigned
             0xE0000,  // E0000..E007F; Tags
             0xE0080,  //               unassigned
             0xE0100,  // E0100..E01EF; Variation Selectors Supplement
@@ -4194,7 +4511,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             ELBASAN,
             CAUCASIAN_ALBANIAN,
             VITHKUQI,
-            null,
+            TODHRI,
             LINEAR_A,
             LATIN_EXTENDED_F,
             null,
@@ -4206,6 +4523,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             HATRAN,
             PHOENICIAN,
             LYDIAN,
+            SIDETIC,
             null,
             MEROITIC_HIEROGLYPHS,
             MEROITIC_CURSIVE,
@@ -4223,6 +4541,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             null,
             OLD_HUNGARIAN,
             HANIFI_ROHINGYA,
+            GARAY,
             null,
             RUMI_NUMERAL_SYMBOLS,
             YEZIDI,
@@ -4244,7 +4563,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             MULTANI,
             KHUDAWADI,
             GRANTHA,
-            null,
+            TULU_TIGALARI,
             NEWA,
             TIRHUTA,
             null,
@@ -4252,7 +4571,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             MODI,
             MONGOLIAN_SUPPLEMENT,
             TAKRI,
-            null,
+            MYANMAR_EXTENDED_C,
             AHOM,
             null,
             DOGRA,
@@ -4266,12 +4585,16 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNIFIED_CANADIAN_ABORIGINAL_SYLLABICS_EXTENDED_A,
             PAU_CIN_HAU,
             DEVANAGARI_EXTENDED_A,
+            SHARADA_SUPPLEMENT,
             null,
+            SUNUWAR,
             BHAIKSUKI,
             MARCHEN,
             null,
             MASARAM_GONDI,
             GUNJALA_GONDI,
+            TOLONG_SIKI,
+            BENGALI_SUPPLEMENT,
             null,
             MAKASAR,
             KAWI,
@@ -4281,12 +4604,15 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             CUNEIFORM,
             CUNEIFORM_NUMBERS_AND_PUNCTUATION,
             EARLY_DYNASTIC_CUNEIFORM,
+            ARCHAIC_CUNEIFORM_NUMERALS,
             null,
             CYPRO_MINOAN,
             EGYPTIAN_HIEROGLYPHS,
             EGYPTIAN_HIEROGLYPH_FORMAT_CONTROLS,
-            null,
+            EGYPTIAN_HIEROGLYPHS_EXTENDED_A,
             ANATOLIAN_HIEROGLYPHS,
+            null,
+            GURUNG_KHEMA,
             null,
             BAMUM_SUPPLEMENT,
             MRO,
@@ -4294,7 +4620,10 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             BASSA_VAH,
             PAHAWH_HMONG,
             null,
+            KIRAT_RAI,
+            null,
             MEDEFAIDRIN,
+            BERIA_ERFE,
             null,
             MIAO,
             null,
@@ -4303,6 +4632,9 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             TANGUT_COMPONENTS,
             KHITAN_SMALL_SCRIPT,
             TANGUT_SUPPLEMENT,
+            TANGUT_COMPONENTS_SUPPLEMENT,
+            JURCHEN,
+            JURCHEN_RADICALS,
             null,
             KANA_EXTENDED_B,
             KANA_SUPPLEMENT,
@@ -4313,11 +4645,14 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             DUPLOYAN,
             SHORTHAND_FORMAT_CONTROLS,
             null,
+            SYMBOLS_FOR_LEGACY_COMPUTING_SUPPLEMENT,
+            MISCELLANEOUS_SYMBOLS_SUPPLEMENT,
             ZNAMENNY_MUSICAL_NOTATION,
             null,
             BYZANTINE_MUSICAL_SYMBOLS,
             MUSICAL_SYMBOLS,
             ANCIENT_GREEK_MUSICAL_NOTATION,
+            MUSICAL_SYMBOLS_SUPPLEMENT,
             null,
             KAKTOVIK_NUMERALS,
             MAYAN_NUMERALS,
@@ -4326,6 +4661,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             null,
             MATHEMATICAL_ALPHANUMERIC_SYMBOLS,
             SUTTON_SIGNWRITING,
+            null,
+            MISCELLANEOUS_SYMBOLS_AND_ARROWS_EXTENDED,
             null,
             LATIN_EXTENDED_G,
             GLAGOLITIC_SUPPLEMENT,
@@ -4337,6 +4674,10 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             WANCHO,
             null,
             NAG_MUNDARI,
+            null,
+            OL_ONAL,
+            null,
+            TAI_YO,
             null,
             ETHIOPIC_EXTENDED_B,
             MENDE_KIKAKUI,
@@ -4378,6 +4719,9 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             null,
             CJK_UNIFIED_IDEOGRAPHS_EXTENSION_G,
             CJK_UNIFIED_IDEOGRAPHS_EXTENSION_H,
+            CJK_UNIFIED_IDEOGRAPHS_EXTENSION_J,
+            null,
+            SEAL,
             null,
             TAGS,
             null,
@@ -4509,6 +4853,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      * @since 1.7
      */
     public static enum UnicodeScript {
+
         /**
          * Unicode script "Common".
          */
@@ -5393,6 +5738,90 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
         NAG_MUNDARI,
 
         /**
+         * Unicode script "Todhri".
+         * @since 24
+         */
+        TODHRI,
+
+        /**
+         * Unicode script "Garay".
+         * @since 24
+         */
+        GARAY,
+
+        /**
+         * Unicode script "Tulu Tigalari".
+         * @since 24
+         */
+        TULU_TIGALARI,
+
+        /**
+         * Unicode script "Sunuwar".
+         * @since 24
+         */
+        SUNUWAR,
+
+        /**
+         * Unicode script "Gurung Khema".
+         * @since 24
+         */
+        GURUNG_KHEMA,
+
+        /**
+         * Unicode script "Kirat Rai".
+         * @since 24
+         */
+        KIRAT_RAI,
+
+        /**
+         * Unicode script "Ol Onal".
+         * @since 24
+         */
+        OL_ONAL,
+
+        /**
+         * Unicode script "Sidetic".
+         * @since 26
+         */
+        SIDETIC,
+
+        /**
+         * Unicode script "Tolong Siki".
+         * @since 26
+         */
+        TOLONG_SIKI,
+
+        /**
+         * Unicode script "Beria Erfe".
+         * @since 26
+         */
+        BERIA_ERFE,
+
+        /**
+         * Unicode script "Tai Yo".
+         * @since 26
+         */
+        TAI_YO,
+
+        /**
+         * Unicode script "Proto Cuneiform".
+         * @since 28
+         */
+        PROTO_CUNEIFORM,
+
+        /**
+         * Unicode script "Jurchen".
+         * @since 28
+         */
+        JURCHEN,
+
+        /**
+         * Unicode script "Seal".
+         * @since 28
+         */
+        SEAL,
+
+        /**
          * Unicode script "Unknown".
          */
         UNKNOWN; // must be the last enum constant for calculating the size of "aliases" hash map.
@@ -5444,13 +5873,11 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x0487,   // 0487..052F; CYRILLIC
             0x0530,   // 0530      ; UNKNOWN
             0x0531,   // 0531..0556; ARMENIAN
-            0x0557,   // 0557..0558; UNKNOWN
-            0x0559,   // 0559..058A; ARMENIAN
-            0x058B,   // 058B..058C; UNKNOWN
-            0x058D,   // 058D..058F; ARMENIAN
+            0x0557,   // 0557      ; UNKNOWN
+            0x0558,   // 0558..058F; ARMENIAN
             0x0590,   // 0590      ; UNKNOWN
-            0x0591,   // 0591..05C7; HEBREW
-            0x05C8,   // 05C8..05CF; UNKNOWN
+            0x0591,   // 0591..05C9; HEBREW
+            0x05CA,   // 05CA..05CF; UNKNOWN
             0x05D0,   // 05D0..05EA; HEBREW
             0x05EB,   // 05EB..05EE; UNKNOWN
             0x05EF,   // 05EF..05F4; HEBREW
@@ -5493,11 +5920,9 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x085F,   // 085F      ; UNKNOWN
             0x0860,   // 0860..086A; SYRIAC
             0x086B,   // 086B..086F; UNKNOWN
-            0x0870,   // 0870..088E; ARABIC
-            0x088F,   // 088F      ; UNKNOWN
-            0x0890,   // 0890..0891; ARABIC
-            0x0892,   // 0892..0897; UNKNOWN
-            0x0898,   // 0898..08E1; ARABIC
+            0x0870,   // 0870..0891; ARABIC
+            0x0892,   // 0892..0896; UNKNOWN
+            0x0897,   // 0897..08E1; ARABIC
             0x08E2,   // 08E2      ; COMMON
             0x08E3,   // 08E3..08FF; ARABIC
             0x0900,   // 0900..0950; DEVANAGARI
@@ -5612,8 +6037,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x0B47,   // 0B47..0B48; ORIYA
             0x0B49,   // 0B49..0B4A; UNKNOWN
             0x0B4B,   // 0B4B..0B4D; ORIYA
-            0x0B4E,   // 0B4E..0B54; UNKNOWN
-            0x0B55,   // 0B55..0B57; ORIYA
+            0x0B4E,   // 0B4E..0B52; UNKNOWN
+            0x0B53,   // 0B53..0B57; ORIYA
             0x0B58,   // 0B58..0B5B; UNKNOWN
             0x0B5C,   // 0B5C..0B5D; ORIYA
             0x0B5E,   // 0B5E      ; UNKNOWN
@@ -5670,8 +6095,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x0C55,   // 0C55..0C56; TELUGU
             0x0C57,   // 0C57      ; UNKNOWN
             0x0C58,   // 0C58..0C5A; TELUGU
-            0x0C5B,   // 0C5B..0C5C; UNKNOWN
-            0x0C5D,   // 0C5D      ; TELUGU
+            0x0C5B,   // 0C5B      ; UNKNOWN
+            0x0C5C,   // 0C5C..0C5D; TELUGU
             0x0C5E,   // 0C5E..0C5F; UNKNOWN
             0x0C60,   // 0C60..0C63; TELUGU
             0x0C64,   // 0C64..0C65; UNKNOWN
@@ -5695,8 +6120,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x0CCA,   // 0CCA..0CCD; KANNADA
             0x0CCE,   // 0CCE..0CD4; UNKNOWN
             0x0CD5,   // 0CD5..0CD6; KANNADA
-            0x0CD7,   // 0CD7..0CDC; UNKNOWN
-            0x0CDD,   // 0CDD..0CDE; KANNADA
+            0x0CD7,   // 0CD7..0CDB; UNKNOWN
+            0x0CDC,   // 0CDC..0CDE; KANNADA
             0x0CDF,   // 0CDF      ; UNKNOWN
             0x0CE0,   // 0CE0..0CE3; KANNADA
             0x0CE4,   // 0CE4..0CE5; UNKNOWN
@@ -5907,12 +6332,11 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1A9A,   // 1A9A..1A9F; UNKNOWN
             0x1AA0,   // 1AA0..1AAD; TAI_THAM
             0x1AAE,   // 1AAE..1AAF; UNKNOWN
-            0x1AB0,   // 1AB0..1ACE; INHERITED
-            0x1ACF,   // 1ACF..1AFF; UNKNOWN
+            0x1AB0,   // 1AB0..1AF0; INHERITED
+            0x1AF1,   // 1AF1..1AFF; UNKNOWN
             0x1B00,   // 1B00..1B4C; BALINESE
-            0x1B4D,   // 1B4D..1B4F; UNKNOWN
-            0x1B50,   // 1B50..1B7E; BALINESE
-            0x1B7F,   // 1B7F      ; UNKNOWN
+            0x1B4D,   // 1B4D      ; UNKNOWN
+            0x1B4E,   // 1B4E..1B7F; BALINESE
             0x1B80,   // 1B80..1BBF; SUNDANESE
             0x1BC0,   // 1BC0..1BF3; BATAK
             0x1BF4,   // 1BF4..1BFB; UNKNOWN
@@ -5923,8 +6347,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1C4A,   // 1C4A..1C4C; UNKNOWN
             0x1C4D,   // 1C4D..1C4F; LEPCHA
             0x1C50,   // 1C50..1C7F; OL_CHIKI
-            0x1C80,   // 1C80..1C88; CYRILLIC
-            0x1C89,   // 1C89..1C8F; UNKNOWN
+            0x1C80,   // 1C80..1C8A; CYRILLIC
+            0x1C8B,   // 1C8B..1C8F; UNKNOWN
             0x1C90,   // 1C90..1CBA; GEORGIAN
             0x1CBB,   // 1CBB..1CBC; UNKNOWN
             0x1CBD,   // 1CBD..1CBF; GEORGIAN
@@ -5997,12 +6421,10 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x2072,   // 2072..2073; UNKNOWN
             0x2074,   // 2074..207E; COMMON
             0x207F,   // 207F      ; LATIN
-            0x2080,   // 2080..208E; COMMON
-            0x208F,   // 208F      ; UNKNOWN
-            0x2090,   // 2090..209C; LATIN
-            0x209D,   // 209D..209F; UNKNOWN
-            0x20A0,   // 20A0..20C0; COMMON
-            0x20C1,   // 20C1..20CF; UNKNOWN
+            0x2080,   // 2080..208F; COMMON
+            0x2090,   // 2090..209F; LATIN
+            0x20A0,   // 20A0..20C4; COMMON
+            0x20C5,   // 20C5..20CF; UNKNOWN
             0x20D0,   // 20D0..20F0; INHERITED
             0x20F1,   // 20F1..20FF; UNKNOWN
             0x2100,   // 2100..2125; COMMON
@@ -6017,17 +6439,15 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x2160,   // 2160..2188; LATIN
             0x2189,   // 2189..218B; COMMON
             0x218C,   // 218C..218F; UNKNOWN
-            0x2190,   // 2190..2426; COMMON
-            0x2427,   // 2427..243F; UNKNOWN
+            0x2190,   // 2190..2429; COMMON
+            0x242A,   // 242A..243F; UNKNOWN
             0x2440,   // 2440..244A; COMMON
             0x244B,   // 244B..245F; UNKNOWN
             0x2460,   // 2460..27FF; COMMON
             0x2800,   // 2800..28FF; BRAILLE
             0x2900,   // 2900..2B73; COMMON
             0x2B74,   // 2B74..2B75; UNKNOWN
-            0x2B76,   // 2B76..2B95; COMMON
-            0x2B96,   // 2B96      ; UNKNOWN
-            0x2B97,   // 2B97..2BFF; COMMON
+            0x2B76,   // 2B76..2BFF; COMMON
             0x2C00,   // 2C00..2C5F; GLAGOLITIC
             0x2C60,   // 2C60..2C7F; LATIN
             0x2C80,   // 2C80..2CF3; COPTIC
@@ -6064,7 +6484,9 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x2DDF,   // 2DDF      ; UNKNOWN
             0x2DE0,   // 2DE0..2DFF; CYRILLIC
             0x2E00,   // 2E00..2E5D; COMMON
-            0x2E5E,   // 2E5E..2E7F; UNKNOWN
+            0x2E5E,   // 2E5E..2E5F; UNKNOWN
+            0x2E60,   // 2E60..2E63; COMMON
+            0x2E64,   // 2E64..2E7F; UNKNOWN
             0x2E80,   // 2E80..2E99; HAN
             0x2E9A,   // 2E9A      ; UNKNOWN
             0x2E9B,   // 2E9B..2EF3; HAN
@@ -6099,8 +6521,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x318F,   // 318F      ; UNKNOWN
             0x3190,   // 3190..319F; COMMON
             0x31A0,   // 31A0..31BF; BOPOMOFO
-            0x31C0,   // 31C0..31E3; COMMON
-            0x31E4,   // 31E4..31EE; UNKNOWN
+            0x31C0,   // 31C0..31E5; COMMON
+            0x31E6,   // 31E6..31EE; UNKNOWN
             0x31EF,   // 31EF      ; COMMON
             0x31F0,   // 31F0..31FF; KATAKANA
             0x3200,   // 3200..321E; HANGUL
@@ -6128,15 +6550,11 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0xA700,   // A700..A721; COMMON
             0xA722,   // A722..A787; LATIN
             0xA788,   // A788..A78A; COMMON
-            0xA78B,   // A78B..A7CA; LATIN
-            0xA7CB,   // A7CB..A7CF; UNKNOWN
-            0xA7D0,   // A7D0..A7D1; LATIN
-            0xA7D2,   // A7D2      ; UNKNOWN
-            0xA7D3,   // A7D3      ; LATIN
-            0xA7D4,   // A7D4      ; UNKNOWN
-            0xA7D5,   // A7D5..A7D9; LATIN
-            0xA7DA,   // A7DA..A7F1; UNKNOWN
-            0xA7F2,   // A7F2..A7FF; LATIN
+            0xA78B,   // A78B..A7DD; LATIN
+            0xA7DE,   // A7DE..A7E1; UNKNOWN
+            0xA7E2,   // A7E2      ; LATIN
+            0xA7E3,   // A7E3..A7F0; UNKNOWN
+            0xA7F1,   // A7F1..A7FF; LATIN
             0xA800,   // A800..A82C; SYLOTI_NAGRI
             0xA82D,   // A82D..A82F; UNKNOWN
             0xA830,   // A830..A839; COMMON
@@ -6193,7 +6611,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0xAB65,   // AB65      ; GREEK
             0xAB66,   // AB66..AB69; LATIN
             0xAB6A,   // AB6A..AB6B; COMMON
-            0xAB6C,   // AB6C..AB6F; UNKNOWN
+            0xAB6C,   // AB6C..AB6D; LATIN
+            0xAB6E,   // AB6E..AB6F; UNKNOWN
             0xAB70,   // AB70..ABBF; CHEROKEE
             0xABC0,   // ABC0..ABED; MEETEI_MAYEK
             0xABEE,   // ABEE..ABEF; UNKNOWN
@@ -6224,15 +6643,9 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0xFB43,   // FB43..FB44; HEBREW
             0xFB45,   // FB45      ; UNKNOWN
             0xFB46,   // FB46..FB4F; HEBREW
-            0xFB50,   // FB50..FBC2; ARABIC
-            0xFBC3,   // FBC3..FBD2; UNKNOWN
-            0xFBD3,   // FBD3..FD3D; ARABIC
+            0xFB50,   // FB50..FD3D; ARABIC
             0xFD3E,   // FD3E..FD3F; COMMON
-            0xFD40,   // FD40..FD8F; ARABIC
-            0xFD90,   // FD90..FD91; UNKNOWN
-            0xFD92,   // FD92..FDC7; ARABIC
-            0xFDC8,   // FDC8..FDCE; UNKNOWN
-            0xFDCF,   // FDCF      ; ARABIC
+            0xFD40,   // FD40..FDCF; ARABIC
             0xFDD0,   // FDD0..FDEF; UNKNOWN
             0xFDF0,   // FDF0..FDFF; ARABIC
             0xFE00,   // FE00..FE0F; INHERITED
@@ -6356,7 +6769,9 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x105B3,  // 105B3..105B9; VITHKUQI
             0x105BA,  // 105BA       ; UNKNOWN
             0x105BB,  // 105BB..105BC; VITHKUQI
-            0x105BD,  // 105BD..105FF; UNKNOWN
+            0x105BD,  // 105BD..105BF; UNKNOWN
+            0x105C0,  // 105C0..105F3; TODHRI
+            0x105F4,  // 105F4..105FF; UNKNOWN
             0x10600,  // 10600..10736; LINEAR_A
             0x10737,  // 10737..1073F; UNKNOWN
             0x10740,  // 10740..10755; LINEAR_A
@@ -6367,8 +6782,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x10786,  // 10786       ; UNKNOWN
             0x10787,  // 10787..107B0; LATIN
             0x107B1,  // 107B1       ; UNKNOWN
-            0x107B2,  // 107B2..107BA; LATIN
-            0x107BB,  // 107BB..107FF; UNKNOWN
+            0x107B2,  // 107B2..107BF; LATIN
+            0x107C0,  // 107C0..107FF; UNKNOWN
             0x10800,  // 10800..10805; CYPRIOT
             0x10806,  // 10806..10807; UNKNOWN
             0x10808,  // 10808       ; CYPRIOT
@@ -6399,7 +6814,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x10920,  // 10920..10939; LYDIAN
             0x1093A,  // 1093A..1093E; UNKNOWN
             0x1093F,  // 1093F       ; LYDIAN
-            0x10940,  // 10940..1097F; UNKNOWN
+            0x10940,  // 10940..10959; SIDETIC
+            0x1095A,  // 1095A..1097F; UNKNOWN
             0x10980,  // 10980..1099F; MEROITIC_HIEROGLYPHS
             0x109A0,  // 109A0..109B7; MEROITIC_CURSIVE
             0x109B8,  // 109B8..109BB; UNKNOWN
@@ -6454,7 +6870,13 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x10D00,  // 10D00..10D27; HANIFI_ROHINGYA
             0x10D28,  // 10D28..10D2F; UNKNOWN
             0x10D30,  // 10D30..10D39; HANIFI_ROHINGYA
-            0x10D3A,  // 10D3A..10E5F; UNKNOWN
+            0x10D3A,  // 10D3A..10D3F; UNKNOWN
+            0x10D40,  // 10D40..10D65; GARAY
+            0x10D66,  // 10D66..10D68; UNKNOWN
+            0x10D69,  // 10D69..10D85; GARAY
+            0x10D86,  // 10D86..10D8D; UNKNOWN
+            0x10D8E,  // 10D8E..10D8F; GARAY
+            0x10D90,  // 10D90..10E5F; UNKNOWN
             0x10E60,  // 10E60..10E7E; ARABIC
             0x10E7F,  // 10E7F       ; UNKNOWN
             0x10E80,  // 10E80..10EA9; YEZIDI
@@ -6462,8 +6884,12 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x10EAB,  // 10EAB..10EAD; YEZIDI
             0x10EAE,  // 10EAE..10EAF; UNKNOWN
             0x10EB0,  // 10EB0..10EB1; YEZIDI
-            0x10EB2,  // 10EB2..10EFC; UNKNOWN
-            0x10EFD,  // 10EFD..10EFF; ARABIC
+            0x10EB2,  // 10EB2..10EC1; UNKNOWN
+            0x10EC2,  // 10EC2..10EC7; ARABIC
+            0x10EC8,  // 10EC8       ; UNKNOWN
+            0x10EC9,  // 10EC9..10EEE; ARABIC
+            0x10EEF,  // 10EEF       ; UNKNOWN
+            0x10EF0,  // 10EF0..10EFF; ARABIC
             0x10F00,  // 10F00..10F27; OLD_SOGDIAN
             0x10F28,  // 10F28..10F2F; UNKNOWN
             0x10F30,  // 10F30..10F59; SOGDIAN
@@ -6545,7 +6971,29 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x11366,  // 11366..1136C; GRANTHA
             0x1136D,  // 1136D..1136F; UNKNOWN
             0x11370,  // 11370..11374; GRANTHA
-            0x11375,  // 11375..113FF; UNKNOWN
+            0x11375,  // 11375..1137F; UNKNOWN
+            0x11380,  // 11380..11389; TULU_TIGALARI
+            0x1138A,  // 1138A       ; UNKNOWN
+            0x1138B,  // 1138B       ; TULU_TIGALARI
+            0x1138C,  // 1138C..1138D; UNKNOWN
+            0x1138E,  // 1138E       ; TULU_TIGALARI
+            0x1138F,  // 1138F       ; UNKNOWN
+            0x11390,  // 11390..113B5; TULU_TIGALARI
+            0x113B6,  // 113B6       ; UNKNOWN
+            0x113B7,  // 113B7..113C0; TULU_TIGALARI
+            0x113C1,  // 113C1       ; UNKNOWN
+            0x113C2,  // 113C2       ; TULU_TIGALARI
+            0x113C3,  // 113C3..113C4; UNKNOWN
+            0x113C5,  // 113C5       ; TULU_TIGALARI
+            0x113C6,  // 113C6       ; UNKNOWN
+            0x113C7,  // 113C7..113CA; TULU_TIGALARI
+            0x113CB,  // 113CB       ; UNKNOWN
+            0x113CC,  // 113CC..113D5; TULU_TIGALARI
+            0x113D6,  // 113D6       ; UNKNOWN
+            0x113D7,  // 113D7..113D8; TULU_TIGALARI
+            0x113D9,  // 113D9..113E0; UNKNOWN
+            0x113E1,  // 113E1..113E2; TULU_TIGALARI
+            0x113E3,  // 113E3..113FF; UNKNOWN
             0x11400,  // 11400..1145B; NEWA
             0x1145C,  // 1145C       ; UNKNOWN
             0x1145D,  // 1145D..11461; NEWA
@@ -6567,7 +7015,9 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x11680,  // 11680..116B9; TAKRI
             0x116BA,  // 116BA..116BF; UNKNOWN
             0x116C0,  // 116C0..116C9; TAKRI
-            0x116CA,  // 116CA..116FF; UNKNOWN
+            0x116CA,  // 116CA..116CF; UNKNOWN
+            0x116D0,  // 116D0..116E3; MYANMAR
+            0x116E4,  // 116E4..116FF; UNKNOWN
             0x11700,  // 11700..1171A; AHOM
             0x1171B,  // 1171B..1171C; UNKNOWN
             0x1171D,  // 1171D..1172B; AHOM
@@ -6608,8 +7058,14 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x11AB0,  // 11AB0..11ABF; CANADIAN_ABORIGINAL
             0x11AC0,  // 11AC0..11AF8; PAU_CIN_HAU
             0x11AF9,  // 11AF9..11AFF; UNKNOWN
-            0x11B00,  // 11B00..11B09; DEVANAGARI
-            0x11B0A,  // 11B0A..11BFF; UNKNOWN
+            0x11B00,  // 11B00..11B0A; DEVANAGARI
+            0x11B0B,  // 11B0B..11B5F; UNKNOWN
+            0x11B60,  // 11B60..11B67; SHARADA
+            0x11B68,  // 11B68..11BBF; UNKNOWN
+            0x11BC0,  // 11BC0..11BE1; SUNUWAR
+            0x11BE2,  // 11BE2..11BEF; UNKNOWN
+            0x11BF0,  // 11BF0..11BF9; SUNUWAR
+            0x11BFA,  // 11BFA..11BFF; UNKNOWN
             0x11C00,  // 11C00..11C08; BHAIKSUKI
             0x11C09,  // 11C09       ; UNKNOWN
             0x11C0A,  // 11C0A..11C36; BHAIKSUKI
@@ -6649,15 +7105,21 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x11D93,  // 11D93..11D98; GUNJALA_GONDI
             0x11D99,  // 11D99..11D9F; UNKNOWN
             0x11DA0,  // 11DA0..11DA9; GUNJALA_GONDI
-            0x11DAA,  // 11DAA..11EDF; UNKNOWN
+            0x11DAA,  // 11DAA..11DAF; UNKNOWN
+            0x11DB0,  // 11DB0..11DDB; TOLONG_SIKI
+            0x11DDC,  // 11DDC..11DDF; UNKNOWN
+            0x11DE0,  // 11DE0..11DE9; TOLONG_SIKI
+            0x11DEA,  // 11DEA..11DEF; UNKNOWN
+            0x11DF0,  // 11DF0..11DF1; BENGALI
+            0x11DF2,  // 11DF2..11EDF; UNKNOWN
             0x11EE0,  // 11EE0..11EF8; MAKASAR
             0x11EF9,  // 11EF9..11EFF; UNKNOWN
             0x11F00,  // 11F00..11F10; KAWI
             0x11F11,  // 11F11       ; UNKNOWN
             0x11F12,  // 11F12..11F3A; KAWI
             0x11F3B,  // 11F3B..11F3D; UNKNOWN
-            0x11F3E,  // 11F3E..11F59; KAWI
-            0x11F5A,  // 11F5A..11FAF; UNKNOWN
+            0x11F3E,  // 11F3E..11F5A; KAWI
+            0x11F5B,  // 11F5B..11FAF; UNKNOWN
             0x11FB0,  // 11FB0       ; LISU
             0x11FB1,  // 11FB1..11FBF; UNKNOWN
             0x11FC0,  // 11FC0..11FF1; TAMIL
@@ -6665,18 +7127,22 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x11FFF,  // 11FFF       ; TAMIL
             0x12000,  // 12000..12399; CUNEIFORM
             0x1239A,  // 1239A..123FF; UNKNOWN
-            0x12400,  // 12400..1246E; CUNEIFORM
-            0x1246F,  // 1246F       ; UNKNOWN
-            0x12470,  // 12470..12474; CUNEIFORM
-            0x12475,  // 12475..1247F; UNKNOWN
-            0x12480,  // 12480..12543; CUNEIFORM
-            0x12544,  // 12544..12F8F; UNKNOWN
+            0x12400,  // 12400..12543; CUNEIFORM
+            0x12544,  // 12544..1254F; UNKNOWN
+            0x12550,  // 12550..125A7; CUNEIFORM
+            0x125A8,  // 125A8..1264B; PROTO_CUNEIFORM
+            0x1264C,  // 1264C..12686; CUNEIFORM
+            0x12687,  // 12687..12F8F; UNKNOWN
             0x12F90,  // 12F90..12FF2; CYPRO_MINOAN
             0x12FF3,  // 12FF3..12FFF; UNKNOWN
             0x13000,  // 13000..13455; EGYPTIAN_HIEROGLYPHS
-            0x13456,  // 13456..143FF; UNKNOWN
+            0x13456,  // 13456..1345F; UNKNOWN
+            0x13460,  // 13460..143FA; EGYPTIAN_HIEROGLYPHS
+            0x143FB,  // 143FB..143FF; UNKNOWN
             0x14400,  // 14400..14646; ANATOLIAN_HIEROGLYPHS
-            0x14647,  // 14647..167FF; UNKNOWN
+            0x14647,  // 14647..160FF; UNKNOWN
+            0x16100,  // 16100..16139; GURUNG_KHEMA
+            0x1613A,  // 1613A..167FF; UNKNOWN
             0x16800,  // 16800..16A38; BAMUM
             0x16A39,  // 16A39..16A3F; UNKNOWN
             0x16A40,  // 16A40..16A5E; MRO
@@ -6701,9 +7167,15 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x16B63,  // 16B63..16B77; PAHAWH_HMONG
             0x16B78,  // 16B78..16B7C; UNKNOWN
             0x16B7D,  // 16B7D..16B8F; PAHAWH_HMONG
-            0x16B90,  // 16B90..16E3F; UNKNOWN
+            0x16B90,  // 16B90..16D3F; UNKNOWN
+            0x16D40,  // 16D40..16D79; KIRAT_RAI
+            0x16D7A,  // 16D7A..16E3F; UNKNOWN
             0x16E40,  // 16E40..16E9A; MEDEFAIDRIN
-            0x16E9B,  // 16E9B..16EFF; UNKNOWN
+            0x16E9B,  // 16E9B..16E9F; UNKNOWN
+            0x16EA0,  // 16EA0..16EB8; BERIA_ERFE
+            0x16EB9,  // 16EB9..16EBA; UNKNOWN
+            0x16EBB,  // 16EBB..16ED3; BERIA_ERFE
+            0x16ED4,  // 16ED4..16EFF; UNKNOWN
             0x16F00,  // 16F00..16F4A; MIAO
             0x16F4B,  // 16F4B..16F4E; UNKNOWN
             0x16F4F,  // 16F4F..16F87; MIAO
@@ -6715,15 +7187,20 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x16FE2,  // 16FE2..16FE3; HAN
             0x16FE4,  // 16FE4       ; KHITAN_SMALL_SCRIPT
             0x16FE5,  // 16FE5..16FEF; UNKNOWN
-            0x16FF0,  // 16FF0..16FF1; HAN
-            0x16FF2,  // 16FF2..16FFF; UNKNOWN
-            0x17000,  // 17000..187F7; TANGUT
-            0x187F8,  // 187F8..187FF; UNKNOWN
-            0x18800,  // 18800..18AFF; TANGUT
-            0x18B00,  // 18B00..18CD5; KHITAN_SMALL_SCRIPT
-            0x18CD6,  // 18CD6..18CFF; UNKNOWN
-            0x18D00,  // 18D00..18D08; TANGUT
-            0x18D09,  // 18D09..1AFEF; UNKNOWN
+            0x16FF0,  // 16FF0..16FF6; HAN
+            0x16FF7,  // 16FF7..16FFF; UNKNOWN
+            0x17000,  // 17000..18AFF; TANGUT
+            0x18B00,  // 18B00..18CDA; KHITAN_SMALL_SCRIPT
+            0x18CDB,  // 18CDB..18CFE; UNKNOWN
+            0x18CFF,  // 18CFF       ; KHITAN_SMALL_SCRIPT
+            0x18D00,  // 18D00..18D20; TANGUT
+            0x18D21,  // 18D21..18D7F; UNKNOWN
+            0x18D80,  // 18D80..18DF2; TANGUT
+            0x18DF3,  // 18DF3..18DFF; UNKNOWN
+            0x18E00,  // 18E00..19191; JURCHEN
+            0x19192,  // 19192..1919F; UNKNOWN
+            0x191A0,  // 191A0..191D2; JURCHEN
+            0x191D3,  // 191D3..1AFEF; UNKNOWN
             0x1AFF0,  // 1AFF0..1AFF3; KATAKANA
             0x1AFF4,  // 1AFF4       ; UNKNOWN
             0x1AFF5,  // 1AFF5..1AFFB; KATAKANA
@@ -6733,15 +7210,17 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1B000,  // 1B000       ; KATAKANA
             0x1B001,  // 1B001..1B11F; HIRAGANA
             0x1B120,  // 1B120..1B122; KATAKANA
-            0x1B123,  // 1B123..1B131; UNKNOWN
+            0x1B123,  // 1B123       ; HIRAGANA
+            0x1B124,  // 1B124..1B128; KATAKANA
+            0x1B129,  // 1B129..1B131; UNKNOWN
             0x1B132,  // 1B132       ; HIRAGANA
             0x1B133,  // 1B133..1B14F; UNKNOWN
             0x1B150,  // 1B150..1B152; HIRAGANA
             0x1B153,  // 1B153..1B154; UNKNOWN
             0x1B155,  // 1B155       ; KATAKANA
             0x1B156,  // 1B156..1B163; UNKNOWN
-            0x1B164,  // 1B164..1B167; KATAKANA
-            0x1B168,  // 1B168..1B16F; UNKNOWN
+            0x1B164,  // 1B164..1B168; KATAKANA
+            0x1B169,  // 1B169..1B16F; UNKNOWN
             0x1B170,  // 1B170..1B2FB; NUSHU
             0x1B2FC,  // 1B2FC..1BBFF; UNKNOWN
             0x1BC00,  // 1BC00..1BC6A; DUPLOYAN
@@ -6754,7 +7233,17 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1BC9A,  // 1BC9A..1BC9B; UNKNOWN
             0x1BC9C,  // 1BC9C..1BC9F; DUPLOYAN
             0x1BCA0,  // 1BCA0..1BCA3; COMMON
-            0x1BCA4,  // 1BCA4..1CEFF; UNKNOWN
+            0x1BCA4,  // 1BCA4..1CBFF; UNKNOWN
+            0x1CC00,  // 1CC00..1CCFC; COMMON
+            0x1CCFD,  // 1CCFD..1CCFF; UNKNOWN
+            0x1CD00,  // 1CD00..1CEB3; COMMON
+            0x1CEB4,  // 1CEB4..1CEB9; UNKNOWN
+            0x1CEBA,  // 1CEBA..1CED0; COMMON
+            0x1CED1,  // 1CED1       ; UNKNOWN
+            0x1CED2,  // 1CED2..1CED4; COMMON
+            0x1CED5,  // 1CED5..1CEDC; UNKNOWN
+            0x1CEDD,  // 1CEDD..1CEFD; COMMON
+            0x1CEFE,  // 1CEFE..1CEFF; UNKNOWN
             0x1CF00,  // 1CF00..1CF2D; INHERITED
             0x1CF2E,  // 1CF2E..1CF2F; UNKNOWN
             0x1CF30,  // 1CF30..1CF46; INHERITED
@@ -6764,7 +7253,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1D000,  // 1D000..1D0F5; COMMON
             0x1D0F6,  // 1D0F6..1D0FF; UNKNOWN
             0x1D100,  // 1D100..1D126; COMMON
-            0x1D127,  // 1D127..1D128; UNKNOWN
+            0x1D127,  // 1D127..1D128; INHERITED
             0x1D129,  // 1D129..1D166; COMMON
             0x1D167,  // 1D167..1D169; INHERITED
             0x1D16A,  // 1D16A..1D17A; COMMON
@@ -6773,10 +7262,13 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1D185,  // 1D185..1D18B; INHERITED
             0x1D18C,  // 1D18C..1D1A9; COMMON
             0x1D1AA,  // 1D1AA..1D1AD; INHERITED
-            0x1D1AE,  // 1D1AE..1D1EA; COMMON
-            0x1D1EB,  // 1D1EB..1D1FF; UNKNOWN
+            0x1D1AE,  // 1D1AE..1D1FF; COMMON
             0x1D200,  // 1D200..1D245; GREEK
-            0x1D246,  // 1D246..1D2BF; UNKNOWN
+            0x1D246,  // 1D246..1D24F; UNKNOWN
+            0x1D250,  // 1D250..1D25A; COMMON
+            0x1D25B,  // 1D25B..1D25C; INHERITED
+            0x1D25D,  // 1D25D..1D281; COMMON
+            0x1D282,  // 1D282..1D2BF; UNKNOWN
             0x1D2C0,  // 1D2C0..1D2D3; COMMON
             0x1D2D4,  // 1D2D4..1D2DF; UNKNOWN
             0x1D2E0,  // 1D2E0..1D2F3; COMMON
@@ -6821,8 +7313,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1D547,  // 1D547..1D549; UNKNOWN
             0x1D54A,  // 1D54A..1D550; COMMON
             0x1D551,  // 1D551       ; UNKNOWN
-            0x1D552,  // 1D552..1D6A5; COMMON
-            0x1D6A6,  // 1D6A6..1D6A7; UNKNOWN
+            0x1D552,  // 1D552..1D6A6; COMMON
+            0x1D6A7,  // 1D6A7       ; UNKNOWN
             0x1D6A8,  // 1D6A8..1D7CB; COMMON
             0x1D7CC,  // 1D7CC..1D7CD; UNKNOWN
             0x1D7CE,  // 1D7CE..1D7FF; COMMON
@@ -6831,11 +7323,16 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1DA9B,  // 1DA9B..1DA9F; SIGNWRITING
             0x1DAA0,  // 1DAA0       ; UNKNOWN
             0x1DAA1,  // 1DAA1..1DAAF; SIGNWRITING
-            0x1DAB0,  // 1DAB0..1DEFF; UNKNOWN
-            0x1DF00,  // 1DF00..1DF1E; LATIN
-            0x1DF1F,  // 1DF1F..1DF24; UNKNOWN
-            0x1DF25,  // 1DF25..1DF2A; LATIN
-            0x1DF2B,  // 1DF2B..1DFFF; UNKNOWN
+            0x1DAB0,  // 1DAB0..1DAFF; UNKNOWN
+            0x1DB00,  // 1DB00..1DB1C; COMMON
+            0x1DB1D,  // 1DB1D..1DEFF; UNKNOWN
+            0x1DF00,  // 1DF00..1DF81; LATIN
+            0x1DF82,  // 1DF82..1DF8F; UNKNOWN
+            0x1DF90,  // 1DF90..1DF96; LATIN
+            0x1DF97,  // 1DF97..1DFCC; UNKNOWN
+            0x1DFCD,  // 1DFCD..1DFF2; LATIN
+            0x1DFF3,  // 1DFF3..1DFF4; GREEK
+            0x1DFF5,  // 1DFF5..1DFFF; LATIN
             0x1E000,  // 1E000..1E006; GLAGOLITIC
             0x1E007,  // 1E007       ; UNKNOWN
             0x1E008,  // 1E008..1E018; GLAGOLITIC
@@ -6865,7 +7362,17 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1E2FF,  // 1E2FF       ; WANCHO
             0x1E300,  // 1E300..1E4CF; UNKNOWN
             0x1E4D0,  // 1E4D0..1E4F9; NAG_MUNDARI
-            0x1E4FA,  // 1E4FA..1E7DF; UNKNOWN
+            0x1E4FA,  // 1E4FA..1E5CF; UNKNOWN
+            0x1E5D0,  // 1E5D0..1E5FA; OL_ONAL
+            0x1E5FB,  // 1E5FB..1E5FE; UNKNOWN
+            0x1E5FF,  // 1E5FF       ; OL_ONAL
+            0x1E600,  // 1E600..1E6BF; UNKNOWN
+            0x1E6C0,  // 1E6C0..1E6DE; TAI_YO
+            0x1E6DF,  // 1E6DF       ; UNKNOWN
+            0x1E6E0,  // 1E6E0..1E6F5; TAI_YO
+            0x1E6F6,  // 1E6F6..1E6FD; UNKNOWN
+            0x1E6FE,  // 1E6FE..1E6FF; TAI_YO
+            0x1E700,  // 1E700..1E7DF; UNKNOWN
             0x1E7E0,  // 1E7E0..1E7E6; ETHIOPIC
             0x1E7E7,  // 1E7E7       ; UNKNOWN
             0x1E7E8,  // 1E7E8..1E7EB; ETHIOPIC
@@ -6968,8 +7475,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1F0D0,  // 1F0D0       ; UNKNOWN
             0x1F0D1,  // 1F0D1..1F0F5; COMMON
             0x1F0F6,  // 1F0F6..1F0FF; UNKNOWN
-            0x1F100,  // 1F100..1F1AD; COMMON
-            0x1F1AE,  // 1F1AE..1F1E5; UNKNOWN
+            0x1F100,  // 1F100..1F1AE; COMMON
+            0x1F1AF,  // 1F1AF..1F1E5; UNKNOWN
             0x1F1E6,  // 1F1E6..1F1FF; COMMON
             0x1F200,  // 1F200       ; HIRAGANA
             0x1F201,  // 1F201..1F202; COMMON
@@ -6982,21 +7489,17 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1F252,  // 1F252..1F25F; UNKNOWN
             0x1F260,  // 1F260..1F265; COMMON
             0x1F266,  // 1F266..1F2FF; UNKNOWN
-            0x1F300,  // 1F300..1F6D7; COMMON
-            0x1F6D8,  // 1F6D8..1F6DB; UNKNOWN
+            0x1F300,  // 1F300..1F6D9; COMMON
+            0x1F6DA,  // 1F6DA..1F6DB; UNKNOWN
             0x1F6DC,  // 1F6DC..1F6EC; COMMON
             0x1F6ED,  // 1F6ED..1F6EF; UNKNOWN
             0x1F6F0,  // 1F6F0..1F6FC; COMMON
             0x1F6FD,  // 1F6FD..1F6FF; UNKNOWN
-            0x1F700,  // 1F700..1F776; COMMON
-            0x1F777,  // 1F777..1F77A; UNKNOWN
-            0x1F77B,  // 1F77B..1F7D9; COMMON
-            0x1F7DA,  // 1F7DA..1F7DF; UNKNOWN
+            0x1F700,  // 1F700..1F7DB; COMMON
+            0x1F7DC,  // 1F7DC..1F7DF; UNKNOWN
             0x1F7E0,  // 1F7E0..1F7EB; COMMON
             0x1F7EC,  // 1F7EC..1F7EF; UNKNOWN
-            0x1F7F0,  // 1F7F0       ; COMMON
-            0x1F7F1,  // 1F7F1..1F7FF; UNKNOWN
-            0x1F800,  // 1F800..1F80B; COMMON
+            0x1F7F0,  // 1F7F0..1F80B; COMMON
             0x1F80C,  // 1F80C..1F80F; UNKNOWN
             0x1F810,  // 1F810..1F847; COMMON
             0x1F848,  // 1F848..1F84F; UNKNOWN
@@ -7006,40 +7509,38 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x1F888,  // 1F888..1F88F; UNKNOWN
             0x1F890,  // 1F890..1F8AD; COMMON
             0x1F8AE,  // 1F8AE..1F8AF; UNKNOWN
-            0x1F8B0,  // 1F8B0..1F8B1; COMMON
-            0x1F8B2,  // 1F8B2..1F8FF; UNKNOWN
-            0x1F900,  // 1F900..1FA53; COMMON
-            0x1FA54,  // 1FA54..1FA5F; UNKNOWN
+            0x1F8B0,  // 1F8B0..1F8BB; COMMON
+            0x1F8BC,  // 1F8BC..1F8BF; UNKNOWN
+            0x1F8C0,  // 1F8C0..1F8C1; COMMON
+            0x1F8C2,  // 1F8C2..1F8CF; UNKNOWN
+            0x1F8D0,  // 1F8D0..1F8D8; COMMON
+            0x1F8D9,  // 1F8D9..1F8FF; UNKNOWN
+            0x1F900,  // 1F900..1FA57; COMMON
+            0x1FA58,  // 1FA58..1FA5F; UNKNOWN
             0x1FA60,  // 1FA60..1FA6D; COMMON
             0x1FA6E,  // 1FA6E..1FA6F; UNKNOWN
             0x1FA70,  // 1FA70..1FA7C; COMMON
             0x1FA7D,  // 1FA7D..1FA7F; UNKNOWN
-            0x1FA80,  // 1FA80..1FA88; COMMON
-            0x1FA89,  // 1FA89..1FA8F; UNKNOWN
-            0x1FA90,  // 1FA90..1FABD; COMMON
-            0x1FABE,  // 1FABE       ; UNKNOWN
-            0x1FABF,  // 1FABF..1FAC5; COMMON
-            0x1FAC6,  // 1FAC6..1FACD; UNKNOWN
-            0x1FACE,  // 1FACE..1FADB; COMMON
-            0x1FADC,  // 1FADC..1FADF; UNKNOWN
-            0x1FAE0,  // 1FAE0..1FAE8; COMMON
-            0x1FAE9,  // 1FAE9..1FAEF; UNKNOWN
-            0x1FAF0,  // 1FAF0..1FAF8; COMMON
-            0x1FAF9,  // 1FAF9..1FAFF; UNKNOWN
+            0x1FA80,  // 1FA80..1FAC6; COMMON
+            0x1FAC7,  // 1FAC7       ; UNKNOWN
+            0x1FAC8,  // 1FAC8       ; COMMON
+            0x1FAC9,  // 1FAC9..1FACB; UNKNOWN
+            0x1FACC,  // 1FACC..1FADD; COMMON
+            0x1FADE,  // 1FADE       ; UNKNOWN
+            0x1FADF,  // 1FADF..1FAEB; COMMON
+            0x1FAEC,  // 1FAEC..1FAEE; UNKNOWN
+            0x1FAEF,  // 1FAEF..1FAFA; COMMON
+            0x1FAFB,  // 1FAFB..1FAFF; UNKNOWN
             0x1FB00,  // 1FB00..1FB92; COMMON
             0x1FB93,  // 1FB93       ; UNKNOWN
-            0x1FB94,  // 1FB94..1FBCA; COMMON
-            0x1FBCB,  // 1FBCB..1FBEF; UNKNOWN
-            0x1FBF0,  // 1FBF0..1FBF9; COMMON
-            0x1FBFA,  // 1FBFA..1FFFF; UNKNOWN
+            0x1FB94,  // 1FB94..1FBFA; COMMON
+            0x1FBFB,  // 1FBFB..1FFFF; UNKNOWN
             0x20000,  // 20000..2A6DF; HAN
             0x2A6E0,  // 2A6E0..2A6FF; UNKNOWN
-            0x2A700,  // 2A700..2B739; HAN
-            0x2B73A,  // 2B73A..2B73F; UNKNOWN
-            0x2B740,  // 2B740..2B81D; HAN
-            0x2B81E,  // 2B81E..2B81F; UNKNOWN
-            0x2B820,  // 2B820..2CEA1; HAN
-            0x2CEA2,  // 2CEA2..2CEAF; UNKNOWN
+            0x2A700,  // 2A700..2B81E; HAN
+            0x2B81F,  // 2B81F       ; UNKNOWN
+            0x2B820,  // 2B820..2CEAD; HAN
+            0x2CEAE,  // 2CEAE..2CEAF; UNKNOWN
             0x2CEB0,  // 2CEB0..2EBE0; HAN
             0x2EBE1,  // 2EBE1..2EBEF; UNKNOWN
             0x2EBF0,  // 2EBF0..2EE5D; HAN
@@ -7048,8 +7549,10 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             0x2FA1E,  // 2FA1E..2FFFF; UNKNOWN
             0x30000,  // 30000..3134A; HAN
             0x3134B,  // 3134B..3134F; UNKNOWN
-            0x31350,  // 31350..323AF; HAN
-            0x323B0,  // 323B0..E0000; UNKNOWN
+            0x31350,  // 31350..33479; HAN
+            0x3347A,  // 3347A..3CFFF; UNKNOWN
+            0x3D000,  // 3D000..3FC3F; SEAL
+            0x3FC40,  // 3FC40..E0000; UNKNOWN
             0xE0001,  // E0001       ; COMMON
             0xE0002,  // E0002..E001F; UNKNOWN
             0xE0020,  // E0020..E007F; COMMON
@@ -7105,13 +7608,11 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             CYRILLIC,                 // 0487..052F
             UNKNOWN,                  // 0530
             ARMENIAN,                 // 0531..0556
-            UNKNOWN,                  // 0557..0558
-            ARMENIAN,                 // 0559..058A
-            UNKNOWN,                  // 058B..058C
-            ARMENIAN,                 // 058D..058F
+            UNKNOWN,                  // 0557
+            ARMENIAN,                 // 0558..058F
             UNKNOWN,                  // 0590
-            HEBREW,                   // 0591..05C7
-            UNKNOWN,                  // 05C8..05CF
+            HEBREW,                   // 0591..05C9
+            UNKNOWN,                  // 05CA..05CF
             HEBREW,                   // 05D0..05EA
             UNKNOWN,                  // 05EB..05EE
             HEBREW,                   // 05EF..05F4
@@ -7154,11 +7655,9 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 085F
             SYRIAC,                   // 0860..086A
             UNKNOWN,                  // 086B..086F
-            ARABIC,                   // 0870..088E
-            UNKNOWN,                  // 088F
-            ARABIC,                   // 0890..0891
-            UNKNOWN,                  // 0892..0897
-            ARABIC,                   // 0898..08E1
+            ARABIC,                   // 0870..0891
+            UNKNOWN,                  // 0892..0896
+            ARABIC,                   // 0897..08E1
             COMMON,                   // 08E2
             ARABIC,                   // 08E3..08FF
             DEVANAGARI,               // 0900..0950
@@ -7273,8 +7772,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             ORIYA,                    // 0B47..0B48
             UNKNOWN,                  // 0B49..0B4A
             ORIYA,                    // 0B4B..0B4D
-            UNKNOWN,                  // 0B4E..0B54
-            ORIYA,                    // 0B55..0B57
+            UNKNOWN,                  // 0B4E..0B52
+            ORIYA,                    // 0B53..0B57
             UNKNOWN,                  // 0B58..0B5B
             ORIYA,                    // 0B5C..0B5D
             UNKNOWN,                  // 0B5E
@@ -7331,8 +7830,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             TELUGU,                   // 0C55..0C56
             UNKNOWN,                  // 0C57
             TELUGU,                   // 0C58..0C5A
-            UNKNOWN,                  // 0C5B..0C5C
-            TELUGU,                   // 0C5D
+            UNKNOWN,                  // 0C5B
+            TELUGU,                   // 0C5C..0C5D
             UNKNOWN,                  // 0C5E..0C5F
             TELUGU,                   // 0C60..0C63
             UNKNOWN,                  // 0C64..0C65
@@ -7356,8 +7855,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             KANNADA,                  // 0CCA..0CCD
             UNKNOWN,                  // 0CCE..0CD4
             KANNADA,                  // 0CD5..0CD6
-            UNKNOWN,                  // 0CD7..0CDC
-            KANNADA,                  // 0CDD..0CDE
+            UNKNOWN,                  // 0CD7..0CDB
+            KANNADA,                  // 0CDC..0CDE
             UNKNOWN,                  // 0CDF
             KANNADA,                  // 0CE0..0CE3
             UNKNOWN,                  // 0CE4..0CE5
@@ -7568,12 +8067,11 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 1A9A..1A9F
             TAI_THAM,                 // 1AA0..1AAD
             UNKNOWN,                  // 1AAE..1AAF
-            INHERITED,                // 1AB0..1ACE
-            UNKNOWN,                  // 1ACF..1AFF
+            INHERITED,                // 1AB0..1AF0
+            UNKNOWN,                  // 1AF1..1AFF
             BALINESE,                 // 1B00..1B4C
-            UNKNOWN,                  // 1B4D..1B4F
-            BALINESE,                 // 1B50..1B7E
-            UNKNOWN,                  // 1B7F
+            UNKNOWN,                  // 1B4D
+            BALINESE,                 // 1B4E..1B7F
             SUNDANESE,                // 1B80..1BBF
             BATAK,                    // 1BC0..1BF3
             UNKNOWN,                  // 1BF4..1BFB
@@ -7584,8 +8082,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 1C4A..1C4C
             LEPCHA,                   // 1C4D..1C4F
             OL_CHIKI,                 // 1C50..1C7F
-            CYRILLIC,                 // 1C80..1C88
-            UNKNOWN,                  // 1C89..1C8F
+            CYRILLIC,                 // 1C80..1C8A
+            UNKNOWN,                  // 1C8B..1C8F
             GEORGIAN,                 // 1C90..1CBA
             UNKNOWN,                  // 1CBB..1CBC
             GEORGIAN,                 // 1CBD..1CBF
@@ -7658,12 +8156,10 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 2072..2073
             COMMON,                   // 2074..207E
             LATIN,                    // 207F
-            COMMON,                   // 2080..208E
-            UNKNOWN,                  // 208F
-            LATIN,                    // 2090..209C
-            UNKNOWN,                  // 209D..209F
-            COMMON,                   // 20A0..20C0
-            UNKNOWN,                  // 20C1..20CF
+            COMMON,                   // 2080..208F
+            LATIN,                    // 2090..209F
+            COMMON,                   // 20A0..20C4
+            UNKNOWN,                  // 20C5..20CF
             INHERITED,                // 20D0..20F0
             UNKNOWN,                  // 20F1..20FF
             COMMON,                   // 2100..2125
@@ -7678,17 +8174,15 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             LATIN,                    // 2160..2188
             COMMON,                   // 2189..218B
             UNKNOWN,                  // 218C..218F
-            COMMON,                   // 2190..2426
-            UNKNOWN,                  // 2427..243F
+            COMMON,                   // 2190..2429
+            UNKNOWN,                  // 242A..243F
             COMMON,                   // 2440..244A
             UNKNOWN,                  // 244B..245F
             COMMON,                   // 2460..27FF
             BRAILLE,                  // 2800..28FF
             COMMON,                   // 2900..2B73
             UNKNOWN,                  // 2B74..2B75
-            COMMON,                   // 2B76..2B95
-            UNKNOWN,                  // 2B96
-            COMMON,                   // 2B97..2BFF
+            COMMON,                   // 2B76..2BFF
             GLAGOLITIC,               // 2C00..2C5F
             LATIN,                    // 2C60..2C7F
             COPTIC,                   // 2C80..2CF3
@@ -7725,7 +8219,9 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 2DDF
             CYRILLIC,                 // 2DE0..2DFF
             COMMON,                   // 2E00..2E5D
-            UNKNOWN,                  // 2E5E..2E7F
+            UNKNOWN,                  // 2E5E..2E5F
+            COMMON,                   // 2E60..2E63
+            UNKNOWN,                  // 2E64..2E7F
             HAN,                      // 2E80..2E99
             UNKNOWN,                  // 2E9A
             HAN,                      // 2E9B..2EF3
@@ -7760,8 +8256,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 318F
             COMMON,                   // 3190..319F
             BOPOMOFO,                 // 31A0..31BF
-            COMMON,                   // 31C0..31E3
-            UNKNOWN,                  // 31E4..31EE
+            COMMON,                   // 31C0..31E5
+            UNKNOWN,                  // 31E6..31EE
             COMMON,                   // 31EF
             KATAKANA,                 // 31F0..31FF
             HANGUL,                   // 3200..321E
@@ -7789,15 +8285,11 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             COMMON,                   // A700..A721
             LATIN,                    // A722..A787
             COMMON,                   // A788..A78A
-            LATIN,                    // A78B..A7CA
-            UNKNOWN,                  // A7CB..A7CF
-            LATIN,                    // A7D0..A7D1
-            UNKNOWN,                  // A7D2
-            LATIN,                    // A7D3
-            UNKNOWN,                  // A7D4
-            LATIN,                    // A7D5..A7D9
-            UNKNOWN,                  // A7DA..A7F1
-            LATIN,                    // A7F2..A7FF
+            LATIN,                    // A78B..A7DD
+            UNKNOWN,                  // A7DE..A7E1
+            LATIN,                    // A7E2
+            UNKNOWN,                  // A7E3..A7F0
+            LATIN,                    // A7F1..A7FF
             SYLOTI_NAGRI,             // A800..A82C
             UNKNOWN,                  // A82D..A82F
             COMMON,                   // A830..A839
@@ -7854,7 +8346,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             GREEK,                    // AB65
             LATIN,                    // AB66..AB69
             COMMON,                   // AB6A..AB6B
-            UNKNOWN,                  // AB6C..AB6F
+            LATIN,                    // AB6C..AB6D
+            UNKNOWN,                  // AB6E..AB6F
             CHEROKEE,                 // AB70..ABBF
             MEETEI_MAYEK,             // ABC0..ABED
             UNKNOWN,                  // ABEE..ABEF
@@ -7885,15 +8378,9 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             HEBREW,                   // FB43..FB44
             UNKNOWN,                  // FB45
             HEBREW,                   // FB46..FB4F
-            ARABIC,                   // FB50..FBC2
-            UNKNOWN,                  // FBC3..FBD2
-            ARABIC,                   // FBD3..FD3D
+            ARABIC,                   // FB50..FD3D
             COMMON,                   // FD3E..FD3F
-            ARABIC,                   // FD40..FD8F
-            UNKNOWN,                  // FD90..FD91
-            ARABIC,                   // FD92..FDC7
-            UNKNOWN,                  // FDC8..FDCE
-            ARABIC,                   // FDCF
+            ARABIC,                   // FD40..FDCF
             UNKNOWN,                  // FDD0..FDEF
             ARABIC,                   // FDF0..FDFF
             INHERITED,                // FE00..FE0F
@@ -8017,7 +8504,9 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             VITHKUQI,                 // 105B3..105B9
             UNKNOWN,                  // 105BA
             VITHKUQI,                 // 105BB..105BC
-            UNKNOWN,                  // 105BD..105FF
+            UNKNOWN,                  // 105BD..105BF
+            TODHRI,                   // 105C0..105F3
+            UNKNOWN,                  // 105F4..105FF
             LINEAR_A,                 // 10600..10736
             UNKNOWN,                  // 10737..1073F
             LINEAR_A,                 // 10740..10755
@@ -8028,8 +8517,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 10786
             LATIN,                    // 10787..107B0
             UNKNOWN,                  // 107B1
-            LATIN,                    // 107B2..107BA
-            UNKNOWN,                  // 107BB..107FF
+            LATIN,                    // 107B2..107BF
+            UNKNOWN,                  // 107C0..107FF
             CYPRIOT,                  // 10800..10805
             UNKNOWN,                  // 10806..10807
             CYPRIOT,                  // 10808
@@ -8060,7 +8549,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             LYDIAN,                   // 10920..10939
             UNKNOWN,                  // 1093A..1093E
             LYDIAN,                   // 1093F
-            UNKNOWN,                  // 10940..1097F
+            SIDETIC,                  // 10940..10959
+            UNKNOWN,                  // 1095A..1097F
             MEROITIC_HIEROGLYPHS,     // 10980..1099F
             MEROITIC_CURSIVE,         // 109A0..109B7
             UNKNOWN,                  // 109B8..109BB
@@ -8115,7 +8605,13 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             HANIFI_ROHINGYA,          // 10D00..10D27
             UNKNOWN,                  // 10D28..10D2F
             HANIFI_ROHINGYA,          // 10D30..10D39
-            UNKNOWN,                  // 10D3A..10E5F
+            UNKNOWN,                  // 10D3A..10D3F
+            GARAY,                    // 10D40..10D65
+            UNKNOWN,                  // 10D66..10D68
+            GARAY,                    // 10D69..10D85
+            UNKNOWN,                  // 10D86..10D8D
+            GARAY,                    // 10D8E..10D8F
+            UNKNOWN,                  // 10D90..10E5F
             ARABIC,                   // 10E60..10E7E
             UNKNOWN,                  // 10E7F
             YEZIDI,                   // 10E80..10EA9
@@ -8123,8 +8619,12 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             YEZIDI,                   // 10EAB..10EAD
             UNKNOWN,                  // 10EAE..10EAF
             YEZIDI,                   // 10EB0..10EB1
-            UNKNOWN,                  // 10EB2..10EFC
-            ARABIC,                   // 10EFD..10EFF
+            UNKNOWN,                  // 10EB2..10EC1
+            ARABIC,                   // 10EC2..10EC7
+            UNKNOWN,                  // 10EC8
+            ARABIC,                   // 10EC9..10EEE
+            UNKNOWN,                  // 10EEF
+            ARABIC,                   // 10EF0..10EFF
             OLD_SOGDIAN,              // 10F00..10F27
             UNKNOWN,                  // 10F28..10F2F
             SOGDIAN,                  // 10F30..10F59
@@ -8206,7 +8706,29 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             GRANTHA,                  // 11366..1136C
             UNKNOWN,                  // 1136D..1136F
             GRANTHA,                  // 11370..11374
-            UNKNOWN,                  // 11375..113FF
+            UNKNOWN,                  // 11375..1137F
+            TULU_TIGALARI,            // 11380..11389
+            UNKNOWN,                  // 1138A
+            TULU_TIGALARI,            // 1138B
+            UNKNOWN,                  // 1138C..1138D
+            TULU_TIGALARI,            // 1138E
+            UNKNOWN,                  // 1138F
+            TULU_TIGALARI,            // 11390..113B5
+            UNKNOWN,                  // 113B6
+            TULU_TIGALARI,            // 113B7..113C0
+            UNKNOWN,                  // 113C1
+            TULU_TIGALARI,            // 113C2
+            UNKNOWN,                  // 113C3..113C4
+            TULU_TIGALARI,            // 113C5
+            UNKNOWN,                  // 113C6
+            TULU_TIGALARI,            // 113C7..113CA
+            UNKNOWN,                  // 113CB
+            TULU_TIGALARI,            // 113CC..113D5
+            UNKNOWN,                  // 113D6
+            TULU_TIGALARI,            // 113D7..113D8
+            UNKNOWN,                  // 113D9..113E0
+            TULU_TIGALARI,            // 113E1..113E2
+            UNKNOWN,                  // 113E3..113FF
             NEWA,                     // 11400..1145B
             UNKNOWN,                  // 1145C
             NEWA,                     // 1145D..11461
@@ -8228,7 +8750,9 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             TAKRI,                    // 11680..116B9
             UNKNOWN,                  // 116BA..116BF
             TAKRI,                    // 116C0..116C9
-            UNKNOWN,                  // 116CA..116FF
+            UNKNOWN,                  // 116CA..116CF
+            MYANMAR,                  // 116D0..116E3
+            UNKNOWN,                  // 116E4..116FF
             AHOM,                     // 11700..1171A
             UNKNOWN,                  // 1171B..1171C
             AHOM,                     // 1171D..1172B
@@ -8269,8 +8793,14 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             CANADIAN_ABORIGINAL,      // 11AB0..11ABF
             PAU_CIN_HAU,              // 11AC0..11AF8
             UNKNOWN,                  // 11AF9..11AFF
-            DEVANAGARI,               // 11B00..11B09
-            UNKNOWN,                  // 11B0A..11BFF
+            DEVANAGARI,               // 11B00..11B0A
+            UNKNOWN,                  // 11B0B..11B5F
+            SHARADA,                  // 11B60..11B67
+            UNKNOWN,                  // 11B68..11BBF
+            SUNUWAR,                  // 11BC0..11BE1
+            UNKNOWN,                  // 11BE2..11BEF
+            SUNUWAR,                  // 11BF0..11BF9
+            UNKNOWN,                  // 11BFA..11BFF
             BHAIKSUKI,                // 11C00..11C08
             UNKNOWN,                  // 11C09
             BHAIKSUKI,                // 11C0A..11C36
@@ -8310,15 +8840,21 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             GUNJALA_GONDI,            // 11D93..11D98
             UNKNOWN,                  // 11D99..11D9F
             GUNJALA_GONDI,            // 11DA0..11DA9
-            UNKNOWN,                  // 11DAA..11EDF
+            UNKNOWN,                  // 11DAA..11DAF
+            TOLONG_SIKI,              // 11DB0..11DDB
+            UNKNOWN,                  // 11DDC..11DDF
+            TOLONG_SIKI,              // 11DE0..11DE9
+            UNKNOWN,                  // 11DEA..11DEF
+            BENGALI,                  // 11DF0..11DF1
+            UNKNOWN,                  // 11DF2..11EDF
             MAKASAR,                  // 11EE0..11EF8
             UNKNOWN,                  // 11EF9..11EFF
             KAWI,                     // 11F00..11F10
             UNKNOWN,                  // 11F11
             KAWI,                     // 11F12..11F3A
             UNKNOWN,                  // 11F3B..11F3D
-            KAWI,                     // 11F3E..11F59
-            UNKNOWN,                  // 11F5A..11FAF
+            KAWI,                     // 11F3E..11F5A
+            UNKNOWN,                  // 11F5B..11FAF
             LISU,                     // 11FB0
             UNKNOWN,                  // 11FB1..11FBF
             TAMIL,                    // 11FC0..11FF1
@@ -8326,18 +8862,22 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             TAMIL,                    // 11FFF
             CUNEIFORM,                // 12000..12399
             UNKNOWN,                  // 1239A..123FF
-            CUNEIFORM,                // 12400..1246E
-            UNKNOWN,                  // 1246F
-            CUNEIFORM,                // 12470..12474
-            UNKNOWN,                  // 12475..1247F
-            CUNEIFORM,                // 12480..12543
-            UNKNOWN,                  // 12544..12F8F
+            CUNEIFORM,                // 12400..12543
+            UNKNOWN,                  // 12544..1254F
+            CUNEIFORM,                // 12550..125A7
+            PROTO_CUNEIFORM,          // 125A8..1264B
+            CUNEIFORM,                // 1264C..12686
+            UNKNOWN,                  // 12687..12F8F
             CYPRO_MINOAN,             // 12F90..12FF2
             UNKNOWN,                  // 12FF3..12FFF
             EGYPTIAN_HIEROGLYPHS,     // 13000..13455
-            UNKNOWN,                  // 13456..143FF
+            UNKNOWN,                  // 13456..1345F
+            EGYPTIAN_HIEROGLYPHS,     // 13460..143FA
+            UNKNOWN,                  // 143FB..143FF
             ANATOLIAN_HIEROGLYPHS,    // 14400..14646
-            UNKNOWN,                  // 14647..167FF
+            UNKNOWN,                  // 14647..160FF
+            GURUNG_KHEMA,             // 16100..16139
+            UNKNOWN,                  // 1613A..167FF
             BAMUM,                    // 16800..16A38
             UNKNOWN,                  // 16A39..16A3F
             MRO,                      // 16A40..16A5E
@@ -8362,9 +8902,15 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             PAHAWH_HMONG,             // 16B63..16B77
             UNKNOWN,                  // 16B78..16B7C
             PAHAWH_HMONG,             // 16B7D..16B8F
-            UNKNOWN,                  // 16B90..16E3F
+            UNKNOWN,                  // 16B90..16D3F
+            KIRAT_RAI,                // 16D40..16D79
+            UNKNOWN,                  // 16D7A..16E3F
             MEDEFAIDRIN,              // 16E40..16E9A
-            UNKNOWN,                  // 16E9B..16EFF
+            UNKNOWN,                  // 16E9B..16E9F
+            BERIA_ERFE,               // 16EA0..16EB8
+            UNKNOWN,                  // 16EB9..16EBA
+            BERIA_ERFE,               // 16EBB..16ED3
+            UNKNOWN,                  // 16ED4..16EFF
             MIAO,                     // 16F00..16F4A
             UNKNOWN,                  // 16F4B..16F4E
             MIAO,                     // 16F4F..16F87
@@ -8376,15 +8922,20 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             HAN,                      // 16FE2..16FE3
             KHITAN_SMALL_SCRIPT,      // 16FE4
             UNKNOWN,                  // 16FE5..16FEF
-            HAN,                      // 16FF0..16FF1
-            UNKNOWN,                  // 16FF2..16FFF
-            TANGUT,                   // 17000..187F7
-            UNKNOWN,                  // 187F8..187FF
-            TANGUT,                   // 18800..18AFF
-            KHITAN_SMALL_SCRIPT,      // 18B00..18CD5
-            UNKNOWN,                  // 18CD6..18CFF
-            TANGUT,                   // 18D00..18D08
-            UNKNOWN,                  // 18D09..1AFEF
+            HAN,                      // 16FF0..16FF6
+            UNKNOWN,                  // 16FF7..16FFF
+            TANGUT,                   // 17000..18AFF
+            KHITAN_SMALL_SCRIPT,      // 18B00..18CDA
+            UNKNOWN,                  // 18CDB..18CFE
+            KHITAN_SMALL_SCRIPT,      // 18CFF
+            TANGUT,                   // 18D00..18D20
+            UNKNOWN,                  // 18D21..18D7F
+            TANGUT,                   // 18D80..18DF2
+            UNKNOWN,                  // 18DF3..18DFF
+            JURCHEN,                  // 18E00..19191
+            UNKNOWN,                  // 19192..1919F
+            JURCHEN,                  // 191A0..191D2
+            UNKNOWN,                  // 191D3..1AFEF
             KATAKANA,                 // 1AFF0..1AFF3
             UNKNOWN,                  // 1AFF4
             KATAKANA,                 // 1AFF5..1AFFB
@@ -8394,15 +8945,17 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             KATAKANA,                 // 1B000
             HIRAGANA,                 // 1B001..1B11F
             KATAKANA,                 // 1B120..1B122
-            UNKNOWN,                  // 1B123..1B131
+            HIRAGANA,                 // 1B123
+            KATAKANA,                 // 1B124..1B128
+            UNKNOWN,                  // 1B129..1B131
             HIRAGANA,                 // 1B132
             UNKNOWN,                  // 1B133..1B14F
             HIRAGANA,                 // 1B150..1B152
             UNKNOWN,                  // 1B153..1B154
             KATAKANA,                 // 1B155
             UNKNOWN,                  // 1B156..1B163
-            KATAKANA,                 // 1B164..1B167
-            UNKNOWN,                  // 1B168..1B16F
+            KATAKANA,                 // 1B164..1B168
+            UNKNOWN,                  // 1B169..1B16F
             NUSHU,                    // 1B170..1B2FB
             UNKNOWN,                  // 1B2FC..1BBFF
             DUPLOYAN,                 // 1BC00..1BC6A
@@ -8415,7 +8968,17 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 1BC9A..1BC9B
             DUPLOYAN,                 // 1BC9C..1BC9F
             COMMON,                   // 1BCA0..1BCA3
-            UNKNOWN,                  // 1BCA4..1CEFF
+            UNKNOWN,                  // 1BCA4..1CBFF
+            COMMON,                   // 1CC00..1CCFC
+            UNKNOWN,                  // 1CCFD..1CCFF
+            COMMON,                   // 1CD00..1CEB3
+            UNKNOWN,                  // 1CEB4..1CEB9
+            COMMON,                   // 1CEBA..1CED0
+            UNKNOWN,                  // 1CED1
+            COMMON,                   // 1CED2..1CED4
+            UNKNOWN,                  // 1CED5..1CEDC
+            COMMON,                   // 1CEDD..1CEFD
+            UNKNOWN,                  // 1CEFE..1CEFF
             INHERITED,                // 1CF00..1CF2D
             UNKNOWN,                  // 1CF2E..1CF2F
             INHERITED,                // 1CF30..1CF46
@@ -8425,7 +8988,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             COMMON,                   // 1D000..1D0F5
             UNKNOWN,                  // 1D0F6..1D0FF
             COMMON,                   // 1D100..1D126
-            UNKNOWN,                  // 1D127..1D128
+            INHERITED,                // 1D127..1D128
             COMMON,                   // 1D129..1D166
             INHERITED,                // 1D167..1D169
             COMMON,                   // 1D16A..1D17A
@@ -8434,10 +8997,13 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             INHERITED,                // 1D185..1D18B
             COMMON,                   // 1D18C..1D1A9
             INHERITED,                // 1D1AA..1D1AD
-            COMMON,                   // 1D1AE..1D1EA
-            UNKNOWN,                  // 1D1EB..1D1FF
+            COMMON,                   // 1D1AE..1D1FF
             GREEK,                    // 1D200..1D245
-            UNKNOWN,                  // 1D246..1D2BF
+            UNKNOWN,                  // 1D246..1D24F
+            COMMON,                   // 1D250..1D25A
+            INHERITED,                // 1D25B..1D25C
+            COMMON,                   // 1D25D..1D281
+            UNKNOWN,                  // 1D282..1D2BF
             COMMON,                   // 1D2C0..1D2D3
             UNKNOWN,                  // 1D2D4..1D2DF
             COMMON,                   // 1D2E0..1D2F3
@@ -8482,8 +9048,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 1D547..1D549
             COMMON,                   // 1D54A..1D550
             UNKNOWN,                  // 1D551
-            COMMON,                   // 1D552..1D6A5
-            UNKNOWN,                  // 1D6A6..1D6A7
+            COMMON,                   // 1D552..1D6A6
+            UNKNOWN,                  // 1D6A7
             COMMON,                   // 1D6A8..1D7CB
             UNKNOWN,                  // 1D7CC..1D7CD
             COMMON,                   // 1D7CE..1D7FF
@@ -8492,11 +9058,16 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             SIGNWRITING,              // 1DA9B..1DA9F
             UNKNOWN,                  // 1DAA0
             SIGNWRITING,              // 1DAA1..1DAAF
-            UNKNOWN,                  // 1DAB0..1DEFF
-            LATIN,                    // 1DF00..1DF1E
-            UNKNOWN,                  // 1DF1F..1DF24
-            LATIN,                    // 1DF25..1DF2A
-            UNKNOWN,                  // 1DF2B..1DFFF
+            UNKNOWN,                  // 1DAB0..1DAFF
+            COMMON,                   // 1DB00..1DB1C
+            UNKNOWN,                  // 1DB1D..1DEFF
+            LATIN,                    // 1DF00..1DF81
+            UNKNOWN,                  // 1DF82..1DF8F
+            LATIN,                    // 1DF90..1DF96
+            UNKNOWN,                  // 1DF97..1DFCC
+            LATIN,                    // 1DFCD..1DFF2
+            GREEK,                    // 1DFF3..1DFF4
+            LATIN,                    // 1DFF5..1DFFF
             GLAGOLITIC,               // 1E000..1E006
             UNKNOWN,                  // 1E007
             GLAGOLITIC,               // 1E008..1E018
@@ -8526,7 +9097,17 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             WANCHO,                   // 1E2FF
             UNKNOWN,                  // 1E300..1E4CF
             NAG_MUNDARI,              // 1E4D0..1E4F9
-            UNKNOWN,                  // 1E4FA..1E7DF
+            UNKNOWN,                  // 1E4FA..1E5CF
+            OL_ONAL,                  // 1E5D0..1E5FA
+            UNKNOWN,                  // 1E5FB..1E5FE
+            OL_ONAL,                  // 1E5FF
+            UNKNOWN,                  // 1E600..1E6BF
+            TAI_YO,                   // 1E6C0..1E6DE
+            UNKNOWN,                  // 1E6DF
+            TAI_YO,                   // 1E6E0..1E6F5
+            UNKNOWN,                  // 1E6F6..1E6FD
+            TAI_YO,                   // 1E6FE..1E6FF
+            UNKNOWN,                  // 1E700..1E7DF
             ETHIOPIC,                 // 1E7E0..1E7E6
             UNKNOWN,                  // 1E7E7
             ETHIOPIC,                 // 1E7E8..1E7EB
@@ -8629,8 +9210,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 1F0D0
             COMMON,                   // 1F0D1..1F0F5
             UNKNOWN,                  // 1F0F6..1F0FF
-            COMMON,                   // 1F100..1F1AD
-            UNKNOWN,                  // 1F1AE..1F1E5
+            COMMON,                   // 1F100..1F1AE
+            UNKNOWN,                  // 1F1AF..1F1E5
             COMMON,                   // 1F1E6..1F1FF
             HIRAGANA,                 // 1F200
             COMMON,                   // 1F201..1F202
@@ -8643,21 +9224,17 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 1F252..1F25F
             COMMON,                   // 1F260..1F265
             UNKNOWN,                  // 1F266..1F2FF
-            COMMON,                   // 1F300..1F6D7
-            UNKNOWN,                  // 1F6D8..1F6DB
+            COMMON,                   // 1F300..1F6D9
+            UNKNOWN,                  // 1F6DA..1F6DB
             COMMON,                   // 1F6DC..1F6EC
             UNKNOWN,                  // 1F6ED..1F6EF
             COMMON,                   // 1F6F0..1F6FC
             UNKNOWN,                  // 1F6FD..1F6FF
-            COMMON,                   // 1F700..1F776
-            UNKNOWN,                  // 1F777..1F77A
-            COMMON,                   // 1F77B..1F7D9
-            UNKNOWN,                  // 1F7DA..1F7DF
+            COMMON,                   // 1F700..1F7DB
+            UNKNOWN,                  // 1F7DC..1F7DF
             COMMON,                   // 1F7E0..1F7EB
             UNKNOWN,                  // 1F7EC..1F7EF
-            COMMON,                   // 1F7F0
-            UNKNOWN,                  // 1F7F1..1F7FF
-            COMMON,                   // 1F800..1F80B
+            COMMON,                   // 1F7F0..1F80B
             UNKNOWN,                  // 1F80C..1F80F
             COMMON,                   // 1F810..1F847
             UNKNOWN,                  // 1F848..1F84F
@@ -8667,40 +9244,38 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 1F888..1F88F
             COMMON,                   // 1F890..1F8AD
             UNKNOWN,                  // 1F8AE..1F8AF
-            COMMON,                   // 1F8B0..1F8B1
-            UNKNOWN,                  // 1F8B2..1F8FF
-            COMMON,                   // 1F900..1FA53
-            UNKNOWN,                  // 1FA54..1FA5F
+            COMMON,                   // 1F8B0..1F8BB
+            UNKNOWN,                  // 1F8BC..1F8BF
+            COMMON,                   // 1F8C0..1F8C1
+            UNKNOWN,                  // 1F8C2..1F8CF
+            COMMON,                   // 1F8D0..1F8D8
+            UNKNOWN,                  // 1F8D9..1F8FF
+            COMMON,                   // 1F900..1FA57
+            UNKNOWN,                  // 1FA58..1FA5F
             COMMON,                   // 1FA60..1FA6D
             UNKNOWN,                  // 1FA6E..1FA6F
             COMMON,                   // 1FA70..1FA7C
             UNKNOWN,                  // 1FA7D..1FA7F
-            COMMON,                   // 1FA80..1FA88
-            UNKNOWN,                  // 1FA89..1FA8F
-            COMMON,                   // 1FA90..1FABD
-            UNKNOWN,                  // 1FABE
-            COMMON,                   // 1FABF..1FAC5
-            UNKNOWN,                  // 1FAC6..1FACD
-            COMMON,                   // 1FACE..1FADB
-            UNKNOWN,                  // 1FADC..1FADF
-            COMMON,                   // 1FAE0..1FAE8
-            UNKNOWN,                  // 1FAE9..1FAEF
-            COMMON,                   // 1FAF0..1FAF8
-            UNKNOWN,                  // 1FAF9..1FAFF
+            COMMON,                   // 1FA80..1FAC6
+            UNKNOWN,                  // 1FAC7
+            COMMON,                   // 1FAC8
+            UNKNOWN,                  // 1FAC9..1FACB
+            COMMON,                   // 1FACC..1FADD
+            UNKNOWN,                  // 1FADE
+            COMMON,                   // 1FADF..1FAEB
+            UNKNOWN,                  // 1FAEC..1FAEE
+            COMMON,                   // 1FAEF..1FAFA
+            UNKNOWN,                  // 1FAFB..1FAFF
             COMMON,                   // 1FB00..1FB92
             UNKNOWN,                  // 1FB93
-            COMMON,                   // 1FB94..1FBCA
-            UNKNOWN,                  // 1FBCB..1FBEF
-            COMMON,                   // 1FBF0..1FBF9
-            UNKNOWN,                  // 1FBFA..1FFFF
+            COMMON,                   // 1FB94..1FBFA
+            UNKNOWN,                  // 1FBFB..1FFFF
             HAN,                      // 20000..2A6DF
             UNKNOWN,                  // 2A6E0..2A6FF
-            HAN,                      // 2A700..2B739
-            UNKNOWN,                  // 2B73A..2B73F
-            HAN,                      // 2B740..2B81D
-            UNKNOWN,                  // 2B81E..2B81F
-            HAN,                      // 2B820..2CEA1
-            UNKNOWN,                  // 2CEA2..2CEAF
+            HAN,                      // 2A700..2B81E
+            UNKNOWN,                  // 2B81F
+            HAN,                      // 2B820..2CEAD
+            UNKNOWN,                  // 2CEAE..2CEAF
             HAN,                      // 2CEB0..2EBE0
             UNKNOWN,                  // 2EBE1..2EBEF
             HAN,                      // 2EBF0..2EE5D
@@ -8709,8 +9284,10 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             UNKNOWN,                  // 2FA1E..2FFFF
             HAN,                      // 30000..3134A
             UNKNOWN,                  // 3134B..3134F
-            HAN,                      // 31350..323AF
-            UNKNOWN,                  // 323B0..E0000
+            HAN,                      // 31350..33479
+            UNKNOWN,                  // 3347A..3CFFF
+            SEAL,                     // 3D000..3FC3F
+            UNKNOWN,                  // 3FC40..E0000
             COMMON,                   // E0001
             UNKNOWN,                  // E0002..E001F
             COMMON,                   // E0020..E007F
@@ -8734,6 +9311,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             aliases.put("BASS", BASSA_VAH);
             aliases.put("BATK", BATAK);
             aliases.put("BENG", BENGALI);
+            aliases.put("BERF", BERIA_ERFE);
             aliases.put("BHKS", BHAIKSUKI);
             aliases.put("BOPO", BOPOMOFO);
             aliases.put("BRAH", BRAHMI);
@@ -8759,6 +9337,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             aliases.put("ELBA", ELBASAN);
             aliases.put("ELYM", ELYMAIC);
             aliases.put("ETHI", ETHIOPIC);
+            aliases.put("GARA", GARAY);
             aliases.put("GEOR", GEORGIAN);
             aliases.put("GLAG", GLAGOLITIC);
             aliases.put("GONG", GUNJALA_GONDI);
@@ -8767,6 +9346,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             aliases.put("GRAN", GRANTHA);
             aliases.put("GREK", GREEK);
             aliases.put("GUJR", GUJARATI);
+            aliases.put("GUKH", GURUNG_KHEMA);
             aliases.put("GURU", GURMUKHI);
             aliases.put("HANG", HANGUL);
             aliases.put("HANI", HAN);
@@ -8780,6 +9360,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             aliases.put("HUNG", OLD_HUNGARIAN);
             aliases.put("ITAL", OLD_ITALIC);
             aliases.put("JAVA", JAVANESE);
+            aliases.put("JURC", JURCHEN);
             aliases.put("KALI", KAYAH_LI);
             aliases.put("KANA", KATAKANA);
             aliases.put("KAWI", KAWI);
@@ -8788,6 +9369,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             aliases.put("KHOJ", KHOJKI);
             aliases.put("KITS", KHITAN_SMALL_SCRIPT);
             aliases.put("KNDA", KANNADA);
+            aliases.put("KRAI", KIRAT_RAI);
             aliases.put("KTHI", KAITHI);
             aliases.put("LANA", TAI_THAM);
             aliases.put("LAOO", LAO);
@@ -8824,6 +9406,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             aliases.put("NSHU", NUSHU);
             aliases.put("OGAM", OGHAM);
             aliases.put("OLCK", OL_CHIKI);
+            aliases.put("ONAO", OL_ONAL);
             aliases.put("ORKH", OLD_TURKIC);
             aliases.put("ORYA", ORIYA);
             aliases.put("OSGE", OSAGE);
@@ -8831,6 +9414,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             aliases.put("OUGR", OLD_UYGHUR);
             aliases.put("PALM", PALMYRENE);
             aliases.put("PAUC", PAU_CIN_HAU);
+            aliases.put("PCUN", PROTO_CUNEIFORM);
             aliases.put("PERM", OLD_PERMIC);
             aliases.put("PHAG", PHAGS_PA);
             aliases.put("PHLI", INSCRIPTIONAL_PAHLAVI);
@@ -8844,10 +9428,12 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             aliases.put("SAMR", SAMARITAN);
             aliases.put("SARB", OLD_SOUTH_ARABIAN);
             aliases.put("SAUR", SAURASHTRA);
+            aliases.put("SEAL", SEAL);
             aliases.put("SGNW", SIGNWRITING);
             aliases.put("SHAW", SHAVIAN);
             aliases.put("SHRD", SHARADA);
             aliases.put("SIDD", SIDDHAM);
+            aliases.put("SIDT", SIDETIC);
             aliases.put("SIND", KHUDAWADI);
             aliases.put("SINH", SINHALA);
             aliases.put("SOGD", SOGDIAN);
@@ -8855,6 +9441,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             aliases.put("SORA", SORA_SOMPENG);
             aliases.put("SOYO", SOYOMBO);
             aliases.put("SUND", SUNDANESE);
+            aliases.put("SUNU", SUNUWAR);
             aliases.put("SYLO", SYLOTI_NAGRI);
             aliases.put("SYRC", SYRIAC);
             aliases.put("TAGB", TAGBANWA);
@@ -8864,6 +9451,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             aliases.put("TAML", TAMIL);
             aliases.put("TANG", TANGUT);
             aliases.put("TAVT", TAI_VIET);
+            aliases.put("TAYO", TAI_YO);
             aliases.put("TELU", TELUGU);
             aliases.put("TFNG", TIFINAGH);
             aliases.put("TGLG", TAGALOG);
@@ -8872,7 +9460,10 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
             aliases.put("TIBT", TIBETAN);
             aliases.put("TIRH", TIRHUTA);
             aliases.put("TNSA", TANGSA);
+            aliases.put("TODR", TODHRI);
+            aliases.put("TOLS", TOLONG_SIKI);
             aliases.put("TOTO", TOTO);
+            aliases.put("TUTG", TULU_TIGALARI);
             aliases.put("UGAR", UGARITIC);
             aliases.put("VAII", VAI);
             aliases.put("VITH", VITHKUQI);
@@ -8968,11 +9559,16 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      * {@link #valueOf(char)} is generally a better choice, as it is
      * likely to yield significantly better space and time performance.
      */
-    @Deprecated(since="9", forRemoval = true)
+    @Deprecated(since="9")
+    @Deserializer("value")
     public Character(char value) {
         this.value = value;
     }
 
+    // When preview features are enabled, the cache does not affect object
+    // equality == semantics, but exists for performance.
+    // See doc/value-class-preview.md "Wrapper Class Caches" section.
+    @AOTSafeClassInitializer
     private static final class CharacterCache {
         private CharacterCache(){}
 
@@ -8985,29 +9581,49 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
 
             // Load and use the archived cache if it exists
             CDS.initializeFromArchive(CharacterCache.class);
-            if (archivedCache == null || archivedCache.length != size) {
-                Character[] c = new Character[size];
+            if (archivedCache == null) {
+                Character[] c = newCacheArray(size);
                 for (int i = 0; i < size; i++) {
                     c[i] = new Character((char) i);
                 }
                 archivedCache = c;
             }
             cache = archivedCache;
+            assert cache.length == size;
+        }
+
+        private static Character[] newCacheArray(int size) {
+            // ValueClass.newReferenceArray requires a value class component.
+            if (PreviewFeatures.isEnabled()) {
+                return (Character[]) ValueClass.newReferenceArray(Character.class, size);
+            }
+            return new Character[size];
         }
     }
 
     /**
      * Returns a {@code Character} instance representing the specified
      * {@code char} value.
-     * If a new {@code Character} instance is not required, this method
-     * should generally be used in preference to the constructor
-     * {@link #Character(char)}, as this method is likely to yield
-     * significantly better space and time performance by caching
-     * frequently requested values.
-     *
-     * This method will always cache values in the range {@code
-     * '\u005Cu0000'} to {@code '\u005Cu007F'}, inclusive, and may
-     * cache other values outside of this range.
+     * <div class="preview-block">
+     *      <div class="preview-comment">
+     *          <p>
+     *              - When preview features are NOT enabled, {@code Character} is an identity class.
+     *              If a new {@code Character} instance is not required, this method
+     *              should generally be used in preference to the constructor
+     *              {@link #Character(char)}, as this method is likely to yield
+     *              significantly better space and time performance by caching
+     *              frequently requested values.
+     *              This method will always cache values in the range {@code
+     *              '\u005Cu0000'} to {@code '\u005Cu007F'}, inclusive, and may
+     *              cache other values outside of this range.
+     *          </p>
+     *          <p>
+     *             - When preview features are enabled, {@code Character} is a {@linkplain Class#isValue value class}.
+     *              The {@code valueOf} behavior is the same as invoking the constructor,
+     *              whether cached or not.
+     *          </p>
+     *      </div>
+     * </div>
      *
      * @param  c a char value.
      * @return a {@code Character} instance representing {@code c}.
@@ -9016,7 +9632,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
     @IntrinsicCandidate
     public static Character valueOf(char c) {
         if (c <= 127) { // must cache
-            return CharacterCache.cache[(int)c];
+            return CharacterCache.cache[(int) c];
         }
         return new Character(c);
     }
@@ -9066,8 +9682,8 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      *          {@code false} otherwise.
      */
     public boolean equals(Object obj) {
-        if (obj instanceof Character) {
-            return value == ((Character)obj).charValue();
+        if (obj instanceof Character c) {
+            return value == c.charValue();
         }
         return false;
     }
@@ -10824,6 +11440,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      * @param   codePoint the character (Unicode code point) to be tested.
      * @return  {@code true} if the character is an Emoji;
      *          {@code false} otherwise.
+     * @spec https://www.unicode.org/reports/tr51/ Unicode Emoji
      * @since   21
      */
     public static boolean isEmoji(int codePoint) {
@@ -10842,6 +11459,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      * @param   codePoint the character (Unicode code point) to be tested.
      * @return  {@code true} if the character has the Emoji Presentation
      *          property; {@code false} otherwise.
+     * @spec https://www.unicode.org/reports/tr51/ Unicode Emoji
      * @since   21
      */
     public static boolean isEmojiPresentation(int codePoint) {
@@ -10860,6 +11478,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      * @param   codePoint the character (Unicode code point) to be tested.
      * @return  {@code true} if the character is an Emoji Modifier;
      *          {@code false} otherwise.
+     * @spec https://www.unicode.org/reports/tr51/ Unicode Emoji
      * @since   21
      */
     public static boolean isEmojiModifier(int codePoint) {
@@ -10878,6 +11497,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      * @param   codePoint the character (Unicode code point) to be tested.
      * @return  {@code true} if the character is an Emoji Modifier Base;
      *          {@code false} otherwise.
+     * @spec https://www.unicode.org/reports/tr51/ Unicode Emoji
      * @since   21
      */
     public static boolean isEmojiModifierBase(int codePoint) {
@@ -10896,6 +11516,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      * @param   codePoint the character (Unicode code point) to be tested.
      * @return  {@code true} if the character is an Emoji Component;
      *          {@code false} otherwise.
+     * @spec https://www.unicode.org/reports/tr51/ Unicode Emoji
      * @since   21
      */
     public static boolean isEmojiComponent(int codePoint) {
@@ -10914,6 +11535,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      * @param   codePoint the character (Unicode code point) to be tested.
      * @return  {@code true} if the character is an Extended Pictographic;
      *          {@code false} otherwise.
+     * @spec https://www.unicode.org/reports/tr51/ Unicode Emoji
      * @since   21
      */
     public static boolean isExtendedPictographic(int codePoint) {
@@ -11799,7 +12421,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      * Converts the character (Unicode code point) argument to uppercase using case
      * mapping information from the SpecialCasing file in the Unicode
      * specification. If a character has no explicit uppercase
-     * mapping, then the {@code char} itself is returned in the
+     * mapping, then the character itself is returned in the
      * {@code char[]}.
      *
      * @param   codePoint   the character (Unicode code point) to be converted.
@@ -11807,8 +12429,7 @@ class Character implements java.io.Serializable, Comparable<Character>, Constabl
      * @since 1.4
      */
     static char[] toUpperCaseCharArray(int codePoint) {
-        // As of Unicode 6.0, 1:M uppercasings only happen in the BMP.
-        assert isBmpCodePoint(codePoint);
+        assert isValidCodePoint(codePoint);
         return CharacterData.of(codePoint).toUpperCaseCharArray(codePoint);
     }
 

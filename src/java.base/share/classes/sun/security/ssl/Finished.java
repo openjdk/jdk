@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -32,14 +32,14 @@ import java.security.InvalidKeyException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.ProviderException;
-import java.security.spec.AlgorithmParameterSpec;
 import java.text.MessageFormat;
 import java.util.Locale;
+import javax.crypto.KDF;
 import javax.crypto.KeyGenerator;
 import javax.crypto.Mac;
 import javax.crypto.SecretKey;
+import javax.crypto.spec.HKDFParameterSpec;
 import javax.crypto.spec.IvParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
 import javax.net.ssl.SSLPeerUnverifiedException;
 
 import jdk.internal.event.EventHelper;
@@ -47,11 +47,11 @@ import jdk.internal.event.TLSHandshakeEvent;
 import sun.security.internal.spec.TlsPrfParameterSpec;
 import sun.security.ssl.CipherSuite.HashAlg;
 import static sun.security.ssl.CipherSuite.HashAlg.H_NONE;
-import sun.security.ssl.SSLBasicKeyDerivation.SecretSizeSpec;
 import sun.security.ssl.SSLCipher.SSLReadCipher;
 import sun.security.ssl.SSLCipher.SSLWriteCipher;
 import sun.security.ssl.SSLHandshake.HandshakeMessage;
 import sun.security.util.HexDumpEncoder;
+import sun.security.util.KeyUtil;
 
 /**
  * Pack of the Finished handshake message.
@@ -338,12 +338,8 @@ final class Finished {
             SecretKey secret = isValidation ?
                     context.baseReadSecret : context.baseWriteSecret;
             SSLBasicKeyDerivation kdf = new SSLBasicKeyDerivation(
-                    secret, hashAlg.name,
-                    hkdfLabel, hkdfContext, hashAlg.hashLength);
-            AlgorithmParameterSpec keySpec =
-                    new SecretSizeSpec(hashAlg.hashLength);
-            SecretKey finishedSecret =
-                    kdf.deriveKey("TlsFinishedSecret", keySpec);
+                    secret, hashAlg, hkdfLabel, hkdfContext);
+            SecretKey finishedSecret = kdf.deriveKey("TlsFinishedSecret");
 
             String hmacAlg =
                 "Hmac" + hashAlg.name.replace("-", "");
@@ -354,6 +350,8 @@ final class Finished {
             } catch (NoSuchAlgorithmException |InvalidKeyException ex) {
                 throw new ProviderException(
                         "Failed to generate verify_data", ex);
+            } finally {
+                KeyUtil.destroySecretKeys(finishedSecret);
             }
         }
     }
@@ -392,7 +390,7 @@ final class Finished {
             // Change write cipher and delivery ChangeCipherSpec message.
             ChangeCipherSpec.t10Producer.produce(chc, message);
 
-            if (SSLLogger.isOn && SSLLogger.isOn("ssl,handshake")) {
+            if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.HANDSHAKE)) {
                 SSLLogger.fine(
                         "Produced client Finished handshake message", fm);
             }
@@ -425,16 +423,15 @@ final class Finished {
                         engineGetClientSessionContext()).put(
                             chc.handshakeSession);
                 }
-                chc.conContext.conSession = chc.handshakeSession.finish();
-                chc.conContext.protocolVersion = chc.negotiatedProtocol;
 
-                // handshake context cleanup.
-                chc.handshakeFinished = true;
+                completeHandshakeState(chc);
 
                 // May need to retransmit the last flight for DTLS.
                 if (!chc.sslContext.isDTLS()) {
                     chc.conContext.finishHandshake();
                 }
+
+                recordEvent(chc);
             }
 
             // The handshake message has been delivered.
@@ -455,7 +452,7 @@ final class Finished {
             // Change write cipher and delivery ChangeCipherSpec message.
             ChangeCipherSpec.t10Producer.produce(shc, message);
 
-            if (SSLLogger.isOn && SSLLogger.isOn("ssl,handshake")) {
+            if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.HANDSHAKE)) {
                 SSLLogger.fine(
                         "Produced server Finished handshake message", fm);
             }
@@ -491,16 +488,15 @@ final class Finished {
                                 shc.handshakeSession);
                     }
                 }
-                shc.conContext.conSession = shc.handshakeSession.finish();
-                shc.conContext.protocolVersion = shc.negotiatedProtocol;
 
-                // handshake context cleanup.
-                shc.handshakeFinished = true;
+                completeHandshakeState(shc);
 
                 // May need to retransmit the last flight for DTLS.
                 if (!shc.sslContext.isDTLS()) {
                     shc.conContext.finishHandshake();
                 }
+
+                recordEvent(shc);
             }
 
             // The handshake message has been delivered.
@@ -544,7 +540,7 @@ final class Finished {
         private void onConsumeFinished(ClientHandshakeContext chc,
                 ByteBuffer message) throws IOException {
             FinishedMessage fm = new FinishedMessage(chc, message);
-            if (SSLLogger.isOn && SSLLogger.isOn("ssl,handshake")) {
+            if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.HANDSHAKE)) {
                 SSLLogger.fine(
                         "Consuming server Finished handshake message", fm);
             }
@@ -559,17 +555,15 @@ final class Finished {
                         engineGetClientSessionContext()).put(
                             chc.handshakeSession);
                 }
-                chc.conContext.conSession = chc.handshakeSession.finish();
-                chc.conContext.protocolVersion = chc.negotiatedProtocol;
 
-                // handshake context cleanup.
-                chc.handshakeFinished = true;
-                recordEvent(chc.conContext.conSession);
+                completeHandshakeState(chc);
 
                 // May need to retransmit the last flight for DTLS.
                 if (!chc.sslContext.isDTLS()) {
                     chc.conContext.finishHandshake();
                 }
+
+                recordEvent(chc);
             } else {
                 chc.handshakeProducers.put(SSLHandshake.FINISHED.id,
                         SSLHandshake.FINISHED);
@@ -604,7 +598,7 @@ final class Finished {
             }
 
             FinishedMessage fm = new FinishedMessage(shc, message);
-            if (SSLLogger.isOn && SSLLogger.isOn("ssl,handshake")) {
+            if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.HANDSHAKE)) {
                 SSLLogger.fine(
                         "Consuming client Finished handshake message", fm);
             }
@@ -620,17 +614,15 @@ final class Finished {
                         engineGetServerSessionContext()).put(
                             shc.handshakeSession);
                 }
-                shc.conContext.conSession = shc.handshakeSession.finish();
-                shc.conContext.protocolVersion = shc.negotiatedProtocol;
 
-                // handshake context cleanup.
-                shc.handshakeFinished = true;
-                recordEvent(shc.conContext.conSession);
+                completeHandshakeState(shc);
 
                 // May need to retransmit the last flight for DTLS.
                 if (!shc.sslContext.isDTLS()) {
                     shc.conContext.finishHandshake();
                 }
+
+                recordEvent(shc);
             } else {
                 shc.handshakeProducers.put(SSLHandshake.FINISHED.id,
                         SSLHandshake.FINISHED);
@@ -683,7 +675,7 @@ final class Finished {
             chc.handshakeHash.update();
 
             FinishedMessage fm = new FinishedMessage(chc);
-            if (SSLLogger.isOn && SSLLogger.isOn("ssl,handshake")) {
+            if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.HANDSHAKE)) {
                 SSLLogger.fine(
                         "Produced client Finished handshake message", fm);
             }
@@ -717,17 +709,14 @@ final class Finished {
 
             try {
                 // update the application traffic read keys.
-                SecretKey writeSecret = kd.deriveKey(
-                        "TlsClientAppTrafficSecret", null);
+                SecretKey writeSecret =
+                        kd.deriveKey("TlsClientAppTrafficSecret");
 
                 SSLKeyDerivation writeKD =
                         kdg.createKeyDerivation(chc, writeSecret);
-                SecretKey writeKey = writeKD.deriveKey(
-                        "TlsKey", null);
-                SecretKey writeIvSecret = writeKD.deriveKey(
-                        "TlsIv", null);
+                SecretKey writeKey = writeKD.deriveKey("TlsKey");
                 IvParameterSpec writeIv =
-                        new IvParameterSpec(writeIvSecret.getEncoded());
+                        new IvParameterSpec(writeKD.deriveData("TlsIv"));
                 SSLWriteCipher writeCipher =
                         chc.negotiatedCipherSuite.bulkCipher.createWriteCipher(
                                 Authenticator.valueOf(chc.negotiatedProtocol),
@@ -750,22 +739,23 @@ final class Finished {
                         "Failure to derive application secrets", gse);
             }
 
+            // Calculate/save the exporter_master_secret.  It uses
+            // the same handshakeHash as the client/server app traffic.
+            SecretKey exporterSecret = kd.deriveKey(
+                    "TlsExporterMasterSecret");
+            chc.handshakeSession.setExporterMasterSecret(exporterSecret);
+
             // The resumption master secret is stored in the session so
             // it can be used after the handshake is completed.
             SSLSecretDerivation sd = ((SSLSecretDerivation) kd).forContext(chc);
             SecretKey resumptionMasterSecret = sd.deriveKey(
-                    "TlsResumptionMasterSecret", null);
+                    "TlsResumptionMasterSecret");
             chc.handshakeSession.setResumptionMasterSecret(
                     resumptionMasterSecret);
 
-            chc.conContext.conSession = chc.handshakeSession.finish();
-            chc.conContext.protocolVersion = chc.negotiatedProtocol;
-
-            // handshake context cleanup.
-            chc.handshakeFinished = true;
+            completeHandshakeState(chc);
             chc.conContext.finishHandshake();
-            recordEvent(chc.conContext.conSession);
-
+            recordEvent(chc);
 
             // The handshake message has been delivered.
             return null;
@@ -777,7 +767,7 @@ final class Finished {
             shc.handshakeHash.update();
 
             FinishedMessage fm = new FinishedMessage(shc);
-            if (SSLLogger.isOn && SSLLogger.isOn("ssl,handshake")) {
+            if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.HANDSHAKE)) {
                 SSLLogger.fine(
                         "Produced server Finished handshake message", fm);
             }
@@ -803,33 +793,29 @@ final class Finished {
                         shc.negotiatedProtocol);
             }
 
-            // derive salt secret
+            SecretKey saltSecret = null;
             try {
-                SecretKey saltSecret = kd.deriveKey("TlsSaltSecret", null);
+                // derive salt secret
+                saltSecret = kd.deriveKey("TlsSaltSecret");
 
                 // derive application secrets
                 HashAlg hashAlg = shc.negotiatedCipherSuite.hashAlg;
-                HKDF hkdf = new HKDF(hashAlg.name);
+                KDF hkdf = KDF.getInstance(hashAlg.hkdfAlgorithm);
                 byte[] zeros = new byte[hashAlg.hashLength];
-                SecretKeySpec sharedSecret =
-                        new SecretKeySpec(zeros, "TlsZeroSecret");
-                SecretKey masterSecret =
-                    hkdf.extract(saltSecret, sharedSecret, "TlsMasterSecret");
-
+                SecretKey masterSecret = hkdf.deriveKey("TlsMasterSecret",
+                        HKDFParameterSpec.ofExtract().addSalt(saltSecret)
+                        .addIKM(zeros).extractOnly());
                 SSLKeyDerivation secretKD =
                         new SSLSecretDerivation(shc, masterSecret);
 
                 // update the handshake traffic write keys.
                 SecretKey writeSecret = secretKD.deriveKey(
-                        "TlsServerAppTrafficSecret", null);
+                        "TlsServerAppTrafficSecret");
                 SSLKeyDerivation writeKD =
                         kdg.createKeyDerivation(shc, writeSecret);
-                SecretKey writeKey = writeKD.deriveKey(
-                        "TlsKey", null);
-                SecretKey writeIvSecret = writeKD.deriveKey(
-                        "TlsIv", null);
+                SecretKey writeKey = writeKD.deriveKey("TlsKey");
                 IvParameterSpec writeIv =
-                        new IvParameterSpec(writeIvSecret.getEncoded());
+                        new IvParameterSpec(writeKD.deriveData("TlsIv"));
                 SSLWriteCipher writeCipher =
                         shc.negotiatedCipherSuite.bulkCipher.createWriteCipher(
                                 Authenticator.valueOf(shc.negotiatedProtocol),
@@ -849,9 +835,21 @@ final class Finished {
 
                 // update the context for the following key derivation
                 shc.handshakeKeyDerivation = secretKD;
+                if (shc.sslConfig.isQuic) {
+                    QuicTLSEngineImpl engine =
+                            (QuicTLSEngineImpl) shc.conContext.transport;
+                    try {
+                        engine.deriveOneRTTKeys();
+                    } catch (IOException e) {
+                        throw shc.conContext.fatal(Alert.INTERNAL_ERROR,
+                                "Failure to derive application secrets", e);
+                    }
+                }
             } catch (GeneralSecurityException gse) {
                 throw shc.conContext.fatal(Alert.INTERNAL_ERROR,
                         "Failure to derive application secrets", gse);
+            } finally {
+                KeyUtil.destroySecretKeys(saltSecret);
             }
 
             /*
@@ -900,6 +898,14 @@ final class Finished {
 
         private void onConsumeFinished(ClientHandshakeContext chc,
                 ByteBuffer message) throws IOException {
+            // Ensure that the Finished message has not been sent w/o
+            // an EncryptedExtensions preceding
+            if (chc.handshakeConsumers.containsKey(
+                    SSLHandshake.ENCRYPTED_EXTENSIONS.id)) {
+                throw chc.conContext.fatal(Alert.UNEXPECTED_MESSAGE,
+                                           "Unexpected Finished handshake message");
+            }
+
             // Make sure that any expected CertificateVerify message
             // has been received and processed.
             if (!chc.isResumption) {
@@ -913,7 +919,7 @@ final class Finished {
             }
 
             FinishedMessage fm = new FinishedMessage(chc, message);
-            if (SSLLogger.isOn && SSLLogger.isOn("ssl,handshake")) {
+            if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.HANDSHAKE)) {
                 SSLLogger.fine(
                         "Consuming server Finished handshake message", fm);
             }
@@ -960,34 +966,31 @@ final class Finished {
                         engineGetClientSessionContext()).
                         put(chc.handshakeSession);
             }
-
-            // derive salt secret
+            SecretKey saltSecret = null;
             try {
-                SecretKey saltSecret = kd.deriveKey("TlsSaltSecret", null);
+                // derive salt secret
+                saltSecret = kd.deriveKey("TlsSaltSecret");
 
                 // derive application secrets
                 HashAlg hashAlg = chc.negotiatedCipherSuite.hashAlg;
-                HKDF hkdf = new HKDF(hashAlg.name);
+                KDF hkdf = KDF.getInstance(hashAlg.hkdfAlgorithm);
                 byte[] zeros = new byte[hashAlg.hashLength];
-                SecretKeySpec sharedSecret =
-                        new SecretKeySpec(zeros, "TlsZeroSecret");
-                SecretKey masterSecret =
-                    hkdf.extract(saltSecret, sharedSecret, "TlsMasterSecret");
+                SecretKey masterSecret = hkdf.deriveKey("TlsMasterSecret",
+                        HKDFParameterSpec.ofExtract()
+                                         .addSalt(saltSecret)
+                                         .addIKM(zeros).extractOnly());
 
                 SSLKeyDerivation secretKD =
                         new SSLSecretDerivation(chc, masterSecret);
 
                 // update the handshake traffic read keys.
                 SecretKey readSecret = secretKD.deriveKey(
-                        "TlsServerAppTrafficSecret", null);
+                        "TlsServerAppTrafficSecret");
                 SSLKeyDerivation writeKD =
                         kdg.createKeyDerivation(chc, readSecret);
-                SecretKey readKey = writeKD.deriveKey(
-                        "TlsKey", null);
-                SecretKey readIvSecret = writeKD.deriveKey(
-                        "TlsIv", null);
+                SecretKey readKey = writeKD.deriveKey("TlsKey");
                 IvParameterSpec readIv =
-                        new IvParameterSpec(readIvSecret.getEncoded());
+                        new IvParameterSpec(writeKD.deriveData("TlsIv"));
                 SSLReadCipher readCipher =
                         chc.negotiatedCipherSuite.bulkCipher.createReadCipher(
                                 Authenticator.valueOf(chc.negotiatedProtocol),
@@ -1006,9 +1009,21 @@ final class Finished {
 
                 // update the context for the following key derivation
                 chc.handshakeKeyDerivation = secretKD;
+                if (chc.sslConfig.isQuic) {
+                    QuicTLSEngineImpl engine =
+                            (QuicTLSEngineImpl) chc.conContext.transport;
+                    try {
+                        engine.deriveOneRTTKeys();
+                    } catch (IOException e) {
+                        throw chc.conContext.fatal(Alert.INTERNAL_ERROR,
+                                "Failure to derive application secrets", e);
+                    }
+                }
             } catch (GeneralSecurityException gse) {
                 throw chc.conContext.fatal(Alert.INTERNAL_ERROR,
                         "Failure to derive application secrets", gse);
+            } finally {
+                KeyUtil.destroySecretKeys(saltSecret);
             }
 
             //
@@ -1047,7 +1062,7 @@ final class Finished {
             }
 
             FinishedMessage fm = new FinishedMessage(shc, message);
-            if (SSLLogger.isOn && SSLLogger.isOn("ssl,handshake")) {
+            if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.HANDSHAKE)) {
                 SSLLogger.fine(
                         "Consuming client Finished handshake message", fm);
             }
@@ -1084,16 +1099,13 @@ final class Finished {
             try {
                 // update the application traffic read keys.
                 SecretKey readSecret = kd.deriveKey(
-                        "TlsClientAppTrafficSecret", null);
+                        "TlsClientAppTrafficSecret");
 
                 SSLKeyDerivation readKD =
                         kdg.createKeyDerivation(shc, readSecret);
-                SecretKey readKey = readKD.deriveKey(
-                        "TlsKey", null);
-                SecretKey readIvSecret = readKD.deriveKey(
-                        "TlsIv", null);
+                SecretKey readKey = readKD.deriveKey("TlsKey");
                 IvParameterSpec readIv =
-                        new IvParameterSpec(readIvSecret.getEncoded());
+                        new IvParameterSpec(readKD.deriveData("TlsIv"));
                 SSLReadCipher readCipher =
                         shc.negotiatedCipherSuite.bulkCipher.createReadCipher(
                                 Authenticator.valueOf(shc.negotiatedProtocol),
@@ -1110,13 +1122,19 @@ final class Finished {
                 shc.baseReadSecret = readSecret;
                 shc.conContext.inputRecord.changeReadCiphers(readCipher);
 
+                // Calculate/save the exporter_master_secret.  It uses
+                // the same handshakeHash as the client/server app traffic.
+                SecretKey exporterSecret = kd.deriveKey(
+                        "TlsExporterMasterSecret");
+                shc.handshakeSession.setExporterMasterSecret(exporterSecret);
+
                 // The resumption master secret is stored in the session so
                 // it can be used after the handshake is completed.
                 shc.handshakeHash.update();
                 SSLSecretDerivation sd =
                         ((SSLSecretDerivation)kd).forContext(shc);
-                SecretKey resumptionMasterSecret = sd.deriveKey(
-                "TlsResumptionMasterSecret", null);
+                SecretKey resumptionMasterSecret =
+                        sd.deriveKey("TlsResumptionMasterSecret");
                 shc.handshakeSession.setResumptionMasterSecret(
                         resumptionMasterSecret);
             } catch (GeneralSecurityException gse) {
@@ -1124,28 +1142,34 @@ final class Finished {
                         "Failure to derive application secrets", gse);
             }
 
-            //  update connection context
-            shc.conContext.conSession = shc.handshakeSession.finish();
-            shc.conContext.protocolVersion = shc.negotiatedProtocol;
-
-            // handshake context cleanup.
-            shc.handshakeFinished = true;
+            completeHandshakeState(shc);
 
             // May need to retransmit the last flight for DTLS.
             if (!shc.sslContext.isDTLS()) {
                 shc.conContext.finishHandshake();
             }
-            recordEvent(shc.conContext.conSession);
+
+            recordEvent(shc);
 
             //
             // produce
-            NewSessionTicket.t13PosthandshakeProducer.produce(shc);
+            if (SSLConfiguration.serverNewSessionTicketCount > 0) {
+                NewSessionTicket.t13PosthandshakeProducer.produce(shc);
+            }
         }
     }
 
-    private static void recordEvent(SSLSessionImpl session) {
+    private static void completeHandshakeState(HandshakeContext hc) {
+        hc.conContext.conSession = hc.handshakeSession.finish();
+        hc.conContext.protocolVersion = hc.negotiatedProtocol;
+        hc.conContext.conSession.setNamedGroup(hc.getNegotiatedNamedGroup());
+        hc.handshakeFinished = true;
+    }
+
+    private static void recordEvent(HandshakeContext hc) {
         TLSHandshakeEvent event = new TLSHandshakeEvent();
         if (event.shouldCommit() || EventHelper.isLoggingSecurity()) {
+            SSLSessionImpl session = hc.conContext.conSession;
             int hash = 0;
             try {
                 // use hash code for Id
@@ -1156,12 +1180,19 @@ final class Finished {
                  // not verified msg
             }
             long peerCertificateId = Integer.toUnsignedLong(hash);
+
+            String namedGroup = session.getNamedGroup();
+            if (namedGroup == null) {
+                namedGroup = "N/A";
+            }
+
             if (event.shouldCommit()) {
                 event.peerHost = session.getPeerHost();
                 event.peerPort = session.getPeerPort();
                 event.cipherSuite = session.getCipherSuite();
                 event.protocolVersion = session.getProtocol();
                 event.certificateId = peerCertificateId;
+                event.namedGroup = namedGroup;
                 event.commit();
             }
             if (EventHelper.isLoggingSecurity()) {
@@ -1170,6 +1201,7 @@ final class Finished {
                                 session.getPeerPort(),
                                 session.getCipherSuite(),
                                 session.getProtocol(),
+                                namedGroup,
                                 peerCertificateId);
             }
         }

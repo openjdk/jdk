@@ -1,6 +1,6 @@
 /*
- * Copyright (c) 2020, 2023, SAP SE. All rights reserved.
- * Copyright (c) 2020, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2025, SAP SE. All rights reserved.
+ * Copyright (c) 2020, 2025, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,29 +22,18 @@
  * questions.
  */
 
-#include "precompiled.hpp"
 #include "asm/macroAssembler.inline.hpp"
 #include "code/vmreg.inline.hpp"
 #include "runtime/jniHandles.hpp"
 #include "runtime/jniHandles.inline.hpp"
 #include "oops/typeArrayOop.inline.hpp"
-#include "oops/oopCast.inline.hpp"
+#include "oops/oop.inline.hpp"
 #include "prims/foreignGlobals.hpp"
 #include "prims/foreignGlobals.inline.hpp"
 #include "prims/vmstorage.hpp"
 #include "utilities/formatBuffer.hpp"
 
 #define __ masm->
-
-bool ABIDescriptor::is_volatile_reg(Register reg) const {
-  return _integer_argument_registers.contains(reg)
-    || _integer_additional_volatile_registers.contains(reg);
-}
-
-bool ABIDescriptor::is_volatile_reg(FloatRegister reg) const {
-    return _float_argument_registers.contains(reg)
-        || _float_additional_volatile_registers.contains(reg);
-}
 
 bool ForeignGlobals::is_foreign_linker_supported() {
   return true;
@@ -55,17 +44,13 @@ const ABIDescriptor ForeignGlobals::parse_abi_descriptor(jobject jabi) {
   oop abi_oop = JNIHandles::resolve_non_null(jabi);
   ABIDescriptor abi;
 
-  objArrayOop inputStorage = jdk_internal_foreign_abi_ABIDescriptor::inputStorage(abi_oop);
+  refArrayOop inputStorage = jdk_internal_foreign_abi_ABIDescriptor::inputStorage(abi_oop);
   parse_register_array(inputStorage, StorageType::INTEGER, abi._integer_argument_registers, as_Register);
   parse_register_array(inputStorage, StorageType::FLOAT, abi._float_argument_registers, as_FloatRegister);
 
-  objArrayOop outputStorage = jdk_internal_foreign_abi_ABIDescriptor::outputStorage(abi_oop);
+  refArrayOop outputStorage = jdk_internal_foreign_abi_ABIDescriptor::outputStorage(abi_oop);
   parse_register_array(outputStorage, StorageType::INTEGER, abi._integer_return_registers, as_Register);
   parse_register_array(outputStorage, StorageType::FLOAT, abi._float_return_registers, as_FloatRegister);
-
-  objArrayOop volatileStorage = jdk_internal_foreign_abi_ABIDescriptor::volatileStorage(abi_oop);
-  parse_register_array(volatileStorage, StorageType::INTEGER, abi._integer_additional_volatile_registers, as_Register);
-  parse_register_array(volatileStorage, StorageType::FLOAT, abi._float_additional_volatile_registers, as_FloatRegister);
 
   abi._stack_alignment_bytes = jdk_internal_foreign_abi_ABIDescriptor::stackAlignment(abi_oop);
   abi._shadow_space_bytes = jdk_internal_foreign_abi_ABIDescriptor::shadowSpace(abi_oop);
@@ -124,15 +109,9 @@ static void move_reg64(MacroAssembler* masm, int out_stk_bias,
       // FP arguments can get passed in GP reg! (Only in Upcall with HFA usage.)
       assert(from_reg.segment_mask() == to_reg.segment_mask(), "sanity");
       if (to_reg.segment_mask() == REG32_MASK) {
-        __ stw(as_Register(from_reg), -8, R1_SP);
-        __ lfs(as_FloatRegister(to_reg), -8, R1_SP); // convert to double precision format
+        __ intBitsToFloat(as_FloatRegister(to_reg), as_Register(from_reg));
       } else {
-        if (VM_Version::has_mtfprd()) {
-          __ mtfprd(as_FloatRegister(to_reg), as_Register(from_reg));
-        } else {
-          __ std(as_Register(from_reg), -8, R1_SP);
-          __ lfd(as_FloatRegister(to_reg), -8, R1_SP);
-        }
+        __ mtfprd(as_FloatRegister(to_reg), as_Register(from_reg));
       }
       break;
     case StorageType::STACK:
@@ -162,15 +141,9 @@ static void move_float(MacroAssembler* masm, int out_stk_bias,
       // FP arguments can get passed in GP reg! (Only for VarArgs for which we don't use FP regs.)
       assert(from_reg.segment_mask() == to_reg.segment_mask(), "sanity");
       if (from_reg.segment_mask() == REG32_MASK) {
-        __ stfs(as_FloatRegister(from_reg), -8, R1_SP); // convert to single precision format
-        __ lwa(as_Register(to_reg), -8, R1_SP);
+        __ floatToIntBits(as_Register(to_reg), as_FloatRegister(from_reg), F0_SCRATCH);
       } else {
-        if (VM_Version::has_mtfprd()) {
-          __ mffprd(as_Register(to_reg), as_FloatRegister(from_reg));
-        } else {
-          __ stfd(as_FloatRegister(from_reg), -8, R1_SP);
-          __ ld(as_Register(to_reg), -8, R1_SP);
-        }
+        __ mffprd(as_Register(to_reg), as_FloatRegister(from_reg));
       }
       break;
     case StorageType::FLOAT:

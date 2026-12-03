@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1996, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1996, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -178,7 +178,6 @@ jfieldID AwtComponent::parentID;
 jfieldID AwtComponent::graphicsConfigID;
 jfieldID AwtComponent::peerGCID;
 jfieldID AwtComponent::focusableID;
-jfieldID AwtComponent::appContextID;
 jfieldID AwtComponent::cursorID;
 jfieldID AwtComponent::hwndID;
 
@@ -230,7 +229,6 @@ AwtComponent::AwtComponent()
     m_backgroundColorSet = FALSE;
     m_penForeground = NULL;
     m_brushBackground = NULL;
-    m_DefWindowProc = NULL;
     m_nextControlID = 1;
     m_childList = NULL;
     m_myControlID = 0;
@@ -395,7 +393,7 @@ LRESULT CALLBACK AwtComponent::WndProc(HWND hWnd, UINT message,
     if (self == NULL || self->GetHWnd() != hWnd ||
         message == WM_UNDOCUMENTED_CLIENTSHUTDOWN) // handle log-off gracefully
     {
-        return ComCtl32Util::GetInstance().DefWindowProc(NULL, hWnd, message, wParam, lParam);
+        return ComCtl32Util::GetInstance().DefWindowProc(hWnd, message, wParam, lParam);
     } else {
         return self->WindowProc(message, wParam, lParam);
     }
@@ -683,7 +681,7 @@ void AwtComponent::SubclassHWND()
         return;
     }
     const WNDPROC wndproc = WndProc; // let compiler type check WndProc
-    m_DefWindowProc = ComCtl32Util::GetInstance().SubclassHWND(GetHWnd(), wndproc);
+    ComCtl32Util::GetInstance().SubclassHWND(GetHWnd(), wndproc);
     m_bSubclassed = TRUE;
 }
 
@@ -695,7 +693,7 @@ void AwtComponent::UnsubclassHWND()
     if (!m_bSubclassed) {
         return;
     }
-    ComCtl32Util::GetInstance().UnsubclassHWND(GetHWnd(), WndProc, m_DefWindowProc);
+    ComCtl32Util::GetInstance().UnsubclassHWND(GetHWnd(), WndProc);
     m_bSubclassed = FALSE;
 }
 
@@ -1982,7 +1980,7 @@ LRESULT AwtComponent::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
  */
 LRESULT AwtComponent::DefWindowProc(UINT msg, WPARAM wParam, LPARAM lParam)
 {
-    return ComCtl32Util::GetInstance().DefWindowProc(m_DefWindowProc, GetHWnd(), msg, wParam, lParam);
+    return ComCtl32Util::GetInstance().DefWindowProc(GetHWnd(), msg, wParam, lParam);
 }
 
 /*
@@ -3362,10 +3360,10 @@ BOOL AwtComponent::IsNumPadKey(UINT vkey, BOOL extended)
     return FALSE;
 }
 static void
-resetKbdState( BYTE kstate[256]) {
-    BYTE tmpState[256];
+resetKbdState( BYTE (&kstate)[AwtToolkit::KB_STATE_SIZE]) {
+    BYTE tmpState[AwtToolkit::KB_STATE_SIZE];
     WCHAR wc[2];
-    memmove(tmpState, kstate, 256 * sizeof(BYTE));
+    memmove(tmpState, kstate, sizeof(kstate));
     tmpState[VK_SHIFT] = 0;
     tmpState[VK_CONTROL] = 0;
     tmpState[VK_MENU] = 0;
@@ -4465,7 +4463,7 @@ void AwtComponent::DrawListItem(JNIEnv *env, DRAWITEMSTRUCT &drawInfo)
     if ((drawInfo.itemState & ODS_FOCUS)  &&
         (drawInfo.itemAction & (ODA_FOCUS | ODA_DRAWENTIRE))) {
       if (!unfocusableChoice){
-          if(::DrawFocusRect(hDC, &rect) == 0)
+          if (!::IsRectEmpty(&rect) && (::DrawFocusRect(hDC, &rect) == 0))
               VERIFY(::GetLastError() == 0);
       }
     }
@@ -6420,10 +6418,7 @@ void AwtComponent::PostUngrabEvent() {
 
 void AwtComponent::SetFocusedWindow(HWND window)
 {
-    HWND old = sm_focusedWindow;
     sm_focusedWindow = window;
-
-    AwtWindow::FocusedWindowChanged(old, window);
 }
 
 /************************************************************************
@@ -6575,11 +6570,6 @@ Java_java_awt_Component_initIDs(JNIEnv *env, jclass cls)
     AwtComponent::focusableID = env->GetFieldID(cls, "focusable", "Z");
     DASSERT(AwtComponent::focusableID);
     CHECK_NULL(AwtComponent::focusableID);
-
-    AwtComponent::appContextID = env->GetFieldID(cls, "appContext",
-                                                 "Lsun/awt/AppContext;");
-    DASSERT(AwtComponent::appContextID);
-    CHECK_NULL(AwtComponent::appContextID);
 
     AwtComponent::peerGCID = env->GetFieldID(peerCls, "winGraphicsConfig",
                                         "Lsun/awt/Win32GraphicsConfig;");

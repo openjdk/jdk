@@ -5,11 +5,16 @@
 #ifndef SPA_AUDIO_WMA_H
 #define SPA_AUDIO_WMA_H
 
+#include <spa/param/audio/raw.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#include <spa/param/audio/raw.h>
+/**
+ * \addtogroup spa_param
+ * \{
+ */
 
 enum spa_audio_wma_profile {
     SPA_AUDIO_WMA_PROFILE_UNKNOWN,

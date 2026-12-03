@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2011, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2011, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,16 +22,15 @@
  *
  */
 
-#include "precompiled.hpp"
 #include "gc/g1/g1CollectedHeap.inline.hpp"
 #include "gc/g1/g1HeapRegionRemSet.inline.hpp"
 #include "gc/g1/g1HeapRegionSet.inline.hpp"
 #include "gc/g1/g1NUMA.hpp"
 
-uint FreeRegionList::_unrealistically_long_length = 0;
+uint G1FreeRegionList::_unrealistically_large_num_regions = 0;
 
 #ifndef PRODUCT
-void HeapRegionSetBase::verify_region(HeapRegion* hr) {
+void G1HeapRegionSetBase::verify_region(G1HeapRegion* hr) {
   assert(hr->containing_set() == this, "Inconsistent containing set for %u", hr->hrm_index());
   assert(!hr->is_young(), "Adding young region %u", hr->hrm_index()); // currently we don't use these sets for young regions
   assert(_checker == nullptr || _checker->is_correct_type(hr), "Wrong type of region %u (%s) and set %s",
@@ -41,30 +40,30 @@ void HeapRegionSetBase::verify_region(HeapRegion* hr) {
 }
 #endif
 
-void HeapRegionSetBase::verify() {
+void G1HeapRegionSetBase::verify() {
   // It's important that we also observe the MT safety protocol even
   // for the verification calls. If we do verification without the
   // appropriate locks and the set changes underneath our feet
   // verification might fail and send us on a wild goose chase.
   check_mt_safety();
 
-  guarantee_heap_region_set(( is_empty() && length() == 0) ||
-                            (!is_empty() && length() > 0),
+  guarantee_heap_region_set(( is_empty() && num_regions() == 0) ||
+                            (!is_empty() && num_regions() > 0),
                             "invariant");
 }
 
-void HeapRegionSetBase::verify_start() {
+void G1HeapRegionSetBase::verify_start() {
   // See comment in verify() about MT safety and verification.
   check_mt_safety();
   assert_heap_region_set(!_verify_in_progress, "verification should not be in progress");
 
   // Do the basic verification first before we do the checks over the regions.
-  HeapRegionSetBase::verify();
+  G1HeapRegionSetBase::verify();
 
   _verify_in_progress = true;
 }
 
-void HeapRegionSetBase::verify_end() {
+void G1HeapRegionSetBase::verify_end() {
   // See comment in verify() about MT safety and verification.
   check_mt_safety();
   assert_heap_region_set(_verify_in_progress, "verification should be in progress");
@@ -72,43 +71,43 @@ void HeapRegionSetBase::verify_end() {
   _verify_in_progress = false;
 }
 
-void HeapRegionSetBase::print_on(outputStream* out, bool print_contents) {
+void G1HeapRegionSetBase::print_on(outputStream* out, bool print_contents) {
   out->cr();
   out->print_cr("Set: %s (" PTR_FORMAT ")", name(), p2i(this));
   out->print_cr("  Region Type         : %s", _checker->get_description());
-  out->print_cr("  Length              : %14u", length());
+  out->print_cr("  Regions             : %14u", num_regions());
 }
 
-HeapRegionSetBase::HeapRegionSetBase(const char* name, HeapRegionSetChecker* checker)
-  : _checker(checker), _length(0), _name(name), _verify_in_progress(false)
+G1HeapRegionSetBase::G1HeapRegionSetBase(const char* name, G1HeapRegionSetChecker* checker)
+  : _checker(checker), _num_regions(0), _name(name), _verify_in_progress(false)
 {
 }
 
-void FreeRegionList::set_unrealistically_long_length(uint len) {
-  guarantee(_unrealistically_long_length == 0, "should only be set once");
-  _unrealistically_long_length = len;
+void G1FreeRegionList::set_unrealistically_large_num_regions(uint num_regions) {
+  guarantee(_unrealistically_large_num_regions == 0, "should only be set once");
+  _unrealistically_large_num_regions = num_regions;
 }
 
-void FreeRegionList::abandon() {
+void G1FreeRegionList::abandon() {
   check_mt_safety();
   clear();
   verify_optional();
 }
 
-void FreeRegionList::remove_all() {
+void G1FreeRegionList::remove_all() {
   check_mt_safety();
   verify_optional();
 
-  HeapRegion* curr = _head;
+  G1HeapRegion* curr = _head;
   while (curr != nullptr) {
     verify_region(curr);
 
-    HeapRegion* next = curr->next();
+    G1HeapRegion* next = curr->next();
     curr->set_next(nullptr);
     curr->set_prev(nullptr);
     curr->set_containing_set(nullptr);
 
-    decrease_length(curr->node_index());
+    decrease_num_regions(curr->node_index());
 
     curr = next;
   }
@@ -117,7 +116,7 @@ void FreeRegionList::remove_all() {
   verify_optional();
 }
 
-void FreeRegionList::add_list_common_start(FreeRegionList* from_list) {
+void G1FreeRegionList::add_list_common_start(G1FreeRegionList* from_list) {
   check_mt_safety();
   from_list->check_mt_safety();
   verify_optional();
@@ -132,27 +131,22 @@ void FreeRegionList::add_list_common_start(FreeRegionList* from_list) {
   }
 
   #ifdef ASSERT
-  FreeRegionListIterator iter(from_list);
-  while (iter.more_available()) {
-    HeapRegion* hr = iter.get_next();
-    // In set_containing_set() we check that we either set the value
-    // from null to non-null or vice versa to catch bugs. So, we have
-    // to null it first before setting it to the value.
-    hr->set_containing_set(nullptr);
-    hr->set_containing_set(this);
+  for (G1HeapRegion* r = from_list->_head; r != nullptr; r = r->next()) {
+    r->set_containing_set(nullptr);
+    r->set_containing_set(this);
   }
   #endif // ASSERT
 }
 
-void FreeRegionList::add_list_common_end(FreeRegionList* from_list) {
-  _length += from_list->length();
+void G1FreeRegionList::add_list_common_end(G1FreeRegionList* from_list) {
+  _num_regions += from_list->num_regions();
   from_list->clear();
 
   verify_optional();
   from_list->verify_optional();
 }
 
-void FreeRegionList::append_ordered(FreeRegionList* from_list) {
+void G1FreeRegionList::append_ordered(G1FreeRegionList* from_list) {
   add_list_common_start(from_list);
 
   if (from_list->is_empty()) {
@@ -161,7 +155,7 @@ void FreeRegionList::append_ordered(FreeRegionList* from_list) {
 
   if (is_empty()) {
     // Make from_list the current list.
-    assert_free_region_list(length() == 0 && _tail == nullptr, "invariant");
+    assert_free_region_list(num_regions() == 0 && _tail == nullptr, "invariant");
     _head = from_list->_head;
     _tail = from_list->_tail;
   } else {
@@ -177,7 +171,7 @@ void FreeRegionList::append_ordered(FreeRegionList* from_list) {
   add_list_common_end(from_list);
 }
 
-void FreeRegionList::add_ordered(FreeRegionList* from_list) {
+void G1FreeRegionList::add_ordered(G1FreeRegionList* from_list) {
   add_list_common_start(from_list);
 
   if (from_list->is_empty()) {
@@ -185,12 +179,12 @@ void FreeRegionList::add_ordered(FreeRegionList* from_list) {
   }
 
   if (is_empty()) {
-    assert_free_region_list(length() == 0 && _tail == nullptr, "invariant");
+    assert_free_region_list(num_regions() == 0 && _tail == nullptr, "invariant");
     _head = from_list->_head;
     _tail = from_list->_tail;
   } else {
-    HeapRegion* curr_to = _head;
-    HeapRegion* curr_from = from_list->_head;
+    G1HeapRegion* curr_to = _head;
+    G1HeapRegion* curr_from = from_list->_head;
 
     while (curr_from != nullptr) {
       while (curr_to != nullptr && curr_to->hrm_index() < curr_from->hrm_index()) {
@@ -203,7 +197,7 @@ void FreeRegionList::add_ordered(FreeRegionList* from_list) {
         curr_from->set_prev(_tail);
         curr_from = nullptr;
       } else {
-        HeapRegion* next_from = curr_from->next();
+        G1HeapRegion* next_from = curr_from->next();
 
         curr_from->set_next(curr_to);
         curr_from->set_prev(curr_to->prev());
@@ -227,7 +221,7 @@ void FreeRegionList::add_ordered(FreeRegionList* from_list) {
 }
 
 #ifdef ASSERT
-void FreeRegionList::verify_region_to_remove(HeapRegion* curr, HeapRegion* next) {
+void G1FreeRegionList::verify_region_to_remove(G1HeapRegion* curr, G1HeapRegion* next) {
   assert_free_region_list(_head != next, "invariant");
   if (next != nullptr) {
     assert_free_region_list(next->prev() == curr, "invariant");
@@ -235,7 +229,7 @@ void FreeRegionList::verify_region_to_remove(HeapRegion* curr, HeapRegion* next)
   } else {
     assert_free_region_list(_tail == curr, "invariant");
   }
-  HeapRegion* prev = curr->prev();
+  G1HeapRegion* prev = curr->prev();
   if (prev == nullptr) {
     assert_free_region_list(_head == curr, "invariant");
   } else {
@@ -244,25 +238,25 @@ void FreeRegionList::verify_region_to_remove(HeapRegion* curr, HeapRegion* next)
 }
 #endif
 
-void FreeRegionList::remove_starting_at(HeapRegion* first, uint num_regions) {
+void G1FreeRegionList::remove_starting_at(G1HeapRegion* first, uint num_regions_to_remove) {
   check_mt_safety();
-  assert_free_region_list(num_regions >= 1, "pre-condition");
+  assert_free_region_list(num_regions_to_remove >= 1, "pre-condition");
   assert_free_region_list(!is_empty(), "pre-condition");
-  assert_free_region_list(length() >= num_regions, "pre-condition");
+  assert_free_region_list(num_regions() >= num_regions_to_remove, "pre-condition");
 
   verify_optional();
-  DEBUG_ONLY(uint old_length = length();)
+  DEBUG_ONLY(uint old_num_regions = num_regions();)
 
   // prev points to the node right before first or null when first == _head
-  HeapRegion* const prev = first->prev();
+  G1HeapRegion* const prev = first->prev();
   // next points to the node right after first or null when first == _tail,
   // and after the while loop below, next should point to the next node right
   // after the removed sublist, or null if the sublist contains _tail.
-  HeapRegion* next = first->next();
+  G1HeapRegion* next = first->next();
 
-  HeapRegion* curr = first;
-  uint count = 0;
-  while (count < num_regions) {
+  G1HeapRegion* curr = first;
+  uint num_regions_removed = 0;
+  while (num_regions_removed < num_regions_to_remove) {
     verify_region(curr);
     next = curr->next();
     verify_region_to_remove(curr, next);
@@ -275,9 +269,9 @@ void FreeRegionList::remove_starting_at(HeapRegion* first, uint num_regions) {
     curr->set_prev(nullptr);
     remove(curr);
 
-    count++;
+    num_regions_removed++;
 
-    decrease_length(curr->node_index());
+    decrease_num_regions(curr->node_index());
 
     curr = next;
   }
@@ -293,19 +287,19 @@ void FreeRegionList::remove_starting_at(HeapRegion* first, uint num_regions) {
     next->set_prev(prev);
   }
 
-  assert(count == num_regions,
-         "[%s] count: %u should be == num_regions: %u",
-         name(), count, num_regions);
-  assert(length() + num_regions == old_length,
-         "[%s] new length should be consistent "
-         "new length: %u old length: %u num_regions: %u",
-         name(), length(), old_length, num_regions);
+  assert(num_regions_removed == num_regions_to_remove,
+         "[%s] removed: %u should be equal to num_regions_to_remove: %u",
+         name(), num_regions_removed, num_regions_to_remove);
+  assert(num_regions() + num_regions_to_remove == old_num_regions,
+         "[%s] new num_regions should be equal "
+         "new num_regions: %u old num_regions: %u num_regions_to_remove: %u",
+         name(), num_regions(), old_num_regions, num_regions_to_remove);
 
   verify_optional();
 }
 
-void FreeRegionList::verify() {
-  // See comment in HeapRegionSetBase::verify() about MT safety and
+void G1FreeRegionList::verify() {
+  // See comment in G1HeapRegionSetBase::verify() about MT safety and
   // verification.
   check_mt_safety();
 
@@ -317,8 +311,8 @@ void FreeRegionList::verify() {
   verify_end();
 }
 
-void FreeRegionList::clear() {
-  _length = 0;
+void G1FreeRegionList::clear() {
+  _num_regions = 0;
   _head = nullptr;
   _tail = nullptr;
   _last = nullptr;
@@ -328,30 +322,27 @@ void FreeRegionList::clear() {
   }
 }
 
-void FreeRegionList::verify_list() {
-  HeapRegion* curr = _head;
-  HeapRegion* prev1 = nullptr;
-  HeapRegion* prev0 = nullptr;
-  uint count = 0;
-  size_t capacity = 0;
+void G1FreeRegionList::verify_list() {
+  G1HeapRegion* curr = _head;
+  G1HeapRegion* prev1 = nullptr;
+  G1HeapRegion* prev0 = nullptr;
+  uint actual_num_regions = 0;
   uint last_index = 0;
 
   guarantee(_head == nullptr || _head->prev() == nullptr, "_head should not have a prev");
   while (curr != nullptr) {
     verify_region(curr);
 
-    count++;
-    guarantee(count < _unrealistically_long_length,
-              "[%s] the calculated length: %u seems very long, is there maybe a cycle? curr: " PTR_FORMAT " prev0: " PTR_FORMAT " " "prev1: " PTR_FORMAT " length: %u",
-              name(), count, p2i(curr), p2i(prev0), p2i(prev1), length());
+    actual_num_regions++;
+    guarantee(actual_num_regions < _unrealistically_large_num_regions,
+              "[%s] the calculated number of regions: %u seems unrealistically large, cycle? curr: " PTR_FORMAT " prev0: " PTR_FORMAT " " "prev1: " PTR_FORMAT " num_regions: %u",
+              name(), actual_num_regions, p2i(curr), p2i(prev0), p2i(prev1), num_regions());
 
     if (curr->next() != nullptr) {
       guarantee(curr->next()->prev() == curr, "Next or prev pointers messed up");
     }
     guarantee(curr->hrm_index() == 0 || curr->hrm_index() > last_index, "List should be sorted");
     last_index = curr->hrm_index();
-
-    capacity += curr->capacity();
 
     prev1 = prev0;
     prev0 = curr;
@@ -360,42 +351,42 @@ void FreeRegionList::verify_list() {
 
   guarantee(_tail == prev0, "Expected %s to end with %u but it ended with %u.", name(), _tail->hrm_index(), prev0->hrm_index());
   guarantee(_tail == nullptr || _tail->next() == nullptr, "_tail should not have a next");
-  guarantee(length() == count, "%s count mismatch. Expected %u, actual %u.", name(), length(), count);
+  guarantee(num_regions() == actual_num_regions, "%s num_regions mismatch. Expected %u, actual %u.", name(), num_regions(), actual_num_regions);
 }
 
 
-FreeRegionList::FreeRegionList(const char* name, HeapRegionSetChecker* checker):
-  HeapRegionSetBase(name, checker),
+G1FreeRegionList::G1FreeRegionList(const char* name, G1HeapRegionSetChecker* checker):
+  G1HeapRegionSetBase(name, checker),
   _node_info(G1NUMA::numa()->is_enabled() ? new NodeInfo() : nullptr) {
 
   clear();
 }
 
-FreeRegionList::~FreeRegionList() {
+G1FreeRegionList::~G1FreeRegionList() {
   if (_node_info != nullptr) {
     delete _node_info;
   }
 }
 
-FreeRegionList::NodeInfo::NodeInfo() : _numa(G1NUMA::numa()), _length_of_node(nullptr),
-                                       _num_nodes(_numa->num_active_nodes()) {
+G1FreeRegionList::NodeInfo::NodeInfo() : _num_regions_on_node(nullptr),
+                                         _num_nodes(G1NUMA::numa()->num_active_nodes()) {
   assert(UseNUMA, "Invariant");
 
-  _length_of_node = NEW_C_HEAP_ARRAY(uint, _num_nodes, mtGC);
+  _num_regions_on_node = NEW_C_HEAP_ARRAY(uint, _num_nodes, mtGC);
 }
 
-FreeRegionList::NodeInfo::~NodeInfo() {
-  FREE_C_HEAP_ARRAY(uint, _length_of_node);
+G1FreeRegionList::NodeInfo::~NodeInfo() {
+  FREE_C_HEAP_ARRAY(_num_regions_on_node);
 }
 
-void FreeRegionList::NodeInfo::clear() {
+void G1FreeRegionList::NodeInfo::clear() {
   for (uint i = 0; i < _num_nodes; ++i) {
-    _length_of_node[i] = 0;
+    _num_regions_on_node[i] = 0;
   }
 }
 
-void FreeRegionList::NodeInfo::add(NodeInfo* info) {
+void G1FreeRegionList::NodeInfo::add(NodeInfo* info) {
   for (uint i = 0; i < _num_nodes; ++i) {
-    _length_of_node[i] += info->_length_of_node[i];
+    _num_regions_on_node[i] += info->_num_regions_on_node[i];
   }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,6 +23,7 @@
  * questions.
  */
 
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/uio.h>
 #include <sys/stat.h>
@@ -41,8 +42,10 @@
 #include "nio.h"
 #include "nio_util.h"
 #include "sun_nio_ch_UnixFileDispatcherImpl.h"
+#include "java_lang_Integer.h"
 #include "java_lang_Long.h"
 #include <assert.h>
+#include "io_util_md.h"
 
 #if defined(_AIX)
   #define statvfs statvfs64
@@ -179,6 +182,61 @@ Java_sun_nio_ch_UnixFileDispatcherImpl_size0(JNIEnv *env, jobject this, jobject 
 }
 
 JNIEXPORT jint JNICALL
+Java_sun_nio_ch_UnixFileDispatcherImpl_available0(JNIEnv *env, jobject this, jobject fdo)
+{
+    jint fd = fdval(env, fdo);
+    struct stat fbuf;
+    jlong size = -1;
+
+    if (fstat(fd, &fbuf) != -1) {
+        int mode = fbuf.st_mode;
+        if (S_ISCHR(mode) || S_ISFIFO(mode) || S_ISSOCK(mode)) {
+            int available;
+            if (ioctl(fd, FIONREAD, &available) >= 0) {
+                return available;
+            }
+        } else if (S_ISREG(mode)) {
+            size = fbuf.st_size;
+        }
+    }
+
+    jlong position;
+    if ((position = lseek(fd, 0, SEEK_CUR)) == -1) {
+        return 0;
+    }
+
+    if (size < position) {
+        if ((size = lseek(fd, 0, SEEK_END)) == -1)
+            return 0;
+        else if (lseek(fd, position, SEEK_SET) == -1)
+            return 0;
+    }
+
+    jlong available = size - position;
+    if (available > java_lang_Integer_MAX_VALUE) {
+        available = java_lang_Integer_MAX_VALUE;
+    } else if (available < 0) {
+        available = 0;
+    }
+    return (jint)available;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_sun_nio_ch_UnixFileDispatcherImpl_isOther0(JNIEnv *env, jobject this, jobject fdo)
+{
+    jint fd = fdval(env, fdo);
+    struct stat fbuf;
+
+    if (fstat(fd, &fbuf) == -1)
+        handle(env, -1, "isOther failed");
+
+    if (S_ISREG(fbuf.st_mode) || S_ISDIR(fbuf.st_mode) || S_ISLNK(fbuf.st_mode))
+        return JNI_FALSE;
+
+    return JNI_TRUE;
+}
+
+JNIEXPORT jint JNICALL
 Java_sun_nio_ch_UnixFileDispatcherImpl_lock0(JNIEnv *env, jobject this, jobject fdo,
                                       jboolean block, jlong pos, jlong size,
                                       jboolean shared)
@@ -284,29 +342,27 @@ Java_sun_nio_ch_UnixFileDispatcherImpl_map0(JNIEnv *env, jclass klass, jobject f
         flags = MAP_PRIVATE;
     }
 
-    // if MAP_SYNC and MAP_SHARED_VALIDATE are not defined then it is
-    // best to define them here. This ensures the code compiles on old
-    // OS releases which do not provide the relevant headers. If run
-    // on the same machine then it will work if the kernel contains
-    // the necessary support otherwise mmap should fail with an
-    // invalid argument error
-
+    if (map_sync) {
+        // ensure
+        //  1) this is Linux on AArch64, x86_64, or PPC64 LE
+        //  2) the mmap APIs are available at compile time
+#if !defined(LINUX) || ! (defined(aarch64) || (defined(amd64) && defined(_LP64)) || defined(ppc64le))
+        // TODO - implement for AIX/BSD/WINDOWS and for 32 bit
+        JNU_ThrowInternalError(env, "should never call map on platform where MAP_SYNC is unimplemented");
+        return IOS_THROWN;
+#else
+        // if MAP_SYNC and MAP_SHARED_VALIDATE are not defined then it is
+        // best to define them here. This ensures the code compiles on old
+        // OS releases which do not provide the relevant headers. If run
+        // on the same machine then it will work if the kernel contains
+        // the necessary support otherwise mmap should fail with an
+        // invalid argument error
 #ifndef MAP_SYNC
 #define MAP_SYNC 0x80000
 #endif
 #ifndef MAP_SHARED_VALIDATE
 #define MAP_SHARED_VALIDATE 0x03
 #endif
-
-    if (map_sync) {
-        // ensure
-        //  1) this is Linux on AArch64, x86_64, or PPC64 LE
-        //  2) the mmap APIs are available at compile time
-#if !defined(LINUX) || ! (defined(aarch64) || (defined(amd64) && defined(_LP64)) || defined(ppc64le))
-        // TODO - implement for solaris/AIX/BSD/WINDOWS and for 32 bit
-        JNU_ThrowInternalError(env, "should never call map on platform where MAP_SYNC is unimplemented");
-        return IOS_THROWN;
-#else
         flags |= MAP_SYNC | MAP_SHARED_VALIDATE;
 #endif
     }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,8 +22,8 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
-package jdk.internal.foreign.abi.x64.sysv;
 
+package jdk.internal.foreign.abi.x64.sysv;
 
 import jdk.internal.foreign.abi.AbstractLinker;
 import jdk.internal.foreign.abi.LinkerOptions;
@@ -34,7 +34,6 @@ import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
-import java.nio.ByteOrder;
 import java.util.Map;
 
 /**
@@ -43,7 +42,8 @@ import java.util.Map;
 public final class SysVx64Linker extends AbstractLinker {
 
     static final Map<String, MemoryLayout> CANONICAL_LAYOUTS =
-            SharedUtils.canonicalLayouts(ValueLayout.JAVA_LONG, ValueLayout.JAVA_LONG, ValueLayout.JAVA_INT);
+            SharedUtils.canonicalLayouts(ValueLayout.JAVA_LONG, ULONG,
+                    ValueLayout.JAVA_BYTE, ValueLayout.JAVA_INT);
 
     public static SysVx64Linker getInstance() {
         final class Holder {
@@ -55,6 +55,13 @@ public final class SysVx64Linker extends AbstractLinker {
 
     private SysVx64Linker() {
         // Ensure there is only one instance
+    }
+
+    @Override
+    protected ValueLayout maybeEraseSign(ValueLayout valueLayout) {
+        return valueLayout.byteSize() < 4 // smaller than int
+            ? valueLayout // keep, if any
+            : super.maybeEraseSign(valueLayout);
     }
 
     @Override

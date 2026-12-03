@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,13 +22,12 @@
  *
  */
 
-#include "precompiled.hpp"
 #include "gc/g1/g1ServiceThread.hpp"
 #include "logging/log.hpp"
 #include "runtime/cpuTimeCounters.hpp"
 #include "runtime/mutexLocker.hpp"
-#include "runtime/timer.hpp"
 #include "runtime/os.hpp"
+#include "runtime/timer.hpp"
 
 G1SentinelTask::G1SentinelTask() : G1ServiceTask("Sentinel Task") {
   set_time(max_jlong);
@@ -70,12 +69,19 @@ void G1ServiceThread::register_task(G1ServiceTask* task, jlong delay_ms) {
 }
 
 void G1ServiceThread::schedule(G1ServiceTask* task, jlong delay_ms, bool notify) {
+  guarantee(delay_ms >= 0, "Delay must be non-negative");
   guarantee(task->is_registered(), "Must be registered before scheduled");
   guarantee(task->next() == nullptr, "Task already in queue");
 
+  // Make sure that the deadline time stamp does not overflow.
+  jlong freq = os::elapsed_frequency() / MILLIUNITS;
+  jlong max_delay_ms = MIN2(delay_ms, max_jlong / freq);
+  jlong max_delay_counter = TimeHelper::millis_to_counter(max_delay_ms);
+
   // Schedule task by setting the task time and adding it to queue.
-  jlong delay = TimeHelper::millis_to_counter(delay_ms);
-  task->set_time(os::elapsed_counter() + delay);
+  julong deadline = (julong)os::elapsed_counter() + (julong)max_delay_counter;
+  jlong bounded_deadline = checked_cast<jlong>(MIN2(deadline, (julong)(max_jlong - 1)));
+  task->set_time(bounded_deadline);
 
   MonitorLocker ml(&_monitor, Mutex::_no_safepoint_check_flag);
   _task_queue.add_ordered(task);
@@ -120,7 +126,7 @@ G1ServiceTask* G1ServiceThread::wait_for_task() {
 
 void G1ServiceThread::run_task(G1ServiceTask* task) {
   jlong start = os::elapsed_counter();
-  double vstart = os::elapsedVTime();
+  jlong start_cpu_time_ns = os::thread_cpu_time(this);
 
   assert(task->time() <= start,
          "task run early: " JLONG_FORMAT " > " JLONG_FORMAT,
@@ -131,12 +137,12 @@ void G1ServiceThread::run_task(G1ServiceTask* task) {
 
   task->execute();
 
-  update_thread_cpu_time();
+  update_perf_counter_cpu_time();
 
   log_debug(gc, task)("G1 Service Thread (%s) (run: %1.3fms) (cpu: %1.3fms)",
                       task->name(),
                       TimeHelper::counter_to_millis(os::elapsed_counter() - start),
-                      (os::elapsedVTime() - vstart) * MILLIUNITS);
+                      (double)(os::thread_cpu_time(this) - start_cpu_time_ns) / NANOSECS_PER_MILLISEC);
 }
 
 void G1ServiceThread::run_service() {
@@ -154,8 +160,8 @@ void G1ServiceThread::stop_service() {
   ml.notify();
 }
 
-void G1ServiceThread::update_thread_cpu_time() {
-  if (UsePerfData && os::is_thread_cpu_time_supported()) {
+void G1ServiceThread::update_perf_counter_cpu_time() {
+  if (UsePerfData) {
     ThreadTotalCPUTimeClosure tttc(CPUTimeGroups::CPUTimeType::gc_service);
     tttc.do_thread(this);
   }

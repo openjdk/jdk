@@ -35,6 +35,9 @@ public:
   // Calculate the number of workers for concurrent marking
   static uint calc_workers_for_conc_marking();
 
+  // Calculate the number of workers for remembered set scanning
+  static uint calc_workers_for_rs_scanning();
+
   // Calculate the number of workers for final marking
   static uint calc_workers_for_final_marking();
 
@@ -50,9 +53,6 @@ public:
   // Calculate workers for parallel full gc
   static uint calc_workers_for_fullgc();
 
-  // Calculate workers for parallel degenerated gc
-  static uint calc_workers_for_stw_degenerated();
-
   // Calculate workers for concurrent reference update
   static uint calc_workers_for_conc_update_ref();
 
@@ -61,6 +61,12 @@ public:
 
   // Calculate workers for concurrent reset
   static uint calc_workers_for_conc_reset();
+
+  // Calculate workers for concurrent cleanup
+  static uint calc_workers_for_conc_cleanup();
+
+private:
+  static uint concurrent_workers_count();
 };
 
 #endif // SHARE_GC_SHENANDOAH_SHENANDOAHWORKERPOLICY_HPP

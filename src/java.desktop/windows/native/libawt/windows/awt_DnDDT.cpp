@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2024, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -42,9 +42,9 @@
 // forwards
 
 extern "C" {
-    DWORD __cdecl convertActionsToDROPEFFECT(jint actions);
-    jint  __cdecl convertDROPEFFECTToActions(DWORD effects);
-    DWORD __cdecl mapModsToDROPEFFECT(DWORD, DWORD);
+    DWORD convertActionsToDROPEFFECT(jint actions);
+    jint  convertDROPEFFECTToActions(DWORD effects);
+    DWORD mapModsToDROPEFFECT(DWORD, DWORD);
 } // extern "C"
 
 
@@ -95,7 +95,7 @@ AwtDropTarget::~AwtDropTarget() {
  * QueryInterface
  */
 
-HRESULT __stdcall AwtDropTarget::QueryInterface(REFIID riid, void __RPC_FAR *__RPC_FAR *ppvObject) {
+HRESULT AwtDropTarget::QueryInterface(REFIID riid, void __RPC_FAR *__RPC_FAR *ppvObject) {
     if ( IID_IUnknown == riid ||
          IID_IDropTarget == riid )
     {
@@ -111,7 +111,7 @@ HRESULT __stdcall AwtDropTarget::QueryInterface(REFIID riid, void __RPC_FAR *__R
  * AddRef
  */
 
-ULONG __stdcall AwtDropTarget::AddRef() {
+ULONG AwtDropTarget::AddRef() {
     return (ULONG)++m_refs;
 }
 
@@ -119,7 +119,7 @@ ULONG __stdcall AwtDropTarget::AddRef() {
  * Release
  */
 
-ULONG __stdcall AwtDropTarget::Release() {
+ULONG AwtDropTarget::Release() {
     int refs;
 
     if ((refs = --m_refs) == 0) delete this;
@@ -141,7 +141,7 @@ static void ScaleDown(POINT &cp, HWND m_window) {
  * DragEnter
  */
 
-HRESULT __stdcall AwtDropTarget::DragEnter(IDataObject __RPC_FAR *pDataObj, DWORD grfKeyState, POINTL pt, DWORD __RPC_FAR *pdwEffect) {
+HRESULT AwtDropTarget::DragEnter(IDataObject __RPC_FAR *pDataObj, DWORD grfKeyState, POINTL pt, DWORD __RPC_FAR *pdwEffect) {
     TRY;
     AwtToolkit::GetInstance().isDnDTargetActive = TRUE;
     if (NULL != m_pIDropTargetHelper) {
@@ -225,7 +225,7 @@ HRESULT __stdcall AwtDropTarget::DragEnter(IDataObject __RPC_FAR *pDataObj, DWOR
  * DragOver
  */
 
-HRESULT __stdcall AwtDropTarget::DragOver(DWORD grfKeyState, POINTL pt, DWORD __RPC_FAR *pdwEffect) {
+HRESULT AwtDropTarget::DragOver(DWORD grfKeyState, POINTL pt, DWORD __RPC_FAR *pdwEffect) {
     TRY;
     if (NULL != m_pIDropTargetHelper) {
         m_pIDropTargetHelper->DragOver(
@@ -282,7 +282,7 @@ HRESULT __stdcall AwtDropTarget::DragOver(DWORD grfKeyState, POINTL pt, DWORD __
  * DragLeave
  */
 
-HRESULT __stdcall AwtDropTarget::DragLeave() {
+HRESULT AwtDropTarget::DragLeave() {
     TRY_NO_VERIFY;
     if (NULL != m_pIDropTargetHelper) {
         m_pIDropTargetHelper->DragLeave();
@@ -323,7 +323,7 @@ HRESULT __stdcall AwtDropTarget::DragLeave() {
  * Drop
  */
 
-HRESULT __stdcall AwtDropTarget::Drop(IDataObject __RPC_FAR *pDataObj, DWORD grfKeyState, POINTL pt, DWORD __RPC_FAR *pdwEffect) {
+HRESULT AwtDropTarget::Drop(IDataObject __RPC_FAR *pDataObj, DWORD grfKeyState, POINTL pt, DWORD __RPC_FAR *pdwEffect) {
     TRY;
     if (NULL != m_pIDropTargetHelper) {
         m_pIDropTargetHelper->Drop(
@@ -441,7 +441,6 @@ void AwtDropTarget::_RegisterTarget(void* param) {
  */
 
 void AwtDropTarget::RegisterTarget(WORD show) {
-    JNIEnv* env = (JNIEnv *)JNU_GetEnv(jvm, JNI_VERSION_1_2);
     HRESULT res;
 
     if (!AwtToolkit::IsMainThread()) {
@@ -953,8 +952,11 @@ jobject AwtDropTarget::ConvertMemoryMappedData(JNIEnv* env, jlong fmt, STGMEDIUM
             HGLOBAL glob;
             OLE_HRT(GetHGlobalFromStream(spFileNames, &glob));
             jbyte *pFileListWithDoubleZeroTerminator = (jbyte *)::GlobalLock(glob);
+            if (pFileListWithDoubleZeroTerminator == NULL) {
+                OLE_HRT(E_INVALIDARG);
+            }
             env->SetByteArrayRegion(bytes, 0, st.cbSize.LowPart, pFileListWithDoubleZeroTerminator);
-            ::GlobalUnlock(pFileListWithDoubleZeroTerminator);
+            ::GlobalUnlock(glob);
             retObj = bytes;
         }
         //std::bad_alloc could happen in JStringBuffer
@@ -1003,7 +1005,7 @@ jobject AwtDropTarget::GetData(jlong fmt)
  *
  */
 
-int __cdecl AwtDropTarget::_compar(const void* first, const void* second) {
+int AwtDropTarget::_compar(const void* first, const void* second) {
     FORMATETC *fp = (FORMATETC *)first;
     FORMATETC *sp = (FORMATETC *)second;
 
@@ -1018,7 +1020,6 @@ const unsigned int AwtDropTarget::CACHE_INCR = 16;
 
 void AwtDropTarget::LoadCache(IDataObject* pDataObj) {
     JNIEnv*      env = (JNIEnv *)JNU_GetEnv(jvm, JNI_VERSION_1_2);
-    unsigned int cnt = 0;
     HRESULT      res;
     IEnumFORMATETC* pEnumFormatEtc = NULL;
 
@@ -1165,6 +1166,9 @@ BOOL AwtDropTarget::IsLocalDataObject(IDataObject __RPC_FAR *pDataObject) {
                 DWORD id = ::CoGetCurrentProcess();
 
                 LPVOID data = ::GlobalLock(stgmedium.hGlobal);
+                if (data == NULL) {
+                    return FALSE;
+                }
                 if (memcmp(data, &id, sizeof(id)) == 0) {
                     local = TRUE;
                 }
@@ -1249,8 +1253,6 @@ AwtDropTarget::call_dTCgetis(JNIEnv* env, jlong istream) {
  */
 
 WDTCPIStreamWrapper::WDTCPIStreamWrapper(STGMEDIUM* stgmedium) {
-    JNIEnv* env = (JNIEnv *)JNU_GetEnv(jvm, JNI_VERSION_1_2);
-
     m_stgmedium = *stgmedium;
     m_istream   = stgmedium->pstm;
     m_istream->AddRef();

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,7 +22,14 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+
 package jdk.internal.foreign.abi.fallback;
+
+import jdk.internal.foreign.AbstractMemorySegmentImpl;
+import jdk.internal.foreign.MemorySessionImpl;
+import jdk.internal.foreign.abi.AbstractLinker;
+import jdk.internal.foreign.abi.LinkerOptions;
+import jdk.internal.foreign.abi.SharedUtils;
 
 import java.lang.foreign.AddressLayout;
 import java.lang.foreign.Arena;
@@ -31,31 +38,20 @@ import java.lang.foreign.GroupLayout;
 import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.SegmentAllocator;
+import java.lang.foreign.SequenceLayout;
 import java.lang.foreign.ValueLayout;
-import static java.lang.foreign.ValueLayout.ADDRESS;
-import static java.lang.foreign.ValueLayout.JAVA_BOOLEAN;
-import static java.lang.foreign.ValueLayout.JAVA_BYTE;
-import static java.lang.foreign.ValueLayout.JAVA_CHAR;
-import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
-import static java.lang.foreign.ValueLayout.JAVA_FLOAT;
-import static java.lang.foreign.ValueLayout.JAVA_INT;
-import static java.lang.foreign.ValueLayout.JAVA_LONG;
-import static java.lang.foreign.ValueLayout.JAVA_SHORT;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
-import static java.lang.invoke.MethodHandles.foldArguments;
+
 import java.lang.invoke.MethodType;
 import java.lang.ref.Reference;
-import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import jdk.internal.foreign.AbstractMemorySegmentImpl;
-import jdk.internal.foreign.MemorySessionImpl;
-import jdk.internal.foreign.abi.AbstractLinker;
-import jdk.internal.foreign.abi.CapturableState;
-import jdk.internal.foreign.abi.LinkerOptions;
-import jdk.internal.foreign.abi.SharedUtils;
+
+import static java.lang.foreign.ValueLayout.*;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+import static java.lang.invoke.MethodHandles.foldArguments;
 
 public final class FallbackLinker extends AbstractLinker {
 
@@ -85,12 +81,17 @@ public final class FallbackLinker extends AbstractLinker {
     }
 
     @Override
+    protected ValueLayout maybeEraseSign(ValueLayout valueLayout) {
+        // never drop, we don't know when the native ABI needs it
+        return valueLayout;
+    }
+
+    @Override
     protected MethodHandle arrangeDowncall(MethodType inferredMethodType, FunctionDescriptor function, LinkerOptions options) {
+        assertNotEmpty(function);
         MemorySegment cif = makeCif(inferredMethodType, function, options, Arena.ofAuto());
 
-        int capturedStateMask = options.capturedCallState()
-                .mapToInt(CapturableState::mask)
-                .reduce(0, (a, b) -> a | b);
+        int capturedStateMask = options.capturedCallStateMask();
         DowncallData invData = new DowncallData(cif, function.returnLayout().orElse(null),
                 function.argumentLayouts(), capturedStateMask, options.allowsHeapAccess());
 
@@ -112,6 +113,7 @@ public final class FallbackLinker extends AbstractLinker {
 
     @Override
     protected UpcallStubFactory arrangeUpcall(MethodType targetType, FunctionDescriptor function, LinkerOptions options) {
+        assertNotEmpty(function);
         MemorySegment cif = makeCif(targetType, function, options, Arena.ofAuto());
 
         UpcallData invData = new UpcallData(function.returnLayout().orElse(null), function.argumentLayouts(), cif);
@@ -161,8 +163,14 @@ public final class FallbackLinker extends AbstractLinker {
             acquiredSessions.add(targetImpl);
 
             MemorySegment capturedState = null;
+            Object captureStateHeapBase = null;
             if (invData.capturedStateMask() != 0) {
                 capturedState = SharedUtils.checkCaptureSegment((MemorySegment) args[argStart++]);
+                if (!invData.allowsHeapAccess) {
+                    SharedUtils.checkNative(capturedState);
+                } else {
+                    captureStateHeapBase = capturedState.heapBase().orElse(null);
+                }
                 MemorySessionImpl capturedStateImpl = ((AbstractMemorySegmentImpl) capturedState).sessionImpl();
                 capturedStateImpl.acquire0();
                 acquiredSessions.add(capturedStateImpl);
@@ -197,7 +205,8 @@ public final class FallbackLinker extends AbstractLinker {
                 retSeg = (invData.returnLayout() instanceof GroupLayout ? returnAllocator : arena).allocate(invData.returnLayout);
             }
 
-            LibFallback.doDowncall(invData.cif, target, retSeg, argPtrs, capturedState, invData.capturedStateMask(),
+            LibFallback.doDowncall(invData.cif, target, retSeg, argPtrs,
+                                   captureStateHeapBase, capturedState, invData.capturedStateMask(),
                                    heapBases, args.length);
 
             Reference.reachabilityFence(invData.cif());
@@ -241,14 +250,14 @@ public final class FallbackLinker extends AbstractLinker {
     // where
     private static void writeValue(Object arg, MemoryLayout layout, MemorySegment argSeg) {
         switch (layout) {
-            case ValueLayout.OfBoolean bl -> argSeg.set(bl, 0, (Boolean) arg);
-            case ValueLayout.OfByte    bl -> argSeg.set(bl, 0, (Byte) arg);
-            case ValueLayout.OfShort   sl -> argSeg.set(sl, 0, (Short) arg);
-            case ValueLayout.OfChar    cl -> argSeg.set(cl, 0, (Character) arg);
-            case ValueLayout.OfInt     il -> argSeg.set(il, 0, (Integer) arg);
-            case ValueLayout.OfLong    ll -> argSeg.set(ll, 0, (Long) arg);
-            case ValueLayout.OfFloat   fl -> argSeg.set(fl, 0, (Float) arg);
-            case ValueLayout.OfDouble  dl -> argSeg.set(dl, 0, (Double) arg);
+            case OfBoolean bl -> argSeg.set(bl, 0, (Boolean) arg);
+            case OfByte    bl -> argSeg.set(bl, 0, (Byte) arg);
+            case OfShort   sl -> argSeg.set(sl, 0, (Short) arg);
+            case OfChar    cl -> argSeg.set(cl, 0, (Character) arg);
+            case OfInt     il -> argSeg.set(il, 0, (Integer) arg);
+            case OfLong    ll -> argSeg.set(ll, 0, (Long) arg);
+            case OfFloat   fl -> argSeg.set(fl, 0, (Float) arg);
+            case OfDouble  dl -> argSeg.set(dl, 0, (Double) arg);
             case AddressLayout         al -> argSeg.set(al, 0, (MemorySegment) arg);
             case GroupLayout            _ ->
                     MemorySegment.copy((MemorySegment) arg, 0, argSeg, 0, argSeg.byteSize()); // by-value struct
@@ -259,21 +268,21 @@ public final class FallbackLinker extends AbstractLinker {
     }
 
     private static Object readValue(MemorySegment seg, MemoryLayout layout) {
-        if (layout instanceof ValueLayout.OfBoolean bl) {
+        if (layout instanceof OfBoolean bl) {
             return seg.get(bl, 0);
-        } else if (layout instanceof ValueLayout.OfByte bl) {
+        } else if (layout instanceof OfByte bl) {
             return seg.get(bl, 0);
-        } else if (layout instanceof ValueLayout.OfShort sl) {
+        } else if (layout instanceof OfShort sl) {
             return seg.get(sl, 0);
-        } else if (layout instanceof ValueLayout.OfChar cl) {
+        } else if (layout instanceof OfChar cl) {
             return seg.get(cl, 0);
-        } else if (layout instanceof ValueLayout.OfInt il) {
+        } else if (layout instanceof OfInt il) {
             return seg.get(il, 0);
-        } else if (layout instanceof ValueLayout.OfLong ll) {
+        } else if (layout instanceof OfLong ll) {
             return seg.get(ll, 0);
-        } else if (layout instanceof ValueLayout.OfFloat fl) {
+        } else if (layout instanceof OfFloat fl) {
             return seg.get(fl, 0);
-        } else if (layout instanceof ValueLayout.OfDouble dl) {
+        } else if (layout instanceof OfDouble dl) {
             return seg.get(dl, 0);
         } else if (layout instanceof AddressLayout al) {
             return seg.get(al, 0);
@@ -292,25 +301,39 @@ public final class FallbackLinker extends AbstractLinker {
 
             static {
                 int wchar_size = LibFallback.wcharSize();
-                MemoryLayout wchartLayout = switch(wchar_size) {
+                ValueLayout wchartLayout = switch(wchar_size) {
                     case 2 -> JAVA_CHAR; // prefer JAVA_CHAR
-                    default -> FFIType.layoutFor(wchar_size);
+                    default -> FFIType.layoutFor(wchar_size).withSignedness(!LibFallback.wcharIsUnsigned());
                 };
 
                 CANONICAL_LAYOUTS = Map.ofEntries(
                     // specified canonical layouts
                     Map.entry("bool", JAVA_BOOLEAN),
-                    Map.entry("char", JAVA_BYTE),
+                    Map.entry("char", JAVA_BYTE.withSignedness(!LibFallback.charIsUnsigned())),
+                    Map.entry("unsigned char", JAVA_BYTE.withSignedness(false)),
                     Map.entry("float", JAVA_FLOAT),
                     Map.entry("long long", JAVA_LONG.withByteAlignment(LibFallback.longLongAlign())),
+                    Map.entry("unsigned long long", JAVA_LONG.withByteAlignment(LibFallback.longLongAlign()).withSignedness(false)),
                     Map.entry("double", JAVA_DOUBLE.withByteAlignment(LibFallback.doubleAlign())),
                     Map.entry("void*", ADDRESS),
                     // platform-dependent sizes
                     Map.entry("size_t", FFIType.SIZE_T),
                     Map.entry("short", FFIType.layoutFor(LibFallback.shortSize())),
+                    Map.entry("unsigned short", FFIType.layoutFor(LibFallback.shortSize()).withSignedness(false)),
                     Map.entry("int", FFIType.layoutFor(LibFallback.intSize())),
+                    Map.entry("unsigned int", FFIType.layoutFor(LibFallback.intSize()).withSignedness(false)),
                     Map.entry("long", FFIType.layoutFor(LibFallback.longSize())),
+                    Map.entry("unsigned long", FFIType.layoutFor(LibFallback.longSize()).withSignedness(false)),
                     Map.entry("wchar_t", wchartLayout),
+                    // size/sign-dependent layouts
+                    Map.entry("int8_t", JAVA_BYTE),
+                    Map.entry("int16_t", JAVA_SHORT),
+                    Map.entry("int32_t", JAVA_INT),
+                    Map.entry("int64_t", JAVA_LONG.withByteAlignment(LibFallback.int64Align())),
+                    Map.entry("uint8_t", JAVA_BYTE.withSignedness(false)),
+                    Map.entry("uint16_t", JAVA_SHORT.withSignedness(false)),
+                    Map.entry("uint32_t", JAVA_INT.withSignedness(false)),
+                    Map.entry("uint64_t", JAVA_LONG.withByteAlignment(LibFallback.int64Align()).withSignedness(false)),
                     // JNI types
                     Map.entry("jboolean", JAVA_BOOLEAN),
                     Map.entry("jchar", JAVA_CHAR),
@@ -326,4 +349,35 @@ public final class FallbackLinker extends AbstractLinker {
 
         return Holder.CANONICAL_LAYOUTS;
     }
+
+    private static void assertNotEmpty(FunctionDescriptor fd) {
+        fd.returnLayout().ifPresent(FallbackLinker::assertNotEmpty);
+        fd.argumentLayouts().forEach(FallbackLinker::assertNotEmpty);
+    }
+
+    // Recursively tests for emptiness
+    private static void assertNotEmpty(MemoryLayout layout) {
+        switch (layout) {
+            case GroupLayout gl -> {
+                if (gl.memberLayouts().isEmpty()) {
+                    throw empty(gl);
+                } else {
+                    gl.memberLayouts().forEach(FallbackLinker::assertNotEmpty);
+                }
+            }
+            case SequenceLayout sl -> {
+                if (sl.elementCount() == 0) {
+                    throw empty(sl);
+                } else {
+                    assertNotEmpty(sl.elementLayout());
+                }
+            }
+            default -> { /* do nothing */ }
+        }
+    }
+
+    private static IllegalArgumentException empty(MemoryLayout layout) {
+        return new IllegalArgumentException("The layout " + layout + " is empty");
+    }
+
 }

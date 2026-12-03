@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2025, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -42,12 +42,14 @@ const size_t      ZVirtualToPhysicalRatio       = 16; // 16:1
 const size_t      ZMaxVirtualReservations       = 100; // Each reservation at least 1% of total
 
 // Page size shifts
-const size_t      ZPageSizeSmallShift           = ZGranuleSizeShift;
-extern size_t     ZPageSizeMediumShift;
+const int         ZPageSizeSmallShift           = (int)ZGranuleSizeShift;
+extern int        ZPageSizeMediumMaxShift;
 
 // Page sizes
 const size_t      ZPageSizeSmall                = (size_t)1 << ZPageSizeSmallShift;
-extern size_t     ZPageSizeMedium;
+extern size_t     ZPageSizeMediumMax;
+extern size_t     ZPageSizeMediumMin;
+extern bool       ZPageSizeMediumEnabled;
 
 // Object size limits
 const size_t      ZObjectSizeLimitSmall         = ZPageSizeSmall / 8; // 12.5% max waste
@@ -66,17 +68,6 @@ const int         ZObjectAlignmentLarge         = 1 << ZObjectAlignmentLargeShif
 // Cache line size
 const size_t      ZCacheLineSize                = ZPlatformCacheLineSize;
 #define           ZCACHE_ALIGNED                ATTRIBUTE_ALIGNED(ZCacheLineSize)
-
-// Mark stack space
-const size_t      ZMarkStackSpaceExpandSize     = (size_t)1 << 25; // 32M
-
-// Mark stack and magazine sizes
-const size_t      ZMarkStackSizeShift           = 11; // 2K
-const size_t      ZMarkStackSize                = (size_t)1 << ZMarkStackSizeShift;
-const size_t      ZMarkStackHeaderSize          = (size_t)1 << 4; // 16B
-const size_t      ZMarkStackSlots               = (ZMarkStackSize - ZMarkStackHeaderSize) / sizeof(uintptr_t);
-const size_t      ZMarkStackMagazineSize        = (size_t)1 << 15; // 32K
-const size_t      ZMarkStackMagazineSlots       = (ZMarkStackMagazineSize / ZMarkStackSize) - 1;
 
 // Mark stripe size
 const size_t      ZMarkStripeShift              = ZGranuleSizeShift;
@@ -97,5 +88,17 @@ const size_t      ZMarkProactiveFlushMax        = 10;
 
 // Try complete mark timeout
 const uint64_t    ZMarkCompleteTimeout          = 200; // us
+
+// How much CPU resources concurrent workers should use by default
+const double      ZConcurrentWorkersCPUShare    = 0.25;
+
+// How much memory reserve we prefer to have on the machine
+const double      ZMemoryConcerningThreshold    = 0.2;
+
+// How much memory reserve we fight to have on the machine
+const double      ZMemoryHighThreshold          = 0.1;
+
+// How much memory reserve we enforce to have on the machine
+const double      ZMemoryCriticalThreshold      = 0.05;
 
 #endif // SHARE_GC_Z_ZGLOBALS_HPP

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2009, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2009, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,17 +22,17 @@
  *
  */
 
-#include "precompiled.hpp"
 #include "ci/ciSymbols.hpp"
 #include "classfile/javaClasses.hpp"
 #include "compiler/compileLog.hpp"
+#include "opto/c2compiler.hpp"
 #include "opto/callnode.hpp"
 #include "opto/graphKit.hpp"
 #include "opto/idealKit.hpp"
 #include "opto/rootnode.hpp"
 #include "opto/runtime.hpp"
 #include "opto/stringopts.hpp"
-#include "runtime/atomic.hpp"
+#include "runtime/atomicAccess.hpp"
 #include "runtime/stubRoutines.hpp"
 
 #define __ kit.
@@ -49,11 +49,19 @@ class StringConcat : public ResourceObj {
   Node*               _arguments;      // The list of arguments to be concatenated
   GrowableArray<int>  _mode;           // into a String along with a mode flag
                                        // indicating how to treat the value.
-  Node_List           _constructors;   // List of constructors (many in case of stacked concat)
-  Node_List           _control;        // List of control nodes that will be deleted
-  Node_List           _uncommon_traps; // Uncommon traps that needs to be rewritten
-                                       // to restart at the initial JVMState.
+  Node_List<const Node> _constructors; // List of constructors (many in case of stacked concat)
+  Node_List<Node>     _control;        // List of control nodes that will be deleted
+  Node_List<CallStaticJavaNode> _uncommon_traps;  // Uncommon traps that needs to be rewritten
+                                                  // to restart at the initial JVMState.
+  Unique_Node_List<const Node> _allowed_compares; // validate_control_flow() needs to know which compare nodes are
+                                                  // accepted users of call results. In case of stacked concats,
+                                                  // these need to be persisted across merges for validation.
 
+  static constexpr uint STACKED_CONCAT_UPPER_BOUND = 256; // argument limit for a merged concat.
+                                                          // The value 256 was derived by measuring
+                                                          // compilation time on variable length sequences
+                                                          // of stackable concatenations and chosen to keep
+                                                          // a safe margin to any critical point.
  public:
   // Mode for converting arguments to Strings
   enum {
@@ -174,7 +182,7 @@ class StringConcat : public ResourceObj {
     assert(!_control.contains(ctrl), "only push once");
     _control.push(ctrl);
   }
-  void add_constructor(Node* init) {
+  void add_constructor(const Node* init) {
     assert(!_constructors.contains(init), "only push once");
     _constructors.push(init);
   }
@@ -203,12 +211,12 @@ class StringConcat : public ResourceObj {
       Node* uct = _uncommon_traps.at(u);
 
       // Build a new call using the jvms state of the allocate
-      address call_addr = SharedRuntime::uncommon_trap_blob()->entry_point();
+      address call_addr = OptoRuntime::uncommon_trap_blob()->entry_point();
       const TypeFunc* call_type = OptoRuntime::uncommon_trap_Type();
       const TypePtr* no_memory_effects = nullptr;
       Compile* C = _stringopts->C;
       CallStaticJavaNode* call = new CallStaticJavaNode(call_type, call_addr, "uncommon_trap",
-                                                        no_memory_effects);
+                                                        no_memory_effects, TypePtr::BOTTOM);
       for (int e = 0; e < TypeFunc::Parms; e++) {
         call->init_req(e, uct->in(e));
       }
@@ -251,12 +259,19 @@ void StringConcat::eliminate_unneeded_control() {
       Compile* C = _stringopts->C;
       C->gvn_replace_by(n, n->in(0)->in(0));
       // get rid of the other projection
-      C->gvn_replace_by(n->in(0)->as_If()->proj_out(false), C->top());
+      C->gvn_replace_by(n->in(0)->as_If()->false_proj(), C->top());
     } else if (n->is_Region()) {
       Node* iff = n->in(1)->in(0);
       assert(n->req() == 3 && n->in(2)->in(0) == iff, "not a diamond");
       assert(iff->is_If(), "no if for the diamond");
       Node* bol = iff->in(1);
+      if (bol->is_Con()) {
+        // A BoolNode shared by two diamond Region/If sub-graphs
+        // was replaced by a constant zero in a previous call to this method.
+        // Do nothing as the transformation in the previous call ensures both are folded away.
+        assert(bol == _stringopts->gvn()->intcon(0), "shared condition should have been set to false");
+        continue;
+      }
       assert(bol->is_Bool(), "unexpected if shape");
       Node* cmp = bol->in(1);
       assert(cmp->is_Cmp(), "unexpected if shape");
@@ -275,6 +290,10 @@ void StringConcat::eliminate_unneeded_control() {
 
 StringConcat* StringConcat::merge(StringConcat* other, Node* arg) {
   StringConcat* result = new StringConcat(_stringopts, _end);
+
+  Unique_Node_List<const Node> null_check_ifs;
+  Unique_Node_List<const Node> skipped_phis;
+
   for (uint x = 0; x < _control.size(); x++) {
     Node* n = _control.at(x);
     if (n->is_Call()) {
@@ -289,6 +308,8 @@ StringConcat* StringConcat::merge(StringConcat* other, Node* arg) {
   }
   assert(result->_control.contains(other->_end), "what?");
   assert(result->_control.contains(_begin), "what?");
+
+  uint arguments_appended = 0;
   for (int x = 0; x < num_arguments(); x++) {
     Node* argx = argument_uncast(x);
     if (argx == arg) {
@@ -297,17 +318,83 @@ StringConcat* StringConcat::merge(StringConcat* other, Node* arg) {
       for (int y = 0; y < other->num_arguments(); y++) {
         result->append(other->argument(y), other->mode(y));
       }
+      arguments_appended += other->num_arguments();
+      // Cache elements for later verification.
+      if (argument(x)->is_Phi()) {
+        Node* phi = argument(x);
+        assert(phi->as_Phi()->is_diamond_phi() > 0, "must be a diamond phi (ref. skip_string_null_check).");
+        Node* iff = phi->in(0)->in(1)->in(0);
+        Node* bol = iff->in(1);
+        Node* cmpp = bol->as_Bool()->in(1);
+        null_check_ifs.push(iff);
+        skipped_phis.push(phi);
+        result->_allowed_compares.push(cmpp);
+      }
     } else {
       result->append(argx, mode(x));
+      arguments_appended++;
+    }
+    // Check if this concatenation would result in an excessive number of arguments
+    // -- leading to high memory use, compilation time, and later, a large number of IR nodes
+    // -- and bail out in that case.
+    if (arguments_appended > STACKED_CONCAT_UPPER_BOUND) {
+#ifndef PRODUCT
+      if (PrintOptimizeStringConcat) {
+        tty->print_cr("Merge candidate of length %d exceeds argument limit", arguments_appended);
+      }
+#endif
+      return nullptr;
     }
   }
+
+  // Verify that the diamond region isn't shared with non-null check phis;
+  // and that the associated bool doesn't have external uses.
+  for (uint i = 0; i < skipped_phis.size(); i++) {
+    const Node* n = skipped_phis.at(i);
+    Node* r = n->in(0);
+    for (SimpleDUIterator j(r); j.has_next(); j.next()) {
+      Node* n2 = j.get();
+      if (n2->is_Phi() && !n2->is_memory_phi() && !skipped_phis.member(n2)) {
+#ifndef PRODUCT
+        if (PrintOptimizeStringConcat) {
+          tty->print_cr("null-check diamond region has external phi uses");
+        }
+#endif
+        return nullptr;
+      }
+    }
+    Node* iff = n->in(0)->in(1)->in(0);
+    Node* bol = iff->in(1);
+    for (SimpleDUIterator j(bol); j.has_next(); j.next()) {
+      if (!null_check_ifs.member(j.get())) {
+#ifndef PRODUCT
+        if (PrintOptimizeStringConcat) {
+          tty->print_cr("null-check diamond bool has external uses.");
+        }
+#endif
+        return nullptr;
+      }
+    }
+  }
+
   result->set_allocation(other->_begin);
   for (uint i = 0; i < _constructors.size(); i++) {
     result->add_constructor(_constructors.at(i));
   }
+
   for (uint i = 0; i < other->_constructors.size(); i++) {
     result->add_constructor(other->_constructors.at(i));
   }
+
+  // We add previous _allowed_compares in case of repeated stacked concatenation.
+  for (uint i = 0; i < _allowed_compares.size(); i++) {
+    result->_allowed_compares.push(_allowed_compares.at(i));
+  }
+
+  for (uint i = 0; i < other->_allowed_compares.size(); i++) {
+    result->_allowed_compares.push(other->_allowed_compares.at(i));
+  }
+
   result->_multiple = true;
   return result;
 }
@@ -315,37 +402,37 @@ StringConcat* StringConcat::merge(StringConcat* other, Node* arg) {
 
 void StringConcat::eliminate_call(CallNode* call) {
   Compile* C = _stringopts->C;
-  CallProjections projs;
-  call->extract_projections(&projs, false);
-  if (projs.fallthrough_catchproj != nullptr) {
-    C->gvn_replace_by(projs.fallthrough_catchproj, call->in(TypeFunc::Control));
+  CallProjections* projs = call->extract_projections(false);
+  if (projs->fallthrough_catchproj != nullptr) {
+    C->gvn_replace_by(projs->fallthrough_catchproj, call->in(TypeFunc::Control));
   }
-  if (projs.fallthrough_memproj != nullptr) {
-    C->gvn_replace_by(projs.fallthrough_memproj, call->in(TypeFunc::Memory));
+  if (projs->fallthrough_memproj != nullptr) {
+    C->gvn_replace_by(projs->fallthrough_memproj, call->in(TypeFunc::Memory));
   }
-  if (projs.catchall_memproj != nullptr) {
-    C->gvn_replace_by(projs.catchall_memproj, C->top());
+  if (projs->catchall_memproj != nullptr) {
+    C->gvn_replace_by(projs->catchall_memproj, C->top());
   }
-  if (projs.fallthrough_ioproj != nullptr) {
-    C->gvn_replace_by(projs.fallthrough_ioproj, call->in(TypeFunc::I_O));
+  if (projs->fallthrough_ioproj != nullptr) {
+    C->gvn_replace_by(projs->fallthrough_ioproj, call->in(TypeFunc::I_O));
   }
-  if (projs.catchall_ioproj != nullptr) {
-    C->gvn_replace_by(projs.catchall_ioproj, C->top());
+  if (projs->catchall_ioproj != nullptr) {
+    C->gvn_replace_by(projs->catchall_ioproj, C->top());
   }
-  if (projs.catchall_catchproj != nullptr) {
+  if (projs->catchall_catchproj != nullptr) {
     // EA can't cope with the partially collapsed graph this
     // creates so put it on the worklist to be collapsed later.
-    for (SimpleDUIterator i(projs.catchall_catchproj); i.has_next(); i.next()) {
+    for (SimpleDUIterator i(projs->catchall_catchproj); i.has_next(); i.next()) {
       Node *use = i.get();
       int opc = use->Opcode();
       if (opc == Op_CreateEx || opc == Op_Region) {
         _stringopts->record_dead_node(use);
       }
     }
-    C->gvn_replace_by(projs.catchall_catchproj, C->top());
+    C->gvn_replace_by(projs->catchall_catchproj, C->top());
   }
-  if (projs.resproj != nullptr) {
-    C->gvn_replace_by(projs.resproj, C->top());
+  if (projs->resproj[0] != nullptr) {
+    assert(projs->nb_resproj == 1, "unexpected number of results");
+    C->gvn_replace_by(projs->resproj[0], C->top());
   }
   C->gvn_replace_by(call, C->top());
 }
@@ -354,24 +441,20 @@ void StringConcat::eliminate_initialize(InitializeNode* init) {
   Compile* C = _stringopts->C;
 
   // Eliminate Initialize node.
-  assert(init->outcnt() <= 2, "only a control and memory projection expected");
   assert(init->req() <= InitializeNode::RawStores, "no pending inits");
   Node *ctrl_proj = init->proj_out_or_null(TypeFunc::Control);
   if (ctrl_proj != nullptr) {
     C->gvn_replace_by(ctrl_proj, init->in(TypeFunc::Control));
   }
-  Node *mem_proj = init->proj_out_or_null(TypeFunc::Memory);
-  if (mem_proj != nullptr) {
-    Node *mem = init->in(TypeFunc::Memory);
-    C->gvn_replace_by(mem_proj, mem);
-  }
+  Node* mem = init->in(TypeFunc::Memory);
+  init->replace_mem_projs_by(mem, C);
   C->gvn_replace_by(init, C->top());
   init->disconnect_inputs(C);
 }
 
-Node_List PhaseStringOpts::collect_toString_calls() {
-  Node_List string_calls;
-  Node_List worklist;
+Node_List<CallStaticJavaNode> PhaseStringOpts::collect_toString_calls() {
+  Node_List<CallStaticJavaNode> string_calls;
+  Node_List<Node> worklist;
 
   _visited.clear();
 
@@ -403,7 +486,7 @@ Node_List PhaseStringOpts::collect_toString_calls() {
     }
   }
 #ifndef PRODUCT
-  Atomic::add(&_stropts_total, encountered);
+  AtomicAccess::add(&_stropts_total, encountered);
 #endif
   return string_calls;
 }
@@ -471,7 +554,7 @@ StringConcat* PhaseStringOpts::build_candidate(CallStaticJavaNode* call) {
       }
       // Find the constructor call
       Node* result = alloc->result_cast();
-      if (result == nullptr || !result->is_CheckCastPP() || alloc->in(TypeFunc::Memory)->is_top()) {
+      if (!Node::is<CheckCastPPNode>(result) || alloc->in(TypeFunc::Memory)->is_top()) {
         // strange looking allocation
 #ifndef PRODUCT
         if (PrintOptimizeStringConcat) {
@@ -515,7 +598,7 @@ StringConcat* PhaseStringOpts::build_candidate(CallStaticJavaNode* call) {
               // StringBuilder(int) case.
               Node* parm = use->in(TypeFunc::Parms + 1);
               assert(parm != nullptr, "must exist");
-              const TypeInt* type = _gvn->type(parm)->is_int();
+              const TypeInt* type = _gvn->type(parm)->as_int();
               if (type->_hi < 0) {
                 // Initial capacity argument is always negative in which case StringBuilder(int) throws
                 // a NegativeArraySizeException. Bail out from string opts.
@@ -635,7 +718,7 @@ PhaseStringOpts::PhaseStringOpts(PhaseGVN* gvn):
   Phase(StringOpts),
   _gvn(gvn) {
 
-  assert(OptimizeStringConcat, "shouldn't be here");
+  assert(C->do_stringopts(), "shouldn't be here");
 
   // Collect the types needed to talk about the various slices of memory
   byte_adr_idx = C->get_alias_index(TypeAryPtr::BYTES);
@@ -647,9 +730,9 @@ PhaseStringOpts::PhaseStringOpts(PhaseGVN* gvn):
   // if it's possible to fuse the usage of the SB into a single String
   // construction.
   GrowableArray<StringConcat*> concats;
-  Node_List toStrings = collect_toString_calls();
+  Node_List<CallStaticJavaNode> toStrings = collect_toString_calls();
   while (toStrings.size() > 0) {
-    StringConcat* sc = build_candidate(toStrings.pop()->as_CallStaticJava());
+    StringConcat* sc = build_candidate(toStrings.pop());
     if (sc != nullptr) {
       concats.push(sc);
     }
@@ -674,9 +757,9 @@ PhaseStringOpts::PhaseStringOpts(PhaseGVN* gvn):
 #endif
 
             StringConcat* merged = sc->merge(other, arg);
-            if (merged->validate_control_flow() && merged->validate_mem_flow()) {
+            if (merged != nullptr && merged->validate_control_flow() && merged->validate_mem_flow()) {
 #ifndef PRODUCT
-              Atomic::inc(&_stropts_merged);
+              AtomicAccess::inc(&_stropts_merged);
               if (PrintOptimizeStringConcat) {
                 tty->print_cr("stacking would succeed");
               }
@@ -706,6 +789,9 @@ PhaseStringOpts::PhaseStringOpts(PhaseGVN* gvn):
   for (int c = 0; c < concats.length(); c++) {
     StringConcat* sc = concats.at(c);
     replace_string_concat(sc);
+    if (C->failing()) {
+      return;
+    }
   }
 
   remove_dead_nodes();
@@ -768,7 +854,7 @@ bool StringConcat::validate_mem_flow() {
 
   for (uint i = 0; i < _control.size(); i++) {
 #ifndef PRODUCT
-    Node_List path;
+    Node_List<const Node> path;
 #endif
     Node* curr = _control.at(i);
     if (curr->is_Call() && curr != _begin) { // For all calls except the first allocation
@@ -846,8 +932,8 @@ bool StringConcat::validate_mem_flow() {
               ctrl = copy->is_copy();
             } else { // a cast
               assert(ctrl->req() == 3 &&
-                     ctrl->in(1) != nullptr && ctrl->in(1)->is_Proj() &&
-                     ctrl->in(2) != nullptr && ctrl->in(2)->is_Proj() &&
+                     Node::is<ProjNode>(ctrl->in(1)) &&
+                     Node::is<ProjNode>(ctrl->in(2)) &&
                      ctrl->in(1)->in(0) == ctrl->in(2)->in(0) &&
                      ctrl->in(1)->in(0) != nullptr && ctrl->in(1)->in(0)->is_If(),
                      "must be a simple diamond");
@@ -912,7 +998,11 @@ bool StringConcat::validate_control_flow() {
   // trap.
 
   int null_check_count = 0;
-  Unique_Node_List ctrl_path;
+  Unique_Node_List<const Node> ctrl_path;
+
+  // Local version of _allowed_compares that stores allowed comparisons discovered during traversal
+  // but that we won't persist across merges.
+  Unique_Node_List<const Node> local_allowed_compares;
 
   assert(_control.contains(_begin), "missing");
   assert(_control.contains(_end), "missing");
@@ -971,11 +1061,31 @@ bool StringConcat::validate_control_flow() {
       Node* v2 = cmp->in(2);
       Node* otherproj = iff->proj_out(1 - ptr->as_Proj()->_con);
 
-      // Null check of the return of append which can simply be eliminated
+      // Either a null check of the return of append which can simply be eliminated,
+      // or possibly of a toString during stacked concats.
       if (b->_test._test == BoolTest::ne &&
           v2->bottom_type() == TypePtr::NULL_PTR &&
           v1->is_Proj() && ctrl_path.member(v1->in(0))) {
-        // null check of the return value of the append
+        if (!is_SB_toString(v1->in(0))) {
+          // append type
+          assert(v1->in(0)->as_CallStaticJava()->method()->name() == ciSymbols::append_name(), "must be");
+          local_allowed_compares.push(cmp);
+        } else {
+          // toString
+          assert(_multiple, "if not _multiple, we should not have a toString on this control path");
+          if (!_allowed_compares.member(cmp)) {
+            // Should have been populated during merge if valid.
+            // This should also be caught in result use verification later but we can fail early here.
+            fail = true;
+#ifndef PRODUCT
+            if (PrintOptimizeStringConcat) {
+              tty->print_cr("Failing as toString()-dependent compare is not part of a recognized string null check.");
+              cmp->dump();
+            }
+#endif
+            break;
+          }
+        }
         null_check_count++;
         if (otherproj->outcnt() == 1) {
           CallStaticJavaNode* call = otherproj->unique_out()->isa_CallStaticJava();
@@ -988,12 +1098,23 @@ bool StringConcat::validate_control_flow() {
         continue;
       }
 
-      // A test which leads to an uncommon trap which should be safe.
-      // Later this trap will be converted into a trap that restarts
+      // A test which leads to an uncommon trap. It is safe to convert the trap
+      // into a trap that restarts at the beginning as long as its test does not
+      // depend on intermediate results of the candidate chain.
       // at the beginning.
       if (otherproj->outcnt() == 1) {
         CallStaticJavaNode* call = otherproj->unique_out()->isa_CallStaticJava();
         if (call != nullptr && call->_name != nullptr && strcmp(call->_name, "uncommon_trap") == 0) {
+          // First check for dependency on a toString that is going away during stacked concats.
+          if (_multiple &&
+              ((v1->is_Proj() && is_SB_toString(v1->in(0)) && ctrl_path.member(v1->in(0))) ||
+               (v2->is_Proj() && is_SB_toString(v2->in(0)) && ctrl_path.member(v2->in(0))))) {
+            // iftrue -> if -> bool -> cmpp -> resproj -> tostring
+            assert(!_allowed_compares.member(cmp) && !local_allowed_compares.member(cmp), "Unsound dependency on intermediate values");
+            // Would be caught by containment analysis later but we can fail early here.
+            fail = true;
+            break;
+          }
           // control flow leads to uct so should be ok
           _uncommon_traps.push(call);
           ctrl_path.push(call);
@@ -1039,10 +1160,10 @@ bool StringConcat::validate_control_flow() {
         continue;
       }
       if (ptr->req() == 3 &&
-          ptr->in(1) != nullptr && ptr->in(1)->is_Proj() &&
-          ptr->in(2) != nullptr && ptr->in(2)->is_Proj() &&
+          Node::is<ProjNode>(ptr->in(1)) &&
+          Node::is<ProjNode>(ptr->in(2)) &&
           ptr->in(1)->in(0) == ptr->in(2)->in(0) &&
-          ptr->in(1)->in(0) != nullptr && ptr->in(1)->in(0)->is_If()) {
+          Node::is<IfNode>(ptr->in(1)->in(0))) {
         // Simple diamond.
         // XXX should check for possibly merging stores.  simple data merges are ok.
         // The IGVN will make this simple diamond go away when it
@@ -1091,7 +1212,7 @@ bool StringConcat::validate_control_flow() {
   // this cluster of objects.  First collect all the results produced
   // by calls in the region.
   _stringopts->_visited.clear();
-  Node_List worklist;
+  Node_List<Node> worklist;
   Node* final_result = _end->proj_out_or_null(TypeFunc::Parms);
   for (uint i = 0; i < _control.size(); i++) {
     CallNode* cnode = _control.at(i)->isa_Call();
@@ -1116,11 +1237,16 @@ bool StringConcat::validate_control_flow() {
         continue;
       }
       int opc = use->Opcode();
-      if (opc == Op_CmpP || opc == Op_Node) {
+      if (opc == Op_Node ||
+         (opc == Op_CmpP && (use->outcnt() == 1) // The cmpp validation assumes a unique use.
+                         && (local_allowed_compares.member(use) || _allowed_compares.member(use)))) {
         ctrl_path.push(use);
         continue;
       }
       if (opc == Op_CastPP || opc == Op_CheckCastPP) {
+        if (opc == Op_CheckCastPP) {
+          worklist.push(use);
+        }
         for (SimpleDUIterator j(use); j.has_next(); j.next()) {
           worklist.push(j.get());
         }
@@ -1325,8 +1451,8 @@ void PhaseStringOpts::getChars(GraphKit& kit, Node* arg, Node* dst_array, BasicT
   Node* index = __ SubI(charPos, __ intcon((bt == T_BYTE) ? 1 : 2));
   Node* ch = __ AddI(r, __ intcon('0'));
   Node* st = __ store_to_memory(kit.control(), kit.array_element_address(dst_array, index, T_BYTE),
-                                ch, bt, byte_adr_idx, MemNode::unordered, false /* require_atomic_access */,
-                                false /* unaligned */, (bt != T_BYTE) /* mismatched */);
+                                ch, bt, MemNode::unordered, false /* require_atomic_access */,
+                                false /* unaligned */, (bt != T_BYTE) /* mismatched */, false, false, 0);
 
   iff = kit.create_and_map_if(head, __ Bool(__ CmpI(q, __ intcon(0)), BoolTest::ne),
                               PROB_FAIR, COUNT_UNKNOWN);
@@ -1364,8 +1490,8 @@ void PhaseStringOpts::getChars(GraphKit& kit, Node* arg, Node* dst_array, BasicT
   } else {
     Node* index = __ SubI(charPos, __ intcon((bt == T_BYTE) ? 1 : 2));
     st = __ store_to_memory(kit.control(), kit.array_element_address(dst_array, index, T_BYTE),
-                            sign, bt, byte_adr_idx, MemNode::unordered, false /* require_atomic_access */,
-                            false /* unaligned */, (bt != T_BYTE) /* mismatched */);
+                            sign, bt, MemNode::unordered, false /* require_atomic_access */, false /* unaligned */,
+                            (bt != T_BYTE) /* mismatched */, false, false, 0);
 
     final_merge->init_req(merge_index + 1, kit.control());
     final_mem->init_req(merge_index + 1, st);
@@ -1458,9 +1584,14 @@ void PhaseStringOpts::arraycopy(GraphKit& kit, IdealKit& ideal, Node* src_array,
 
   Node* src_ptr = __ array_element_address(src_array, __ intcon(0), T_BYTE);
   Node* dst_ptr = __ array_element_address(dst_array, start, T_BYTE);
-  // Check if destination address is aligned to HeapWordSize
-  const TypeInt* tdst = __ gvn().type(start)->is_int();
-  bool aligned = tdst->is_con() && ((tdst->get_con() * type2aelembytes(T_BYTE)) % HeapWordSize == 0);
+  // Check if src array address is aligned to HeapWordSize
+  bool aligned = (arrayOopDesc::base_offset_in_bytes(T_BYTE) % HeapWordSize == 0);
+  // If true, then check if dst array address is aligned to HeapWordSize
+  if (aligned) {
+    const TypeInt* tdst = __ gvn().type(start)->as_int();
+    aligned = tdst->is_con() && ((arrayOopDesc::base_offset_in_bytes(T_BYTE) +
+                                  tdst->get_con() * type2aelembytes(T_BYTE)) % HeapWordSize == 0);
+  }
   // Figure out which arraycopy runtime method to call (disjoint, uninitialized).
   const char* copyfunc_name = "arraycopy";
   address     copyfunc_addr = StubRoutines::select_arraycopy_function(elembt, aligned, true, copyfunc_name, true);
@@ -1693,7 +1824,7 @@ Node* PhaseStringOpts::allocate_byte_array(GraphKit& kit, IdealKit* ideal, Node*
 
 jbyte PhaseStringOpts::get_constant_coder(GraphKit& kit, Node* str) {
   assert(str->is_Con(), "String must be constant");
-  const TypeOopPtr* str_type = kit.gvn().type(str)->isa_oopptr();
+  const TypeOopPtr* str_type = kit.gvn().type(str)->as_oopptr();
   ciInstance* str_instance = str_type->const_oop()->as_instance();
   jbyte coder = str_instance->field_value_by_offset(java_lang_String::coder_offset()).as_byte();
   assert(CompactStrings || (coder == java_lang_String::CODER_UTF16), "Strings must be UTF16 encoded");
@@ -1707,7 +1838,7 @@ int PhaseStringOpts::get_constant_length(GraphKit& kit, Node* str) {
 
 ciTypeArray* PhaseStringOpts::get_constant_value(GraphKit& kit, Node* str) {
   assert(str->is_Con(), "String must be constant");
-  const TypeOopPtr* str_type = kit.gvn().type(str)->isa_oopptr();
+  const TypeOopPtr* str_type = kit.gvn().type(str)->as_oopptr();
   ciInstance* str_instance = str_type->const_oop()->as_instance();
   ciObject* src_array = str_instance->field_value_by_offset(java_lang_String::value_offset()).as_object();
   return src_array->as_type_array();
@@ -1783,13 +1914,15 @@ void PhaseStringOpts::replace_string_concat(StringConcat* sc) {
     coder = __ intcon(java_lang_String::CODER_UTF16);
   }
 
+  bool static_overflow = false;
+
   for (int argi = 0; argi < sc->num_arguments(); argi++) {
     Node* arg = sc->argument(argi);
     switch (sc->mode(argi)) {
       case StringConcat::NegativeIntCheckMode: {
         // Initial capacity argument might be negative in which case StringBuilder(int) throws
         // a NegativeArraySizeException. Insert a runtime check with an uncommon trap.
-        const TypeInt* type = kit.gvn().type(arg)->is_int();
+        const TypeInt* type = kit.gvn().type(arg)->as_int();
         assert(type->_hi >= 0 && type->_lo < 0, "no runtime int check needed");
         Node* p = __ Bool(__ CmpI(arg, kit.intcon(0)), BoolTest::ge);
         IfNode* iff = kit.create_and_map_if(kit.control(), p, PROB_MIN, COUNT_UNKNOWN);
@@ -1898,7 +2031,7 @@ void PhaseStringOpts::replace_string_concat(StringConcat* sc) {
       }
       case StringConcat::CharMode: {
         // one character only
-        const TypeInt* t = kit.gvn().type(arg)->is_int();
+        const TypeInt* t = kit.gvn().type(arg)->as_int();
         if (!coder_fixed && t->is_con()) {
           // Constant char
           if (t->get_con() <= 255) {
@@ -1932,13 +2065,24 @@ void PhaseStringOpts::replace_string_concat(StringConcat* sc) {
       default:
         ShouldNotReachHere();
     }
+    if (kit.stopped()) {
+      break;
+    }
     if (argi > 0) {
-      // Check that the sum hasn't overflowed
+      // Check that the sum won't overflow the destination byte array.
       IfNode* iff = kit.create_and_map_if(kit.control(),
-                                          __ Bool(__ CmpI(length, __ intcon(0)), BoolTest::lt),
+                                          __ Bool(_gvn->transform(new CmpUNode(length, __ RShiftI(__ intcon(max_jint), coder))), BoolTest::gt),
                                           PROB_MIN, COUNT_UNKNOWN);
       kit.set_control(__ IfFalse(iff));
       overflow->set_req(argi, __ IfTrue(iff));
+      if (kit.stopped()) {
+        // There could be downstream users in either a later call to replace_string_concat
+        // or late inlines that expect a live result. This is an edge case:
+        // having a statically known overflowing concat, where we would throw an OOM error at runtime if it is reached,
+        // and at this point we have done destructive graph updates; hence do a bailout (with retry).
+        static_overflow = true;
+        break;
+      }
     }
   }
 
@@ -1951,69 +2095,71 @@ void PhaseStringOpts::replace_string_concat(StringConcat* sc) {
                       Deoptimization::Action_make_not_entrant);
   }
 
+  if (kit.stopped()) {
+    assert(static_overflow, "no reachable success path for a non-overflow case.");
+    C->record_failure(C2Compiler::retry_no_stringopts());
+    return;
+  }
+
   Node* result;
-  if (!kit.stopped()) {
-    assert(CompactStrings || (coder->is_Con() && coder->get_int() == java_lang_String::CODER_UTF16),
-           "Result string must be UTF16 encoded if CompactStrings is disabled");
+  assert(CompactStrings || (coder->is_Con() && coder->get_int() == java_lang_String::CODER_UTF16),
+         "Result string must be UTF16 encoded if CompactStrings is disabled");
 
-    Node* dst_array = nullptr;
-    if (sc->num_arguments() == 1 &&
-        (sc->mode(0) == StringConcat::StringMode ||
-         sc->mode(0) == StringConcat::StringNullCheckMode)) {
-      // Handle the case when there is only a single String argument.
-      // In this case, we can just pull the value from the String itself.
-      dst_array = kit.load_String_value(sc->argument(0), true);
-    } else {
-      // Allocate destination byte array according to coder
-      dst_array = allocate_byte_array(kit, nullptr, __ LShiftI(length, coder));
+  Node* dst_array = nullptr;
+  if (sc->num_arguments() == 1 &&
+      (sc->mode(0) == StringConcat::StringMode ||
+       sc->mode(0) == StringConcat::StringNullCheckMode)) {
+    // Handle the case when there is only a single String argument.
+    // In this case, we can just pull the value from the String itself.
+    dst_array = kit.load_String_value(sc->argument(0), true);
+  } else {
+    // Allocate destination byte array according to coder
+    dst_array = allocate_byte_array(kit, nullptr, __ LShiftI(length, coder));
 
-      // Now copy the string representations into the final byte[]
-      Node* start = __ intcon(0);
-      for (int argi = 0; argi < sc->num_arguments(); argi++) {
-        Node* arg = sc->argument(argi);
-        switch (sc->mode(argi)) {
-          case StringConcat::NegativeIntCheckMode:
-            break; // Nothing to do, was only needed to add a runtime check earlier.
-          case StringConcat::IntMode: {
-            start = int_getChars(kit, arg, dst_array, coder, start, string_sizes->in(argi));
-            break;
-          }
-          case StringConcat::StringNullCheckMode:
-          case StringConcat::StringMode: {
-            start = copy_string(kit, arg, dst_array, coder, start);
-            break;
-          }
-          case StringConcat::CharMode: {
-            start = copy_char(kit, arg, dst_array, coder, start);
+    // Now copy the string representations into the final byte[]
+    Node* start = __ intcon(0);
+    for (int argi = 0; argi < sc->num_arguments(); argi++) {
+      Node* arg = sc->argument(argi);
+      switch (sc->mode(argi)) {
+        case StringConcat::NegativeIntCheckMode:
+          break; // Nothing to do, was only needed to add a runtime check earlier.
+        case StringConcat::IntMode: {
+          start = int_getChars(kit, arg, dst_array, coder, start, string_sizes->in(argi));
           break;
-          }
-          default:
-            ShouldNotReachHere();
         }
+        case StringConcat::StringNullCheckMode:
+        case StringConcat::StringMode: {
+          start = copy_string(kit, arg, dst_array, coder, start);
+          break;
+        }
+        case StringConcat::CharMode: {
+          start = copy_char(kit, arg, dst_array, coder, start);
+        break;
+        }
+        default:
+          ShouldNotReachHere();
       }
     }
-
-    {
-      PreserveReexecuteState preexecs(&kit);
-      // The original jvms is for an allocation of either a String or
-      // StringBuffer so no stack adjustment is necessary for proper
-      // reexecution.
-      kit.jvms()->set_should_reexecute(true);
-      result = kit.new_instance(__ makecon(TypeKlassPtr::make(C->env()->String_klass())));
-    }
-
-    // Initialize the string
-    kit.store_String_value(result, dst_array);
-    kit.store_String_coder(result, coder);
-
-    // The value field is final. Emit a barrier here to ensure that the effect
-    // of the initialization is committed to memory before any code publishes
-    // a reference to the newly constructed object (see Parse::do_exits()).
-    assert(AllocateNode::Ideal_allocation(result) != nullptr, "should be newly allocated");
-    kit.insert_mem_bar(UseStoreStoreForCtor ? Op_MemBarStoreStore : Op_MemBarRelease, result);
-  } else {
-    result = C->top();
   }
+
+  {
+    PreserveReexecuteState preexecs(&kit);
+    // The original jvms is for an allocation of either a String or
+    // StringBuffer so no stack adjustment is necessary for proper
+    // reexecution.
+    kit.jvms()->set_should_reexecute(true);
+    result = kit.new_instance(__ makecon(TypeKlassPtr::make(C->env()->String_klass())));
+  }
+
+  // Initialize the string
+  kit.store_String_value(result, dst_array);
+  kit.store_String_coder(result, coder);
+
+  // The value field is final. Emit a barrier here to ensure that the effect
+  // of the initialization is committed to memory before any code publishes
+  // a reference to the newly constructed object (see Parse::do_exits()).
+  assert(AllocateNode::Ideal_allocation(result) != nullptr, "should be newly allocated");
+  kit.insert_mem_bar(UseStoreStoreForCtor ? Op_MemBarStoreStore : Op_MemBarRelease, result);
   // hook up the outgoing control and result
   kit.replace_call(sc->end(), result);
 
@@ -2021,7 +2167,7 @@ void PhaseStringOpts::replace_string_concat(StringConcat* sc) {
   string_sizes->disconnect_inputs(C);
   sc->cleanup();
 #ifndef PRODUCT
-  Atomic::inc(&_stropts_replaced);
+  AtomicAccess::inc(&_stropts_replaced);
 #endif
 }
 

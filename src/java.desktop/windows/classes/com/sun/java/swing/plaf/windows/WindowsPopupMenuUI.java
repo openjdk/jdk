@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,12 +26,18 @@
 package com.sun.java.swing.plaf.windows;
 
 import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Insets;
 import java.awt.Window;
 
+import javax.swing.BoxLayout;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
+import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
+import javax.swing.JRadioButtonMenuItem;
 import javax.swing.JRootPane;
 import javax.swing.MenuElement;
 import javax.swing.MenuSelectionManager;
@@ -42,13 +48,17 @@ import javax.swing.UIManager;
 import javax.swing.event.ChangeEvent;
 import javax.swing.event.ChangeListener;
 import javax.swing.plaf.ComponentUI;
+import javax.swing.plaf.UIResource;
 import javax.swing.plaf.basic.BasicPopupMenuUI;
+import javax.swing.plaf.basic.DefaultMenuLayout;
 
 import com.sun.java.swing.plaf.windows.TMSchema.Part;
 import com.sun.java.swing.plaf.windows.TMSchema.State;
 import com.sun.java.swing.plaf.windows.XPStyle.Skin;
+import sun.swing.MnemonicHandler;
 import sun.swing.StringUIClientPropertyKey;
 
+import static com.sun.java.swing.plaf.windows.WindowsMenuItemUI.CHECK_BULLET_AND_ICON_PRESENT;
 import static sun.swing.SwingUtilities2.BASICMENUITEMUI_MAX_TEXT_OFFSET;
 
 /**
@@ -66,6 +76,22 @@ public class WindowsPopupMenuUI extends BasicPopupMenuUI {
         return new WindowsPopupMenuUI();
     }
 
+    @Override
+    public void installDefaults() {
+        super.installDefaults();
+        if (popupMenu.getLayout() == null
+                || popupMenu.getLayout() instanceof UIResource) {
+            popupMenu.setLayout(new WindowsMenuLayout(popupMenu));
+        }
+    }
+
+    @Override
+    protected void uninstallDefaults() {
+        popupMenu.putClientProperty(CHECK_BULLET_AND_ICON_PRESENT, null);
+        super.uninstallDefaults();
+    }
+
+    @Override
     public void installListeners() {
         super.installListeners();
         if (! UIManager.getBoolean("Button.showMnemonics") &&
@@ -87,25 +113,27 @@ public class WindowsPopupMenuUI extends BasicPopupMenuUI {
      * @return Popup that will show the JPopupMenu
      * @since 1.4
      */
+    @Override
     public Popup getPopup(JPopupMenu popupMenu, int x, int y) {
         PopupFactory popupFactory = PopupFactory.getSharedInstance();
         return popupFactory.getPopup(popupMenu.getInvoker(), popupMenu, x, y);
     }
 
-    static class MnemonicListener implements ChangeListener {
+    static final class MnemonicListener implements ChangeListener {
         JRootPane repaintRoot = null;
 
+        @Override
         public void stateChanged(ChangeEvent ev) {
             MenuSelectionManager msm = (MenuSelectionManager)ev.getSource();
             MenuElement[] path = msm.getSelectedPath();
             if (path.length == 0) {
-                if(!WindowsLookAndFeel.isMnemonicHidden()) {
+                if (!MnemonicHandler.isMnemonicHidden()) {
                     // menu was canceled -- hide mnemonics
-                    WindowsLookAndFeel.setMnemonicHidden(true);
+                    MnemonicHandler.setMnemonicHidden(true);
                     if (repaintRoot != null) {
                         Window win =
                             SwingUtilities.getWindowAncestor(repaintRoot);
-                        WindowsGraphicsUtils.repaintMnemonicsInWindow(win);
+                        MnemonicHandler.repaintMnemonicsInWindow(win);
                     }
                 }
                 repaintRoot = null;
@@ -191,6 +219,43 @@ public class WindowsPopupMenuUI extends BasicPopupMenuUI {
                 c.getComponent(i).getComponentOrientation().isLeftToRight();
         }
         return leftToRight;
+    }
+
+    @SuppressWarnings("serial") // Same-version serialization only
+    private static final class WindowsMenuLayout extends DefaultMenuLayout {
+        WindowsMenuLayout(JPopupMenu popup) {
+            super(popup, BoxLayout.Y_AXIS);
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container target) {
+            JPopupMenu popup = (JPopupMenu) target;
+            // Each popup owns its columns. Scan before measuring children,
+            // without including the contents of any nested popup.
+            popup.putClientProperty(CHECK_BULLET_AND_ICON_PRESENT,
+                    hasCheckBulletAndIcon(popup));
+            return super.preferredLayoutSize(target);
+        }
+
+        @Override
+        public void layoutContainer(Container target) {
+            // Also refresh when layout is requested without a size query.
+            preferredLayoutSize(target);
+            super.layoutContainer(target);
+        }
+    }
+
+    private static boolean hasCheckBulletAndIcon(JPopupMenu popup) {
+        for (Component child : popup.getComponents()) {
+            if (child.isVisible()
+                    && child instanceof JMenuItem item
+                    && (item instanceof JCheckBoxMenuItem
+                        || item instanceof JRadioButtonMenuItem)
+                    && item.getIcon() != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

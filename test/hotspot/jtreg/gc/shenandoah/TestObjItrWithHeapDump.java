@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2019, Red Hat, Inc. All rights reserved.
+ * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -55,9 +56,9 @@ public class TestObjItrWithHeapDump {
         }
 
         String[][][] modeHeuristics = new String[][][] {
-             {{"satb"},    {"adaptive", "compact", "static", "aggressive"}},
-             {{"iu"},      {"adaptive", "aggressive"}},
-             {{"passive"}, {"passive"}}
+             {{"satb"},         {"adaptive", "compact", "aggressive", "passive"}},
+             {{"generational"}, {"adaptive", "compact", "aggressive", "passive"}},
+             {{"passive"},      {"passive"}}
         };
 
         for (String[][] mh : modeHeuristics) {
@@ -67,7 +68,6 @@ public class TestObjItrWithHeapDump {
                 testWith("-XX:+UnlockDiagnosticVMOptions",
                          "-XX:+UnlockExperimentalVMOptions",
                          "-XX:+UseShenandoahGC",
-                         "-XX:-ShenandoahDegeneratedGC",
                          "-XX:ShenandoahGCMode=" + mode,
                          "-XX:ShenandoahGCHeuristics=" + h,
                          "-Xlog:gc+classhisto=trace",

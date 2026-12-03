@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2001, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2001, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -44,13 +44,12 @@ import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.UnsupportedCharsetException;
 import java.util.Arrays;
 
-import jdk.internal.misc.InternalLock;
-
 public class StreamDecoder extends Reader {
 
     private static final int MIN_BYTE_BUFFER_SIZE = 32;
     private static final int DEFAULT_BYTE_BUFFER_SIZE = 8192;
 
+    private boolean readCalled;
     private volatile boolean closed;
 
     private void ensureOpen() throws IOException {
@@ -121,151 +120,98 @@ public class StreamDecoder extends Reader {
         return read0();
     }
 
-    private int read0() throws IOException {
-        Object lock = this.lock;
-        if (lock instanceof InternalLock locker) {
-            locker.lock();
-            try {
-                return lockedRead0();
-            } finally {
-                locker.unlock();
-            }
-        } else {
-            synchronized (lock) {
-                return lockedRead0();
-            }
-        }
-    }
-
     @SuppressWarnings("fallthrough")
-    private int lockedRead0() throws IOException {
-        // Return the leftover char, if there is one
-        if (haveLeftoverChar) {
-            haveLeftoverChar = false;
-            return leftoverChar;
-        }
+    private int read0() throws IOException {
+        synchronized (lock) {
+            readCalled = true;
 
-        // Convert more bytes
-        char[] cb = new char[2];
-        int n = read(cb, 0, 2);
-        switch (n) {
-        case -1:
-            return -1;
-        case 2:
-            leftoverChar = cb[1];
-            haveLeftoverChar = true;
-            // FALL THROUGH
-        case 1:
-            return cb[0];
-        default:
-            assert false : n;
-            return -1;
+            // Return the leftover char, if there is one
+            if (haveLeftoverChar) {
+                haveLeftoverChar = false;
+                return leftoverChar;
+            }
+
+            // Convert more bytes
+            char[] cb = new char[2];
+            int n = read(cb, 0, 2);
+            switch (n) {
+            case -1:
+                return -1;
+            case 2:
+                leftoverChar = cb[1];
+                haveLeftoverChar = true;
+                // FALL THROUGH
+            case 1:
+                return cb[0];
+            default:
+                assert false : n;
+                return -1;
+            }
         }
     }
 
     public int read(char[] cbuf, int offset, int length) throws IOException {
-        Object lock = this.lock;
-        if (lock instanceof InternalLock locker) {
-            locker.lock();
-            try {
-                return lockedRead(cbuf, offset, length);
-            } finally {
-                locker.unlock();
+        synchronized (lock) {
+            readCalled = true;
+            int off = offset;
+            int len = length;
+
+            ensureOpen();
+            if ((off < 0) || (off > cbuf.length) || (len < 0) ||
+                ((off + len) > cbuf.length) || ((off + len) < 0)) {
+                throw new IndexOutOfBoundsException();
             }
-        } else {
-            synchronized (lock) {
-                return lockedRead(cbuf, offset, length);
+            if (len == 0)
+                return 0;
+
+            int n = 0;
+
+            if (haveLeftoverChar) {
+                // Copy the leftover char into the buffer
+                cbuf[off] = leftoverChar;
+                off++; len--;
+                haveLeftoverChar = false;
+                n = 1;
+                if ((len == 0) || !implReady())
+                    // Return now if this is all we can produce w/o blocking
+                    return n;
             }
+
+            if (len == 1) {
+                // Treat single-character array reads just like read()
+                int c = read0();
+                if (c == -1)
+                    return (n == 0) ? -1 : n;
+                cbuf[off] = (char)c;
+                return n + 1;
+            }
+
+            // Read remaining characters
+            int nr = implRead(cbuf, off, off + len);
+
+            // At this point, n is either 1 if a leftover character was read,
+            // or 0 if no leftover character was read. If n is 1 and nr is -1,
+            // indicating EOF, then we don't return their sum as this loses data.
+            return (nr < 0) ? (n == 1 ? 1 : nr) : (n + nr);
         }
-    }
-
-    private int lockedRead(char[] cbuf, int offset, int length) throws IOException {
-        int off = offset;
-        int len = length;
-
-        ensureOpen();
-        if ((off < 0) || (off > cbuf.length) || (len < 0) ||
-            ((off + len) > cbuf.length) || ((off + len) < 0)) {
-            throw new IndexOutOfBoundsException();
-        }
-        if (len == 0)
-            return 0;
-
-        int n = 0;
-
-        if (haveLeftoverChar) {
-            // Copy the leftover char into the buffer
-            cbuf[off] = leftoverChar;
-            off++; len--;
-            haveLeftoverChar = false;
-            n = 1;
-            if ((len == 0) || !implReady())
-                // Return now if this is all we can produce w/o blocking
-                return n;
-        }
-
-        if (len == 1) {
-            // Treat single-character array reads just like read()
-            int c = read0();
-            if (c == -1)
-                return (n == 0) ? -1 : n;
-            cbuf[off] = (char)c;
-            return n + 1;
-        }
-
-        // Read remaining characters
-        int nr = implRead(cbuf, off, off + len);
-
-        // At this point, n is either 1 if a leftover character was read,
-        // or 0 if no leftover character was read. If n is 1 and nr is -1,
-        // indicating EOF, then we don't return their sum as this loses data.
-        return (nr < 0) ? (n == 1 ? 1 : nr) : (n + nr);
     }
 
     public boolean ready() throws IOException {
-        Object lock = this.lock;
-        if (lock instanceof InternalLock locker) {
-            locker.lock();
-            try {
-                return lockedReady();
-            } finally {
-                locker.unlock();
-            }
-        } else {
-            synchronized (lock) {
-                return lockedReady();
-            }
+        synchronized (lock) {
+            ensureOpen();
+            return haveLeftoverChar || implReady();
         }
-    }
-
-    private boolean lockedReady() throws IOException {
-        ensureOpen();
-        return haveLeftoverChar || implReady();
     }
 
     public void close() throws IOException {
-        Object lock = this.lock;
-        if (lock instanceof InternalLock locker) {
-            locker.lock();
+        synchronized (lock) {
+            if (closed)
+                return;
             try {
-                lockedClose();
+                implClose();
             } finally {
-                locker.unlock();
+                closed = true;
             }
-        } else {
-            synchronized (lock) {
-                lockedClose();
-            }
-        }
-    }
-
-    private void lockedClose() throws IOException {
-        if (closed)
-            return;
-        try {
-            implClose();
-        } finally {
-            closed = true;
         }
     }
 
@@ -274,23 +220,10 @@ public class StreamDecoder extends Reader {
     }
 
     public void fillZeroToPosition() throws IOException {
-        Object lock = this.lock;
-        if (lock instanceof InternalLock locker) {
-            locker.lock();
-            try {
-                lockedFillZeroToPosition();
-            } finally {
-                locker.unlock();
-            }
-        } else {
-            synchronized (lock) {
-                lockedFillZeroToPosition();
-            }
+        synchronized (lock) {
+            Arrays.fill(bb.array(), bb.arrayOffset(),
+                        bb.arrayOffset() + bb.position(), (byte)0);
         }
-    }
-
-    private void lockedFillZeroToPosition() {
-        Arrays.fill(bb.array(), bb.arrayOffset(), bb.arrayOffset() + bb.position(), (byte)0);
     }
 
     // -- Charset-based stream decoder impl --
@@ -303,19 +236,28 @@ public class StreamDecoder extends Reader {
     private final InputStream in;
     private final ReadableByteChannel ch;
 
+    // true if decoder was created from cs, false if decoder was provided externally
+    private final boolean decoderFromCharset;
+
     StreamDecoder(InputStream in, Object lock, Charset cs) {
-        this(in, lock,
+        this(in, lock, cs,
             cs.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPLACE)
-                .onUnmappableCharacter(CodingErrorAction.REPLACE));
+                .onUnmappableCharacter(CodingErrorAction.REPLACE),
+            true);
     }
 
     StreamDecoder(InputStream in, Object lock, CharsetDecoder dec) {
+        this(in, lock, dec.charset(), dec, false);
+    }
+
+    private StreamDecoder(InputStream in, Object lock, Charset cs, CharsetDecoder dec, boolean decoderFromCharset) {
         super(lock);
-        this.cs = dec.charset();
+        this.cs = cs;
         this.decoder = dec;
         this.in = in;
         this.ch = null;
+        this.decoderFromCharset = decoderFromCharset;
         this.bb = ByteBuffer.allocate(DEFAULT_BYTE_BUFFER_SIZE);
         bb.flip();                      // So that bb is initially empty
     }
@@ -325,6 +267,7 @@ public class StreamDecoder extends Reader {
         this.ch = ch;
         this.decoder = dec;
         this.cs = dec.charset();
+        this.decoderFromCharset = false;
         this.bb = ByteBuffer.allocate(mbc < 0
                                   ? DEFAULT_BYTE_BUFFER_SIZE
                                   : (mbc < MIN_BYTE_BUFFER_SIZE
@@ -366,8 +309,7 @@ public class StreamDecoder extends Reader {
         return rem;
     }
 
-    int implRead(char[] cbuf, int off, int end) throws IOException {
-
+    private int implRead(char[] cbuf, int off, int end) throws IOException {
         // In order to handle surrogate pairs, this method requires that
         // the invoker attempt to read at least two characters.  Saving the
         // extra character, if any, at a higher level is easier than trying
@@ -444,5 +386,18 @@ public class StreamDecoder extends Reader {
         } else {
             in.close();
         }
+    }
+
+    public String tryReadAllAsString() throws IOException {
+        if (in == null || !decoderFromCharset) {
+            return null;
+        }
+        synchronized (lock) {
+            ensureOpen();
+            if (!readCalled) {
+                return new String(in.readAllBytes(), cs);
+            }
+        }
+        return null;
     }
 }

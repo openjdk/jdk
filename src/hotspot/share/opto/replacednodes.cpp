@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2025, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,7 +22,6 @@
  *
  */
 
-#include "precompiled.hpp"
 #include "memory/resourceArea.hpp"
 #include "opto/cfgnode.hpp"
 #include "opto/phaseX.hpp"
@@ -113,8 +112,8 @@ void ReplacedNodes::apply(Compile* C, Node* ctl) {
     return;
   }
   ResourceMark rm;
-  Node_Stack stack(0);
-  Unique_Node_List to_fix; // nodes to clone + uses at the end of the chain that need to updated
+  Node_Stack<Node> stack(0);
+  Unique_Node_List<Node> to_fix; // nodes to clone + uses at the end of the chain that need to updated
   VectorSet seen;
   VectorSet valid_control;
 
@@ -316,7 +315,7 @@ void ReplacedNodes::merge_with(const ReplacedNodes& other) {
   }
 }
 
-void ReplacedNodes::collect_nodes_to_clone(const Node_Stack& stack, Unique_Node_List& to_fix) {
+void ReplacedNodes::collect_nodes_to_clone(const Node_Stack<Node>& stack, Unique_Node_List<Node>& to_fix) {
   for (uint i = stack.size() - 1; i >= 1; i--) {
     Node* n = stack.node_at(i);
     to_fix.push(n);

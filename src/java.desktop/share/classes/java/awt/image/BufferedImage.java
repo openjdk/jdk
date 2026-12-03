@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -31,8 +31,6 @@ import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.Transparency;
 import java.awt.color.ColorSpace;
-import java.security.AccessController;
-import java.security.PrivilegedAction;
 import java.util.Hashtable;
 import java.util.Set;
 import java.util.Vector;
@@ -102,10 +100,7 @@ public class BufferedImage extends java.awt.Image
      * Represents an image with 8-bit RGBA color components packed into
      * integer pixels.  The image has a {@code DirectColorModel}
      * with alpha. The color data in this image is considered not to be
-     * premultiplied with alpha.  When this type is used as the
-     * {@code imageType} argument to a {@code BufferedImage}
-     * constructor, the created image is consistent with images
-     * created in the JDK1.1 and earlier releases.
+     * premultiplied with alpha.
      */
     public static final int TYPE_INT_ARGB = 2;
 
@@ -287,13 +282,72 @@ public class BufferedImage extends java.awt.Image
         initIDs();
     }
 
+    private static void checkDimensions(final int width, final int height) {
+         if (width <= 0 || height <= 0) {
+             throw new IllegalArgumentException(
+                      "width " + width + " and height " + height + " must both be > 0");
+         }
+         long lsz = (long)width * height;
+         if (lsz > Integer.MAX_VALUE) {
+             throw new IllegalArgumentException(
+                      "width " + width + " * height " + height + " overflows int");
+         }
+    }
+
     /**
      * Constructs a {@code BufferedImage} of one of the predefined
      * image types.  The {@code ColorSpace} for the image is the
      * default sRGB space.
+     * @apiNote
+     * There are limits on the size of a {@code BufferedImage} that derive from
+     * the APIs involved and the exact implementation of a particular pre-defined type.
+     * <ul>
+     * <li> {@code BufferedImage} is an image type that supports {@link #getNumXTiles() only one tile}.
+     * <li> The organization of samples (e.g. red, green, blue, and alpha channels) for the pixels
+     * are specified by the {@code SampleModel}.
+     * <li>Each of the pre-defined image types documents the {@code SampleModel} subtypes
+     * that it can use, not always directly, but as required by the {@code ColorModel}.
+     * <li> {@code SampleModel} supports only supports up to {@code Integer.MAX_VALUE} pixels,
+     * so no {@code BufferedImage} can exceed that number of pixels.
+     * <li> The pixels are stored in a {@code DataBuffer}.
+     * <li> A {@code DataBuffer} is a container for one or more banks of
+     * Java primitive arrays so the number of data elements that can be
+     * stored per bank is limited by the maximum size of a Java array.
+     * This is at most {@code Integer.MAX_VALUE} elements, and may be less.
+     * </ul>
+     * Therefore, the number of data elements needed per pixel for an {@code imageType}
+     * further limits the maximum image size, and this is not the same for all pre-defined
+     * image types.
+     * <p>
+     * For example {@code TYPE_3BYTE_BGR} uses byte array elements for storage.
+     * If the {@code ComponentSampleModel} used by the implementation supports
+     * only a single bank in its {@code DataBuffer}, then it will only be able
+     * to hold one third as many pixels as an implementation that uses a
+     * {@code BandedSampleModel} and a {@code DataBuffer} with 3 banks, one per band.
+     * <p>
+     * And {@code TYPE_INT_BGR} needs only one bank in its {@code DataBuffer}
+     * to support the same image size as the banded 3 byte format.
+     * <p>
+     * So the maximum number of pixels in a {@code BufferedImage} is
+     * format and implementation dependent. Applications must be aware of these
+     * limitations when creating images.
+     * @implNote
+     * This implementation uses a single data bank to store all image data for
+     * the pre-defined image types {@code TYPE_3BYTE_BGR},
+     * {@code TYPE_4BYTE_ABGR} and {@code TYPE_4BYTE_ABGR_PRE}.
+     *
      * @param width     width of the created image
      * @param height    height of the created image
      * @param imageType type of the created image
+     * @throws IllegalArgumentException if {@code width} or {@code height} is
+     *          not greater than zero.
+     * @throws IllegalArgumentException if the multiplication product of
+     *          {@code width} and {@code height} exceeds {@code Integer.MAX_VALUE},
+     *          or, when further multiplied by the number of data elements per pixel
+     *          for the specified {@code imageType}, exceeds the maximum that can be stored
+     *          by this implementation.
+     * @throws IllegalArgumentException if the {@code imageType} is not one of
+     *         the pre-defined recognized image types.
      * @see ColorSpace
      * @see #TYPE_INT_RGB
      * @see #TYPE_INT_ARGB
@@ -312,6 +366,31 @@ public class BufferedImage extends java.awt.Image
     public BufferedImage(int width,
                          int height,
                          int imageType) {
+
+        checkDimensions(width, height);
+
+        /* Most BufferedImage formats use one data buffer element per pixel.
+         * But for the NBYTE formats the BufferedImage implementation
+         * uses an interleaved raster which has a ByteDataBuffer of a single bank,
+         * so either 3 or 4 bytes is used for each pixel.
+         */
+        int spp = 1;
+        switch (imageType) {
+           case TYPE_3BYTE_BGR:
+               spp = 3;
+               break;
+           case TYPE_4BYTE_ABGR:
+           case TYPE_4BYTE_ABGR_PRE:
+               spp = 4;
+               break;
+        }
+        long lsz = (long)width * height;
+        if ((spp != 1) && (lsz * spp > Integer.MAX_VALUE)) {
+            throw new IllegalArgumentException(
+                    "width " + width + " * height " + height + " * " +
+                     spp + " samples per pixel overflow int");
+        }
+
         switch (imageType) {
         case TYPE_INT_RGB:
             {
@@ -522,6 +601,10 @@ public class BufferedImage extends java.awt.Image
      * @param height    height of the created image
      * @param imageType type of the created image
      * @param cm        {@code IndexColorModel} of the created image
+     * @throws IllegalArgumentException if {@code width} or {@code height} is
+     *          not greater than zero.
+     * @throws IllegalArgumentException if the multiplication product of
+     *          {@code width} and {@code height} exceeds {@code Integer.MAX_VALUE}.
      * @throws IllegalArgumentException   if the imageType is not
      * TYPE_BYTE_BINARY or TYPE_BYTE_INDEXED or if the imageType is
      * TYPE_BYTE_BINARY and the color map has more than 16 entries.
@@ -532,6 +615,9 @@ public class BufferedImage extends java.awt.Image
                           int height,
                           int imageType,
                           IndexColorModel cm) {
+
+        checkDimensions(width, height);
+
         if (cm.hasAlpha() && cm.isAlphaPremultiplied()) {
             throw new IllegalArgumentException("This image types do not have "+
                                                "premultiplied alpha.");
@@ -601,18 +687,12 @@ public class BufferedImage extends java.awt.Image
      * components.
      * @throws IllegalArgumentException if
      *          {@code raster} is incompatible with {@code cm}
+     * @throws IllegalArgumentException if
+     *          {@code raster.minX} or {@code raster.minY} is not zero
      * @see ColorModel
      * @see Raster
      * @see WritableRaster
      */
-
-
-/*
- *
- *  FOR NOW THE CODE WHICH DEFINES THE RASTER TYPE IS DUPLICATED BY DVF
- *  SEE THE METHOD DEFINERASTERTYPE @ RASTEROUTPUTMANAGER
- *
- */
     public BufferedImage (ColorModel cm,
                           WritableRaster raster,
                           boolean isRasterPremultiplied,
@@ -800,26 +880,16 @@ public class BufferedImage extends java.awt.Image
         }   // else if ((raster instanceof ByteComponentRaster) &&
     }
 
-    @SuppressWarnings("removal")
     private static boolean isStandard(ColorModel cm, WritableRaster wr) {
         final Class<? extends ColorModel> cmClass = cm.getClass();
         final Class<? extends WritableRaster> wrClass = wr.getClass();
         final Class<? extends SampleModel> smClass = wr.getSampleModel().getClass();
 
-        final PrivilegedAction<Boolean> checkClassLoadersAction =
-                new PrivilegedAction<Boolean>()
-        {
+        final ClassLoader std = System.class.getClassLoader();
 
-            @Override
-            public Boolean run() {
-                final ClassLoader std = System.class.getClassLoader();
-
-                return (cmClass.getClassLoader() == std) &&
-                        (smClass.getClassLoader() == std) &&
-                        (wrClass.getClassLoader() == std);
-            }
-        };
-        return AccessController.doPrivileged(checkClassLoadersAction);
+        return (cmClass.getClassLoader() == std) &&
+                (smClass.getClassLoader() == std) &&
+                (wrClass.getClassLoader() == std);
     }
 
     /**
@@ -899,7 +969,7 @@ public class BufferedImage extends java.awt.Image
      *
      * <p>
      *
-     * An {@code ArrayOutOfBoundsException} may be thrown
+     * An {@code ArrayIndexOutOfBoundsException} may be thrown
      * if the coordinates are not in bounds.
      * However, explicit bounds checking is not guaranteed.
      *
@@ -933,7 +1003,7 @@ public class BufferedImage extends java.awt.Image
      *
      * <p>
      *
-     * An {@code ArrayOutOfBoundsException} may be thrown
+     * An {@code ArrayIndexOutOfBoundsException} may be thrown
      * if the region is not in bounds.
      * However, explicit bounds checking is not guaranteed.
      *
@@ -1003,7 +1073,7 @@ public class BufferedImage extends java.awt.Image
      *
      * <p>
      *
-     * An {@code ArrayOutOfBoundsException} may be thrown
+     * An {@code ArrayIndexOutOfBoundsException} may be thrown
      * if the coordinates are not in bounds.
      * However, explicit bounds checking is not guaranteed.
      *
@@ -1033,7 +1103,7 @@ public class BufferedImage extends java.awt.Image
      *
      * <p>
      *
-     * An {@code ArrayOutOfBoundsException} may be thrown
+     * An {@code ArrayIndexOutOfBoundsException} may be thrown
      * if the region is not in bounds.
      * However, explicit bounds checking is not guaranteed.
      *

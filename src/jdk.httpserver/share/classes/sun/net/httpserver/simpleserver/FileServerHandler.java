@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2005, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2005, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -44,6 +44,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpHandlers;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static com.sun.net.httpserver.HttpExchange.RSPBODY_EMPTY;
 
 /**
  * A basic HTTP file server handler for static content.
@@ -67,12 +68,6 @@ public final class FileServerHandler implements HttpHandler {
 
     private FileServerHandler(Path root, UnaryOperator<String> mimeTable) {
         root = root.normalize();
-
-        @SuppressWarnings("removal")
-        var securityManager = System.getSecurityManager();
-        if (securityManager != null)
-            securityManager.checkRead(pathForSecurityCheck(root.toString()));
-
         if (!Files.exists(root))
             throw new IllegalArgumentException("Path does not exist: " + root);
         if (!root.isAbsolute())
@@ -84,11 +79,6 @@ public final class FileServerHandler implements HttpHandler {
         this.root = root;
         this.mimeTable = mimeTable;
         this.logger = System.getLogger("com.sun.net.httpserver");
-    }
-
-    private static String pathForSecurityCheck(String path) {
-        var separator = String.valueOf(File.separatorChar);
-        return path.endsWith(separator) ? (path + "-") : (path + separator + "-");
     }
 
     private static final HttpHandler NOT_IMPLEMENTED_HANDLER =
@@ -117,16 +107,22 @@ public final class FileServerHandler implements HttpHandler {
 
     private void handleSupportedMethod(HttpExchange exchange, Path path, boolean writeBody)
         throws IOException {
+        boolean requestURIEndsWithSlash = pathEndsWithSlash(exchange);
         if (Files.isDirectory(path)) {
-            if (missingSlash(exchange)) {
+            if (!requestURIEndsWithSlash) {
                 handleMovedPermanently(exchange);
                 return;
             }
-            if (indexFile(path) != null) {
-                serveFile(exchange, indexFile(path), writeBody);
+            Path indexFile = indexFile(path);
+            if (indexFile != null) {
+                serveFile(exchange, indexFile, writeBody);
             } else {
                 listFiles(exchange, path, writeBody);
             }
+        }
+        // Disallow non-directory paths ending with slash
+        else if (requestURIEndsWithSlash) {
+            handleNotFound(exchange);
         } else {
             serveFile(exchange, path, writeBody);
         }
@@ -134,11 +130,7 @@ public final class FileServerHandler implements HttpHandler {
 
     private void handleMovedPermanently(HttpExchange exchange) throws IOException {
         exchange.getResponseHeaders().set("Location", getRedirectURI(exchange.getRequestURI()));
-        exchange.sendResponseHeaders(301, -1);
-    }
-
-    private void handleForbidden(HttpExchange exchange) throws IOException {
-        exchange.sendResponseHeaders(403, -1);
+        exchange.sendResponseHeaders(301, RSPBODY_EMPTY);
     }
 
     private void handleNotFound(HttpExchange exchange) throws IOException {
@@ -151,7 +143,7 @@ public final class FileServerHandler implements HttpHandler {
 
         if (exchange.getRequestMethod().equals("HEAD")) {
             exchange.getResponseHeaders().set("Content-Length", Integer.toString(bytes.length));
-            exchange.sendResponseHeaders(404, -1);
+            exchange.sendResponseHeaders(404, RSPBODY_EMPTY);
         } else {
             exchange.sendResponseHeaders(404, bytes.length);
             try (OutputStream os = exchange.getResponseBody()) {
@@ -172,8 +164,8 @@ public final class FileServerHandler implements HttpHandler {
         return query == null ? redirectPath : redirectPath + "?" + query;
     }
 
-    private static boolean missingSlash(HttpExchange exchange) {
-        return !exchange.getRequestURI().getPath().endsWith("/");
+    private static boolean pathEndsWithSlash(HttpExchange exchange) {
+        return exchange.getRequestURI().getPath().endsWith("/");
     }
 
     private static String contextPath(HttpExchange exchange) {
@@ -230,7 +222,8 @@ public final class FileServerHandler implements HttpHandler {
             // resolve each path segment against the root
             Path path = root;
             for (var segment : pathSegment) {
-                if (!URIPathSegment.isSupported(segment)) {
+                if (!URIPathSegment.isSupported(segment) || segment.contains(File.separator)) {
+                    // checking for separator rules out anomalies like UNCs on Windows
                     return null;  // stop resolution, null results in 404 response
                 }
                 path = path.resolve(segment);
@@ -272,7 +265,7 @@ public final class FileServerHandler implements HttpHandler {
                 }
             } else {
                 respHdrs.set("Content-Length", Integer.toString(bytes.length));
-                exchange.sendResponseHeaders(200, -1);
+                exchange.sendResponseHeaders(200, RSPBODY_EMPTY);
             }
         }
     }
@@ -292,7 +285,7 @@ public final class FileServerHandler implements HttpHandler {
             }
         } else {
             respHdrs.set("Content-Length", Long.toString(Files.size(path)));
-            exchange.sendResponseHeaders(200, -1);
+            exchange.sendResponseHeaders(200, RSPBODY_EMPTY);
         }
     }
 
@@ -310,7 +303,7 @@ public final class FileServerHandler implements HttpHandler {
             }
         } else {
             respHdrs.set("Content-Length", Integer.toString(bodyBytes.length));
-            exchange.sendResponseHeaders(200, -1);
+            exchange.sendResponseHeaders(200, RSPBODY_EMPTY);
         }
     }
 
@@ -378,7 +371,7 @@ public final class FileServerHandler implements HttpHandler {
 
     // A non-exhaustive map of reserved-HTML and special characters to their
     // equivalent entity.
-    private static final Map<Integer,String> RESERVED_CHARS = Map.of(
+    private static final Map<Integer, String> RESERVED_CHARS = Map.of(
             (int) '&'  , "&amp;"   ,
             (int) '<'  , "&lt;"    ,
             (int) '>'  , "&gt;"    ,
