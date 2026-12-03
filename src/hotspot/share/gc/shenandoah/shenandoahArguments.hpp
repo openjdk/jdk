@@ -40,7 +40,7 @@ public:
   CollectedHeap* create_heap() override;
 
 private:
-  static int max_worker_count(double core_percentage);
+  static uint max_worker_count(double core_percentage);
 };
 
 #endif // SHARE_GC_SHENANDOAH_SHENANDOAHARGUMENTS_HPP
