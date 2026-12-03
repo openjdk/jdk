@@ -123,7 +123,8 @@ final class GenerateJLIClassesHelper {
                     DIRECT_NEW_INVOKE_SPECIAL.methodName, LF_NEWINVSPECIAL,
                     DIRECT_INVOKE_INTERFACE.methodName,   LF_INVINTERFACE,
                     DIRECT_INVOKE_STATIC_INIT.methodName, LF_INVSTATIC_INIT,
-                    DIRECT_INVOKE_SPECIAL_IFC.methodName, LF_INVSPECIAL_IFC
+                    DIRECT_INVOKE_SPECIAL_IFC.methodName, LF_INVSPECIAL_IFC,
+                    DIRECT_INVOKE_VIRTUAL_IFC.methodName, LF_INVVIRTUAL_IFC
             );
 
     static final String DIRECT_HOLDER = "java/lang/invoke/DirectMethodHandle$Holder";
