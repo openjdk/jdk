@@ -5377,14 +5377,9 @@ bool LibraryCallKit::should_bail_out_on_non_ref_arrays(const TypeAryPtr* src_typ
   }
 
   // We now know that src and dest are proper array pointers.
-  const bool src_maybe_flat = !src_type->is_not_flat();
-  const bool dest_maybe_flat = !dest_ary_klass_type->is_not_flat();
 
   // We could have abstract flat value class arrays whose layout we don't know. Bail out.
-  const bool can_src_be_abstract_flat_value_class_array = src_maybe_flat && !src_type->elem()->is_valueklassptr();
-  const bool can_dest_be_abstract_flat_value_class_array = dest_maybe_flat &&
-                                                           !dest_ary_klass_type->elem()->as_instklassptr()->instance_klass()->is_value_klass();
-  if (can_src_be_abstract_flat_value_class_array || can_dest_be_abstract_flat_value_class_array) {
+  if (src_type->can_be_abstract_flat_array() || dest_ary_klass_type->can_be_abstract_flat_array()) {
     return true;
   }
 
@@ -5397,9 +5392,7 @@ bool LibraryCallKit::should_bail_out_on_non_ref_arrays(const TypeAryPtr* src_typ
     return false;
   }
 
-  const bool can_src_be_flat_with_oops = src_maybe_flat && src_type->elem()->value_klass()->contains_oops();
-  const bool can_dest_be_flat_with_oops = dest_maybe_flat && dest_ary_klass_type->elem()->as_instklassptr()->instance_klass()->as_value_klass()->contains_oops();
-  if (can_src_be_flat_with_oops || can_dest_be_flat_with_oops) {
+  if (src_type->maybe_flat_array_with_oops() || dest_ary_klass_type->maybe_flat_array_with_oops()) {
     return true;
   }
 
@@ -6235,6 +6228,48 @@ void LibraryCallKit::copy_to_clone(Node* obj, Node* alloc_obj, Node* obj_size, b
   }
 }
 
+// When we require GC barriers, we need different array copy stubs for reference and flat arrays:
+// - Non-Flat array: Use the regular oop array copy stubs.
+// - Flat array:
+//   - Unknown layout: We cannot select a suitable stub to handle all layouts correctly -> slow path.
+//   - Known layout + no embedded oops: Use raw copy stub (no barriers needed).
+//   - Known layout + embedded oops: Slow path because there is no fast copy oop-aware stub.
+bool LibraryCallKit::should_emit_flat_array_guard_for_clone(const TypeOopPtr* obj_type) {
+  if (!UseArrayFlattening) {
+    return false;
+  }
+
+  BarrierSetC2* bs = BarrierSet::barrier_set()->barrier_set_c2();
+  if (!bs->array_copy_requires_gc_barriers(true, T_OBJECT, true, false, BarrierSetC2::Expansion)) {
+    // No barriers required.
+    return false;
+  }
+
+  if (!obj_type->can_be_value_array()) {
+    // Not a value class array.
+    return false;
+  }
+
+  const TypeAryPtr* ary_ptr = obj_type->isa_aryptr();
+  if (ary_ptr == nullptr) {
+    // Not known to be an array and thus unknown whether it's a flat array. Go to slow path when we have a flat array
+    // at runtime.
+    return true;
+  }
+
+  if (ary_ptr->is_not_flat()) {
+    // Not a flat array.
+    return false;
+  }
+
+  if (!ary_ptr->is_flat()) {
+    // We cannot select the correct copy stub when we don't know the flatness. Go to slow path when we have a flat array
+    // at runtime. The non-flat array will choose the T_OBJECT copy in that case.
+    return true;
+  }
+  return ary_ptr->maybe_flat_array_with_oops(); // We don't have a stub that handles embedded oops correctly
+}
+
 //------------------------inline_native_clone----------------------------
 // protected native Object java.lang.Object.clone();
 //
@@ -6347,13 +6382,7 @@ bool LibraryCallKit::inline_native_clone(bool is_virtual) {
       PreserveJVMState pjvms(this);
       set_control(array_ctl);
 
-      BarrierSetC2* bs = BarrierSet::barrier_set()->barrier_set_c2();
-      const TypeAryPtr* ary_ptr = obj_type->isa_aryptr();
-      if (UseArrayFlattening && bs->array_copy_requires_gc_barriers(true, T_OBJECT, true, false, BarrierSetC2::Expansion) &&
-          obj_type->can_be_value_array() &&
-          (ary_ptr == nullptr || (!ary_ptr->is_not_flat() && (!ary_ptr->is_flat() || ary_ptr->elem()->value_klass()->contains_oops())))) {
-        // Flat value type array may have object field that would require a
-        // write barrier. Conservatively, go to slow path.
+      if (should_emit_flat_array_guard_for_clone(obj_type)) {
         generate_fair_guard(flat_array_test(obj), slow_region);
       }
 
