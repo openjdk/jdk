@@ -4206,7 +4206,7 @@ void ClassFileParser::set_precomputed_flags(InstanceKlass* ik) {
 }
 
 bool ClassFileParser::supports_value_types() const {
-  // Value types are only supported by class file version 71.65535 and later
+  // Value types are only supported by class file version 72.65535 and later
   return _major_version > JAVA_28_VERSION ||
          (_major_version == JAVA_28_VERSION && _minor_version == JAVA_PREVIEW_MINOR_VERSION);
 }
@@ -6088,12 +6088,22 @@ void ClassFileParser::parse_stream(const ClassFileStream* const stream,
   if (!supports_value_types()) {
     const bool is_module = (flags & JVM_ACC_MODULE) != 0;
     const bool is_interface = (flags & JVM_ACC_INTERFACE) != 0;
-    if (!is_module && !is_interface) {
+    const bool is_class = !is_module && !is_interface;
+    if (is_class) {
       flags |= JVM_ACC_IDENTITY;
     }
   }
 
   verify_legal_class_modifiers(flags, nullptr, false, CHECK);
+
+  // Clear ACC_SUPER after the verifier had a chance to reject the classfile, to avoid
+  // accidentally verifying old classfiles using ACC_SUPER incorrectly.
+  if (!supports_value_types()) {
+    const bool is_interface = (flags & JVM_ACC_INTERFACE) != 0;
+    if (is_interface) {
+      flags &= ~JVM_ACC_SUPER;
+    }
+  }
 
   short bad_constant = class_bad_constant_seen();
   if (bad_constant != 0) {
