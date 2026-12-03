@@ -1393,15 +1393,13 @@ void PSParallelCompact::forward_to_new_addr() {
       }
     }
 
-    static void forward_objs_in_range(ParCompactionManager* cm,
-                                      HeapWord* start,
-                                      HeapWord* end,
-                                      HeapWord* destination) {
-      struct Closure : public ParMarkBitMapClosure {
-        ParCompactionManager* _cm;
-        HeapWord* _new_addr;
-        HeapWord* _end;
-        Closure(ParCompactionManager* cm, HeapWord* destination, HeapWord* end)
+    class ForwardObjectsClosure : public ParMarkBitMapClosure {
+      ParCompactionManager* _cm;
+      HeapWord* _new_addr;
+      HeapWord* _end;
+
+      public:
+        ForwardObjectsClosure(ParCompactionManager* cm, HeapWord* destination, HeapWord* end)
           : _cm(cm), _new_addr(destination), _end(end) {}
 
         bool do_addr(HeapWord* cur_addr, size_t obj_size) override {
@@ -1419,7 +1417,13 @@ void PSParallelCompact::forward_to_new_addr() {
           _new_addr += obj_size;
           return true;
         }
-      } closure { cm, destination, end };
+    };
+
+    static void forward_objs_in_range(ParCompactionManager* cm,
+                                      HeapWord* start,
+                                      HeapWord* end,
+                                      HeapWord* destination) {
+      ForwardObjectsClosure closure(cm, destination, end);
       _mark_bitmap.iterate(&closure, MemRegion { start, end });
     }
 

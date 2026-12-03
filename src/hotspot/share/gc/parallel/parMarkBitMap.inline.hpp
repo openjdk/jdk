@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2017, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -57,7 +57,7 @@ inline bool ParMarkBitMap::iterate(ParMarkBitMapClosure* cl, MemRegion mr) {
       return false;
     }
     offset += words_to_bits(obj_size);
-    offset = MIN2(offset, aligned_end_offset); // Clamp - object can extend beyond region.
+    offset = MIN2(offset, aligned_end_offset); // Clamp - object might extend beyond region.
     offset = _beg_bits.find_first_set_bit_aligned_right(offset, aligned_end_offset);
   }
   return true;
