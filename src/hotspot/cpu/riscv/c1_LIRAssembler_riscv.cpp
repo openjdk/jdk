@@ -941,53 +941,65 @@ void LIR_Assembler::cmove(LIR_Condition condition, LIR_Opr opr1, LIR_Opr opr2, L
       }
 
       Register dst = as_reg(result);
-      Register predicate = dst;
-      bool true_on_zero = false;
       switch (condition) {
         case lir_cond_equal:
-        case lir_cond_notEqual:
-          true_on_zero = condition == lir_cond_equal;
-          if (right == zr) {
-            predicate = left;
+          if (right != zr) {
+            __ xorr(dst, left, right);
+          }
+          if (true_value == 1) {
+            __ seqz(dst, right == zr ? left : dst);
           } else {
-            __ xorr(predicate, left, right);
+            __ snez(dst, right == zr ? left : dst);
+          }
+          break;
+        case lir_cond_notEqual:
+          if (right != zr) {
+            __ xorr(dst, left, right);
+          }
+          if (true_value == 1) {
+            __ snez(dst, right == zr ? left : dst);
+          } else {
+            __ seqz(dst, right == zr ? left : dst);
           }
           break;
         case lir_cond_less:
-          __ slt(predicate, left, right);
+          __ slt(dst, left, right);
+          if (true_value == 0) {
+            __ xori(dst, dst, 1);
+          }
           break;
         case lir_cond_lessEqual:
-          true_on_zero = true;
-          __ slt(predicate, right, left);
+          __ slt(dst, right, left);
+          if (true_value == 1) {
+            __ xori(dst, dst, 1);
+          }
           break;
         case lir_cond_greaterEqual:
-          true_on_zero = true;
-          __ slt(predicate, left, right);
+          __ slt(dst, left, right);
+          if (true_value == 1) {
+            __ xori(dst, dst, 1);
+          }
           break;
         case lir_cond_greater:
-          __ slt(predicate, right, left);
+          __ slt(dst, right, left);
+          if (true_value == 0) {
+            __ xori(dst, dst, 1);
+          }
           break;
         case lir_cond_belowEqual:
-          true_on_zero = true;
-          __ sltu(predicate, right, left);
+          __ sltu(dst, right, left);
+          if (true_value == 1) {
+            __ xori(dst, dst, 1);
+          }
           break;
         case lir_cond_aboveEqual:
-          true_on_zero = true;
-          __ sltu(predicate, left, right);
+          __ sltu(dst, left, right);
+          if (true_value == 1) {
+            __ xori(dst, dst, 1);
+          }
           break;
         default:
           ShouldNotReachHere();
-      }
-
-      bool invert = true_on_zero != (true_value == 0);
-      if (condition == lir_cond_equal || condition == lir_cond_notEqual) {
-        if (invert) {
-          __ seqz(dst, predicate);
-        } else {
-          __ snez(dst, predicate);
-        }
-      } else if (invert) {
-        __ xori(dst, dst, 1);
       }
       return;
     }
