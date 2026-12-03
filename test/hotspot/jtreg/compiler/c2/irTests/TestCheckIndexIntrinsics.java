@@ -300,7 +300,7 @@ public class TestCheckIndexIntrinsics {
     }
 
     @Test
-    @IR(counts = { IRNode.RANGE_CHECK_TRAP, "2" }, phase = CompilePhase.AFTER_PARSING)
+    @IR(counts = { IRNode.RANGE_CHECK_TRAP, "3" }, phase = CompilePhase.AFTER_PARSING)
     @IR(failOn = { IRNode.COUNTED_LOOP, IRNode.LOOP, IRNode.RANGE_CHECK_TRAP })
     public static void testCheckFromIndexSize(int start, int stop, int length, int offset, int size) {
         final int scale = 2;
@@ -314,7 +314,7 @@ public class TestCheckIndexIntrinsics {
     }
 
     @Test
-    @IR(counts = { IRNode.RANGE_CHECK_TRAP, "2" }, phase = CompilePhase.AFTER_PARSING)
+    @IR(counts = { IRNode.RANGE_CHECK_TRAP, "3" }, phase = CompilePhase.AFTER_PARSING)
     @IR(failOn = { IRNode.COUNTED_LOOP, IRNode.LOOP, IRNode.RANGE_CHECK_TRAP })
     public static void testCheckFromIndexSizeL(long start, long stop, long length, long offset, long size) {
         final long scale = 2;
@@ -359,10 +359,13 @@ public class TestCheckIndexIntrinsics {
         assertIsCompiled(m);
     }
 
-    // Reason_intrinsic for the non-negative guards. Reason_range_check for the unsigned range checks.
+    // Reason_intrinsic for the non-negative and limit guards, Reason_range_check for the unsigned
+    // range checks. Out-of-bounds traps use Action_none and the limit guard (length == MAX_VALUE)
+    // uses Action_make_not_entrant.
     private static int getPreconditionsTrapCount() {
         return WHITE_BOX.getDeoptCount("intrinsic", "none")
-                + WHITE_BOX.getDeoptCount("range_check", "none");
+                + WHITE_BOX.getDeoptCount("range_check", "none")
+                + WHITE_BOX.getDeoptCount("intrinsic", "make_not_entrant");
     }
 
     public static ClassLoader newClassLoader() {
@@ -433,7 +436,7 @@ public class TestCheckIndexIntrinsics {
         }
     }
 
-    private static void assertEqual(Method groundTruth, Method intrinsified, boolean expectTrap, Object[] args)
+    private static void assertEqual(Method groundTruth, Method intrinsified, Object[] args)
             throws Exception {
         try {
             boolean oob = false;
@@ -448,8 +451,19 @@ public class TestCheckIndexIntrinsics {
                 oob = true;
             }
 
-            // if out-of-bound happens, we need to make sure intrinsic de-opts and throws an
-            // obb
+            // The checkFromToIndex / checkFromIndexSize intrinsics guard the limit of their closed
+            // range checks with `length < MAX_VALUE` (range check elimination requires a
+            // non-negative limit). `length == MAX_VALUE` is valid input on which they deopt once
+            // and give up the intrinsic at that call site.
+            Class<?> lengthType = intrinsified.getParameterTypes()[args.length - 1];
+            long lengthArg = ((Number) args[args.length - 1]).longValue();
+            if (intrinsified.getName().startsWith("checkFrom")
+                    && lengthArg == (lengthType == long.class ? Long.MAX_VALUE : Integer.MAX_VALUE)) {
+                testShouldDeoptOnMaxLimit(intrinsified, args, expected, oob);
+                return;
+            }
+
+            // if out-of-bounds, make sure the intrinsic traps and throws
             if (oob) {
                 testShouldTrapAndThrow(intrinsified, args);
                 return;
@@ -460,9 +474,12 @@ public class TestCheckIndexIntrinsics {
 
             int trapsBefore = getPreconditionsTrapCount();
             Object observed = intrinsified.invoke(null, args);
-            if (getPreconditionsTrapCount() - trapsBefore != (expectTrap ? 1 : 0)) {
-                throw new AssertionError(String.format("%s(%s): expected %s",
-                        intrinsified.getName(), Arrays.toString(args), expectTrap ? "one trap" : "no traps"));
+            // The checks are exact: every valid input, including the empty-range
+            // edge cases (from == to, size == 0), passes in compiled code without
+            // trapping. The uncommon traps only ever fire for out-of-bounds inputs.
+            if (getPreconditionsTrapCount() - trapsBefore != 0) {
+                throw new AssertionError(String.format("%s(%s): unexpected trap on valid input",
+                        intrinsified.getName(), Arrays.toString(args)));
             }
             assertIsCompiled(intrinsified);
 
@@ -472,6 +489,63 @@ public class TestCheckIndexIntrinsics {
         } catch (AssertionError e) {
             throw new AssertionError(String.format("%s(%s)", intrinsified.getName(), Arrays.toString(args)), e);
         }
+    }
+
+    // On `length == MAX_VALUE` the limit guard (length < MAX_VALUE) deopts the method once with
+    // (Action_make_not_entrant). Execution falls back to interpreter and throws the exception.
+    // Subsequent recompilation at the calls site is stopped with too_many_traps.
+    private static void testShouldDeoptOnMaxLimit(Method intrinsified, Object[] args, Object expected, boolean oob)
+            throws Exception {
+        Method m = loadAndCompileCopyOfMethod(intrinsified);
+
+        int trapsBefore = getPreconditionsTrapCount();
+        boolean threw = false;
+        Object observed = null;
+        try {
+            observed = m.invoke(null, args);
+        } catch (InvocationTargetException e) {
+            if (!(e.getCause() instanceof IndexOutOfBoundsException)) {
+                throw new AssertionError("unexpected exception", e);
+            }
+            threw = true;
+        }
+        if (threw != oob) {
+            throw new AssertionError(String.format("%s(%s): mismatching behavior", intrinsified, Arrays.toString(args)));
+        }
+        if (!threw && !expected.equals(observed)) {
+            throw new AssertionError(String.format("expected %s, got %s", expected, observed));
+        }
+        if (getPreconditionsTrapCount() - trapsBefore != 1) {
+            throw new AssertionError(String.format("%s(%s): expected exactly one uncommon trap",
+                    intrinsified, Arrays.toString(args)));
+        }
+        assertIsNotCompiled(m);
+
+        // compile and invoke again: the call site is no longer intrinsified, so there
+        // are no more traps
+        compile(m);
+        trapsBefore = getPreconditionsTrapCount();
+        threw = false;
+        observed = null;
+        try {
+            observed = m.invoke(null, args);
+        } catch (InvocationTargetException e) {
+            if (!(e.getCause() instanceof IndexOutOfBoundsException)) {
+                throw new AssertionError("unexpected exception", e);
+            }
+            threw = true;
+        }
+        if (threw != oob) {
+            throw new AssertionError(String.format("%s(%s): mismatching behavior", intrinsified, Arrays.toString(args)));
+        }
+        if (!threw && !expected.equals(observed)) {
+            throw new AssertionError(String.format("expected %s, got %s", expected, observed));
+        }
+        if (getPreconditionsTrapCount() - trapsBefore != 0) {
+            throw new AssertionError(String.format("%s(%s): expected no trap after recompilation",
+                    intrinsified, Arrays.toString(args)));
+        }
+        assertIsCompiled(m); // no more de-opt
     }
 
     private static void testCorrectness() throws Exception {
@@ -527,14 +601,14 @@ public class TestCheckIndexIntrinsics {
         };
 
         for (long[] input : inputs) {
-            assertEqual(groundTruth, intrinsified, false, testLongVariant
+            assertEqual(groundTruth, intrinsified, testLongVariant
                     ? new Object[] { input[0], input[1] }
                     : new Object[] { (int) input[0], (int) input[1] });
         }
 
         // a few randoms for good measure
         for (int i = 0; i < 100; i++) {
-            assertEqual(groundTruth, intrinsified, false, testLongVariant
+            assertEqual(groundTruth, intrinsified, testLongVariant
                     ? new Object[] { LONG_RNG.next(), LONG_RNG.next() }
                     : new Object[] { INT_RNG.next(), INT_RNG.next() });
         }
@@ -566,9 +640,7 @@ public class TestCheckIndexIntrinsics {
         };
 
         for (long[] input : inputs) {
-            // trap edge case: from == to (empty range)
-            boolean expectTrap = input[0] == input[1];
-            assertEqual(groundTruth, intrinsified, expectTrap, testLongVariant
+            assertEqual(groundTruth, intrinsified, testLongVariant
                     ? new Object[] { input[0], input[1], input[2] }
                     : new Object[] { (int) input[0], (int) input[1], (int) input[2] });
         }
@@ -577,10 +649,10 @@ public class TestCheckIndexIntrinsics {
         for (int i = 0; i < 100; i++) {
             if (testLongVariant) {
                 long from = LONG_RNG.next(), to = LONG_RNG.next(), length = LONG_RNG.next();
-                assertEqual(groundTruth, intrinsified, from == to, new Object[] { from, to, length });
+                assertEqual(groundTruth, intrinsified, new Object[] { from, to, length });
             } else {
                 int from = INT_RNG.next(), to = INT_RNG.next(), length = INT_RNG.next();
-                assertEqual(groundTruth, intrinsified, from == to, new Object[] { from, to, length });
+                assertEqual(groundTruth, intrinsified, new Object[] { from, to, length });
             }
         }
     }
@@ -616,9 +688,7 @@ public class TestCheckIndexIntrinsics {
         };
 
         for (long[] input : inputs) {
-            // trap edge case: size == 0
-            boolean expectTrap = input[1] == 0;
-            assertEqual(groundTruth, intrinsified, expectTrap, testLongVariant
+            assertEqual(groundTruth, intrinsified, testLongVariant
                     ? new Object[] { input[0], input[1], input[2] }
                     : new Object[] { (int) input[0], (int) input[1], (int) input[2] });
         }
@@ -627,10 +697,10 @@ public class TestCheckIndexIntrinsics {
         for (int i = 0; i < 100; i++) {
             if (testLongVariant) {
                 long from = LONG_RNG.next(), size = LONG_RNG.next(), length = LONG_RNG.next();
-                assertEqual(groundTruth, intrinsified, size == 0, new Object[] { from, size, length });
+                assertEqual(groundTruth, intrinsified, new Object[] { from, size, length });
             } else {
                 int from = INT_RNG.next(), size = INT_RNG.next(), length = INT_RNG.next();
-                assertEqual(groundTruth, intrinsified, size == 0, new Object[] { from, size, length });
+                assertEqual(groundTruth, intrinsified, new Object[] { from, size, length });
             }
         }
     }
