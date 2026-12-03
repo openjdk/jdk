@@ -118,7 +118,7 @@ import com.sun.jdi.event.ModificationWatchpointEvent;
  * </TABLE>
  * <p>
  * The {@code void} value is mirrored by {@link VoidValue}, which directly
- * extends {@code value} and is not a subinterface of {@link PrimitiveValue}.
+ * extends {@link Value} and is not a subinterface of {@link PrimitiveValue}.
  *
  * <TABLE class="plain">
  * <CAPTION>Subinterfaces of {@link ObjectReference}</CAPTION>
