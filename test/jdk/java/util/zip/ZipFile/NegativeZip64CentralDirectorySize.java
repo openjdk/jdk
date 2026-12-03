@@ -72,7 +72,7 @@ public class NegativeZip64CentralDirectorySize {
     private static final String ERROR =
             "invalid END header (negative central directory size or offset)";
 
-    private static byte[] archive(boolean negativeOffset) {
+    private static byte[] createZip64Archive(boolean negativeOffset) {
         byte[] zipArray = new byte[END_OFFSET + ZipEntry.ENDHDR];
         ByteBuffer buffer = ByteBuffer.wrap(zipArray)
                 .order(ByteOrder.LITTLE_ENDIAN);
@@ -81,28 +81,46 @@ public class NegativeZip64CentralDirectorySize {
          * Minimal ZIP64 archive with a one-byte prefix, followed by
          * ZIP64 END, ZIP64 locator, and the standard END record.
          */
+
+        // ZIP64 END signature.
         buffer.putInt(ZIP64_END_OFFSET, (int) ZIP64_ENDSIG);
+
+        // Size of ZIP64 END, excluding the signature and size fields.
         buffer.putLong(ZIP64_END_OFFSET + ZIP64_ENDLEN,
                 ZIP64_ENDHDR - 12L);
+
+        // Version made by (4.5).
         buffer.putShort(ZIP64_END_OFFSET + ZIP64_ENDVEM, (short) 45);
+
+        // Version needed to extract (4.5).
         buffer.putShort(ZIP64_END_OFFSET + ZIP64_ENDVER, (short) 45);
 
-        // Set either the ZIP64 central directory size or offset to -1.
+        // ZIP64 central directory size, negative when testing size.
         buffer.putLong(ZIP64_END_OFFSET + ZIP64_ENDSIZ,
                 negativeOffset ? 0 : -1L);
+
+        // ZIP64 central directory offset, negative when testing offset.
         buffer.putLong(ZIP64_END_OFFSET + ZIP64_ENDOFF,
                 negativeOffset ? -1L : 0);
 
+        // ZIP64 locator signature.
         buffer.putInt(ZIP64_LOC_OFFSET, (int) ZIP64_LOCSIG);
+
+        // Offset of the ZIP64 END record.
         buffer.putLong(ZIP64_LOC_OFFSET + ZIP64_LOCOFF,
                 ZIP64_END_OFFSET);
+
+        // Total number of disks.
         buffer.putInt(ZIP64_LOC_OFFSET + ZIP64_LOCTOT, 1);
 
+        // Standard END record signature.
         buffer.putInt(END_OFFSET, (int) ZipEntry.ENDSIG);
 
-        // Select the corresponding ZIP64 field using the END sentinel.
+        // Central directory size; use the ZIP64 sentinel when needed.
         buffer.putInt(END_OFFSET + ZipEntry.ENDSIZ,
                 negativeOffset ? 0 : (int) ZIP64_MAGICVAL);
+
+        // Central directory offset; use the ZIP64 sentinel when needed.
         buffer.putInt(END_OFFSET + ZipEntry.ENDOFF,
                 negativeOffset ? (int) ZIP64_MAGICVAL : 0);
 
@@ -113,7 +131,7 @@ public class NegativeZip64CentralDirectorySize {
             throws IOException {
         return Files.write(
                 Path.of("negative-zip64.zip"),
-                archive(negativeOffset));
+                createZip64Archive(negativeOffset));
     }
 
     @ParameterizedTest
