@@ -143,8 +143,8 @@ public class SocketReadEvent extends Event {
         nbytes = nbytes < 0 ? 0 : nbytes;
         if (remote instanceof InetSocketAddress isa) {
             InetAddress address = isa.getAddress();
-            String hostAdress = address != null ? address.getHostAddress() : null;
-            commit(start, duration, isa.getHostString(), hostAdress, isa.getPort(), timeout, nbytes, eof);
+            String hostAddress = address != null ? address.getHostAddress() : null;
+            commit(start, duration, isa.getHostString(), hostAddress, isa.getPort(), timeout, nbytes, eof);
         } else if (remote instanceof UnixDomainSocketAddress udsa) {
             String path = "[" + udsa.getPath().toString() + "]";
             commit(start, duration, "Unix domain socket", path, 0, timeout, nbytes, eof);
