@@ -240,7 +240,8 @@
            (byte_origin & 3) != 0;
   }
 
-  // Return true if the stubs preserve the given register.
-  static bool is_reg_preserved_by_stub(OptoReg::Name reg);
+  // Return true if CallLeafStub calls preserve the given register in addition
+  // to what the C calling convention preserves.
+  static bool is_reg_preserved_by_stub_call(OptoReg::Name reg);
 
 #endif // CPU_X86_MATCHER_X86_HPP

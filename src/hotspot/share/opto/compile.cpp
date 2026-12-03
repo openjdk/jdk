@@ -4161,23 +4161,9 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
     n->subsume_by(n->in(1), this);
     break;
   case Op_CallLeafPure: {
-    // If the pure call is not supported, then lower to a CallLeaf.
+    // If the pure call is not supported, then lower to a CallLeafStub or CallLeaf.
     if (!Matcher::match_rule_supported(Op_CallLeafPure)) {
-      CallNode* call = n->as_Call();
-      CallLeafNode* new_call = new CallLeafNode(call->tf(), call->entry_point(),
-                                                call->_name, nullptr, nullptr);
-      if (call->as_CallLeaf()->no_egprs()) {
-        new_call->set_no_egprs();
-      }
-      new_call->init_req(TypeFunc::Control, call->in(TypeFunc::Control));
-      new_call->init_req(TypeFunc::I_O, C->top());
-      new_call->init_req(TypeFunc::Memory, C->top());
-      new_call->init_req(TypeFunc::ReturnAdr, C->top());
-      new_call->init_req(TypeFunc::FramePtr, C->top());
-      for (unsigned int i = TypeFunc::Parms; i < call->tf()->domain_sig()->cnt(); i++) {
-        new_call->init_req(i, call->in(i));
-      }
-      n->subsume_by(new_call, this);
+      n->subsume_by(n->as_CallLeafPure()->make_lowered_call(this), this);
     }
     break;
   }
@@ -4188,6 +4174,7 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
   case Op_CallRuntime:
   case Op_CallLeaf:
   case Op_CallLeafVector:
+  case Op_CallLeafStub:
   case Op_CallLeafNoFP: {
     assert (n->is_Call(), "");
     CallNode *call = n->as_Call();

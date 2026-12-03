@@ -1693,10 +1693,7 @@ CallLeafPureNode* CallLeafPureNode::inline_call_leaf_pure_node(Node* control) co
     control = in(TypeFunc::Control);
   }
 
-  CallLeafPureNode* call = new CallLeafPureNode(tf(), entry_point(), _name);
-  if (no_egprs()) {
-    call->set_no_egprs();
-  }
+  CallLeafPureNode* call = new CallLeafPureNode(tf(), entry_point(), _name, _stub_call);
   call->init_req(TypeFunc::Control, control);
   call->init_req(TypeFunc::I_O, top);
   call->init_req(TypeFunc::Memory, top);
@@ -1725,26 +1722,44 @@ Node* CallLeafPureNode::Ideal(PhaseGVN* phase, bool can_reshape) {
   return CallRuntimeNode::Ideal(phase, can_reshape);
 }
 
-uint CallLeafNode::size_of() const {
+CallLeafNode* CallLeafPureNode::make_lowered_call(Compile* C) const {
+  CallLeafNode* call;
+  if (_stub_call && Matcher::match_rule_supported(Op_CallLeafStub)) {
+    call = new CallLeafStubNode(tf(), entry_point(), _name, nullptr, nullptr);
+  } else {
+    call = new CallLeafNode(tf(), entry_point(), _name, nullptr, nullptr);
+  }
+  call->init_req(TypeFunc::Control, in(TypeFunc::Control));
+  call->init_req(TypeFunc::I_O, C->top());
+  call->init_req(TypeFunc::Memory, C->top());
+  call->init_req(TypeFunc::ReturnAdr, C->top());
+  call->init_req(TypeFunc::FramePtr, C->top());
+  for (uint i = TypeFunc::Parms; i < tf()->domain_sig()->cnt(); i++) {
+    call->init_req(i, in(i));
+  }
+  return call;
+}
+
+uint CallLeafPureNode::size_of() const {
   return sizeof(*this);
 }
 
-bool CallLeafNode::cmp( const Node &n ) const {
-  CallLeafNode &call = (CallLeafNode&)n;
-  return CallRuntimeNode::cmp(call) && _no_egprs == call._no_egprs;
-}
-
-void CallLeafNode::set_no_egprs() {
-  _no_egprs = true;
+bool CallLeafPureNode::cmp(const Node& n) const {
+  const CallLeafPureNode& call = static_cast<const CallLeafPureNode&>(n);
+  return CallLeafNode::cmp(call) && _stub_call == call._stub_call;
 }
 
 #ifndef PRODUCT
+void CallLeafPureNode::dump_spec(outputStream* st) const {
+  CallLeafNode::dump_spec(st);
+  if (_stub_call) {
+    st->print(" (stub)");
+  }
+}
+
 void CallLeafNode::dump_spec(outputStream *st) const {
   st->print("# ");
   st->print("%s", _name);
-  if (_no_egprs) {
-    st->print(" no_egprs");
-  }
   CallNode::dump_spec(st);
 }
 #endif
@@ -2792,11 +2807,9 @@ PowDNode::PowDNode(Compile* C, Node* base, Node* exp)
     : CallLeafPureNode(
         OptoRuntime::Math_DD_D_Type(),
         StubRoutines::dpow() != nullptr ? StubRoutines::dpow() : CAST_FROM_FN_PTR(address, SharedRuntime::dpow),
-        "pow") {
+        "pow",
+        StubRoutines::dpow() != nullptr) {
   C->add_macro_node(this);
-  if (StubRoutines::dpow() != nullptr) {
-    set_no_egprs();
-  }
 
   init_req(TypeFunc::Parms + 0, base);
   init_req(TypeFunc::Parms + 1, C->top());  // double slot padding

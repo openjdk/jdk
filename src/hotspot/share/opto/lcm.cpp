@@ -884,8 +884,9 @@ static void add_call_kills(MachProjNode *proj, RegMask& regs, const char* save_p
   // Fill in the kill mask for the call
   for( OptoReg::Name r = OptoReg::Name(0); r < _last_Mach_Reg; r=OptoReg::add(r,1) ) {
     if (!regs.member(r)) { // Not already defined by the call
-      // Stubs may preserve registers that the C calling convention does not.
-      if (stub_call && Matcher::is_reg_preserved_by_stub(r)) {
+      // The platform's stub calling convention may preserve registers that the
+      // C calling convention does not.
+      if (stub_call && Matcher::is_reg_preserved_by_stub_call(r)) {
         continue;
       }
       // Save-on-call register?
@@ -955,7 +956,8 @@ uint PhaseCFG::sched_call(Block* block, uint node_cnt, Node_List<Node>& worklist
     case Op_CallLeaf:
     case Op_CallLeafNoFP:
     case Op_CallLeafVector:
-      // Calling C code so use C calling convention
+    case Op_CallLeafStub:
+      // Calling C code so use C calling convention (CallLeafStub refines it below)
       save_policy = _matcher._c_reg_save_policy;
       break;
 
@@ -978,7 +980,7 @@ uint PhaseCFG::sched_call(Block* block, uint node_cnt, Node_List<Node>& worklist
   // references but there no way to handle oops differently than other
   // pointers as far as the kill mask goes.
   bool exclude_soe = op == Op_CallRuntime;
-  bool stub_call = mcall->is_MachCallLeaf() && mcall->as_MachCallLeaf()->_no_egprs;
+  bool stub_call = op == Op_CallLeafStub;
   add_call_kills(proj, regs, save_policy, exclude_soe, stub_call);
 
   return node_cnt;

@@ -421,6 +421,8 @@ Form::CallType InstructForm::is_ideal_call() const {
   idx = 0;
   if(_matrule->find_type("CallLeafVector",idx))   return Form::JAVA_LEAF;
   idx = 0;
+  if(_matrule->find_type("CallLeafStub",idx))     return Form::JAVA_LEAF;
+  idx = 0;
 
   return Form::invalid_type;
 }

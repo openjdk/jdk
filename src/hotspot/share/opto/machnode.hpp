@@ -1126,8 +1126,7 @@ public:
 
 class MachCallLeafNode: public MachCallRuntimeNode {
 public:
-  bool _no_egprs; // See CallLeafNode::no_egprs()
-  MachCallLeafNode() : MachCallRuntimeNode(), _no_egprs(false) {
+  MachCallLeafNode() : MachCallRuntimeNode() {
     init_class_id(Class_MachCallLeaf);
   }
 };

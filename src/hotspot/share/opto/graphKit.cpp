@@ -45,6 +45,7 @@
 #include "opto/intrinsicnode.hpp"
 #include "opto/locknode.hpp"
 #include "opto/machnode.hpp"
+#include "opto/matcher.hpp"
 #include "opto/memnode.hpp"
 #include "opto/multnode.hpp"
 #include "opto/narrowptrnode.hpp"
@@ -2900,6 +2901,10 @@ Node* GraphKit::make_runtime_call(int flags,
   CallNode* call;
   if (!is_leaf) {
     call = new CallStaticJavaNode(call_type, call_addr, call_name, out_adr_type, in_adr_type);
+  } else if ((flags & RC_STUB) && !(flags & RC_PURE) &&
+             Matcher::match_rule_supported(Op_CallLeafStub)) {
+    // Takes precedence over RC_NO_FP: the platform owns the calling convention.
+    call = new CallLeafStubNode(call_type, call_addr, call_name, out_adr_type, in_adr_type);
   } else if (flags & RC_NO_FP) {
     call = new CallLeafNoFPNode(call_type, call_addr, call_name, out_adr_type, in_adr_type);
   } else  if (flags & RC_VECTOR){
@@ -2907,15 +2912,13 @@ Node* GraphKit::make_runtime_call(int flags,
     call = new CallLeafVectorNode(call_type, call_addr, call_name, out_adr_type, in_adr_type, num_bits);
   } else if (flags & RC_PURE) {
     assert(out_adr_type == nullptr, "pure call does not touch memory");
-    call = new CallLeafPureNode(call_type, call_addr, call_name);
+    call = new CallLeafPureNode(call_type, call_addr, call_name, (flags & RC_STUB) != 0);
   } else {
     call = new CallLeafNode(call_type, call_addr, call_name, out_adr_type, in_adr_type);
   }
 
-  if (flags & RC_NO_EGPRS) {
-    assert(is_leaf, "%s is not a leaf call", call_name);
-    call->as_CallLeaf()->set_no_egprs();
-  }
+  assert(is_leaf || !(flags & RC_STUB), "%s: RC_STUB requires a leaf call", call_name);
+  assert(!((flags & RC_STUB) && (flags & RC_VECTOR)), "%s: RC_STUB is not supported for vector calls", call_name);
 
   // The following is similar to set_edges_for_java_call,
   // except that the memory effects of the call are restricted to AliasIdxRaw.

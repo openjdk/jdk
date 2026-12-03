@@ -2650,8 +2650,10 @@ bool Matcher::supports_vector_calling_convention(void) {
   return EnableVectorSupport;
 }
 
-// Stubs called from no_egprs leaf calls must not clobber the APX EGPRs (r16-r31)
-bool Matcher::is_reg_preserved_by_stub(OptoReg::Name reg) {
+// x86-64 stub calling convention: JVM-generated stubs called through CallLeafStub
+// must not clobber the APX extended GPRs (r16-r31), even though the C ABI treats
+// them as caller-saved. This saves C2 from spilling them around stub calls.
+bool Matcher::is_reg_preserved_by_stub_call(OptoReg::Name reg) {
   if (!UseAPX || !OptoReg::is_reg(reg)) {
     return false;
   }
@@ -3013,6 +3015,12 @@ bool Matcher::match_rule_supported(int opcode) {
     return false; // no match rule present
   }
   switch (opcode) {
+    case Op_CallLeafStub:
+      // The stub calling convention only differs from the C ABI with APX.
+      if (!UseAPX) {
+        return false;
+      }
+      break;
     case Op_AbsVL:
     case Op_StoreVectorScatter:
       if (UseAVX < 3) {
@@ -17128,6 +17136,19 @@ instruct CallLeafDirect(method meth)
 
   ins_cost(300);
   format %{ "call_leaf,runtime " %}
+  ins_encode(clear_avx, Java_To_Runtime(meth));
+  ins_pipe(pipe_slow);
+%}
+
+// Call a JVM-generated stub without safepoint, using the stub calling
+// convention (see Matcher::is_reg_preserved_by_stub_call)
+instruct CallLeafStubDirect(method meth)
+%{
+  match(CallLeafStub);
+  effect(USE meth);
+
+  ins_cost(300);
+  format %{ "call_leaf,stub " %}
   ins_encode(clear_avx, Java_To_Runtime(meth));
   ins_pipe(pipe_slow);
 %}

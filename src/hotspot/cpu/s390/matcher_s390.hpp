@@ -200,8 +200,10 @@
     return false;
   }
 
-  // Return true if the stubs preserve the given register.
-  static constexpr bool is_reg_preserved_by_stub(OptoReg::Name reg) {
+  // Return true if CallLeafStub calls preserve the given register in addition
+  // to what the C calling convention preserves. Never called on this platform,
+  // because CallLeafStub has no match rule here.
+  static constexpr bool is_reg_preserved_by_stub_call(OptoReg::Name reg) {
     return false;
   }
 

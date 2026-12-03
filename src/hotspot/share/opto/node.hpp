@@ -56,6 +56,7 @@ class CallJavaNode;
 class CallLeafNode;
 class CallLeafNoFPNode;
 class CallLeafPureNode;
+class CallLeafStubNode;
 class CallNode;
 class CallRuntimeNode;
 class CallStaticJavaNode;
@@ -699,6 +700,7 @@ public:
             DEFINE_CLASS_ID(CallLeaf,         CallRuntime, 0)
               DEFINE_CLASS_ID(CallLeafNoFP,     CallLeaf, 0)
               DEFINE_CLASS_ID(CallLeafPure,     CallLeaf, 1)
+              DEFINE_CLASS_ID(CallLeafStub,     CallLeaf, 2)
           DEFINE_CLASS_ID(Allocate,         Call, 2)
             DEFINE_CLASS_ID(AllocateArray,    Allocate, 0)
           DEFINE_CLASS_ID(AbstractLock,     Call, 3)
@@ -950,6 +952,7 @@ public:
   DEFINE_CLASS_QUERY(CallLeaf)
   DEFINE_CLASS_QUERY(CallLeafNoFP)
   DEFINE_CLASS_QUERY(CallLeafPure)
+  DEFINE_CLASS_QUERY(CallLeafStub)
   DEFINE_CLASS_QUERY(CallRuntime)
   DEFINE_CLASS_QUERY(CallStaticJava)
   DEFINE_CLASS_QUERY(Catch)
