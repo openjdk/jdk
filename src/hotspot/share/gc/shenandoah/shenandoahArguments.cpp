@@ -230,8 +230,11 @@ CollectedHeap* ShenandoahArguments::create_heap() {
 int ShenandoahArguments::max_worker_count(double core_percentage) {
   // This is a conservative estimate for how much memory a native thread consumes (experimentally determined).
   constexpr size_t native_memory_per_thread = 4 * M;
-  // This is what percentage of native memory we are willing to give to native threads. 10% may sound high
+
+  // This is what percentage of native memory we are willing to give to native threads. 
+  // 10% is high, but safe for small heaps and will still be capped by the active processor count
   constexpr double worker_memory_factor = 0.1;
+  
   constexpr size_t minimum_thread_count = 1;
   const size_t memory_limit = static_cast<size_t>(os::physical_memory() * worker_memory_factor);
 
