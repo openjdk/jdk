@@ -945,6 +945,7 @@ public:
 
 private:
   void trash_cset_regions();
+  void humongous_counts_update();
 
 // ---------- Testing helpers functions
 //

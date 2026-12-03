@@ -1817,53 +1817,57 @@ void ShenandoahHeap::on_cycle_end(ShenandoahGeneration* generation) {
     _humongous_allocation_history.push(max, total);
 
     // humongous counts
-    {
-      ShenandoahHeapLocker locker(lock());
-      size_t empty_region_array_size = 0;
-      size_t empty_humongous_region_sum = 0;
-      free_set()->build_empty_region_array(empty_humongous_region_sum, empty_region_array_size);
-      const double prob_failure = _humongous_allocation_history.probability_of_failure(
-        free_set()->empty_region_array(),
-        empty_region_array_size,
-        ShenandoahHeuristicsHumongousGcCycleRecencyWeight
-      );
-      const bool risk_high = _humongous_allocation_history.sample_count() >= ShenandoahHeuristicsHumongousMinSampleCount
-        && prob_failure >= ShenandoahHeuristicsHumongousFailureProb;
-      _humongous_alloc_failure_risk_high.store_relaxed(risk_high);
-      log_debug(gc, ergo)("Humongous allocation failure probability: %.1f%%, %zu epochs in history%s",
-                    prob_failure * 100, _humongous_allocation_history.sample_count(),
-                    risk_high ? ", humongous alloc failure risk high" : "");
-
-      const size_t max_requested_region_count = _humongous_allocation_history.max_requested_region_count(ShenandoahHeuristicsMaxHumongousLookBackWindow); // probably not worth a flag?
-      update_humongous_budget(max_requested_region_count);
-
-      const size_t sum_at_trigger = _empty_humongous_region_count_at_trigger.load_relaxed();
-      const bool triggered_by_humongous = _humongous_triggered_gc.exchange(false, memory_order_relaxed);
-      const size_t backoff_epochs_left = _humongous_alloc_backoff_epochs_left.load_relaxed();
-      const bool made_progress = sum_at_trigger < empty_humongous_region_sum;
-      if (triggered_by_humongous) {
-        if (made_progress) {
-          // The current ending gc made progress releasing regions. Reset.
-          _humongous_alloc_backoff_epochs_left.store_relaxed(0);
-          _humongous_alloc_targeted_backoff_epoch.store_relaxed(0);
-        } else {
-          // The humongous gc didn't make progress, back off
-          size_t curr_backoff_epoch = _humongous_alloc_targeted_backoff_epoch.load_relaxed();
-          size_t next_backoff_epoch = curr_backoff_epoch == 0 ? 1 : MIN2(curr_backoff_epoch * 2, (size_t)humongous_backoff_max_epochs);
-          _humongous_alloc_targeted_backoff_epoch.store_relaxed(next_backoff_epoch);
-          _humongous_alloc_backoff_epochs_left.store_relaxed(next_backoff_epoch);
-        }
-      } else if (backoff_epochs_left > 0) {
-        if (made_progress) {
-          _humongous_alloc_backoff_epochs_left.store_relaxed(0);
-        } else {
-          _humongous_alloc_backoff_epochs_left.store_relaxed(backoff_epochs_left - 1);
-        }
-      }
+    if (ShenandoahHeuristicsHumongousTrigger) {
+      humongous_counts_update();
     }
   }
 
   set_gc_cause(GCCause::_no_gc);
+}
+
+void ShenandoahHeap::humongous_counts_update() {
+  ShenandoahHeapLocker locker(lock());
+  size_t empty_region_array_size = 0;
+  size_t empty_humongous_region_sum = 0;
+  free_set()->build_empty_region_array(empty_humongous_region_sum, empty_region_array_size);
+  const double prob_failure = _humongous_allocation_history.probability_of_failure(
+    free_set()->empty_region_array(),
+    empty_region_array_size,
+    ShenandoahHeuristicsHumongousGcCycleRecencyWeight
+  );
+  const bool risk_high = _humongous_allocation_history.sample_count() >= ShenandoahHeuristicsHumongousMinSampleCount
+    && prob_failure >= ShenandoahHeuristicsHumongousFailureProb;
+  _humongous_alloc_failure_risk_high.store_relaxed(risk_high);
+  log_debug(gc, ergo)("Humongous allocation failure probability: %.1f%%, %zu epochs in history%s",
+                prob_failure * 100, _humongous_allocation_history.sample_count(),
+                risk_high ? ", humongous alloc failure risk high" : "");
+
+  const size_t max_requested_region_count = _humongous_allocation_history.max_requested_region_count(ShenandoahHeuristicsMaxHumongousLookBackWindow); // probably not worth a flag?
+  update_humongous_budget(max_requested_region_count);
+
+  const size_t sum_at_trigger = _empty_humongous_region_count_at_trigger.load_relaxed();
+  const bool triggered_by_humongous = _humongous_triggered_gc.exchange(false, memory_order_relaxed);
+  const size_t backoff_epochs_left = _humongous_alloc_backoff_epochs_left.load_relaxed();
+  const bool made_progress = sum_at_trigger < empty_humongous_region_sum;
+  if (triggered_by_humongous) {
+    if (made_progress) {
+      // The current ending gc made progress releasing regions. Reset.
+      _humongous_alloc_backoff_epochs_left.store_relaxed(0);
+      _humongous_alloc_targeted_backoff_epoch.store_relaxed(0);
+    } else {
+      // The humongous gc didn't make progress, back off
+      size_t curr_backoff_epoch = _humongous_alloc_targeted_backoff_epoch.load_relaxed();
+      size_t next_backoff_epoch = curr_backoff_epoch == 0 ? 1 : MIN2(curr_backoff_epoch * 2, (size_t)humongous_backoff_max_epochs);
+      _humongous_alloc_targeted_backoff_epoch.store_relaxed(next_backoff_epoch);
+      _humongous_alloc_backoff_epochs_left.store_relaxed(next_backoff_epoch);
+    }
+  } else if (backoff_epochs_left > 0) {
+    if (made_progress) {
+      _humongous_alloc_backoff_epochs_left.store_relaxed(0);
+    } else {
+      _humongous_alloc_backoff_epochs_left.store_relaxed(backoff_epochs_left - 1);
+    }
+  }
 }
 
 void ShenandoahHeap::verify(VerifyOption vo) {
