@@ -25,7 +25,7 @@
  * @test
  * @bug 8398547
  * @summary Reject oversized LOC name and extra fields with ZipException
- * @run junit ZipInputStreamExtraLength
+ * @run junit ${test.main.class}
  */
 
 import java.io.ByteArrayInputStream;
@@ -48,16 +48,23 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class ZipInputStreamExtraLength {
 
+    /*
+     * Construct a standalone local file (LOC) record, not a complete
+     * ZIP archive. The fixed-size LOC header is followed by the entry
+     * name and extra field. No central directory or END record is needed
+     * because ZipInputStream reads entries sequentially.
+     *
+     * The ZIP format uses little-endian byte order. The entry uses the
+     * STORED method, with zero CRC, compressed size, and uncompressed
+     * size. The name consists of 'a' bytes, and the extra field is
+     * filled with zeros.
+     */
     private static byte[] createLOCHeader(int nameLength, int extraLength) {
         byte[] zipArray = new byte[
                 ZipEntry.LOCHDR + nameLength + extraLength];
         ByteBuffer header = ByteBuffer.wrap(zipArray)
                 .order(ByteOrder.LITTLE_ENDIAN);
 
-        /*
-         * Create only a LOC record, not a complete ZIP archive.
-         * All unspecified fields are zero.
-         */
         header.putInt(0, (int) ZipEntry.LOCSIG);
 
         // Version needed: 2.0; general purpose bit flags: 0 (none).
@@ -73,7 +80,16 @@ public class ZipInputStreamExtraLength {
         return zipArray;
     }
 
-    private static void expectZipException(int extraLength) {
+    /*
+     * A central directory (CEN) record must fit within 65535 bytes,
+     * including its 46-byte fixed header, entry name, and extra field.
+     * With a one-byte name, extra field lengths of 65490 and 65535
+     * exceed this limit. ZipInputStream must report ZipException
+     * rather than exposing IllegalArgumentException from setExtra0().
+     */
+    @ParameterizedTest
+    @ValueSource(ints = {65490, 65535})
+    public void testOversizedExtraFieldZipInputStream(int extraLength) {
         ZipException ex = assertThrows(ZipException.class, () -> {
             try (ZipInputStream in = new ZipInputStream(
                     new ByteArrayInputStream(
@@ -85,16 +101,13 @@ public class ZipInputStreamExtraLength {
         assertInstanceOf(IllegalArgumentException.class, ex.getCause());
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {65490, 65535})
-    public void oversizedExtraFieldZipInputStream(int extraLength) {
-        // Process a LOC with an oversized extra field.
-        expectZipException(extraLength);
-    }
-
+    /*
+     * JarInputStream reads the first LOC record during construction.
+     * An oversized extra field must also be rejected with ZipException
+     * instead of an unchecked IllegalArgumentException.
+     */
     @Test
-    public void oversizedExtraFieldJarInputStream() {
-        // JarInputStream processes the first LOC during construction.
+    public void testOversizedExtraFieldJarInputStream() {
         ZipException ex = assertThrows(ZipException.class, () -> {
             try (JarInputStream in = new JarInputStream(
                     new ByteArrayInputStream(
@@ -105,9 +118,14 @@ public class ZipInputStreamExtraLength {
         assertInstanceOf(IllegalArgumentException.class, ex.getCause());
     }
 
+    /*
+     * A 65490-byte name without an extra field produces a CEN record
+     * of 65536 bytes, exceeding the 65535-byte limit. This case fails
+     * while creating the ZipEntry, before processing the extra field.
+     * Both ZipInputStream and JarInputStream must throw ZipException.
+     */
     @Test
-    public void oversizedNameWithoutExtraField() {
-        // CEN header (46) + name (65490) exceeds 65535 bytes.
+    public void testOversizedNameWithoutExtraField() {
         byte[] header = createLOCHeader(65490, 0);
 
         ZipException zipEx = assertThrows(ZipException.class, () -> {
@@ -126,9 +144,13 @@ public class ZipInputStreamExtraLength {
         assertInstanceOf(IllegalArgumentException.class, jarEx.getCause());
     }
 
+    /*
+     * Verify that a LOC record with a one-byte name and a 100-byte
+     * extra field is still accepted. The corresponding CEN record
+     * fits within the 65535-byte limit.
+     */
     @Test
-    public void validExtraField() throws Exception {
-        // A LOC with a valid extra field must produce a ZipEntry.
+    public void testValidExtraField() throws Exception {
         try (ZipInputStream in = new ZipInputStream(
                 new ByteArrayInputStream(createLOCHeader(1, 100)))) {
             ZipEntry entry = in.getNextEntry();
