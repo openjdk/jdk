@@ -157,6 +157,7 @@ public final class VerificationWrapper {
             var attro = c.findAttribute(Attributes.stackMapTable());
             return attro.map(attr -> ((BoundAttribute) attr).contents()).orElse(null);
         }
+
     }
 
     static class ConstantPoolWrapper {
