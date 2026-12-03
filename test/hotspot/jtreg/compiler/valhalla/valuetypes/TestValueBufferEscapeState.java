@@ -38,7 +38,7 @@ import compiler.lib.ir_framework.*;
 public class TestValueBufferEscapeState {
 
     public static void main(String[] args) {
-        TestFramework.runWithFlags("--enable-preview", "-XX:+DoEscapeAnalysis");
+        TestFramework.runWithFlags("--enable-preview");
     }
 
     static value class Value {
