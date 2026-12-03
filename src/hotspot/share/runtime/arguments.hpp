@@ -98,16 +98,16 @@ public:
 //
 class SystemProperty : public PathString {
  private:
-  char*           _key;
-  bool            _internal;
-  bool            _writeable;
+  char* _key;
+  bool  _internal;
+  bool  _writeable;
 
  public:
   // Accessors
-  char* value() const                 { return PathString::value(); }
-  const char* key() const             { return _key; }
-  bool internal() const               { return _internal; }
-  bool writeable() const              { return _writeable; }
+  char* value() const     { return PathString::value(); }
+  const char* key() const { return _key; }
+  bool internal() const   { return _internal; }
+  bool writeable() const  { return _writeable; }
 
   bool readable() const {
     return !_internal || (strcmp(_key, "jdk.boot.class.path.append") == 0 &&
