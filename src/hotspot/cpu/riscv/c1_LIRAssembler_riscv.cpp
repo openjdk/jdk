@@ -987,17 +987,7 @@ void LIR_Assembler::cmove(LIR_Condition condition, LIR_Opr opr1, LIR_Opr opr2, L
           }
           break;
         case lir_cond_belowEqual:
-          __ sltu(dst, right, left);
-          if (true_value == 1) {
-            __ xori(dst, dst, 1);
-          }
-          break;
         case lir_cond_aboveEqual:
-          __ sltu(dst, left, right);
-          if (true_value == 1) {
-            __ xori(dst, dst, 1);
-          }
-          break;
         default:
           ShouldNotReachHere();
       }
