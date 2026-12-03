@@ -32,6 +32,7 @@
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.Serializable;
 import java.lang.Class;
@@ -455,21 +456,30 @@ final class LazySetTest {
         assertEquals(PREDICATE.test(overridden), enumMap.contains(overridden), enumMap.toString());
     }
 
-    @Test
-    void containsUsesStoredCandidate() {
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3})
+    void containsUsesStoredCandidate(int size) {
         record Candidate(int ordinal) {}
 
         Candidate candidate = new Candidate(0);
-        Set<Candidate> set = Set.ofLazy(
-                Set.of(candidate),
+        Set<Candidate> set = new HashSet<>();
+        set.add(candidate);
+        for (int i = 1; i < size; i++) {
+            set.add(new Candidate(i));
+        }
+
+        Set<Candidate> lazySet = Set.ofLazy(
+                set,
                 // The predicate should be called with the candidate from the set, not the lookup argument
                 c -> c == candidate
         );
 
         Candidate lookup = new Candidate(0);
 
-        assertTrue(set.contains(lookup), "The lookup argument should not be used for the predicate");
-        assertEquals(1, set.size());
+        assertTrue(
+                lazySet.contains(lookup),
+                "The lookup argument should not be used for the predicate");
+        assertEquals(1, lazySet.size());
     }
 
     // Support constructs

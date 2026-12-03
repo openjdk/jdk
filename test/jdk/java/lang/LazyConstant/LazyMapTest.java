@@ -32,6 +32,7 @@
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.io.Serializable;
@@ -728,13 +729,20 @@ final class LazyMapTest {
         assertNull(mapEnum.get(MySecondEnum.QUX));
     }
 
-    @Test
-    void getUsesStoredKey() {
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3})
+    void getUsesStoredKey(int size) {
         record Candidate(int ordinal) {}
 
         Candidate candidate = new Candidate(0);
+        Set<Candidate> set = new HashSet<>();
+        set.add(candidate);
+        for (int i = 1; i < size; i++) {
+            set.add(new Candidate(i));
+        }
+
         Map<Candidate, Candidate> map = Map.ofLazy(
-                Set.of(candidate),
+                set,
                 c -> c
         );
 
