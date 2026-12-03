@@ -120,28 +120,40 @@ public class ZipInputStreamExtraLength {
 
     /*
      * A 65490-byte name without an extra field produces a CEN record
-     * of 65536 bytes, exceeding the 65535-byte limit. This case fails
-     * while creating the ZipEntry, before processing the extra field.
-     * Both ZipInputStream and JarInputStream must throw ZipException.
+     * of 65536 bytes, exceeding the 65535-byte limit. ZipInputStream
+     * must throw ZipException rather than exposing IllegalArgumentException
+     * from ZipEntry construction.
      */
     @Test
-    public void testOversizedNameWithoutExtraField() {
+    public void testOversizedNameZipInputStream() {
         byte[] header = createLOCHeader(65490, 0);
 
-        ZipException zipEx = assertThrows(ZipException.class, () -> {
+        ZipException ex = assertThrows(ZipException.class, () -> {
             try (ZipInputStream in = new ZipInputStream(
                     new ByteArrayInputStream(header))) {
                 in.getNextEntry();
             }
         });
-        assertInstanceOf(IllegalArgumentException.class, zipEx.getCause());
 
-        ZipException jarEx = assertThrows(ZipException.class, () -> {
+        assertInstanceOf(IllegalArgumentException.class, ex.getCause());
+    }
+
+    /*
+     * JarInputStream processes the first LOC record during construction.
+     * An oversized entry name without an extra field must also produce
+     * ZipException rather than an unchecked IllegalArgumentException.
+     */
+    @Test
+    public void testOversizedNameJarInputStream() {
+        byte[] header = createLOCHeader(65490, 0);
+
+        ZipException ex = assertThrows(ZipException.class, () -> {
             try (JarInputStream in = new JarInputStream(
                     new ByteArrayInputStream(header), false)) {
             }
         });
-        assertInstanceOf(IllegalArgumentException.class, jarEx.getCause());
+
+        assertInstanceOf(IllegalArgumentException.class, ex.getCause());
     }
 
     /*
