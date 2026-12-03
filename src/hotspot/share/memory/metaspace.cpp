@@ -457,7 +457,13 @@ void MetaspaceGC::compute_new_size() {
     // If we have less capacity below the metaspace HWM, then
     // increment the HWM.
     size_t expand_bytes = minimum_desired_capacity - capacity_until_GC;
-    expand_bytes = align_up(expand_bytes, Metaspace::commit_alignment());
+    if (minimum_desired_capacity == MaxMetaspaceSize) {
+      // Aligning expand_bytes up would exceed MaxMetaspaceSize so we
+      // have to align_down at this point.
+      expand_bytes = align_down(expand_bytes, Metaspace::commit_alignment());
+    } else {
+      expand_bytes = align_up(expand_bytes, Metaspace::commit_alignment());
+    }
     // Don't expand unless it's significant
     if (expand_bytes >= MinMetaspaceExpansion) {
       size_t new_capacity_until_GC = 0;
