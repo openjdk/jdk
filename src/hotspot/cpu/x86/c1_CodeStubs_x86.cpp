@@ -240,12 +240,11 @@ void NewTypeArrayStub::emit_code(LIR_Assembler* ce) {
 // Implementation of NewObjectArrayStub
 
 NewObjectArrayStub::NewObjectArrayStub(LIR_Opr klass_reg, LIR_Opr length, LIR_Opr result,
-                                       CodeEmitInfo* info, bool is_null_free) {
+                                       CodeEmitInfo* info) {
   _klass_reg = klass_reg;
   _result = result;
   _length = length;
   _info = new CodeEmitInfo(info);
-  _is_null_free = is_null_free;
 }
 
 
@@ -254,11 +253,7 @@ void NewObjectArrayStub::emit_code(LIR_Assembler* ce) {
   __ bind(_entry);
   assert(_length->as_register() == rbx, "length must in rbx,");
   assert(_klass_reg->as_register() == rdx, "klass_reg must in rdx");
-  if (_is_null_free) {
-    __ call(RuntimeAddress(Runtime1::entry_for(StubId::c1_new_null_free_array_id)));
-  } else {
-    __ call(RuntimeAddress(Runtime1::entry_for(StubId::c1_new_object_array_id)));
-  }
+  __ call(RuntimeAddress(Runtime1::entry_for(StubId::c1_new_object_array_id)));
   ce->add_call_info_here(_info);
   ce->verify_oop_map(_info);
   assert(_result->as_register() == rax, "result must in rax,");

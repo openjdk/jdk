@@ -373,13 +373,6 @@ void Parse::do_newarray() {
                   Deoptimization::Action_reinterpret,
                   array_klass);
     return;
-  } else if (array_klass->element_klass() != nullptr &&
-             array_klass->element_klass()->is_value_klass() &&
-             !array_klass->element_klass()->as_value_klass()->is_initialized()) {
-    uncommon_trap(Deoptimization::Reason_uninitialized,
-                  Deoptimization::Action_reinterpret,
-                  nullptr);
-    return;
   }
 
   kill_dead_locals();
