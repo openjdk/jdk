@@ -4874,7 +4874,6 @@ void GraphBuilder::append_new_nullable_array(ciMethod* callee, bool force_refere
     return;
   }
 
-  ArrayProperties ap = ArrayProperties::Default();;
   ciArrayKlass* array_klass = ciArrayKlass::make(element_type, false, true, force_reference_array, true);
   if (!array_klass->is_loaded()) {
     inline_bailout("unloaded array klass");

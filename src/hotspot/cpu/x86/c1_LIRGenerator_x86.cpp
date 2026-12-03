@@ -1213,7 +1213,7 @@ void LIRGenerator::do_NewObjectArray(NewObjectArray* x) {
 
   if (x->from_factory()) {
     // Not patching when the array is created from a factory because:
-    //   1 - factories of special arrays have already checked the existence of the array klass
+    //   1 - factories of special arrays have already checked the existence of the element klass
     //   2 - factories don't have a CP entry to resolve to patch the code
     assert(obj->is_loaded(), "array klass must be loaded");
     __ metadata2reg(obj->constant_encoding(), klass_reg);

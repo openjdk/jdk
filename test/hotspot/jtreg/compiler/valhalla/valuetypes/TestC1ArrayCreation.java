@@ -69,12 +69,12 @@ public class TestC1ArrayCreation {
         OutputAnalyzer analyzer = new OutputAnalyzer(pb.start());
 
         analyzer.shouldHaveExitValue(0);
-        if (!opt.contains("-XX:+PatchALot")) {
-            if (testName.contains("newNullableAtomicArray")) {
-                analyzer.shouldContain("jdk.internal.value.ValueClass::newNullableAtomicArray0 (0 bytes)   intrinsic");
-            } else if (testName.contains("newReferenceArray")) {
-                analyzer.shouldContain("jdk.internal.value.ValueClass::newReferenceArray0 (0 bytes)   intrinsic");
-            }
+        if (opt.contains("-XX:+PatchALot")) return;
+        if (testName.contains("exclude")) return;
+        if (testName.contains("newNullableAtomicArray")) {
+            analyzer.shouldContain("jdk.internal.value.ValueClass::newNullableAtomicArray0 (0 bytes)   intrinsic");
+        } else if (testName.contains("newReferenceArray")) {
+            analyzer.shouldContain("jdk.internal.value.ValueClass::newReferenceArray0 (0 bytes)   intrinsic");
         }
     }
 
@@ -102,6 +102,7 @@ public class TestC1ArrayCreation {
         final static int ARRAY_SIZE = 10;
         static int INVALID_ARRAY_SIZE = -1;
         static boolean ARRAY_FLATTENING_ENABLED;
+        static Class<?> nullClass = null;
 
         static value class ByteValue {
             byte b = 0;
@@ -342,22 +343,22 @@ public class TestC1ArrayCreation {
             Asserts.assertFalse(TestC1ArrayCreation.UninitializedValueClassInitialized);
         }
 
-        public static void test_27_newNullableAtomic() {
+        public static void test_27_newNullableAtomicArray_exclude() {
             try {
-                ByteValue[] array = (ByteValue[])ValueClass.newNullableAtomicArray(null, ARRAY_SIZE);
+                ByteValue[] array = (ByteValue[])ValueClass.newNullableAtomicArray(nullClass, ARRAY_SIZE);
             } catch(NullPointerException e) {
                 return; // expected
             }
             Asserts.fail("No NPE thrown");
         }
 
-        // public static void test_28_newReferenceArray() {
-        //     try {
-        //         ByteValue[] array = (ByteValue[])ValueClass.newReferenceArray(null, ARRAY_SIZE);
-        //     } catch(NullPointerException e) {
-        //         return; // expected
-        //     }
-        //     Asserts.fail("No NPE thrown");
-        // }
+        public static void test_28_newReferenceArray_exclude() {
+            try {
+                ByteValue[] array = (ByteValue[])ValueClass.newReferenceArray(nullClass, ARRAY_SIZE);
+            } catch(NullPointerException e) {
+                return; // expected
+            }
+            Asserts.fail("No NPE thrown");
+        }
     }
 }
