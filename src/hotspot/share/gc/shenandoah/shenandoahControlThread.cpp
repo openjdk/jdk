@@ -46,11 +46,6 @@ ShenandoahControlThread::ShenandoahControlThread() {
 }
 
 bool ShenandoahControlThread::should_start_gc(ShenandoahHeuristics* const heuristics) {
-  if (!is_vm_created()) {
-    // Do not accept GCs while VM is initializing
-    return false;
-  }
-
   if (heuristics->has_metaspace_oom()) {
     // metaspace oom bypasses passive heuristic trigger suppression
     return heuristics->should_start_gc();
