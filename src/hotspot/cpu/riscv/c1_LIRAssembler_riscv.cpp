@@ -909,6 +909,7 @@ void LIR_Assembler::emit_op3(LIR_Op3* op) {
   }
 }
 
+// Consider using cmov (Zicond)
 void LIR_Assembler::cmove(LIR_Condition condition, LIR_Opr opr1, LIR_Opr opr2, LIR_Opr result, BasicType type,
                           LIR_Opr cmp_opr1, LIR_Opr cmp_opr2) {
   if (result->is_cpu_register() && cmp_opr1->is_cpu_register()) {
@@ -926,8 +927,7 @@ void LIR_Assembler::cmove(LIR_Condition condition, LIR_Opr opr1, LIR_Opr opr2, L
     }
     bool is_boolean = (true_value == 0 && false_value == 1) ||
                       (true_value == 1 && false_value == 0);
-    bool use_zicond = UseZicond && opr1->is_cpu_register() && opr2->is_cpu_register();
-    if (is_boolean || use_zicond) {
+    if (is_boolean) {
       Register left = as_reg(cmp_opr1);
       Register right;
       if (cmp_opr2->is_cpu_register()) {
@@ -941,7 +941,7 @@ void LIR_Assembler::cmove(LIR_Condition condition, LIR_Opr opr1, LIR_Opr opr2, L
       }
 
       Register dst = as_reg(result);
-      Register predicate = is_boolean ? dst : t0;
+      Register predicate = dst;
       bool true_on_zero = false;
       switch (condition) {
         case lir_cond_equal:
@@ -979,32 +979,15 @@ void LIR_Assembler::cmove(LIR_Condition condition, LIR_Opr opr1, LIR_Opr opr2, L
           ShouldNotReachHere();
       }
 
-      if (is_boolean) {
-        bool invert = true_on_zero != (true_value == 0);
-        if (condition == lir_cond_equal || condition == lir_cond_notEqual) {
-          if (invert) {
-            __ seqz(dst, predicate);
-          } else {
-            __ snez(dst, predicate);
-          }
-        } else if (invert) {
-          __ xori(dst, dst, 1);
-        }
-      } else {
-        Register true_value_reg = as_reg(opr1);
-        Register false_value_reg = as_reg(opr2);
-        Register tmp = predicate == t0 ? t1 : t0;
-        assert(tmp != dst && tmp != true_value_reg && tmp != false_value_reg,
-               "scratch register overlaps a selection operand");
-        // Write the false value first, since dst may alias the predicate.
-        if (true_on_zero) {
-          __ czero_eqz(tmp, false_value_reg, predicate);
-          __ czero_nez(dst, true_value_reg, predicate);
+      bool invert = true_on_zero != (true_value == 0);
+      if (condition == lir_cond_equal || condition == lir_cond_notEqual) {
+        if (invert) {
+          __ seqz(dst, predicate);
         } else {
-          __ czero_nez(tmp, false_value_reg, predicate);
-          __ czero_eqz(dst, true_value_reg, predicate);
+          __ snez(dst, predicate);
         }
-        __ add(dst, dst, tmp);
+      } else if (invert) {
+        __ xori(dst, dst, 1);
       }
       return;
     }
