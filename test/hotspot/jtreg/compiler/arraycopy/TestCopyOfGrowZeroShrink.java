@@ -24,12 +24,12 @@
 /**
  * @test
  * @bug 8397474
- * @summary C2 corrupts Arrays.copyOf results with compact object headers
+ * @summary C2 corrupts arraycopy results with mismatched loads
  * @run main/othervm -Xbatch -XX:+UseCompactObjectHeaders
- *                   -XX:CompileCommand=compileonly,compiler.arraycopy.TestCopyOfGrowZeroShrink::test*
+ *                   -XX:CompileCommand=compileonly,${test.main.class}::test*
  *                   ${test.main.class}
  * @run main/othervm -Xbatch -XX:-UseCompactObjectHeaders
- *                   -XX:CompileCommand=compileonly,compiler.arraycopy.TestCopyOfGrowZeroShrink::test*
+ *                   -XX:CompileCommand=compileonly,${test.main.class}::test*
  *                   ${test.main.class}
  */
 
