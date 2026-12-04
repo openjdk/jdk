@@ -467,9 +467,9 @@ const char* AOTSystemDictionary::check_self_exclusion_helper(InstanceKlass* k, b
       log_warning = true;
       return "Failed verification";
     } else if (CDSConfig::is_dumping_aot_linked_classes()) {
-      // Most loaded classes should have been speculatively linked by AOTMetaspace::link_class_for_cds().
+      // Most loaded classes should have been speculatively linked by AOTMetaspace::link_all_loaded_classes().
       // Old classes may not be linked if CDSConfig::is_preserving_verification_constraints()==false.
-      // An unlinked class may fail to verify in AOTLinkedClassBulkLoader::init_required_classes_for_loader(),
+      // An unlinked class may fail to verify in AOTLinkedClassBulkLoader::link_classes(),
       // causing the JVM to fail at bootstrap.
       return "Unlinked class not supported by AOTClassLinking";
     } else if (CDSConfig::is_dumping_aot_configuration()) {
@@ -996,7 +996,7 @@ bool AOTSystemDictionary::should_be_excluded(Klass* k) {
       assert(CDSConfig::is_at_aot_safepoint(), "Do not call this function in any other safepoint");
 
       // No need to check for is_linked() as all eligible classes should have
-      // already been linked in AOTMetaspace::link_class_for_cds().
+      // already been linked in AOTMetaspace::link_all_loaded_classes().
       // Don't take DumpTimeTable_lock as we are in safepoint.
       DumpTimeClassInfo* p = _dumptime_table->get(ik);
       if (p->is_excluded()) {
