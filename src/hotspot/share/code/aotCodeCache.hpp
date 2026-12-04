@@ -613,7 +613,7 @@ struct AOTCodeEntryStats;
 // Some immutable, position-independent parts of the nmethod are kept in the ac region.
 // These parts do not need to be copied.  They include scopes, dependencies, PC tables.
 //
-// General compatibility of the enclosing CDS archive is validated separately.
+// General compatibility of the enclosing AOT archive is validated separately.
 // After the AOTCodeCache is mapped, additional code-specific validation is done:
 //  - Header::verify() checks the structural integrity of the AOT code cache
 //  - Header::verify_config() checks CPU features and code-sensitive flags
