@@ -1492,7 +1492,7 @@ void LIR_List::allocate_object(LIR_Opr dst, LIR_Opr t1, LIR_Opr t2, LIR_Opr t3, 
 }
 
 void LIR_List::allocate_array(LIR_Opr dst, LIR_Opr len, LIR_Opr t1,LIR_Opr t2, LIR_Opr t3,LIR_Opr t4, BasicType type,
-                              LIR_Opr klass, CodeStub* stub, int base_offset, int element_size, bool zero_array, bool always_slow_path) {
+                              LIR_Opr klass, CodeStub* stub, int base_offset, int element_size, bool zero_array) {
   append(new LIR_OpAllocArray(
                            klass,
                            len,
@@ -1505,8 +1505,7 @@ void LIR_List::allocate_array(LIR_Opr dst, LIR_Opr len, LIR_Opr t1,LIR_Opr t2, L
                            stub,
                            base_offset,
                            element_size,
-                           zero_array,
-                           always_slow_path));
+                           zero_array));
 }
 
 void LIR_List::shift_left(LIR_Opr value, LIR_Opr count, LIR_Opr dst, LIR_Opr tmp) {

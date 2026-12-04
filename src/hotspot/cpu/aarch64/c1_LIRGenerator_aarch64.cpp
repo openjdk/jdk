@@ -1220,14 +1220,14 @@ void LIRGenerator::do_NewObjectArray(NewObjectArray* x) {
   if (is_flat) {
     int base_offset = obj->as_array_klass()->as_flat_array_klass()->array_header_in_bytes();
     int element_size = obj->as_array_klass()->as_flat_array_klass()->element_byte_size();
-    __ allocate_array(reg, len, tmp1, tmp2, tmp3, tmp4, T_FLAT_ELEMENT, klass_reg, slow_path, base_offset, element_size, true /*zero_array*/, false);
+    __ allocate_array(reg, len, tmp1, tmp2, tmp3, tmp4, T_FLAT_ELEMENT, klass_reg, slow_path, base_offset, element_size, true /*zero_array*/);
 
   } else {
     // may be flat but we don't know it yet because the element has not been loaded
     // in this case, patching will detect the mismatch and trigger a deoptimization
     int base_offset = arrayOopDesc::base_offset_in_bytes(T_OBJECT);
     int element_size = type2aelembytes(T_OBJECT);
-    __ allocate_array(reg, len, tmp1, tmp2, tmp3, tmp4, T_OBJECT, klass_reg, slow_path, base_offset, element_size, true /*zero_array*/, false);
+    __ allocate_array(reg, len, tmp1, tmp2, tmp3, tmp4, T_OBJECT, klass_reg, slow_path, base_offset, element_size, true /*zero_array*/);
   }
 
   LIR_Opr result = rlock_result(x);

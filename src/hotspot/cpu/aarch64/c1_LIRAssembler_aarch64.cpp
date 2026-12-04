@@ -1351,7 +1351,7 @@ void LIR_Assembler::emit_alloc_array(LIR_OpAllocArray* op) {
 
   // is_reference_type() doesn't allow FLAT_ELEMENT, so mapping it to T_OBJECT for the test
   BasicType bt = op->type() == T_FLAT_ELEMENT ? T_OBJECT : op->type();
-  if (UseSlowPath || op->always_slow_path() ||
+  if (UseSlowPath ||
       (!UseFastNewObjectArray && is_reference_type(bt)) ||
       (!UseFastNewTypeArray   && !is_reference_type(bt))) {
     __ b(*op->stub()->entry());
