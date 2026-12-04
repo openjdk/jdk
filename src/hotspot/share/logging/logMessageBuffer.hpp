@@ -34,6 +34,7 @@ class LogMessageBuffer : public StackObj {
   struct LogLine {
     LogLevelType level;
     size_t message_offset;
+    size_t message_length;
   };
   static const size_t InitialLineCapacity = 10;
   static const size_t InitialMessageBufferCapacity = 1024;
@@ -86,6 +87,10 @@ class LogMessageBuffer : public StackObj {
 
     const char* message() const {
       return _message._message_buffer + _message._lines[_current_line_index].message_offset;
+    }
+
+    size_t message_length() const {
+      return _message._lines[_current_line_index].message_length;
     }
 
     const LogDecorations& decorations() {

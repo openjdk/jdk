@@ -71,7 +71,7 @@ bool LogTagSet::has_output(const LogOutput* output) {
   return false;
 }
 
-void LogTagSet::log(LogLevelType level, const char* msg) {
+void LogTagSet::log(LogLevelType level, const char* msg, size_t msg_len) {
   // Increasing the atomic reader counter in iterator(level) must
   // happen before the creation of LogDecorations instance so
   // wait_until_no_readers() in LogConfiguration::configure_output()
@@ -81,7 +81,7 @@ void LogTagSet::log(LogLevelType level, const char* msg) {
   LogDecorations decorations(level, *this, _decorators);
 
   for (; it != _output_list.end(); it++) {
-    (*it)->write(decorations, msg);
+    (*it)->write(decorations, msg, msg_len);
   }
 }
 
@@ -146,7 +146,7 @@ void LogTagSet::vwrite(LogLevelType level, const char* fmt, va_list args) {
 
   size_t newbuf_len = (size_t)ret + prefix_len + 1; // total bytes needed including prefix.
   if (newbuf_len <= sizeof(buf)) {
-    log(level, buf);
+    log(level, buf, newbuf_len - 1);
   } else {
     // Buffer too small, allocate a large enough buffer using malloc/free to avoid circularity.
     // Since logging is a very basic function, conceivably used within NMT itself, avoid os::malloc/free
@@ -155,10 +155,12 @@ void LogTagSet::vwrite(LogLevelType level, const char* fmt, va_list args) {
       prefix_len = _write_prefix(newbuf, newbuf_len);
       ret = os::vsnprintf(newbuf + prefix_len, newbuf_len - prefix_len, fmt, saved_args);
       assert(ret >= 0, "Log message newbuf issue");
-      // log the contents in newbuf even with error happened.
-      log(level, newbuf);
       if (ret < 0) {
+        // log the contents in newbuf even with error happened.
+        log(level, newbuf);
         log(level, "Log message newbuf issue");
+      } else {
+        log(level, newbuf, MIN2(prefix_len + (size_t)ret, newbuf_len - 1));
       }
       permit_forbidden_function::free(newbuf);
     } else {
