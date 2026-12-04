@@ -48,16 +48,6 @@ final class DESedeCrypt extends DESCrypt implements DESConstants {
     private byte[] key1 = null;
     private byte[] key2 = null;
     private byte[] key3 = null;
-    private final byte[] buf1;
-    private final byte[] buf2;
-
-    /*
-     * constructor
-     */
-    DESedeCrypt() {
-        buf1 = new byte[DES_BLOCK_SIZE];
-        buf2 = new byte[DES_BLOCK_SIZE];
-    }
 
     void init(boolean decrypting, String algorithm, byte[] keys)
             throws InvalidKeyException {
@@ -114,17 +104,8 @@ final class DESedeCrypt extends DESCrypt implements DESConstants {
     void encryptBlock(byte[] plain, int plainOffset,
                  byte[] cipher, int cipherOffset)
     {
-        expandedKey = key1;
-        decrypting = false;
-        cipherBlock(plain, plainOffset, buf1, 0);
-
-        expandedKey = key2;
-        decrypting = true;
-        cipherBlock(buf1, 0, buf2, 0);
-
-        expandedKey = key3;
-        decrypting = false;
-        cipherBlock(buf2, 0, cipher, cipherOffset);
+        cipherBlockTriple(plain, plainOffset, cipher, cipherOffset,
+                          key1, key2, key3, false);
     }
 
     /**
@@ -144,17 +125,8 @@ final class DESedeCrypt extends DESCrypt implements DESConstants {
     void decryptBlock(byte[] cipher, int cipherOffset,
                  byte[] plain, int plainOffset)
     {
-        expandedKey = key3;
-        decrypting = true;
-        cipherBlock(cipher, cipherOffset, buf1, 0);
-
-        expandedKey = key2;
-        decrypting = false;
-        cipherBlock(buf1, 0, buf2, 0);
-
-        expandedKey = key1;
-        decrypting = true;
-        cipherBlock(buf2, 0, plain, plainOffset);
+        cipherBlockTriple(cipher, cipherOffset, plain, plainOffset,
+                          key3, key2, key1, true);
     }
 
     private boolean keyEquals(byte[] key1, int off1,

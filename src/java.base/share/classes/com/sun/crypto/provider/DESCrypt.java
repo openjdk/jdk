@@ -586,16 +586,34 @@ class DESCrypt extends SymmetricCipher implements DESConstants {
 
 
     void cipherBlock(byte[] in, int inOffset, byte[] out, int outOffset) {
-        byte[] key;
+        int left = initialPermutationLeft(in, inOffset);
+        int right = initialPermutationRight(in, inOffset);
+        long block = cipherRounds(left, right, expandedKey, decrypting);
+        perm((int) (block >>> 32), (int) block, out, outOffset);
+    }
+
+    // Keep the block in the permuted domain across all three DES stages.
+    // Each stage includes its final Feistel swap, so IP(FP(stage)) is
+    // exactly the packed pair passed to the next stage.
+    final void cipherBlockTriple(byte[] in, int inOffset,
+                                 byte[] out, int outOffset,
+                                 byte[] firstKey, byte[] secondKey,
+                                 byte[] thirdKey, boolean decrypting) {
+        int left = initialPermutationLeft(in, inOffset);
+        int right = initialPermutationRight(in, inOffset);
+        long block = cipherRounds(left, right, firstKey, decrypting);
+        block = cipherRounds((int) (block >>> 32), (int) block,
+                             secondKey, !decrypting);
+        block = cipherRounds((int) (block >>> 32), (int) block,
+                             thirdKey, decrypting);
+        perm((int) (block >>> 32), (int) block, out, outOffset);
+    }
+
+    private static long cipherRounds(int left, int right,
+                                     byte[] key, boolean decrypting) {
         int temp;
         int i, j;
         int offset;
-        int left, right;
-
-        left = initialPermutationLeft(in, inOffset);
-        right = initialPermutationRight(in, inOffset);
-
-        key = expandedKey;
 
         if (decrypting) {
             offset = 16 - DES_BLOCK_SIZE;
@@ -634,7 +652,7 @@ class DESCrypt extends SymmetricCipher implements DESConstants {
         temp = left;
         left = right;
         right = temp;
-        perm(left, right, out, outOffset);
+        return ((long) left << 32) | (right & 0xffffffffL);
     }
 
     private static void perm(int left, int right,
