@@ -64,16 +64,15 @@
  */
 
 import java.io.File;
-import java.io.Serializable;
 import java.math.BigInteger;
-import java.util.Map ;
-import java.util.HashMap ;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Arrays;
 
 import javax.management.MBeanServer;
-import javax.management.MBeanServerFactory ;
+import javax.management.MBeanServerFactory;
 import javax.management.MBeanServerConnection;
 import javax.management.remote.JMXConnector;
 import javax.management.remote.JMXConnectorFactory;
@@ -81,17 +80,14 @@ import javax.management.remote.JMXConnectorServer;
 import javax.management.remote.JMXConnectorServerFactory;
 import javax.management.remote.JMXServiceURL;
 
-import javax.management.Attribute ;
-import javax.management.ObjectName ;
+import javax.management.Attribute;
+import javax.management.ObjectName;
 
 import javax.rmi.ssl.SslRMIClientSocketFactory;
 import javax.rmi.ssl.SslRMIServerSocketFactory;
 
-import java.security.Security;
-
 import java.security.*;
 import java.security.cert.*;
-import java.security.cert.Certificate;
 
 import jdk.test.lib.JDKToolFinder;
 import jdk.test.lib.process.ProcessTools;
@@ -136,7 +132,7 @@ public class SecurityTest {
             System.out.println("MySslRMIClientSocketFactory created with cert = " + cert.getClass());
         }
 
-        public Certificate createCert() throws Exception {
+        public java.security.cert.Certificate createCert() throws Exception {
             CertificateBuilder cbld = new CertificateBuilder();
             cbld.setSubjectName("CN=Test, O=SomeCompany");
             cbld.setSerialNumber(BigInteger.ONE);
