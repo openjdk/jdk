@@ -33,7 +33,7 @@
  *                   -XX:CompileCommand=dontinline,*GeneratedScalarizedCallingConventionLimits$ValueImpl*::m
  *                   -XX:CompileCommand=inline,*GeneratedScalarizedCallingConventionLimits$IdentityImpl*::m
  *                   ${test.main.class}
- * @run main/othervm -Xbatch -XX:-TieredCompilation
+ * @run main/othervm -Xbatch -XX:-TieredCompilation -XX:ReservedCodeCacheSize=256m
  *                   -XX:CompileCommand=dontinline,*GeneratedScalarizedCallingConventionLimits*::m
  *                   -XX:+UnlockDiagnosticVMOptions -XX:+IgnoreUnrecognizedVMOptions
  *                   -XX:+AbortVMOnCompilationFailure -XX:+VerifyOops -XX:+StressCodeBuffers -XX:+ForceUnreachable
