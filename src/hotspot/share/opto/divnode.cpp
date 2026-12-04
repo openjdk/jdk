@@ -45,7 +45,6 @@
 #include <math.h>
 
 ModFloatingNode::ModFloatingNode(Compile* C, const TypeFunc* tf, address addr, const char* name) : CallLeafPureNode(tf, addr, name) {
-  add_flag(Flag_is_macro);
   C->add_macro_node(this);
 }
 
@@ -113,7 +112,7 @@ static Node* transform_int_divide(PhaseGVN* phase, Node* dividend, jint divisor)
 
   bool d_pos = divisor >= 0;
   juint d = g_uabs(divisor);
-  const TypeInt* dti = phase->type(dividend)->is_int();
+  const TypeInt* dti = phase->type(dividend)->as_int();
   juint min_neg = dti->_lo < 0 ? -juint(dti->_lo) : 0;
   juint max_pos = dti->_hi > 0 ? juint(dti->_hi) : 0;
   if (min_neg < d && max_pos < d) {
@@ -209,7 +208,7 @@ static Node* transform_int_divide(PhaseGVN* phase, Node* dividend, jint divisor)
 // Convert an unsigned division by constant divisor into an alternate Ideal graph.
 static Node* transform_int_udivide(PhaseGVN* phase, Node* dividend, juint divisor) {
   assert(divisor > 1, "invalid constant divisor");
-  const TypeInt* i1 = phase->type(dividend)->is_int();
+  const TypeInt* i1 = phase->type(dividend)->as_int();
   juint max_pos = i1->_uhi;
 
   if (max_pos < divisor) {
@@ -351,7 +350,7 @@ static Node* transform_long_divide(PhaseGVN* phase, Node* dividend, jlong diviso
 
   bool d_pos = divisor >= 0;
   julong d = g_uabs(divisor);
-  const TypeLong* dtl = phase->type(dividend)->is_long();
+  const TypeLong* dtl = phase->type(dividend)->as_long();
   julong min_neg = dtl->_lo < 0 ? -julong(dtl->_lo) : 0;
   julong max_pos = dtl->_hi > 0 ? julong(dtl->_hi) : 0;
   if (min_neg < d && max_pos < d) {
@@ -453,7 +452,7 @@ static Node* transform_long_divide(PhaseGVN* phase, Node* dividend, jlong diviso
 static Node* transform_long_udivide(PhaseGVN* phase, Node* dividend, julong divisor) {
   assert(divisor > 1, "invalid constant divisor");
   constexpr int W = 64;
-  const TypeLong* i1 = phase->type(dividend)->is_long();
+  const TypeLong* i1 = phase->type(dividend)->as_long();
   julong max_pos = i1->_uhi;
 
   if (max_pos < divisor) {
@@ -537,7 +536,7 @@ static Node* divModIdealCommon(Node* n, BasicType bt, PhaseGVN* phase, bool need
     return nullptr;
   }
 
-  const TypeInteger* i2 = t2->is_integer(bt);
+  const TypeInteger* i2 = t2->as_integer(bt);
   // Check for useless control input
   // Check for excluding div-zero case
   if (n->in(0) != nullptr && (i2->lo_as_long() > 0L || i2->hi_as_long() < 0L)) {
@@ -672,7 +671,7 @@ Node* DivINode::Ideal(PhaseGVN* phase, bool can_reshape) {
     return q;
   }
 
-  jint i2_con = phase->type(in(2))->is_int()->get_con();
+  jint i2_con = phase->type(in(2))->as_int()->get_con();
 
   if (i2_con == 1) {
     return nullptr;
@@ -704,8 +703,8 @@ const Type* DivINode::Value(PhaseGVN* phase) const {
     return TypeInt::ONE;
   }
 
-  const TypeInt* i1 = t1->is_int();
-  const TypeInt* i2 = t2->is_int();
+  const TypeInt* i1 = t1->as_int();
+  const TypeInt* i2 = t2->as_int();
 
   return compute_signed_div_type<TypeInt>(i1, i2);
 }
@@ -730,7 +729,7 @@ Node* DivLNode::Ideal(PhaseGVN* phase, bool can_reshape) {
     return q;
   }
 
-  jlong i2_con = phase->type(in(2))->is_long()->get_con();
+  jlong i2_con = phase->type(in(2))->as_long()->get_con();
 
   if (i2_con == 1) {
     return nullptr;
@@ -762,8 +761,8 @@ const Type* DivLNode::Value(PhaseGVN* phase) const {
     return TypeLong::ONE;
   }
 
-  const TypeLong* i1 = t1->is_long();
-  const TypeLong* i2 = t2->is_long();
+  const TypeLong* i1 = t1->as_long();
+  const TypeLong* i2 = t2->as_long();
 
   return compute_signed_div_type<TypeLong>(i1, i2);
 }
@@ -783,7 +782,7 @@ Node* UDivINode::Ideal(PhaseGVN* phase, bool can_reshape) {
     return q;
   }
 
-  const TypeInt* i2 = phase->type(in(2))->is_int();
+  const TypeInt* i2 = phase->type(in(2))->as_int();
   // Divisor very large, constant 2**31 can be transform to a shift, so we exclude that case
   if (i2->_ulo >= juint(min_jint) && i2->_uhi > juint(min_jint)) {
     Node* cmp = phase->transform(new CmpUNode(in(1), in(2)));
@@ -798,7 +797,7 @@ Node* UDivINode::Ideal(PhaseGVN* phase, bool can_reshape) {
   if (i2_con == 1) {
     return nullptr;
   }
-  if (phase->type(in(1))->is_int()->is_con()) {
+  if (phase->type(in(1))->as_int()->is_con()) {
     // Don't transform a constant-foldable
     return nullptr;
   }
@@ -822,8 +821,8 @@ const Type* UDivINode::Value(PhaseGVN* phase) const {
   }
 
   // TODO: Improve Value inference of both signed and unsigned division
-  const TypeInt* i1 = t1->is_int();
-  const TypeInt* i2 = t2->is_int();
+  const TypeInt* i1 = t1->as_int();
+  const TypeInt* i2 = t2->as_int();
   if (i1->is_con() && i2->is_con()) {
     return TypeInt::make(juint(i1->get_con()) / juint(i2->get_con()));
   }
@@ -846,7 +845,7 @@ Node* UDivLNode::Ideal(PhaseGVN* phase, bool can_reshape) {
     return q;
   }
 
-  const TypeLong* i2 = phase->type(in(2))->is_long();
+  const TypeLong* i2 = phase->type(in(2))->as_long();
   // Divisor very large, constant 2**63 can be transform to a shift, so we exclude that case
   if (i2->_ulo >= julong(min_jlong) && i2->_uhi > julong(min_jlong)) {
     Node* cmp = phase->transform(new CmpULNode(in(1), in(2)));
@@ -861,7 +860,7 @@ Node* UDivLNode::Ideal(PhaseGVN* phase, bool can_reshape) {
   if (i2_con == 1) {
     return nullptr;
   }
-  if (phase->type(in(1))->is_long()->is_con()) {
+  if (phase->type(in(1))->as_long()->is_con()) {
     // Don't transform a constant-foldable
     return nullptr;
   }
@@ -885,8 +884,8 @@ const Type* UDivLNode::Value(PhaseGVN* phase) const {
   }
 
   // TODO: Improve Value inference of both signed and unsigned division
-  const TypeLong* i1 = t1->is_long();
-  const TypeLong* i2 = t2->is_long();
+  const TypeLong* i1 = t1->as_long();
+  const TypeLong* i2 = t2->as_long();
   if (i1->is_con() && i2->is_con()) {
     return TypeLong::make(julong(i1->get_con()) / julong(i2->get_con()));
   }
@@ -1186,7 +1185,7 @@ Node* ModINode::Ideal(PhaseGVN* phase, bool can_reshape) {
     return q;
   }
 
-  jint con = phase->type(in(2))->is_int()->get_con();
+  jint con = phase->type(in(2))->as_int()->get_con();
 
   // First, special check for modulo 2^k-1
   if( con >= 0 && con < max_jint && is_power_of_2(con+1) ) {
@@ -1311,8 +1310,8 @@ static const Type* mod_value(const PhaseGVN* phase, const Node* in1, const Node*
     return TypeInteger::zero(bt);
   }
 
-  const TypeInteger* i1 = t1->is_integer(bt);
-  const TypeInteger* i2 = t2->is_integer(bt);
+  const TypeInteger* i1 = t1->as_integer(bt);
+  const TypeInteger* i2 = t2->as_integer(bt);
   if (i1->is_con() && i2->is_con()) {
     // We must be modulo'ing 2 int constants.
     // Special case: min_jlong % '-1' is UB, and e.g., x86 triggers a division error.
@@ -1371,7 +1370,7 @@ Node* ModLNode::Ideal(PhaseGVN* phase, bool can_reshape) {
     return q;
   }
 
-  jlong con = phase->type(in(2))->is_long()->get_con();
+  jlong con = phase->type(in(2))->as_long()->get_con();
   // Expand mod
   if(con >= 0 && con < max_jlong && is_power_of_2(con + 1)) {
     uint k = log2i_exact(con + 1);  // Extract k
@@ -1490,11 +1489,11 @@ Node* UModINode::Ideal(PhaseGVN* phase, bool can_reshape) {
     return q;
   }
 
-  if (phase->type(in(1))->is_int()->is_con()) {
+  if (phase->type(in(1))->as_int()->is_con()) {
     return nullptr;
   }
 
-  juint i2_con = phase->type(in(2))->is_int()->get_con();
+  juint i2_con = phase->type(in(2))->as_int()->get_con();
   if (is_power_of_2(i2_con)) {
     return new AndINode(in(1), phase->intcon(i2_con - 1));
   }
@@ -1518,11 +1517,11 @@ Node* UModLNode::Ideal(PhaseGVN* phase, bool can_reshape) {
     return q;
   }
 
-  if (phase->type(in(1))->is_long()->is_con()) {
+  if (phase->type(in(1))->as_long()->is_con()) {
     return nullptr;
   }
 
-  julong i2_con = phase->type(in(2))->is_long()->get_con();
+  julong i2_con = phase->type(in(2))->as_long()->get_con();
   if (is_power_of_2(i2_con)) {
     return new AndLNode(in(1), phase->longcon(i2_con - 1));
   }
@@ -1665,7 +1664,7 @@ const Type* ModFloatingNode::Value(PhaseGVN* phase) const {
   }
   const Type* constant_result = get_result_if_constant(dividend_type, divisor_type);
   if (constant_result != nullptr) {
-    const TypeTuple* tt = t->is_tuple();
+    const TypeTuple* tt = t->as_tuple();
     uint cnt = tt->cnt();
     uint param_cnt = cnt - TypeFunc::Parms;
     const Type** fields = TypeTuple::fields(param_cnt);

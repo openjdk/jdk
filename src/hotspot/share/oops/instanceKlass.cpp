@@ -26,6 +26,7 @@
 #include "cds/aotHeap.hpp"
 #include "cds/aotLinkedClassBulkLoader.hpp"
 #include "cds/aotMetaspace.hpp"
+#include "cds/aotSystemDictionary.hpp"
 #include "cds/archiveUtils.hpp"
 #include "cds/cdsConfig.hpp"
 #include "cds/cdsEnumKlass.hpp"
@@ -38,7 +39,6 @@
 #include "classfile/javaStackTraceClasses.hpp"
 #include "classfile/moduleEntry.hpp"
 #include "classfile/systemDictionary.hpp"
-#include "classfile/systemDictionaryShared.hpp"
 #include "classfile/verifier.hpp"
 #include "classfile/vmClasses.hpp"
 #include "classfile/vmSymbols.hpp"
@@ -174,7 +174,13 @@ void ValueFieldInfo::print_on(outputStream* st) const {
   }
 
   st->print("_layout: ");
-  LayoutKindHelper::print_on(_kind, st);
+  if (!_optional_flat_layout.is_initialized()) {
+    st->print("uninitialized");
+  } else if (_optional_flat_layout.is_flat()) {
+    _optional_flat_layout.get().print_on(st);
+  } else {
+    st->print("reference");
+  }
 }
 
 // A value class is considered naturally atomic if its layout,
@@ -840,7 +846,7 @@ void InstanceKlass::deallocate_contents(ClassLoaderData* loader_data) {
   }
   set_annotations(nullptr);
 
-  SystemDictionaryShared::handle_class_unloading(this);
+  AOTSystemDictionary::handle_class_unloading(this);
 
 #if INCLUDE_CDS_JAVA_HEAP
   if (CDSConfig::is_dumping_heap()) {
@@ -1142,7 +1148,7 @@ bool InstanceKlass::link_class_or_fail(TRAPS) {
 }
 
 bool InstanceKlass::link_class_impl(TRAPS) {
-  if (CDSConfig::is_dumping_static_archive() && SystemDictionaryShared::has_class_failed_verification(this)) {
+  if (CDSConfig::is_dumping_static_archive() && AOTSystemDictionary::has_class_failed_verification(this)) {
     // This is for CDS static dump only -- we use the in_error_state to indicate that
     // the class has failed verification. Throwing the NoClassDefFoundError here is just
     // a convenient way to stop repeat attempts to verify the same (bad) class.
@@ -1252,7 +1258,7 @@ bool InstanceKlass::link_class_impl(TRAPS) {
         // also sets rewritten
         rewrite_class(CHECK_false);
       } else if (in_aot_cache()) {
-        SystemDictionaryShared::check_verification_constraints(this, CHECK_false);
+        AOTSystemDictionary::check_verification_constraints(this, CHECK_false);
       }
 
       // relocate jsrs and link methods after they are all rewritten
@@ -1270,7 +1276,7 @@ bool InstanceKlass::link_class_impl(TRAPS) {
       // 3) the class was not verified during dump time
       bool need_init_table = true;
       if (in_aot_cache() && verified_at_dump_time() &&
-          SystemDictionaryShared::check_linking_constraints(THREAD, this)) {
+          AOTSystemDictionary::check_linking_constraints(THREAD, this)) {
         need_init_table = false;
       }
       if (need_init_table) {
@@ -1774,6 +1780,7 @@ void InstanceKlass::add_to_hierarchy(JavaThread* current) {
     MutexLocker ml(current, Compile_lock);
 
     set_init_state(InstanceKlass::loaded);
+    ClassLoadingService::notify_class_loaded(this, in_aot_cache());
     // make sure init_state store is already done.
     // The compiler reads the hierarchy outside of the Compile_lock.
     // Access ordering is used to add to hierarchy.
@@ -2286,9 +2293,7 @@ bool InstanceKlass::find_local_flat_field_containing_offset(int offset, fieldDes
 
     const int offset_in_flat_field = offset - fs.offset();
     const ValueFieldInfo vfi = value_field_info(fs.index());
-    const int field_size = vfi.klass()->layout_size_in_bytes(vfi.kind());
-
-    assert(LayoutKindHelper::is_flat(vfi.kind()), "Must be flat");
+    const int field_size = vfi.klass()->layout_size_in_bytes(vfi.flat_layout_kind());
 
     if (offset_in_flat_field < field_size) {
       fd->reinitialize(const_cast<InstanceKlass*>(this), fs.to_FieldInfo());
@@ -3111,7 +3116,7 @@ void InstanceKlass::remove_unshareable_info() {
 
   Klass::remove_unshareable_info();
 
-  if (SystemDictionaryShared::has_class_failed_verification(this)) {
+  if (AOTSystemDictionary::has_class_failed_verification(this)) {
     // Classes are attempted to link during dumping and may fail,
     // but these classes are still in the dictionary and class list in CLD.
     // If the class has failed verification, there is nothing else to remove.
@@ -3308,20 +3313,20 @@ bool InstanceKlass::can_be_verified_at_dumptime() const {
     return true;
   }
 
-  if (CDSConfig::is_preserving_verification_constraints()) {
+  if (CDSConfig::is_preserving_verification_constraints() && !defined_by_other_loaders()) {
     return true;
   }
 
   if (CDSConfig::is_old_class_for_verifier(this)) {
     // The old verifier does not save verification constraints, so at run time
-    // SystemDictionaryShared::check_verification_constraints() will not work for this class.
+    // AOTSystemDictionary::check_verification_constraints() will not work for this class.
     return false;
   }
 
-  if (CDSConfig::is_dumping_final_static_archive() && fail_over_verified()) {
+  if (CDSConfig::is_dumping_aot_cache() && fail_over_verified()) {
     // This is a class with version >50 but was verified with the old verifier in the training run,
     // which had -XX:+AOTClassLinking. However, we are now in the assembly run with -XX:-AOTClassLinking.
-    // As SystemDictionaryShared::check_verification_constraints() does not support this case,
+    // As AOTSystemDictionary::check_verification_constraints() does not support this case,
     // we must exclude this class.
     assert(!CDSConfig::is_dumping_aot_linked_classes(), "must be");
     return false;
@@ -3367,7 +3372,7 @@ void InstanceKlass::unload_class(InstanceKlass* ik) {
   // notify ClassLoadingService of class unload
   ClassLoadingService::notify_class_unloaded(ik);
 
-  SystemDictionaryShared::handle_class_unloading(ik);
+  AOTSystemDictionary::handle_class_unloading(ik);
 
   if (log_is_enabled(Info, class, unload)) {
     ResourceMark rm;
@@ -3645,24 +3650,6 @@ void InstanceKlass::set_package(ClassLoaderData* loader_data, PackageEntry* pkg_
                       external_name(),
                       (loader_data != nullptr) ? loader_data->loader_name_and_id() : "null",
                       UNNAMED_MODULE);
-  }
-}
-
-// Function set_classpath_index ensures that for a non-null _package_entry
-// of the InstanceKlass, the entry is in the boot loader's package entry table.
-// It then sets the classpath_index in the package entry record.
-//
-// The classpath_index field is used to find the entry on the boot loader class
-// path for packages with classes loaded by the boot loader from -Xbootclasspath/a
-// in an unnamed module.  It is also used to indicate (for all packages whose
-// classes are loaded by the boot loader) that at least one of the package's
-// classes has been loaded.
-void InstanceKlass::set_classpath_index(s2 path_index) {
-  if (_package_entry != nullptr) {
-    DEBUG_ONLY(PackageEntryTable* pkg_entry_tbl = ClassLoaderData::the_null_class_loader_data()->packages();)
-    assert(pkg_entry_tbl->lookup_only(_package_entry->name()) == _package_entry, "Should be same");
-    assert(path_index != -1, "Unexpected classpath_index");
-    _package_entry->set_classpath_index(path_index);
   }
 }
 

@@ -740,7 +740,7 @@ public:
 
   void construct();
   bool independent(Node* s1, Node* s2) const;
-  bool mutually_independent(const Node_List* nodes) const;
+  bool mutually_independent(const Node_List<Node>* nodes) const;
 
 private:
   void add_node(MemNode* n, GrowableArray<int>& strong_memory_edges, GrowableArray<int>& weak_memory_edges);
@@ -1576,8 +1576,7 @@ public:
       _are_speculative_checks_possible(are_speculative_checks_possible)
       DEBUG_ONLY( COMMA _is_trace(is_trace) )
   {
-    assert(_mem_ref != nullptr &&
-           (_mem_ref->is_Load() || _mem_ref->is_Store()),
+    assert(Node::is<LoadNode>(_mem_ref) || Node::is<StoreNode>(_mem_ref),
            "only load or store vectors allowed");
   }
 
