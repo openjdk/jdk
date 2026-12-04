@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 1234567
+ * @bug 8384096
  * @summary Wildcards upper bounds that match type var declared bounds should not lead to spurious warnings
  * @compile -Werror -Xlint:unchecked RedundantWildcardBound.java
  */

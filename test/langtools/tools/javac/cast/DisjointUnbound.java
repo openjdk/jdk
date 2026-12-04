@@ -1,6 +1,6 @@
 /*
  * @test /nodynamiccopyright/
- * @bug 1234567
+ * @bug 8384096
  * @summary Check that disjoint types are treated as such regardless of unbounded wildcards
  * @compile/fail/ref=DisjointUnbound.out -XDrawDiagnostics DisjointUnbound.java
  */

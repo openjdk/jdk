@@ -25,7 +25,7 @@ import java.util.List;
 
 /*
  * @test
- * @bug 1234567
+ * @bug 8384096
  * @summary Check that source types with nested wildcards don't introduce spurious cast failures
  * @compile -Werror -Xlint:unchecked NestedWildcardBounds.java
  */
