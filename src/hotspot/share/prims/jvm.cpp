@@ -109,6 +109,7 @@
 #include "utilities/defaultStream.hpp"
 #include "utilities/dtrace.hpp"
 #include "utilities/events.hpp"
+#include "utilities/growableArray.hpp"
 #include "utilities/macros.hpp"
 #include "utilities/utf8.hpp"
 #include "utilities/zipLibrary.hpp"
@@ -233,17 +234,13 @@ extern void trace_class_resolution(Klass* to_class) {
 // java.lang.System //////////////////////////////////////////////////////////////////////
 
 JVM_ENTRY(jboolean, JVM_AOTEndRecording(JNIEnv *env))
-#if INCLUDE_CDS
-  if (CDSConfig::is_dumping_preimage_static_archive()) {
-    if (!AOTMetaspace::preimage_static_archive_dumped()) {
+  if (CDSConfig::is_dumping_aot_configuration()) {
+    if (!AOTMetaspace::aot_configuration_dumped()) {
       AOTMetaspace::dump_static_archive(THREAD);
       return JNI_TRUE;
     }
   }
   return JNI_FALSE;
-#else
-  return JNI_FALSE;
-#endif // INCLUDE_CDS
 JVM_END
 
 JVM_LEAF(jlong, JVM_CurrentTimeMillis(JNIEnv *env, jclass ignored))
@@ -341,15 +338,14 @@ JVM_ENTRY(jobjectArray, JVM_GetProperties(JNIEnv *env))
   int ndx = 0;
   int fixedCount = 2;
 
-  SystemProperty* p = Arguments::system_properties();
-  int count = Arguments::PropertyList_count(p);
+  int count = Arguments::PropertyList_count();
 
   // Allocate result String array
   InstanceKlass* ik = vmClasses::String_klass();
   objArrayOop r = oopFactory::new_objArray(ik, (count + fixedCount) * 2, CHECK_NULL);
   objArrayHandle result_h(THREAD, r);
 
-  while (p != nullptr) {
+  for (SystemProperty* p : *Arguments::system_properties()) {
     const char * key = p->key();
     if (strcmp(key, "sun.nio.MaxDirectMemorySize") != 0) {
         const char * value = p->value();
@@ -359,7 +355,6 @@ JVM_ENTRY(jobjectArray, JVM_GetProperties(JNIEnv *env))
         result_h->obj_at_put(ndx * 2 + 1, value_str());
         ndx++;
     }
-    p = p->next();
   }
 
   // Convert the -XX:MaxDirectMemorySize= command line flag
@@ -567,10 +562,10 @@ JVM_ENTRY(jboolean, JVM_IsAtomicArray(JNIEnv *env, jarray array))
 
   if (klass->is_flatArray_klass()) {
     FlatArrayKlass* fak = FlatArrayKlass::cast(klass);
-    if (LayoutKindHelper::is_atomic_flat(fak->layout_kind())) {
+    if (fak->flat_layout().is_atomic()) {
       return true;
     }
-    bool is_null_free = !LayoutKindHelper::is_nullable_flat(fak->layout_kind());
+    bool is_null_free = !fak->flat_layout().is_nullable();
     if (fak->element_klass()->is_naturally_atomic(is_null_free)) {
       return true;
     }
@@ -857,6 +852,7 @@ JVM_ENTRY(jobject, JVM_Clone(JNIEnv* env, jobject handle))
   Handle obj(THREAD, JNIHandles::resolve_non_null(handle));
   Klass* klass = obj->klass();
   JvmtiVMObjectAllocEventCollector oam;
+  JvmtiSampledObjectAllocEventCollector soam;
 
 #ifdef ASSERT
   // Just checking that the cloneable flag is set correct
@@ -2913,7 +2909,6 @@ static void thread_entry(JavaThread* thread, TRAPS) {
 
 
 JVM_ENTRY(void, JVM_StartThread(JNIEnv* env, jobject jthread))
-#if INCLUDE_CDS
   if (CDSConfig::allow_only_single_java_thread()) {
     // During java -Xshare:dump, if we allow multiple Java threads to
     // execute in parallel, symbols and classes may be loaded in
@@ -2932,7 +2927,6 @@ JVM_ENTRY(void, JVM_StartThread(JNIEnv* env, jobject jthread))
     }
     return;
   }
-#endif
   JavaThread *native_thread = nullptr;
 
   // We cannot hold the Threads_lock when we throw an exception,
@@ -3492,7 +3486,6 @@ JVM_ENTRY(jobject, JVM_InvokeMethod(JNIEnv *env, jobject method, jobject obj, jo
     method_handle = Handle(THREAD, JNIHandles::resolve(method));
     Handle receiver(THREAD, JNIHandles::resolve(obj));
     objArrayHandle args(THREAD, (objArrayOop)JNIHandles::resolve(args0));
-    assert(args() == nullptr || !args->is_flatArray(), "args are never flat");
 
     oop result = Reflection::invoke_method(method_handle(), receiver, args, CHECK_NULL);
     jobject res = JNIHandles::make_local(THREAD, result);
@@ -3514,7 +3507,6 @@ JVM_END
 
 JVM_ENTRY(jobject, JVM_NewInstanceFromConstructor(JNIEnv *env, jobject c, jobjectArray args0))
   objArrayHandle args(THREAD, (objArrayOop)JNIHandles::resolve(args0));
-  assert(args() == nullptr || !args->is_flatArray(), "args are never flat");
   oop constructor_mirror = JNIHandles::resolve(c);
   oop result = Reflection::invoke_constructor(constructor_mirror, args, CHECK_NULL);
   jobject res = JNIHandles::make_local(THREAD, result);

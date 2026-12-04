@@ -34,6 +34,7 @@
 #include "cds/aotMapLogger.hpp"
 #include "cds/aotMappedHeapLoader.hpp"
 #include "cds/aotMetaspace.hpp"
+#include "cds/aotMetaspaceRecipes.hpp"
 #include "cds/aotModules.hpp"
 #include "cds/aotReferenceObjSupport.hpp"
 #include "cds/aotSystemDictionary.hpp"
@@ -47,7 +48,6 @@
 #include "cds/dumpAllocStats.hpp"
 #include "cds/dynamicArchive.hpp"
 #include "cds/filemap.hpp"
-#include "cds/finalImageRecipes.hpp"
 #include "cds/lambdaFormInvokers.hpp"
 #include "cds/lambdaProxyClassDictionary.hpp"
 #include "classfile/classLoaderDataGraph.hpp"
@@ -114,20 +114,22 @@
 
 ReservedSpace AOTMetaspace::_symbol_rs;
 VirtualSpace AOTMetaspace::_symbol_vs;
+bool AOTMetaspace::_static_archive_validation_failed = false;
 bool AOTMetaspace::_archive_loading_failed = false;
 bool AOTMetaspace::_remapped_readwrite = false;
 void* AOTMetaspace::_aot_metaspace_static_top = nullptr;
 intx AOTMetaspace::_relocation_delta;
 char* AOTMetaspace::_requested_base_address;
 Array<Method*>* AOTMetaspace::_archived_method_handle_intrinsics = nullptr;
-int volatile AOTMetaspace::_preimage_static_archive_dumped = 0;
+int volatile AOTMetaspace::_aot_configuration_dumped = 0;
 FileMapInfo* AOTMetaspace::_output_mapinfo = nullptr;
 
 // The CDS archive is divided into the following regions:
 //     rw  - read-write metadata
 //     ro  - read-only metadata and read-only tables
 //     hp  - heap region
-//     bm  - bitmap for relocating the above 7 regions.
+//     ac  - aot code
+//     bm  - bitmap for relocating the above regions.
 //
 // The rw and ro regions are linearly allocated, in the order of rw->ro.
 // These regions are aligned with AOTMetaspace::core_region_alignment().
@@ -325,7 +327,7 @@ void AOTMetaspace::initialize_for_static_dump() {
     AOTMetaspace::unrecoverable_writing_error();
   }
   _symbol_region.init(&_symbol_rs, &_symbol_vs);
-  if (CDSConfig::is_dumping_preimage_static_archive()) {
+  if (CDSConfig::is_dumping_aot_configuration()) {
     // We are in the AOT training run. User code is executed.
     //
     // On Windows, if the user code closes System.out and we open the AOT config file for output
@@ -345,8 +347,28 @@ void AOTMetaspace::open_output_mapinfo() {
   _output_mapinfo->open_as_output();
 }
 
+static void get_cpu_features_name_disabled_by_aot_cache(stringStream& ss) {
+  void* buffer = os::malloc(VM_Version::cpu_features_size(), mtInternal);
+  VM_Version::get_cpu_features_disabled_by_aot_cache(buffer);
+  VM_Version::get_cpu_features_name(buffer, ss);
+  os::free(buffer);
+}
+
 // Called by universe_post_init()
 void AOTMetaspace::post_initialize(TRAPS) {
+  if (UseAOTCacheCpuFeaturesOnly) {
+    ResourceMark rm;
+    stringStream ss;
+    get_cpu_features_name_disabled_by_aot_cache(ss);
+    if (!ss.is_empty()) {
+      const char* ergo_msg = "";
+      if (FLAG_IS_ERGO(UseAOTCacheCpuFeaturesOnly)) {
+        ergo_msg = " (enabled ergonomically)";
+      }
+      log_warning(aot)("Some CPU features are turned off by UseAOTCacheCpuFeaturesOnly%s and it can impact the performance", ergo_msg);
+      log_warning(aot)("CPU features disabled are: %s", ss.as_string());
+    }
+  }
   if (CDSConfig::is_using_archive()) {
     FileMapInfo *static_mapinfo = FileMapInfo::static_input_archive();
     FileMapInfo *dynamic_mapinfo = FileMapInfo::dynamic_input_archive();
@@ -528,7 +550,7 @@ void AOTMetaspace::serialize(SerializeClosure* soc) {
   AOTHeap::serialize_tables(soc);
   AOTSystemDictionary::serialize_dictionary_headers(soc);
   AOTLinkedClassBulkLoader::serialize(soc);
-  FinalImageRecipes::serialize(soc);
+  AOTMetaspaceRecipes::serialize(soc);
   TrainingData::serialize(soc);
   InstanceMirrorKlass::serialize_offsets(soc);
 
@@ -545,9 +567,9 @@ void AOTMetaspace::serialize(SerializeClosure* soc) {
   soc->do_tag(666);
 }
 
-// In AOTCache workflow, when dumping preimage, the constant pool entries are stored in unresolved state.
+// In AOTCache workflow, when dumping the AOT config file, the constant pool entries are stored in unresolved state.
 // So the fast version of getfield/putfield needs to be converted to nofast version.
-// When dumping the final image in the assembly phase, these nofast versions are converted back to fast versions
+// When dumping the AOT cache, these nofast versions are converted back to fast versions
 // if the constant pool entry refered by these bytecodes is stored in resolved state.
 // Same principle applies to static and dynamic archives. If the constant pool entry is in resolved state, then
 // the fast version of the bytecodes can be preserved, else use the nofast version.
@@ -577,7 +599,7 @@ static void rewrite_bytecodes(const methodHandle& method) {
       uint rfe_index = bcs.get_index_u2();
       bool is_resolved = cp->is_resolved(rfe_index, opcode);
       if (is_resolved) {
-        assert(!CDSConfig::is_dumping_preimage_static_archive(), "preimage should not have resolved field references");
+        assert(!CDSConfig::is_dumping_aot_configuration(), "AOT configuration should not have resolved field references");
         ResolvedFieldEntry* rfe = cp->resolved_field_entry_at(bcs.get_index_u2());
         switch(rfe->tos_state()) {
         case btos:
@@ -610,7 +632,7 @@ static void rewrite_bytecodes(const methodHandle& method) {
       uint rfe_index = bcs.get_index_u2();
       bool is_resolved = cp->is_resolved(rfe_index, opcode);
       if (is_resolved) {
-        assert(!CDSConfig::is_dumping_preimage_static_archive(), "preimage should not have resolved field references");
+        assert(!CDSConfig::is_dumping_aot_configuration(), "AOT configuration should not have resolved field references");
         ResolvedFieldEntry* rfe = cp->resolved_field_entry_at(bcs.get_index_u2());
         switch(rfe->tos_state()) {
         case btos: new_code = Bytecodes::_fast_bputfield; break;
@@ -752,8 +774,8 @@ char* VM_PopulateDumpSharedSpace::dump_read_only_tables(AOTClassLocationConfig*&
   AOTSystemDictionary::write_to_archive();
   cl_config = AOTClassLocationConfig::dumptime()->write_to_archive();
   AOTClassLinker::write_to_archive();
-  if (CDSConfig::is_dumping_preimage_static_archive()) {
-    FinalImageRecipes::record_recipes();
+  if (CDSConfig::is_dumping_aot_configuration()) {
+    AOTMetaspaceRecipes::record_recipes();
   }
 
   TrainingData::dump_training_data();
@@ -927,17 +949,17 @@ void AOTMetaspace::link_shared_classes(TRAPS) {
   AOTClassLinker::initialize();
   AOTClassInitializer::init_test_class(CHECK);
 
-  if (CDSConfig::is_dumping_final_static_archive()) {
+  if (CDSConfig::is_dumping_aot_cache()) {
     // - Load and link all classes used in the training run.
     // - Initialize @AOTSafeClassInitializer classes that were
     //   initialized in the training run.
     // - Perform per-class optimization such as AOT-resolution of
     //   constant pool entries that were resolved during the training run.
-    FinalImageRecipes::apply_recipes(CHECK);
+    AOTMetaspaceRecipes::apply_recipes(CHECK);
 
     // Because the AOT assembly phase does not run the same exact code as in the
     // training run (e.g., we use different lambda form invoker classes;
-    // generated lambda form classes are not recorded in FinalImageRecipes),
+    // generated lambda form classes are not recorded in AOTMetaspaceRecipes),
     // the recipes do not cover all classes that have been loaded so far. As
     // a result, we might have some unlinked classes at this point. Since we
     // require cached classes to be linked, all such classes will be linked
@@ -964,7 +986,7 @@ void AOTMetaspace::dump_static_archive(TRAPS) {
   ResourceMark rm(THREAD);
   HandleMark hm(THREAD);
 
-  if (CDSConfig::is_dumping_final_static_archive()) {
+  if (CDSConfig::is_dumping_aot_cache()) {
     if (AOTPrintTrainingInfo) {
       tty->print_cr("==================== archived_training_data ** before dumping ====================");
       TrainingData::print_archived_training_data_on(tty);
@@ -982,7 +1004,7 @@ void AOTMetaspace::dump_static_archive(TRAPS) {
   }
 
   if (CDSConfig::new_aot_flags_used()) {
-    if (CDSConfig::is_dumping_preimage_static_archive()) {
+    if (CDSConfig::is_dumping_aot_configuration()) {
       // We are in the JVM that runs the training run. Continue execution,
       // so that it can finish all clean-up and return the correct exit
       // code to the OS.
@@ -1012,7 +1034,7 @@ void AOTMetaspace::init_heap_settings() {
     if (!AOTCodeCache::is_caching_enabled()) {
       // We don't need it -- always disable for better jitted code.
       FLAG_SET_ERGO(AOTCompatibleOopCompression, false);
-    } else if (CDSConfig::is_dumping_final_static_archive()) {
+    } else if (CDSConfig::is_dumping_aot_cache()) {
       // Enable by default: use the CompressedOops::HeapBasedNarrowOop mode
       // so that AOT code can always work regardless of runtime heap range.
       //
@@ -1027,11 +1049,7 @@ void AOTMetaspace::init_heap_settings() {
       //
       FLAG_SET_ERGO_IF_DEFAULT(AOTCompatibleOopCompression, true);
     } else if (CDSConfig::is_using_archive()) {
-      FileMapInfo* static_mapinfo = FileMapInfo::static_input_archive();
-      // may have been opened by get_aot_code_region_size()
-      if (static_mapinfo == nullptr) {
-        static_mapinfo = open_static_archive();
-      }
+      FileMapInfo* static_mapinfo = get_static_archive();
       if (static_mapinfo != nullptr && static_mapinfo->header()->compatible_oop_compression()) {
         // Use the same setting as recorded in the archive.
         FLAG_SET_ERGO(AOTCompatibleOopCompression, true);
@@ -1097,17 +1115,17 @@ void AOTMetaspace::exercise_runtime_cds_code(TRAPS) {
   CDSProtectionDomain::to_file_URL("dummy.jar", Handle(), CHECK);
 }
 
-bool AOTMetaspace::preimage_static_archive_dumped() {
-  assert(CDSConfig::is_dumping_preimage_static_archive(), "Required");
-  return AtomicAccess::load_acquire(&_preimage_static_archive_dumped) == 1;
+bool AOTMetaspace::aot_configuration_dumped() {
+  assert(CDSConfig::is_dumping_aot_configuration(), "Required");
+  return AtomicAccess::load_acquire(&_aot_configuration_dumped) == 1;
 }
 
 void AOTMetaspace::dump_static_archive_impl(StaticArchiveBuilder& builder, TRAPS) {
-  if (CDSConfig::is_dumping_preimage_static_archive()) {
+  if (CDSConfig::is_dumping_aot_configuration()) {
     // When dumping to the AOT configuration file ensure this function is only executed once.
     // Multiple invocations may happen via JCmd, during VM exit or other means (in the future)
     // from different threads and possibly concurrently.
-    if (AtomicAccess::cmpxchg(&_preimage_static_archive_dumped, 0, 1) != 0) {
+    if (AtomicAccess::cmpxchg(&_aot_configuration_dumped, 0, 1) != 0) {
       return;
     }
   }
@@ -1123,7 +1141,7 @@ void AOTMetaspace::dump_static_archive_impl(StaticArchiveBuilder& builder, TRAPS
     }
   }
 
-  if (CDSConfig::is_dumping_preimage_static_archive()) {
+  if (CDSConfig::is_dumping_aot_configuration()) {
     log_info(aot)("Reading lambda form invokers from JDK default classlist ...");
     char default_classlist[JVM_MAXPATHLEN];
     get_default_classlist(default_classlist, JVM_MAXPATHLEN);
@@ -1136,9 +1154,9 @@ void AOTMetaspace::dump_static_archive_impl(StaticArchiveBuilder& builder, TRAPS
 
 #if INCLUDE_CDS_JAVA_HEAP
   if (CDSConfig::is_dumping_heap()) {
-    if (!CDSConfig::is_dumping_preimage_static_archive()) {
+    if (!CDSConfig::is_dumping_aot_configuration()) {
       // A single thread is required for Reference handling and deterministic CDS archive.
-      // Its's not required for dumping preimage, where References won't be archived and
+      // It is not required for dumping AOT configuration, where References won't be archived and
       // determinism is not needed.
       assert(CDSConfig::allow_only_single_java_thread(), "Required");
     }
@@ -1151,7 +1169,7 @@ void AOTMetaspace::dump_static_archive_impl(StaticArchiveBuilder& builder, TRAPS
   }
 #endif
 
-  if (CDSConfig::is_dumping_final_static_archive()) {
+  if (CDSConfig::is_dumping_aot_cache()) {
     if (ExtraSharedClassListFile) {
       log_info(aot)("Loading extra classes from %s ...", ExtraSharedClassListFile);
       ClassListParser::parse_classlist(ExtraSharedClassListFile,
@@ -1191,21 +1209,21 @@ void AOTMetaspace::dump_static_archive_impl(StaticArchiveBuilder& builder, TRAPS
   }
 #endif
 
-  if (!CDSConfig::is_dumping_preimage_static_archive()) {
+  if (!CDSConfig::is_dumping_aot_configuration()) {
     open_output_mapinfo();
   }
 
   VM_PopulateDumpSharedSpace op(builder, _output_mapinfo);
   VMThread::execute(&op);
 
-  if (AOTCodeCache::is_caching_enabled() && CDSConfig::is_dumping_final_static_archive()) {
-    // We have just created the final image. Now dump AOT adapters, stubs and compiled code.
+  if (AOTCodeCache::is_caching_enabled() && CDSConfig::is_dumping_aot_cache()) {
+    // We have dumped the metaspace regions. Now dump AOT adapters, stubs and compiled code.
     builder.start_ac_region();
     if (AOTCodeCache::is_dumping_code()) {
       // Let's run the AOT compiler.
       CDSConfig::enable_dumping_aot_code();
       log_info(aot)("Compiling AOT code with %d compiler threads", (int)CICompilerCount);
-      AOTCompileBroker::compile_aot_code(&builder, CHECK);
+      AOTCompileBroker::compile_aot_code(CHECK);
       log_info(aot)("Finished compiling AOT code");
       CDSConfig::disable_dumping_aot_code();
     }
@@ -1219,11 +1237,11 @@ void AOTMetaspace::dump_static_archive_impl(StaticArchiveBuilder& builder, TRAPS
   bool status = write_static_archive(&builder, _output_mapinfo, op.mapped_heap_info(), op.streamed_heap_info());
   assert(!_output_mapinfo->is_open(), "Must be closed already");
   _output_mapinfo = nullptr;
-  if (status && CDSConfig::is_dumping_preimage_static_archive()) {
+  if (status && CDSConfig::is_dumping_aot_configuration()) {
     tty->print_cr("%sAOTConfiguration recorded: %s",
                   CDSConfig::has_temp_aot_config_file() ? "Temporary " : "", AOTConfiguration);
     if (CDSConfig::is_single_command_training()) {
-      fork_and_dump_final_static_archive(CHECK);
+      fork_and_dump_aot_cache(CHECK);
     }
   }
 
@@ -1349,8 +1367,8 @@ static int exec_jvm_with_java_tool_options(const char* java_launcher_path, TRAPS
   return result.get_jint();
 }
 
-void AOTMetaspace::fork_and_dump_final_static_archive(TRAPS) {
-  assert(CDSConfig::is_dumping_preimage_static_archive(), "sanity");
+void AOTMetaspace::fork_and_dump_aot_cache(TRAPS) {
+  assert(CDSConfig::is_dumping_aot_configuration(), "sanity");
 
   ResourceMark rm;
   stringStream ss;
@@ -1433,7 +1451,7 @@ bool AOTMetaspace::try_link_class(JavaThread* current, InstanceKlass* ik) {
 void VM_PopulateDumpSharedSpace::dump_java_heap_objects() {
   if (CDSConfig::is_dumping_heap()) {
     AOTHeap::write_heap(&_mapped_heap_info, &_streamed_heap_info);
-  } else if (!CDSConfig::is_dumping_preimage_static_archive()) {
+  } else if (!CDSConfig::is_dumping_aot_configuration()) {
     CDSConfig::log_reasons_for_not_dumping_heap();
   }
 }
@@ -1470,7 +1488,7 @@ bool AOTMetaspace::in_aot_cache_static_region(void* p) {
 void AOTMetaspace::unrecoverable_loading_error(const char* message) {
   report_loading_error("%s", message);
 
-  if (CDSConfig::is_dumping_final_static_archive()) {
+  if (CDSConfig::is_dumping_aot_cache()) {
     vm_exit_during_initialization("Unable to use AOT configuration file", AOTConfiguration);
   } else if (CDSConfig::new_aot_flags_used()) {
     vm_exit_during_initialization("Unable to use AOT cache.", AOTCache);
@@ -1544,15 +1562,11 @@ void AOTMetaspace::writing_error(oop exception_oop) {
   }
 }
 
-
 void AOTMetaspace::initialize_runtime_shared_and_meta_spaces() {
   assert(CDSConfig::is_using_archive(), "Must be called when UseSharedSpaces is enabled");
   MapArchiveResult result = MAP_ARCHIVE_OTHER_FAILURE;
 
-  FileMapInfo* static_mapinfo = FileMapInfo::static_input_archive(); // may have been opened by init_heap_settings()
-  if (static_mapinfo == nullptr) {
-    static_mapinfo = open_static_archive();
-  }
+  FileMapInfo* static_mapinfo = get_static_archive(); // may have been opened by init_heap_settings()
   FileMapInfo* dynamic_mapinfo = nullptr;
 
   if (static_mapinfo != nullptr) {
@@ -1561,13 +1575,24 @@ void AOTMetaspace::initialize_runtime_shared_and_meta_spaces() {
 
     aot_log_info(aot)("ArchiveRelocationMode: %d", ArchiveRelocationMode);
 
-    // First try to map at the requested address
-    result = map_archives(static_mapinfo, dynamic_mapinfo, true);
-    if (result == MAP_ARCHIVE_MMAP_FAILURE) {
-      // Mapping has failed (probably due to ASLR). Let's map at an address chosen
-      // by the OS.
-      aot_log_info(aot)("Try to map archive(s) at an alternative address");
+    if (ArchiveRelocationMode == REQUESTED_ADDR_FALLBACK_OS_ADDR) {
+      bool use_requested_addr = static_mapinfo->requested_base_address() != nullptr;
+      result = map_archives(static_mapinfo, dynamic_mapinfo, use_requested_addr);
+      if ((result == MAP_ARCHIVE_MMAP_FAILURE) && use_requested_addr) {
+        // Mapping has failed (probably due to ASLR). Let's map at an address chosen
+        // by the OS.
+        result = map_archives(static_mapinfo, dynamic_mapinfo, false);
+      }
+    } else if (ArchiveRelocationMode == OS_ADDR_ONLY) {
+      aot_log_info(aot)("ArchiveRelocationMode == 1: always map archive(s) at an alternative address");
       result = map_archives(static_mapinfo, dynamic_mapinfo, false);
+    } else if (ArchiveRelocationMode == REQUESTED_ADDR_ONLY) {
+      if (static_mapinfo->requested_base_address() != nullptr) {
+        aot_log_info(aot)("ArchiveRelocationMode == 2: never map archive(s) at an alternative address");
+        result = map_archives(static_mapinfo, dynamic_mapinfo, true);
+      } else {
+        report_loading_error("Cannot use ArchiveRelocationMode=2 when the archive was created with -XX:SharedBaseAddress=0");
+      }
     }
   }
 
@@ -1587,28 +1612,32 @@ void AOTMetaspace::initialize_runtime_shared_and_meta_spaces() {
       AutoCreateSharedArchive = false;
     }
   } else {
+    if (result == MAP_ARCHIVE_OTHER_FAILURE) {
+      AOTMetaspace::report_loading_error("Loading %s failed.", CDSConfig::type_of_archive_being_loaded());
+    }
     set_aot_metaspace_range(nullptr, nullptr, nullptr);
     if (CDSConfig::is_dumping_dynamic_archive()) {
       aot_log_warning(aot)("-XX:ArchiveClassesAtExit is unsupported when base CDS archive is not loaded. Run with -Xlog:cds for more info.");
     }
-    UseSharedSpaces = false;
+    if (PrintSharedArchiveAndExit) {
+      AOTMetaspace::unrecoverable_loading_error("Unable to use shared archive.");
+    } else if (RequireSharedSpaces) {
+      AOTMetaspace::unrecoverable_loading_error("Unable to map shared spaces");
+    } else if (CDSConfig::is_redumping_aot_configuration()) {
+      assert(AOTIgnoreIncompatibleCacheInTraining, "Or else RequireSharedSpaces would have been set");
+      log_error(aot)("-XX:AOTCache=%s is ignored because it is incompatible with the current VM settings", AOTCache);
+    } else {
+      report_loading_error("Unable to map shared spaces");
+    }
+    FLAG_SET_ERGO(AOTReplayTraining, false);
+    FLAG_SET_ERGO(AOTCompileEagerly, false);
+    AOTCodeCache::disable_caching();
     // The base archive cannot be mapped. We cannot dump the dynamic shared archive.
     AutoCreateSharedArchive = false;
     CDSConfig::disable_dumping_dynamic_archive();
-    if (PrintSharedArchiveAndExit) {
-      AOTMetaspace::unrecoverable_loading_error("Unable to use shared archive.");
-    } else {
-      if (RequireSharedSpaces) {
-        AOTMetaspace::unrecoverable_loading_error("Unable to map shared spaces");
-      } else {
-        if (CDSConfig::is_dumping_aot_configuration()) {
-          precond(AOTIgnoreIncompatibleCacheInTraining);
-          log_error(aot)("-XX:AOTCache=%s is ignored because it is incompatible with the current VM settings", AOTCache);
-        } else {
-          report_loading_error("Unable to map shared spaces");
-        }
-      }
-    }
+    // Set UseSharedSpaces at the end because some previous checks may depend on UseSharedSpaces.
+    // For example is_redumping_aot_configuration() relies on UseSharedSpaces.
+    UseSharedSpaces = false;
   }
 
   // If mapping failed and -XShare:on, the vm should exit
@@ -1631,17 +1660,39 @@ void AOTMetaspace::initialize_runtime_shared_and_meta_spaces() {
 // and the size of the AOT code region during production run.
 // We need the size to reserve space to map code from AOT code region.
 void AOTMetaspace::get_aot_code_region_size() {
-  if (!AOTCodeCache::is_caching_enabled() || CDSConfig::is_dumping_final_static_archive()) {
+  if (!AOTCodeCache::is_caching_enabled() || CDSConfig::is_dumping_aot_cache()) {
     return;
   } else if (CDSConfig::is_using_archive()) { // production run with AOT code cache
     precond(FileMapInfo::static_input_archive() == nullptr);
     precond(CodeCache::max_capacity() == 0);
-    FileMapInfo* static_mapinfo = open_static_archive();
+    FileMapInfo* static_mapinfo = get_static_archive();
     if (static_mapinfo != nullptr) {
       FileMapRegion* aot_code_region = static_mapinfo->region_at(AOTMetaspace::ac);
       AOTCacheAccess::set_aot_code_region_size(aot_code_region->used_aligned());
     }
   }
+}
+
+char* AOTMetaspace::get_archived_cpu_features() {
+  char* cpu_features = nullptr;
+  FileMapInfo* static_mapinfo = get_static_archive();
+  if ((static_mapinfo != nullptr) &&
+      (static_mapinfo->cpu_features_size() == VM_Version::cpu_features_size())) {
+    cpu_features = (char *)static_mapinfo->archived_cpu_features();
+  }
+  return cpu_features;
+}
+
+FileMapInfo* AOTMetaspace::get_static_archive() {
+  if (has_static_archive_validation_failed()) {
+    return nullptr;
+  }
+  FileMapInfo* static_mapinfo = FileMapInfo::static_input_archive();
+  // may have already been opened; if not, open it now
+  if (static_mapinfo == nullptr) {
+    static_mapinfo = open_static_archive();
+  }
+  return static_mapinfo;
 }
 
 FileMapInfo* AOTMetaspace::open_static_archive() {
@@ -1681,24 +1732,9 @@ FileMapInfo* AOTMetaspace::open_dynamic_archive() {
 //  false = map at an alternative address picked by OS.
 MapArchiveResult AOTMetaspace::map_archives(FileMapInfo* static_mapinfo, FileMapInfo* dynamic_mapinfo,
                                             bool use_requested_addr) {
-  if (use_requested_addr && static_mapinfo->requested_base_address() == nullptr) {
-    aot_log_info(aot)("Archive(s) were created with -XX:SharedBaseAddress=0. Always map at os-selected address.");
-    return MAP_ARCHIVE_MMAP_FAILURE;
+  if (!use_requested_addr) {
+    aot_log_info(aot)("Try to map archive(s) at an alternative address");
   }
-
-  PRODUCT_ONLY(if (ArchiveRelocationMode == 1 && use_requested_addr) {
-      // For product build only -- this is for benchmarking the cost of doing relocation.
-      // For debug builds, the check is done below, after reserving the space, for better test coverage
-      // (see comment below).
-      aot_log_info(aot)("ArchiveRelocationMode == 1: always map archive(s) at an alternative address");
-      return MAP_ARCHIVE_MMAP_FAILURE;
-    });
-
-  if (ArchiveRelocationMode == 2 && !use_requested_addr) {
-    aot_log_info(aot)("ArchiveRelocationMode == 2: never map archive(s) at an alternative address");
-    return MAP_ARCHIVE_MMAP_FAILURE;
-  };
-
   if (dynamic_mapinfo != nullptr) {
     // Ensure that the OS won't be able to allocate new memory spaces between the two
     // archives, or else it would mess up the simple comparison in MetaspaceObj::in_aot_cache().
@@ -1805,19 +1841,19 @@ MapArchiveResult AOTMetaspace::map_archives(FileMapInfo* static_mapinfo, FileMap
     MapArchiveResult dynamic_result = (static_result == MAP_ARCHIVE_SUCCESS) ?
                                      map_archive(dynamic_mapinfo, mapped_base_address, archive_space_rs) : MAP_ARCHIVE_OTHER_FAILURE;
 
-    DEBUG_ONLY(if (ArchiveRelocationMode == 1 && use_requested_addr) {
-      // This is for simulating mmap failures at the requested address. In
-      //  debug builds, we do it here (after all archives have possibly been
-      //  mapped), so we can thoroughly test the code for failure handling
-      //  (releasing all allocated resource, etc).
-      aot_log_info(aot)("ArchiveRelocationMode == 1: always map archive(s) at an alternative address");
+    if ((ArchiveRelocationMode == REQUESTED_ADDR_FALLBACK_OS_ADDR) &&
+        use_requested_addr && AOTStressArchiveUnmapping) {
+      // This is for simulating mmap failures at the requested address. We do it here
+      // (after all archives have possibly been mapped), so we can thoroughly test the
+      // code for failure handling (releasing all allocated resource, etc).
+      aot_log_info(aot)("Simulate mapping failure to stress test unmapping");
       if (static_result == MAP_ARCHIVE_SUCCESS) {
         static_result = MAP_ARCHIVE_MMAP_FAILURE;
       }
       if (dynamic_result == MAP_ARCHIVE_SUCCESS) {
         dynamic_result = MAP_ARCHIVE_MMAP_FAILURE;
       }
-    });
+    }
 
     if (static_result == MAP_ARCHIVE_SUCCESS) {
       if (dynamic_result == MAP_ARCHIVE_SUCCESS) {
@@ -2158,20 +2194,7 @@ MapArchiveResult AOTMetaspace::map_archive(FileMapInfo* mapinfo, char* mapped_ba
     return result;
   }
 
-  if (!mapinfo->validate_class_location()) {
-    unmap_archive(mapinfo);
-    return MAP_ARCHIVE_OTHER_FAILURE;
-  }
-
-  if (mapinfo->is_static()) {
-    // Currently, only static archive uses early serialized data.
-    char* buffer = mapinfo->early_serialized_data();
-    intptr_t* array = (intptr_t*)buffer;
-    ReadClosure rc(&array, (address)mapped_base_address);
-    early_serialize(&rc);
-  }
-
-  if (!mapinfo->validate_aot_class_linking()) {
+  if (!mapinfo->validate_aot_cache_settings()) {
     unmap_archive(mapinfo);
     return MAP_ARCHIVE_OTHER_FAILURE;
   }
@@ -2275,7 +2298,7 @@ void AOTMetaspace::initialize_shared_spaces() {
     if (AOTHeap::is_loading() && AOTHeap::is_loading_mapping_mode()) {
       tty->print_cr("Number of shared strings: %zu", StringTable::shared_entry_count());
     }
-    tty->print_cr("VM version: %s\r\n", static_mapinfo->vm_version());
+    tty->print_cr("VM version: %s\r\n", static_mapinfo->jvm_ident());
     if (_archive_loading_failed) {
       tty->print_cr("archive is invalid");
       vm_exit(1);

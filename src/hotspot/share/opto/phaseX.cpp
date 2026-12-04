@@ -36,6 +36,7 @@
 #include "opto/idealGraphPrinter.hpp"
 #include "opto/loopnode.hpp"
 #include "opto/machnode.hpp"
+#include "opto/node.hpp"
 #include "opto/opcodes.hpp"
 #include "opto/phaseX.hpp"
 #include "opto/regalloc.hpp"
@@ -418,8 +419,7 @@ PhaseRemoveUseless::PhaseRemoveUseless(PhaseGVN* gvn, Unique_Node_List<Node>& wo
 // numbering ("C->node_hash()", referenced by PhaseValue::_table) is not updated because
 // computing the hash values is not based on node IDs.
 PhaseRenumberLive::PhaseRenumberLive(PhaseGVN* gvn,
-                                     Unique_Node_List<Node>& worklist,
-                                     PhaseNumber phase_num) :
+                                     Unique_Node_List<Node>& worklist) :
   PhaseRemoveUseless(gvn, worklist, Remove_Useless_And_Renumber_Live),
   _new_type_array(C->comp_arena()),
   _old2new_map(C->unique(), C->unique(), -1),
@@ -534,13 +534,13 @@ int PhaseRenumberLive::update_embedded_ids(Node* n) {
   }
 
   const Type* type = _new_type_array.fast_lookup(n->_idx);
-  if (type != nullptr && type->isa_oopptr() && type->is_oopptr()->is_known_instance()) {
+  if (type != nullptr && type->is_oopptr() && type->as_oopptr()->is_known_instance()) {
     if (!_is_pass_finished) {
         return -1; // delay
     }
-    int old_idx = type->is_oopptr()->instance_id();
+    int old_idx = type->as_oopptr()->instance_id();
     int new_idx = new_index(old_idx);
-    const Type* new_type = type->is_oopptr()->with_instance_id(new_idx);
+    const Type* new_type = type->as_oopptr()->with_instance_id(new_idx);
     _new_type_array.map(n->_idx, new_type);
     no_of_updates++;
   }
@@ -604,8 +604,8 @@ ConNode* PhaseValues::makecon(const Type* t) {
   switch (t->base()) {  // fast paths
   case Type::Half:
   case Type::Top:  return (ConNode*) C->top();
-  case Type::Int:  return intcon( t->is_int()->get_con() );
-  case Type::Long: return longcon( t->is_long()->get_con() );
+  case Type::Int:  return intcon(t->as_int()->get_con());
+  case Type::Long: return longcon(t->as_long()->get_con());
   default:         break;
   }
   if (t->is_zero_type())
@@ -734,9 +734,7 @@ Node* PhaseGVN::transform(Node* n) {
       set_progress();
     }
 #endif
-    set_type(k, t);
-    // If k is a TypeNode, capture any more-precise type permanently into Node
-    k->raise_bottom_type(t);
+    set_type_and_raise_bottom_type(k, t);
   }
 
   if (t->singleton() && !k->is_Con()) {
@@ -1058,7 +1056,7 @@ bool PhaseIterGVN::can_kill(Node* n) const {
   if (n->outcnt() == 0) {
     return true;
   }
-  if (n->is_Phi() && n->as_Phi()->is_dead_phi()) {
+  if (n->is_Phi() && n->as_Phi()->is_dead_memory_phi()) {
     return true;
   }
   return false;
@@ -1077,8 +1075,8 @@ bool PhaseIterGVN::needs_deep_revisit(const Node* n) const {
   if (n->Opcode() == Op_CmpP) {
     const Type* t1 = type_or_null(n->in(1));
     const Type* t2 = type_or_null(n->in(2));
-    return t1 != nullptr && t1->isa_oopptr() &&
-           t2 != nullptr && t2->isa_oopptr();
+    return t1 != nullptr && t1->is_oopptr() &&
+           t2 != nullptr && t2->is_oopptr();
   }
   // IfNode::Ideal() -> search_identical() walks up the CFG dominator tree.
   // RangeCheckNode::Ideal() scans up to ~999 nodes up the chain.
@@ -1248,8 +1246,8 @@ void PhaseIterGVN::optimize(bool deep) {
 static bool klass_bottom_type_invalidated(const Node* n, const Type* new_type) {
   // Concurrent class loading can invalidate a klass bottom type.
   const Type* bt = n->bottom_type();
-  return (bt->isa_klassptr() != nullptr ||
-          bt->isa_narrowklass() != nullptr) &&
+  return (bt->is_klassptr() ||
+          bt->is_narrowklass()) &&
          !new_type->higher_equal_speculative(bt);
 }
 
@@ -1338,9 +1336,9 @@ void PhaseIterGVN::verify_Value_for(const Node* n, const Type* tnew, bool strict
   }
   // Exception (1)
   // Integer "widen" changes, but range is the same.
-  if (told->isa_integer(tnew->basic_type()) != nullptr) { // both either int or long
-    const TypeInteger* t0 = told->is_integer(tnew->basic_type());
-    const TypeInteger* t1 = tnew->is_integer(tnew->basic_type());
+  if (told->is_integer(tnew->basic_type())) { // both either int or long
+    const TypeInteger* t0 = told->as_integer(tnew->basic_type());
+    const TypeInteger* t1 = tnew->as_integer(tnew->basic_type());
     if (t0->lo_as_long() == t1->lo_as_long() &&
         t0->hi_as_long() == t1->hi_as_long()) {
       return; // ignore integer widen
@@ -1356,7 +1354,7 @@ void PhaseIterGVN::verify_Value_for(const Node* n, const Type* tnew, bool strict
   }
   // Exception (3)
   // CmpPNode performs deep traversals if it compares oopptr. CmpP is not notified for changes far away.
-  if (!strict && n->Opcode() == Op_CmpP && type(n->in(1))->isa_oopptr() && type(n->in(2))->isa_oopptr()) {
+  if (!strict && n->Opcode() == Op_CmpP && type(n->in(1))->is_oopptr() && type(n->in(2))->is_oopptr()) {
     // SubNode::Value
     // CmpPNode::sub
     // MemNode::detect_ptr_independence
@@ -1959,6 +1957,15 @@ Node* PhaseIterGVN::register_new_node_with_optimizer(Node* n, Node* orig) {
   return n;
 }
 
+Node* PhaseIterGVN::find_node_or_register_new_node_with_optimizer(Node* n) {
+  Node* existing = hash_find_insert(n);
+  if (existing != nullptr) {
+    n->destruct(this);
+    return existing;
+  }
+  return register_new_node_with_optimizer(n);
+}
+
 //------------------------------transform--------------------------------------
 // Non-recursive: idealize Node 'n' with respect to its inputs and its value
 Node *PhaseIterGVN::transform( Node *n ) {
@@ -2058,6 +2065,25 @@ void PhaseIterGVN::make_dependent_paths_dead_if_top(Node* dead_node, const Type*
     if (n->is_CFG()) {
       Node* control_input = n->in(0);
       if (control_input != nullptr && !control_input->is_top()) {
+        // If the dead node is the safepoint of an outer strip mined loop, it causes the outer strip mined loop's
+        // backedge to be removed while the inner loop remains marked as strip mined. The safepoint captures the state
+        // at the end of a single java loop from which the inner and outer loops were created. If the safepoint is dead,
+        // the tail of the java loop is unreachable and so are the tails of both the inner and outer loops: it's safe to
+        // remove the backedge of the inner loop as well.
+        // Do this before the control input of the safepoint is made top so it's feasible to find the inner loop and
+        // verify that the safepoint indeed belongs to the outer strip mined loop for that inner loop.
+        if (n->is_SafePoint()) {
+          if (n->in(0) != nullptr && n->in(0)->in(0) != nullptr && n->in(0)->in(0)->is_CountedLoopEnd()) {
+            CountedLoopEndNode* cle = n->in(0)->in(0)->as_CountedLoopEnd();
+            CountedLoopNode* cl = cle->loopnode();
+            if (cl != nullptr && cl->is_strip_mined()) {
+              SafePointNode* sfpt = cl->outer_safepoint();
+              if (sfpt == n) {
+                replace_input_of(cle, 1, intcon(0));
+              }
+            }
+          }
+        }
         // record it in dead path to later insert a Halt node, if it doesn't die in the meantime
         dead_path()->add_req(control_input);
         _worklist.push(dead_path());
@@ -2159,9 +2185,7 @@ Node *PhaseIterGVN::transform_old(Node* n) {
   if (type_or_null(k) != t) {
     NOT_PRODUCT(inc_new_values();)
     set_progress();
-    set_type(k, t);
-    // If k is a TypeNode, capture any more-precise type permanently into Node
-    k->raise_bottom_type(t);
+    set_type_and_raise_bottom_type(k, t);
     // Move users of node to worklist
     add_users_to_worklist(k);
   }
@@ -2268,7 +2292,7 @@ void PhaseIterGVN::remove_globally_dead_node(Node* dead, NodeOrigin origin) {
             _worklist.push(in);
           }
           if (ReduceFieldZeroing && dead->is_Load() && i == MemNode::Memory &&
-              in->is_Proj() && in->in(0) != nullptr && in->in(0)->is_Initialize()) {
+              in->is_Proj() && Node::is<InitializeNode>(in->in(0))) {
             // A Load that directly follows an InitializeNode is
             // going away. The Stores that follow are candidates
             // again to be captured by the InitializeNode.
@@ -2531,10 +2555,10 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
             Node* castii = in1->fast_out(j);
             if (castii->is_CastII() && castii->as_CastII()->carry_dependency()) {
               // Find If.
-              if (castii->in(0) != nullptr && castii->in(0)->in(0) != nullptr && castii->in(0)->in(0)->is_If()) {
+              if (castii->in(0) != nullptr && Node::is<IfNode>(castii->in(0)->in(0))) {
                 Node* ifnode = castii->in(0)->in(0);
                 // Check that if connects to the cmp
-                if (ifnode->in(1) != nullptr && ifnode->in(1)->is_Bool() && ifnode->in(1)->in(1) == cmp) {
+                if (Node::is<BoolNode>(ifnode->in(1)) && ifnode->in(1)->in(1) == cmp) {
                   worklist.push(castii);
                 }
               }
@@ -2586,17 +2610,32 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
       return u->Opcode() == Op_AndI || u->Opcode() == Op_AndL;
     });
   }
-  // OrI/LNode::Ideal converts shift/or patterns into rotates, which
-  // needs to trigger when x and y common.
-  // e.g. (x << 14) | (y >>> 18)
+  // OrI/LNode::Ideal and AddNode::IdealIL convert shift/or and shift/add
+  // patterns into rotates, which needs to trigger when x and y common.
+  // e.g. (x << 14) | (y >>> 18), (x >>> 16) + (y << 16)
   if (use_op == Op_LShiftI || use_op == Op_URShiftI) {
     add_users_to_worklist_if(worklist, use, [](Node* u) {
-      return u->Opcode() == Op_OrI;
+      return u->Opcode() == Op_OrI || u->Opcode() == Op_AddI;
     });
   } else if (use_op == Op_LShiftL || use_op == Op_URShiftL) {
     add_users_to_worklist_if(worklist, use, [](Node* u) {
-      return u->Opcode() == Op_OrL;
+      return u->Opcode() == Op_OrL || u->Opcode() == Op_AddL;
     });
+  }
+  // rotate_shift also matches a variable shift count of the form
+  // ({0|32|64} - s), so a changed SubI input can enable a rotate two hops up.
+  // pattern: n -> use=SubI -> shift (count input) -> or
+  if (use_op == Op_SubI) {
+    for (DUIterator_Fast imax, i = use->fast_outs(imax); i < imax; i++) {
+      Node* shift = use->fast_out(i);
+      const int shift_op = shift->Opcode();
+      if ((shift_op == Op_LShiftI || shift_op == Op_URShiftI ||
+           shift_op == Op_LShiftL || shift_op == Op_URShiftL) && shift->in(2) == use) {
+        add_users_to_worklist_if(worklist, shift, [](Node* u) {
+          return u->Opcode() == Op_OrI || u->Opcode() == Op_OrL;
+        });
+      }
+    }
   }
   // If changed LShift inputs, check CompressBits and ExpandBits users for
   // compress(x, 1 << n), compress(x, -1 << n),
@@ -2694,6 +2733,12 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
         });
       }
     }
+  }
+  // If changed SubI inputs, check AndI users for AndI(SubI(0, x), 1) -> AndI(x, 1) opportunity.
+  if (use_op == Op_SubI) {
+    add_users_to_worklist_if(worklist, use, [](Node* u) {
+      return u->Opcode() == Op_AndI;
+    });
   }
   // If changed AndI/AndL inputs, check RShift/URShift users for "(x & mask) >> shift" optimization opportunity
   // LShiftNode::IdealIL optimizes patterns like: LShift(And(RShift(x, c), Y), c)
@@ -2821,6 +2866,19 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
       }
     }
   }
+  // Check for MinI/MaxI(MinI/MaxI(AddI(x, conx), other), AddI(y, cony))
+  //   -> MinI/MaxI(AddI(x, MinI/MaxI(conx, cony)), other), where all
+  // operations are either MinI or MaxI. This requires a 3-hop
+  // notification like above.
+  if (use_op == Op_AddI) {
+    for (DUIterator_Fast imax, i = use->fast_outs(imax); i < imax; i++) {
+      if (Node* u2 = use->fast_out(i); Node::is<MinMaxNode>(u2)) {
+        add_users_to_worklist_if(worklist, u2, [](Node* u1) {
+          return u1->is_MinMax();
+        });
+      }
+    }
+  }
 
   // Check for A | (B | C) and (B | C) | A where A == B or A == C.
   if (use_op == Op_OrI || use_op == Op_OrL) {
@@ -2876,11 +2934,11 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
       }
     }
   }
-  if (use_op == Op_LoadP && use->bottom_type()->isa_rawptr()) {
+  if (use_op == Op_LoadP && use->bottom_type()->is_rawptr()) {
     for (DUIterator_Fast i2max, i2 = use->fast_outs(i2max); i2 < i2max; i2++) {
       Node* u = use->fast_out(i2);
       const Type* ut = u->bottom_type();
-      if (u->Opcode() == Op_LoadP && ut->isa_instptr()) {
+      if (u->Opcode() == Op_LoadP && ut->is_instptr()) {
         worklist.push(u);
       }
     }
@@ -2890,8 +2948,8 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
     Node* c = use;
     do {
       c = c->unique_ctrl_out_or_null();
-    } while (c != nullptr && c->is_Region());
-    if (c != nullptr && c->is_CallStaticJava() && c->as_CallStaticJava()->uncommon_trap_request() != 0) {
+    } while (Node::is<RegionNode>(c));
+    if (auto call = Node::isa<CallStaticJavaNode>(c); call != nullptr && call->uncommon_trap_request() != 0) {
       worklist.push(c);
     }
   }
@@ -2941,7 +2999,8 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
   }
 
   // f(f(x)) => x for f = Reverse / ReverseBytes
-  if (use_op == Op_ReverseV || use_op == Op_ReverseBytesV) {
+  if (use_op == Op_ReverseV || use_op == Op_ReverseBytesV ||
+      use_op == Op_ReverseBytesS || use_op == Op_ReverseBytesUS) {
     add_users_to_worklist_if(worklist, use, [use_op](Node* u) {
       return u->Opcode() == use_op;
     });
@@ -2963,8 +3022,14 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
   if (VectorNode::is_associative_and_commutative_vector_operation(use_op) &&
       !use->as_Vector()->is_predicated_vector()) {
     add_users_to_worklist_if(worklist, use, [use_op](Node* u) {
-      return u->Opcode() == use_op && !u->as_Vector()->is_predicated_vector() &&
-             (u->in(1)->Opcode() == Op_Replicate || u->in(2)->Opcode() == Op_Replicate);
+      if (u->Opcode() != use_op || u->as_Vector()->is_predicated_vector()) {
+        return false;
+      }
+      // Reached from remove_globally_dead_node() -> replace_edge() ->
+      // set_req_X() after clearing one input leaves the shared input with a
+      // single user and has_special_unique_user() is true. 'u' is still being
+      // disconnected, so a required input may already be null.
+      return Node::is_exact<Op_Replicate>(u->in(1)) || Node::is_exact<Op_Replicate>(u->in(2));
     });
   }
 
@@ -3103,6 +3168,12 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
     };
     use->visit_uses(push_phi_to_worklist, is_boundary);
   }
+  // DecodeN of a Phi of EncodePs is transformed into a Phi of the EncodePs' inputs
+  if (use->is_Phi()) {
+    add_users_to_worklist_if(worklist, use, [](Node* u) {
+      return u->is_DecodeN();
+    });
+  }
 }
 
 /**
@@ -3150,8 +3221,8 @@ void PhaseCCP::verify_type(Node* n, const Type* tnew, const Type* told) {
     tty->print("tnew = "); tnew->dump(); tty->cr();
     fatal("Not monotonic");
   }
-  assert(!told->isa_int() || !tnew->isa_int() || told->is_int()->_widen <= tnew->is_int()->_widen, "widen increases");
-  assert(!told->isa_long() || !tnew->isa_long() || told->is_long()->_widen <= tnew->is_long()->_widen, "widen increases");
+  assert(!told->is_int() || !tnew->is_int() || told->as_int()->_widen <= tnew->as_int()->_widen, "widen increases");
+  assert(!told->is_long() || !tnew->is_long() || told->as_long()->_widen <= tnew->as_long()->_widen, "widen increases");
 }
 #endif //ASSERT
 
@@ -3254,7 +3325,7 @@ bool PhaseCCP::needs_revisit(Node* n) const {
     return true;
   }
   // CmpPNode performs deep traversals if it compares oopptr. CmpP is not notified for changes far away.
-  if (n->Opcode() == Op_CmpP && type(n->in(1))->isa_oopptr() && type(n->in(2))->isa_oopptr()) {
+  if (n->Opcode() == Op_CmpP && type(n->in(1))->is_oopptr() && type(n->in(2))->is_oopptr()) {
     return true;
   }
   return false;
@@ -3462,11 +3533,11 @@ void PhaseCCP::push_cast(Unique_Node_List<Node>& worklist, const Node* use) {
 // Loading the java mirror from a Klass requires two loads and the type of the mirror load depends on the type of 'n'.
 // See LoadNode::Value().
 void PhaseCCP::push_loadp(Unique_Node_List<Node>& worklist, const Node* use) const {
-  if (use->Opcode() == Op_LoadP && use->bottom_type()->isa_rawptr()) {
+  if (use->Opcode() == Op_LoadP && use->bottom_type()->is_rawptr()) {
     for (DUIterator_Fast imax, i = use->fast_outs(imax); i < imax; i++) {
       Node* loadp = use->fast_out(i);
       const Type* ut = loadp->bottom_type();
-      if (loadp->Opcode() == Op_LoadP && ut->isa_instptr() && ut != type(loadp)) {
+      if (loadp->Opcode() == Op_LoadP && ut->is_instptr() && ut != type(loadp)) {
         worklist.push(loadp);
       }
     }
@@ -3545,10 +3616,7 @@ Node *PhaseCCP::transform( Node *n ) {
   if (KillPathsReachableByDeadDataNode) {
     for (uint i = 0; i < _maybe_top_type_or_div_mod_nodes.size(); ++i) {
       Node* data_node = _maybe_top_type_or_div_mod_nodes.at(i);
-      if (type(data_node) == Type::TOP) {
-        ResourceMark rm;
-        data_node->make_paths_from_here_dead(this, nullptr, "ccp");
-      }
+      make_dependent_paths_dead_if_top(data_node, type(data_node));
     }
   } else {
     assert(_maybe_top_type_or_div_mod_nodes.size() == 0, "we don't need type nodes");

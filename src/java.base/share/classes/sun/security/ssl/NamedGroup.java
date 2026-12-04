@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import javax.crypto.KeyAgreement;
+import javax.crypto.KEM;
 import javax.crypto.spec.DHParameterSpec;
 import sun.security.ssl.ECDHKeyExchange.ECDHEPossession;
 import sun.security.util.CurveDB;
@@ -219,35 +220,32 @@ enum NamedGroup {
     ML_KEM_512(0x0200, "MLKEM512",
             NamedGroupSpec.NAMED_GROUP_KEM,
             ProtocolVersion.PROTOCOLS_OF_13,
-            null),
+            NamedParameterSpec.ML_KEM_512),
 
     ML_KEM_768(0x0201, "MLKEM768",
             NamedGroupSpec.NAMED_GROUP_KEM,
             ProtocolVersion.PROTOCOLS_OF_13,
-            null),
+            NamedParameterSpec.ML_KEM_768),
 
     ML_KEM_1024(0x0202, "MLKEM1024",
             NamedGroupSpec.NAMED_GROUP_KEM,
             ProtocolVersion.PROTOCOLS_OF_13,
-            null),
+            NamedParameterSpec.ML_KEM_1024),
 
     X25519MLKEM768(0x11ec, "X25519MLKEM768",
             NamedGroupSpec.NAMED_GROUP_KEM,
             ProtocolVersion.PROTOCOLS_OF_13,
-            Hybrid.X25519_MLKEM768,
-            HybridProvider.PROVIDER),
+            Hybrid.X25519_MLKEM768),
 
     SECP256R1MLKEM768(0x11eb, "SecP256r1MLKEM768",
             NamedGroupSpec.NAMED_GROUP_KEM,
             ProtocolVersion.PROTOCOLS_OF_13,
-            Hybrid.SECP256R1_MLKEM768,
-            HybridProvider.PROVIDER),
+            Hybrid.SECP256R1_MLKEM768),
 
     SECP384R1MLKEM1024(0x11ed, "SecP384r1MLKEM1024",
             NamedGroupSpec.NAMED_GROUP_KEM,
             ProtocolVersion.PROTOCOLS_OF_13,
-            Hybrid.SECP384R1_MLKEM1024,
-            HybridProvider.PROVIDER),
+            Hybrid.SECP384R1_MLKEM1024),
 
     // Elliptic Curves (RFC 4492)
     //
@@ -269,8 +267,6 @@ enum NamedGroup {
     final AlgorithmParameterSpec keAlgParamSpec;
     final AlgorithmParameters keAlgParams;
     final boolean isAvailable;
-    final Provider defaultProvider;
-
     // performance optimization
     private static final Set<CryptoPrimitive> KEY_AGREEMENT_PRIMITIVE_SET =
         Collections.unmodifiableSet(EnumSet.of(CryptoPrimitive.KEY_AGREEMENT));
@@ -279,23 +275,12 @@ enum NamedGroup {
             NamedGroupSpec namedGroupSpec,
             ProtocolVersion[] supportedProtocols,
             AlgorithmParameterSpec keAlgParamSpec) {
-        this(id, name, namedGroupSpec, supportedProtocols, keAlgParamSpec,
-                null);
-    }
-
-    // Constructor used for all NamedGroup types
-    NamedGroup(int id, String name,
-            NamedGroupSpec namedGroupSpec,
-            ProtocolVersion[] supportedProtocols,
-            AlgorithmParameterSpec keAlgParamSpec,
-            Provider defaultProvider) {
         this.id = id;
         this.name = name;
         this.spec = namedGroupSpec;
         this.algorithm = namedGroupSpec.algorithm;
         this.supportedProtocols = supportedProtocols;
         this.keAlgParamSpec = keAlgParamSpec;
-        this.defaultProvider = defaultProvider;
 
         // Check if it is a supported named group.
         AlgorithmParameters algParams = null;
@@ -312,13 +297,17 @@ enum NamedGroup {
         // Check the specific algorithm parameters.
         if (mediator) {
             try {
-                // Skip AlgorithmParameters for KEMs (not supported)
-                // Check KEM's availability via KeyFactory
+                // Skip AlgorithmParameters for KEMs (not supported).
+                // A TLS KEM named group must provide both KeyPairGenerator
+                // and KEM. Hybrid KEM does not require a KeyFactory because
+                // TLS passes a RAW key_share directly to the KEM encapsulator.
                 if (namedGroupSpec == NamedGroupSpec.NAMED_GROUP_KEM) {
-                    if (defaultProvider == null) {
-                        KeyFactory.getInstance(name);
+                    if (keAlgParamSpec instanceof NamedParameterSpec nps) {
+                        KeyPairGenerator.getInstance(nps.getName());
+                        KEM.getInstance(nps.getName());
                     } else {
-                        KeyFactory.getInstance(name, defaultProvider);
+                        KeyPairGenerator.getInstance(name);
+                        KEM.getInstance(name);
                     }
                 } else {
                     // ECDHE or others: use AlgorithmParameters as before
@@ -333,8 +322,8 @@ enum NamedGroup {
                     if (SSLLogger.isOn() &&
                             SSLLogger.isOn(SSLLogger.Opt.HANDSHAKE)) {
                         SSLLogger.warning(
-                            "No AlgorithmParameters or KeyFactory for " + name,
-                                exp);
+                                "No AlgorithmParameters, KeyPairGenerator, " +
+                                "or KEM for " + name, exp);
                     }
                 } else {
                     // Please remove the following code if the XDH/X25519/X448
@@ -365,10 +354,6 @@ enum NamedGroup {
 
         this.isAvailable = mediator;
         this.keAlgParams = mediator ? algParams : null;
-    }
-
-    Provider getProvider() {
-        return defaultProvider;
     }
 
     //
@@ -488,6 +473,12 @@ enum NamedGroup {
         return false;
     }
 
+    boolean requireRawPublicKey() {
+        return this == SECP256R1MLKEM768
+                || this == SECP384R1MLKEM1024
+                || this == X25519MLKEM768;
+    }
+
     // Get preferred named group from the configured named groups for the
     // negotiated protocol and named group types.
     static NamedGroup getPreferredGroup(
@@ -565,10 +556,19 @@ enum NamedGroup {
     }
 
     boolean isPermitted(AlgorithmConstraints constraints) {
-        return constraints.permits(KEY_AGREEMENT_PRIMITIVE_SET,
-                        this.name, null) &&
-                constraints.permits(KEY_AGREEMENT_PRIMITIVE_SET,
-                        this.algorithm, this.keAlgParams);
+        if (!constraints.permits(KEY_AGREEMENT_PRIMITIVE_SET, this.name, null)) {
+            return false;
+        }
+        if (!constraints.permits(KEY_AGREEMENT_PRIMITIVE_SET, this.algorithm, this.keAlgParams)) {
+            return false;
+        }
+        if (keAlgParamSpec instanceof NamedParameterSpec nps
+                && !nps.getName().equalsIgnoreCase(this.name)) {
+            // Check again when group name and NamedParameterSpec name are different,
+            // for example, MLKEM768 group's standard JCA name is ML-KEM-768.
+            return constraints.permits(KEY_AGREEMENT_PRIMITIVE_SET, nps.getName(), null);
+        }
+        return true;
     }
 
     byte[] encodePossessionPublicKey(
@@ -624,7 +624,6 @@ enum NamedGroup {
         NAMED_GROUP_XDH("XDH", XDHScheme.instance),
 
         // Post-Quantum Cryptography (PQC) KEM groups
-        // Currently used for hybrid named groups
         NAMED_GROUP_KEM("KEM", KEMScheme.instance),
 
         // arbitrary prime and curves (ECDHE)
