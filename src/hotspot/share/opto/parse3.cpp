@@ -378,7 +378,7 @@ void Parse::do_newarray() {
              !array_klass->element_klass()->as_value_klass()->is_initialized()) {
     uncommon_trap(Deoptimization::Reason_uninitialized,
                   Deoptimization::Action_reinterpret,
-                  nullptr, nullptr, false, /*keep_exact_action=*/false);
+                  nullptr);
     return;
   }
 
