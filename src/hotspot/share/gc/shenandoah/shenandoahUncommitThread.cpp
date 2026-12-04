@@ -57,7 +57,7 @@ void ShenandoahUncommitThread::run_service() {
 
       locker.wait(poll_interval_ms);
 
-      if (should_terminate()) {
+      if (should_terminate() || _abort.is_set()) {
         // Wake up for terminating, exit.
         break;
       }
@@ -73,8 +73,6 @@ void ShenandoahUncommitThread::run_service() {
       }
 
       prompt_request = _prompt_request.try_unset();
-
-      _restart.unset();
     }
 
     double now = os::elapsedTime();
@@ -209,12 +207,12 @@ bool ShenandoahUncommitThread::try_set_progress() {
   assert(_uncommit_in_progress.is_unset(), "Should be unset before checks");
 
   // Uncommits are disallowed. Wait until allowed again.
-  while (_uncommit_allowed.is_unset() && _restart.is_unset()) {
+  while (_uncommit_allowed.is_unset() && _abort.is_unset()) {
     locker.wait();
   }
 
-  if (_restart.is_set()) {
-    // Exit if restart is requested.
+  if (_abort.is_set()) {
+    // Exit if abort is requested.
     assert(_uncommit_in_progress.is_unset(), "Should remain unset");
     return false;
   }
@@ -233,7 +231,7 @@ void ShenandoahUncommitThread::unset_progress() {
 void ShenandoahUncommitThread::stop_service() {
   MonitorLocker locker(&_uncommit_lock, Mutex::_safepoint_check_flag);
   _uncommit_allowed.unset();
-  _restart.set();
+  _abort.set();
   locker.notify_all();
 }
 
@@ -255,7 +253,6 @@ void ShenandoahUncommitThread::allow_uncommit() {
 void ShenandoahUncommitThread::request_prompt_uncommit() {
   MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
   if (_prompt_request.try_set()) {
-    _restart.set();
     locker.notify_all();
   }
 }

@@ -41,8 +41,8 @@ class ShenandoahUncommitThread : public ConcurrentGCThread {
   // Indicates that regions are being actively uncommitted
   ShenandoahSharedFlag _uncommit_in_progress;
 
-  // Indicates that current stride needs to be restarted
-  ShenandoahSharedFlag _restart;
+  // Indicates that current stride needs to be aborted
+  ShenandoahSharedFlag _abort;
 
   // This lock is used to coordinate allowing or forbidding regions to be uncommitted
   Monitor _uncommit_lock;
