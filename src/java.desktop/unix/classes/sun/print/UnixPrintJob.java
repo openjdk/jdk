@@ -394,7 +394,8 @@ public final class UnixPrintJob implements CancelablePrintJob {
                  mOptions += " sides="+sides;
              }
 
-             if (service.isAttributeCategorySupported(SheetCollate.class)) {
+             if (attributes != null &&
+                 service.isAttributeCategorySupported(SheetCollate.class)) {
                  Attribute collate = attributes.get(SheetCollate.class);
                  if (SheetCollate.COLLATED.equals(collate)) {
                      mOptions += " collate=true";
