@@ -318,7 +318,27 @@ class ciMethod : public ciMetadata {
   void log_nmethod_identity(xmlStream* log);
   bool is_not_reached(int bci);
   bool was_executed_more_than(int times);
-  bool has_unloaded_classes_in_signature();
+
+  template <typename IsKnownNull>
+  bool has_unloaded_signature_classes_for_call(IsKnownNull is_known_null) {
+    // ciSignature can see classes through loader constraints. An unloaded
+    // class is absent in both the callee and caller contexts.
+    ciSignature* sig = signature();
+    if (!sig->return_type()->is_loaded()) {
+      return true;
+    }
+
+    int arg_slot = is_static() ? 0 : 1;
+    for (int i = 0; i < sig->count(); i++) {
+      ciType* type = sig->type_at(i);
+      if (!type->is_loaded() && !is_known_null(arg_slot)) {
+        return true;
+      }
+      arg_slot += type->size();
+    }
+    return false;
+  }
+
   bool is_klass_loaded(int refinfo_index, Bytecodes::Code bc, bool must_be_resolved) const;
   bool check_call(int refinfo_index, bool is_static) const;
   bool ensure_method_data(bool training_data_only = false);  // make sure it exists in the VM also
