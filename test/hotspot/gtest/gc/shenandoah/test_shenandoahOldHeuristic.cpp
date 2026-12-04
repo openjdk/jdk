@@ -57,7 +57,7 @@ class ShenandoahOldHeuristicTest : public testing::Test {
   DebuggingContext _debugging_context;
   ShenandoahHeap* _heap;
   ShenandoahHeapRegion** _test_regions;
-  uint _test_regions_count;
+  size_t _test_regions_count;
   ShenandoahOldHeuristics* _heuristics;
   ShenandoahCollectionSet* _collection_set;
 
@@ -83,7 +83,7 @@ class ShenandoahOldHeuristicTest : public testing::Test {
 
   ~ShenandoahOldHeuristicTest() override {
     SKIP_IF_NOT_SHENANDOAH();
-    for (uint i = 0; i < _test_regions_count; ++i) {
+    for (size_t i = 0; i < _test_regions_count; ++i) {
       reset_test_region(_test_regions[i]);
     }
 
@@ -91,7 +91,7 @@ class ShenandoahOldHeuristicTest : public testing::Test {
     _heap->lock()->unlock();
   }
 
-  ShenandoahHeapRegion* get_test_region(uint logical_index) const {
+  ShenandoahHeapRegion* get_test_region(size_t logical_index) const {
     assert(logical_index < _test_regions_count, "test index out of range");
     return _test_regions[logical_index];
   }
@@ -101,7 +101,7 @@ class ShenandoahOldHeuristicTest : public testing::Test {
   // a map so tests can use 'logical' region indices. Messing with actually used
   // regions is a sure to have spurious test failures.
   void find_test_regions() {
-    for (uint i = 0, n = _heap->num_regions(); i < n; ++i) {
+    for (size_t i = 0, n = _heap->num_regions(); i < n; ++i) {
       ShenandoahHeapRegion* region = _heap->get_region(i);
       if (region->is_empty()) {
         reset_test_region(region);
