@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1995, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1995, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -88,8 +88,9 @@ public abstract class SocketImpl implements SocketOptions {
      * value of {@code true}.
      *
      * @param      stream   must be {@code true}.
-     * @throws     IOException  if an I/O error occurs while creating the
-     *               socket.
+     * @throws     IOException if {@code stream} is {@code false}
+     *             and the implementation doesn't support creating a datagram
+     *             socket or if an I/O error occurs while creating the socket.
      */
     protected abstract void create(boolean stream) throws IOException;
 
