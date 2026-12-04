@@ -2712,11 +2712,8 @@ static bool grow_windows_stack_to(address target) {
 [[noreturn]]
 static void report_fatal_stack_overflow(JavaThread* thread,
                                         struct _EXCEPTION_POINTERS* exceptionInfo,
-                                        address pc, const char* message,
-                                        bool disable_red_zone) {
-  if (disable_red_zone) {
-    thread->stack_overflow_state()->disable_stack_red_zone();
-  }
+                                        address pc, const char* message) {
+  thread->stack_overflow_state()->disable_stack_red_zone();
 
   tty->print_raw_cr(message);
   PEXCEPTION_RECORD exception_record = exceptionInfo->ExceptionRecord;
@@ -2735,14 +2732,12 @@ static LONG handle_stack_overflow_in_yellow_zone(JavaThread* thread,
   // unrecoverable overflow.
   if (overflow_state->stack_yellow_reserved_zone_disabled()) {
     report_fatal_stack_overflow(thread, exceptionInfo, pc,
-                                "A nested stack overflow error has occurred.",
-                                /* disable red zone */ true);
+                                "A nested stack overflow error has occurred.");
   }
 
   if (!overflow_state->disable_stack_yellow_reserved_zone()) {
     report_fatal_stack_overflow(thread, exceptionInfo, pc,
-                                "Unable to unguard stack yellow zone.",
-                                /* disable red zone */ true);
+                                "Unable to unguard stack yellow zone.");
   }
   JavaThreadState state = thread->thread_state();
 
@@ -2817,8 +2812,7 @@ LONG WINAPI topLevelExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo) {
       if (!os::guard_memory((char*)thread->stack_end(),
                             StackOverflow::stack_red_zone_size())) {
         report_fatal_stack_overflow(thread, exceptionInfo, pc,
-                                    "Unable to restore the fixed Windows red stack zone",
-                                    /* disable red zone */ false);
+                                    "Unable to restore the fixed Windows red stack zone");
       }
 
       return handle_stack_overflow_in_yellow_zone(thread, exceptionInfo, pc);
@@ -2828,8 +2822,7 @@ LONG WINAPI topLevelExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo) {
 
       if (overflow_state->in_stack_red_zone(addr)) {
         report_fatal_stack_overflow(thread, exceptionInfo, pc,
-                                    "An irrecoverable stack overflow has occurred.",
-                                    /* disable red zone */ true);
+                                    "An irrecoverable stack overflow has occurred.");
       }
 
       if (overflow_state->in_stack_yellow_reserved_zone(addr)) {
@@ -2843,8 +2836,7 @@ LONG WINAPI topLevelExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo) {
         }
 
         report_fatal_stack_overflow(thread, exceptionInfo, pc,
-                                    "Unable to expand the Windows thread stack",
-                                    /* disable red zone */ true);
+                                    "Unable to expand the Windows thread stack");
       }
 
       if (in_java) {
