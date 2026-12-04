@@ -219,18 +219,12 @@ bool InlineTree::should_not_inline(ciMethod* callee_method, ciMethod* caller_met
     fail_msg = "method changes current thread";
   }
 
-  if (fail_msg == nullptr && callee_method->has_unloaded_classes_in_signature()) {
-    // Unloaded parameter types are safe when their arguments are known null.
-    // Parse::do_call() already handles unloaded return types.
-    int arg_slot = callee_method->is_static() ? 0 : 1;
-    for (ciSignatureStream str(callee_method->signature()); !str.at_return_type(); str.next()) {
-      ciType* type = str.type();
-      if (!type->is_loaded() && jvms->map()->argument(jvms, arg_slot)->bottom_type() != TypePtr::NULL_PTR) {
-        fail_msg = "unloaded signature classes";
-        break;
-      }
-      arg_slot += type->size();
-    }
+  // An unloaded parameter type does not block inlining for a known-null argument.
+  auto is_known_null = [jvms](int arg_slot) {
+    return jvms->map()->argument(jvms, arg_slot)->bottom_type() == TypePtr::NULL_PTR;
+  };
+  if (fail_msg == nullptr && callee_method->has_unloaded_signature_classes_for_call(is_known_null)) {
+    fail_msg = "unloaded signature classes";
   }
 
   if (fail_msg != nullptr) {

@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 8329260
+ * @bug 8399063
  * @summary Inlining a known-null unloaded argument must preserve nested call resolution errors.
  * @requires vm.compiler2.enabled & vm.flagless
  * @library /test/lib
