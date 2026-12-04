@@ -550,6 +550,7 @@ public class PNGImageDecoder extends ImageDecoder
     int chunkStart;
     int chunkKey, chunkLength, chunkCRC;
     boolean seenEOF;
+    private final CRC32 crc;
 
     private static final byte[] signature = { (byte) 137, (byte) 80, (byte) 78,
         (byte) 71, (byte) 13, (byte) 10, (byte) 26, (byte) 10 };
@@ -559,6 +560,7 @@ public class PNGImageDecoder extends ImageDecoder
 
   public PNGImageDecoder(InputStreamImageSource src, InputStream input) throws IOException {
     super(src, input);
+    crc = new CRC32();
     inputStream = new PNGFilterInputStream(this, input);
     underlyingInputStream = inputStream.underlyingInputStream;
     }
@@ -615,7 +617,9 @@ public class PNGImageDecoder extends ImageDecoder
         if (!need(chunkLength+12)) return false;
         chunkCRC = getInt(pos+8+chunkLength);
         chunkStart = pos+8;
-        int calcCRC = crc(inbuf,pos+4,chunkLength+4);
+        crc.reset();
+        crc.update(inbuf, pos + 4, chunkLength + 4);
+        int calcCRC = (int) crc.getValue();
         if(chunkCRC!=calcCRC && checkCRC) throw new PNGException("crc corruption");
         pos+=chunkLength+12;
         return true;
@@ -649,38 +653,6 @@ public class PNGImageDecoder extends ImageDecoder
         System.out.print(" "+chunkLength+"\n");
     }
 
-    /* Table of CRCs of all 8-bit messages. */
-    private static final int[] crc_table = new int[256];
-
-    /* Make the table for a fast CRC. */
-    static {
-        for (int n = 0; n < 256; n++) {
-            int c = n;
-            for (int k = 0; k < 8; k++)
-                if ((c & 1) != 0)
-                    c = 0xedb88320 ^ (c >>> 1);
-                else
-                    c = c >>> 1;
-            crc_table[n] = c;
-        }
-    }
-
-    /* Update a running CRC with the bytes buf[0..len-1]--the CRC
-    should be initialized to all 1's, and the transmitted value
-    is the 1's complement of the final running CRC (see the
-    crc() routine below)). */
-
-    private static int update_crc(int crc, byte[] buf, int offset, int len) {
-        int c = crc;
-        while (--len>=0)
-            c = crc_table[(c ^ buf[offset++]) & 0xff] ^ (c >>> 8);
-        return c;
-    }
-
-    /* Return the CRC of the bytes buf[0..len-1]. */
-    private static int crc(byte[] buf, int offset, int len) {
-        return update_crc(0xffffffff, buf, offset, len) ^ 0xffffffff;
-    }
     public static class Chromaticities {
         public float whiteX, whiteY, redX, redY, greenX, greenY, blueX, blueY;
         Chromaticities(int wx, int wy, int rx, int ry, int gx, int gy, int bx, int by) {
