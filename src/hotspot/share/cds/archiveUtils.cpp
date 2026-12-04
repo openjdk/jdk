@@ -586,6 +586,30 @@ bool ArchiveUtils::has_aot_initialized_mirror(InstanceKlass* src_ik) {
   return ArchiveBuilder::current()->get_buffered_addr(src_ik)->has_aot_initialized_mirror();
 }
 
+// max_size_in_bytes - max size of an individual segment
+// array_size_alignment - each segment holds one refArrayOop, the byte size of which must
+//                        be aligned by this.
+HeapRootSegments::HeapRootSegments(int roots_count, size_t max_size_in_bytes,
+                                   size_t array_size_alignment) {
+  precond(roots_count > 0);
+  precond(is_power_of_2(max_size_in_bytes));
+  precond(is_power_of_2(array_size_alignment));
+  memset(this, 0, sizeof(*this));
+
+  _max_size_in_bytes = max_size_in_bytes;
+  _max_size_in_elems = checked_cast<int>(((_max_size_in_bytes - arrayOopDesc::header_size_in_bytes()) / heapOopSize));
+  assert(refArrayOopDesc::object_size(_max_size_in_elems) * HeapWordSize == _max_size_in_bytes,
+         "Should match exactly");
+
+  // We must align the size of the refArrayOop so that we never leave a gap that's smaller than
+  // the smallest filler object used by AOTMappedHeapWriter::maybe_fill_gc_region_gap().
+  _count = (roots_count + _max_size_in_elems - 1) / _max_size_in_elems;
+  const size_t used_bytes = _count * checked_cast<size_t>(refArrayOopDesc::base_offset_in_bytes()) +
+                             checked_cast<size_t>(roots_count) * heapOopSize;
+  const size_t pad_bytes = align_up(used_bytes, array_size_alignment) - used_bytes;
+  _roots_count = roots_count + checked_cast<int>(pad_bytes / heapOopSize);
+}
+
 size_t HeapRootSegments::size_in_bytes(size_t seg_idx) {
   assert(seg_idx < _count, "In range");
   return refArrayOopDesc::object_size(size_in_elems(seg_idx)) * HeapWordSize;
@@ -597,13 +621,18 @@ int HeapRootSegments::size_in_elems(size_t seg_idx) {
     return _max_size_in_elems;
   } else {
     // Last slice, leftover
-    return _roots_count % _max_size_in_elems;
+    int n = _roots_count % _max_size_in_elems;
+    if (n == 0) {
+      return _max_size_in_elems;
+    } else {
+      return n;
+    }
   }
 }
 
 size_t HeapRootSegments::segment_offset(size_t seg_idx) {
   assert(seg_idx < _count, "In range");
-  return _base_offset + seg_idx * _max_size_in_bytes;
+  return seg_idx * _max_size_in_bytes;
 }
 
 ArchiveWorkers::ArchiveWorkers() :

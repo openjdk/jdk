@@ -554,7 +554,7 @@ StringConcat* PhaseStringOpts::build_candidate(CallStaticJavaNode* call) {
       }
       // Find the constructor call
       Node* result = alloc->result_cast();
-      if (result == nullptr || !result->is_CheckCastPP() || alloc->in(TypeFunc::Memory)->is_top()) {
+      if (!Node::is<CheckCastPPNode>(result) || alloc->in(TypeFunc::Memory)->is_top()) {
         // strange looking allocation
 #ifndef PRODUCT
         if (PrintOptimizeStringConcat) {
@@ -932,8 +932,8 @@ bool StringConcat::validate_mem_flow() {
               ctrl = copy->is_copy();
             } else { // a cast
               assert(ctrl->req() == 3 &&
-                     ctrl->in(1) != nullptr && ctrl->in(1)->is_Proj() &&
-                     ctrl->in(2) != nullptr && ctrl->in(2)->is_Proj() &&
+                     Node::is<ProjNode>(ctrl->in(1)) &&
+                     Node::is<ProjNode>(ctrl->in(2)) &&
                      ctrl->in(1)->in(0) == ctrl->in(2)->in(0) &&
                      ctrl->in(1)->in(0) != nullptr && ctrl->in(1)->in(0)->is_If(),
                      "must be a simple diamond");
@@ -986,7 +986,7 @@ bool StringConcat::validate_control_flow() {
   // safe to transform the graph as we would expect.
 
   // Check to see if this resulted in too many uncommon traps previously
-  if (Compile::current()->too_many_traps(_begin->jvms()->method(), _begin->jvms()->bci(),
+  if (Compile::current()->too_many_traps_or_recompiles(_begin->jvms()->method(), _begin->jvms()->bci(),
                         Deoptimization::Reason_intrinsic)) {
     return false;
   }
@@ -1160,10 +1160,10 @@ bool StringConcat::validate_control_flow() {
         continue;
       }
       if (ptr->req() == 3 &&
-          ptr->in(1) != nullptr && ptr->in(1)->is_Proj() &&
-          ptr->in(2) != nullptr && ptr->in(2)->is_Proj() &&
+          Node::is<ProjNode>(ptr->in(1)) &&
+          Node::is<ProjNode>(ptr->in(2)) &&
           ptr->in(1)->in(0) == ptr->in(2)->in(0) &&
-          ptr->in(1)->in(0) != nullptr && ptr->in(1)->in(0)->is_If()) {
+          Node::is<IfNode>(ptr->in(1)->in(0))) {
         // Simple diamond.
         // XXX should check for possibly merging stores.  simple data merges are ok.
         // The IGVN will make this simple diamond go away when it
@@ -1931,7 +1931,7 @@ void PhaseStringOpts::replace_string_concat(StringConcat* sc) {
           PreserveJVMState pjvms(&kit);
           kit.set_control(__ IfFalse(iff));
           kit.uncommon_trap(Deoptimization::Reason_intrinsic,
-                            Deoptimization::Action_maybe_recompile);
+                            Deoptimization::Action_maybe_recompile, nullptr, nullptr, false, /*keep_exact_action=*/false);
         }
         kit.set_control(__ IfTrue(iff));
         break;
