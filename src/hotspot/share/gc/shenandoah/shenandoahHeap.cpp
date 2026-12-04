@@ -817,7 +817,7 @@ bool ShenandoahHeap::check_soft_max_changed() {
                    byte_size_in_proper_unit(new_soft_max), proper_unit_for_byte_size(new_soft_max)
       );
       set_soft_max_capacity(new_soft_max);
-      return true;
+      return new_soft_max < old_soft_max;
     }
   }
   return false;

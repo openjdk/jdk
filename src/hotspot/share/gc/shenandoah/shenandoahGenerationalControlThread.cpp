@@ -321,8 +321,8 @@ void ShenandoahGenerationalControlThread::run_gc_cycle(const ShenandoahGCRequest
   // Print Metaspace change following GC (if logging is enabled).
   MetaspaceUtils::print_metaspace_change(meta_sizes);
 
-  // Check if we have seen a new target for soft max heap size or if a gc was requested.
-  // Either of these conditions will attempt to uncommit regions.
+  // Check if we have seen a lower target for soft max heap size or if a gc was requested.
+  // Either of these conditions will attempt to uncommit the heap.
   if (ShenandoahUncommit && (_heap->check_soft_max_changed() || ShenandoahCollectorPolicy::is_explicit_gc(request.cause))) {
     _heap->request_prompt_uncommit();
   }
