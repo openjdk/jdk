@@ -118,11 +118,11 @@ void ShenandoahUncommitThread::run_service() {
         } else if (prompt_request) {
           // Non-matching regions under prompt request get the earliest deadline.
           r->set_uncommit_time(MIN2(uncommit_time, now + plan_prompt * prompt_per_region_delay));
-          plan_prompt--;
+          plan_prompt = (plan_prompt > 0) ? plan_prompt - 1 : 0;
         } else if (uncommit_time == DBL_MAX) {
           // Newly empty regions get the later deadline.
           r->set_uncommit_time(deferred_base_time + plan_deferred * deferred_per_region_delay);
-          plan_deferred--;
+          plan_deferred = (plan_deferred > 0) ? plan_deferred - 1 : 0;
         }
       }
     }
