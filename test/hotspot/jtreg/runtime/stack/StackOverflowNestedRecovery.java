@@ -53,9 +53,9 @@
  * @run main/othervm/timeout=900 -Xss448K StackOverflowNestedRecovery
  */
 
-import jdk.test.lib.thread.TestThreadFactory;
+import jdk.test.lib.thread.ThreadWrapper;
 
-public class StackOverflowNestedRecovery implements Runnable {
+public class StackOverflowNestedRecovery extends ThreadWrapper {
     private final static int THREADS = 10;
     private final static int CYCLES = 10;
     private final static int STEP = 10;
@@ -85,12 +85,11 @@ public class StackOverflowNestedRecovery implements Runnable {
         //
         // Run the tested threads:
         //
-        StackOverflowNestedRecovery workers[] = new StackOverflowNestedRecovery[THREADS];
-        Thread threads[] = new Thread[THREADS];
+        StackOverflowNestedRecovery threads[] = new StackOverflowNestedRecovery[THREADS];
         for (int i = 0; i < threads.length; i++) {
-            workers[i] = new StackOverflowNestedRecovery();
-            workers[i].depthToTry = RESERVE * maxDepth * 10;
-            threads[i] = TestThreadFactory.newThread(workers[i], "Thread: " + (i + 1) + "/" + THREADS);
+            threads[i] = new StackOverflowNestedRecovery();
+            threads[i].setName("Thread: " + (i + 1) + "/" + THREADS);
+            threads[i].depthToTry = RESERVE * maxDepth * 10;
             threads[i].start();
         }
         for (int i = 0; i < threads.length; i++) {
@@ -107,9 +106,9 @@ public class StackOverflowNestedRecovery implements Runnable {
         // Check if unexpected exceptions were thrown:
         //
         for (int i = 0; i < threads.length; i++) {
-            if (workers[i].thrown != null) {
-                workers[i].thrown.printStackTrace();
-                throw new RuntimeException("Exception in the thread " + threads[i], workers[i].thrown);
+            if (threads[i].thrown != null) {
+                threads[i].thrown.printStackTrace();
+                throw new RuntimeException("Exception in the thread " + threads[i], threads[i].thrown);
             }
         }
     }

@@ -57,7 +57,7 @@
  * @run main/othervm/timeout=900 StackOverflowTimedRepeat
  */
 
-import jdk.test.lib.thread.TestThreadFactory;
+import jdk.test.lib.thread.ThreadWrapper;
 
 public class StackOverflowTimedRepeat {
     static final long timeout = 10000; // 10 seconds
@@ -65,10 +65,8 @@ public class StackOverflowTimedRepeat {
     public static void main(String[] args) {
         Tester tester = new Tester();
         Timer timer = new Timer(tester);
-        // Only the tester comes from the factory, a virtual timer may get no carrier while the tester recurses.
-        Thread testerThread = TestThreadFactory.newThread(tester);
         timer.start();
-        testerThread.start();
+        tester.start();
         while (timer.isAlive()) {
             try {
                 timer.join();
@@ -79,7 +77,7 @@ public class StackOverflowTimedRepeat {
         }
         // The tester returns once the timer has stopped it, let it unwind before the test ends.
         try {
-            testerThread.join();
+            tester.join();
         } catch (InterruptedException e) {
             e.printStackTrace();
             throw new RuntimeException(e);
@@ -87,7 +85,7 @@ public class StackOverflowTimedRepeat {
         System.out.println("Maximal depth: " + tester.maxdepth);
     }
 
-    private static class Tester implements Runnable {
+    private static class Tester extends ThreadWrapper {
         int maxdepth;
         public volatile boolean stop;
 
@@ -113,6 +111,7 @@ public class StackOverflowTimedRepeat {
         }
     }
 
+    // Only the tester is a ThreadWrapper, a virtual timer may get no carrier while the tester recurses.
     private static class Timer extends Thread {
         private Tester tester;
 

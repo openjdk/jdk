@@ -54,9 +54,9 @@
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 
-import jdk.test.lib.thread.TestThreadFactory;
+import jdk.test.lib.thread.ThreadWrapper;
 
-public class StackOverflowReflectionThreads implements Runnable {
+public class StackOverflowReflectionThreads extends ThreadWrapper {
     private final static int THREADS = 10;
     private final static int CYCLES = 10;
     private final static int STEP = 100;
@@ -95,12 +95,11 @@ public class StackOverflowReflectionThreads implements Runnable {
         //
         // Run the tested threads:
         //
-        StackOverflowReflectionThreads workers[] = new StackOverflowReflectionThreads[THREADS];
-        Thread threads[] = new Thread[THREADS];
+        StackOverflowReflectionThreads threads[] = new StackOverflowReflectionThreads[THREADS];
         for (int i = 0; i < threads.length; i++) {
-            workers[i] = new StackOverflowReflectionThreads();
-            workers[i].depthToTry = RESERVE * maxDepth;
-            threads[i] = TestThreadFactory.newThread(workers[i], "Thread: " + (i + 1) + "/" + THREADS);
+            threads[i] = new StackOverflowReflectionThreads();
+            threads[i].setName("Thread: " + (i + 1) + "/" + THREADS);
+            threads[i].depthToTry = RESERVE * maxDepth;
             threads[i].start();
         }
         for (int i = 0; i < threads.length; i++) {
@@ -117,10 +116,10 @@ public class StackOverflowReflectionThreads implements Runnable {
         //
         int exitCode = 0;
         for (int i = 0; i < threads.length; i++) {
-            if (workers[i].thrown != null) {
+            if (threads[i].thrown != null) {
                 System.out.println("# " + threads[i].getName()
-                        + ": " + workers[i].thrown);
-                throw new RuntimeException("Exception in the thread " + threads[i], workers[i].thrown);
+                        + ": " + threads[i].thrown);
+                throw new RuntimeException("Exception in the thread " + threads[i], threads[i].thrown);
             }
         }
     }

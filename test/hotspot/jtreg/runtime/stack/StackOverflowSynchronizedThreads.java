@@ -54,14 +54,14 @@
  * @run main/othervm/timeout=900 StackOverflowSynchronizedThreads
  */
 
-import jdk.test.lib.thread.TestThreadFactory;
+import jdk.test.lib.thread.ThreadWrapper;
 
-public class StackOverflowSynchronizedThreads extends StackOverflowSynchronizedWorker {
+public class StackOverflowSynchronizedThreads extends StackOverflowSynchronizedThread {
     final static int THREADS = 10;
     final static int CYCLES = 10;
 
     public static void main(String[] args) {
-        StackOverflowSynchronizedWorker test = new StackOverflowSynchronizedThreads();
+        StackOverflowSynchronizedThread test = new StackOverflowSynchronizedThreads();
         //
         // Measure maximal recursion depth until stack overflow:
         //
@@ -79,13 +79,11 @@ public class StackOverflowSynchronizedThreads extends StackOverflowSynchronizedW
         //
         // Execute multiple threads repeatedly provoking stack overflows:
         //
-        StackOverflowSynchronizedWorker workers[] = new StackOverflowSynchronizedWorker[THREADS];
-        Thread threads[] = new Thread[THREADS];
+        StackOverflowSynchronizedThread threads[] = new StackOverflowSynchronizedThread[THREADS];
         for (int i = 0; i < threads.length; i++) {
-            workers[i] = new StackOverflowSynchronizedThreads();
-            workers[i].depthToTry = 100 * maxDepth;
-            workers[i].cycles = CYCLES;
-            threads[i] = TestThreadFactory.newThread(workers[i]);
+            threads[i] = new StackOverflowSynchronizedThreads();
+            threads[i].depthToTry = 100 * maxDepth;
+            threads[i].cycles = CYCLES;
             threads[i].start();
         }
         for (int i = 0; i < threads.length; i++) {
@@ -101,9 +99,9 @@ public class StackOverflowSynchronizedThreads extends StackOverflowSynchronizedW
         // Check if unexpected exceptions were thrown:
         //
         for (int i = 0; i < threads.length; i++) {
-            if (workers[i].thrown != null) {
-                workers[i].thrown.printStackTrace();
-                throw new RuntimeException("Exception in the thread " + threads[i], workers[i].thrown);
+            if (threads[i].thrown != null) {
+                threads[i].thrown.printStackTrace();
+                throw new RuntimeException("Exception in the thread " + threads[i], threads[i].thrown);
             }
         }
     }
@@ -115,7 +113,7 @@ public class StackOverflowSynchronizedThreads extends StackOverflowSynchronizedW
     }
 }
 
-abstract class StackOverflowSynchronizedWorker implements Runnable {
+abstract class StackOverflowSynchronizedThread extends ThreadWrapper {
     //
     // Pure virtual method:
     //

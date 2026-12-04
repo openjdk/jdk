@@ -46,9 +46,9 @@
  * @run main/othervm/timeout=900 -Xss220K StackOverflowInfiniteThreads
  */
 
-import jdk.test.lib.thread.TestThreadFactory;
+import jdk.test.lib.thread.ThreadWrapper;
 
-public class StackOverflowInfiniteThreads implements Runnable {
+public class StackOverflowInfiniteThreads extends ThreadWrapper {
     private final static int THREADS = 10;
     private final static int CYCLES = 10;
     private final static int PROBES = 100;
@@ -74,11 +74,10 @@ public class StackOverflowInfiniteThreads implements Runnable {
         //
         // Run the tested threads:
         //
-        StackOverflowInfiniteThreads workers[] = new StackOverflowInfiniteThreads[THREADS];
-        Thread threads[] = new Thread[THREADS];
+        StackOverflowInfiniteThreads threads[] = new StackOverflowInfiniteThreads[THREADS];
         for (int i = 0; i < threads.length; i++) {
-            workers[i] = new StackOverflowInfiniteThreads();
-            threads[i] = TestThreadFactory.newThread(workers[i], "Thread: " + (i + 1) + "/" + THREADS);
+            threads[i] = new StackOverflowInfiniteThreads();
+            threads[i].setName("Thread: " + (i + 1) + "/" + THREADS);
             threads[i].start();
         }
         for (int i = 0; i < threads.length; i++) {
@@ -94,9 +93,9 @@ public class StackOverflowInfiniteThreads implements Runnable {
         // Check if unexpected exceptions were thrown:
         //
         for (int i = 0; i < threads.length; i++) {
-            if (workers[i].thrown != null) {
-                workers[i].thrown.printStackTrace();
-                throw new RuntimeException("Exception in the thread " + threads[i], workers[i].thrown);
+            if (threads[i].thrown != null) {
+                threads[i].thrown.printStackTrace();
+                throw new RuntimeException("Exception in the thread " + threads[i], threads[i].thrown);
             }
         }
     }
