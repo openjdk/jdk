@@ -434,9 +434,9 @@ void FileMapHeader::print(outputStream* st, bool output_for_diff, bool actual_jv
     st->print_cr("- _rw_ptrmap_start_pos:                     %zu", _rw_ptrmap_start_pos);
     st->print_cr("- _ro_ptrmap_start_pos:                     %zu", _ro_ptrmap_start_pos);
   }
-  // Can't call CDSConfig::is_using_full_module_graph() here as it requires Universe::_collectedHeap to be initialized
-  // which may not yet be initialized. For now avoid printing has_full_module_graph value.
-  // st->print_cr("- has_full_module_graph                     %d", actual_jvm_setting ? CDSConfig::is_using_full_module_graph() : _has_full_module_graph);
+  if (!output_for_diff) {
+    st->print_cr("- has_full_module_graph                     %d", _has_full_module_graph);
+  }
   st->print_cr("- has_valhalla_patched_classes              %d", actual_jvm_setting ? Arguments::is_valhalla_enabled() : _has_valhalla_patched_classes);
   _must_match.print(st, actual_jvm_setting);
   if (!output_for_diff) {
