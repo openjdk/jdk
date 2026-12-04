@@ -43,7 +43,8 @@ void ShenandoahUncommitThread::run_service() {
   assert(ShenandoahUncommit, "Thread should only run when uncommit is enabled");
 
   // poll_interval avoids constantly polling regions for shrinking.
-  const int64_t poll_interval_ms = 500;
+  // Polling at 1/10-th of delay balances the cost of polling vs missing the target uncommit delay by a lot.
+  const int64_t poll_interval_ms = MAX2<int64_t>(100, ShenandoahUncommitDelay / 10);
 
   while (true) {
     bool prompt_request;
@@ -77,27 +78,47 @@ void ShenandoahUncommitThread::run_service() {
     size_t plan_deferred = 0;
     size_t plan_uncommit = 0;
 
-    // Balance the uncommits to avoid large uncommit/commit spikes.
-    size_t committed_regs = _heap->committed() / ShenandoahHeapRegion::region_size_bytes();
-    if (committed_regs == 0) committed_regs = 1;
-    const double per_region_delay = double(ShenandoahUncommitDuration) / 1000 / committed_regs;
-
     // Categorise the regions and figure out if we have any work.
-    for (size_t i = _heap->num_regions(); i > 0; i--) {
-      ShenandoahHeapRegion* r = _heap->get_region(i - 1);
+    for (size_t i = 0; i < _heap->num_regions(); i++) {
+      ShenandoahHeapRegion* r = _heap->get_region(i);
       if (r->is_empty_committed()) {
         double uncommit_time = r->uncommit_time();
         if (uncommit_time <= now) {
-          // Region matches the deadline, uncommit it.
           plan_uncommit++;
         } else if (prompt_request) {
-          // Non-matching regions under prompt request get the earliest deadline.
-          r->set_uncommit_time(MIN2(uncommit_time, now + plan_prompt * per_region_delay));
           plan_prompt++;
         } else if (uncommit_time == DBL_MAX) {
-          // Newly empty regions get the later deadline.
-          r->set_uncommit_time(now + plan_deferred * per_region_delay + double(ShenandoahUncommitDelay) / 1000);
           plan_deferred++;
+        }
+      }
+    }
+
+    if (plan_uncommit == 0 && plan_prompt == 0 && plan_deferred == 0) {
+      // No work at all, skip the rest.
+      continue;
+    }
+
+    // Stamp new uncommit targets, if needed.
+    // Prefer to uncommit regions from the back, since allocation likely allocates from the forward.
+    // Balance the uncommits to avoid large uncommit/commit spikes.
+    const double deferred_base_time = now + double(ShenandoahUncommitDelay) / 1000;
+    const double prompt_per_region_delay   = double(ShenandoahUncommitDuration) / 1000 / (plan_prompt == 0 ? 1 : plan_prompt);
+    const double deferred_per_region_delay = double(ShenandoahUncommitDuration) / 1000 / (plan_deferred == 0 ? 1 : plan_deferred);
+
+    for (size_t i = 0; i < _heap->num_regions(); i++) {
+      ShenandoahHeapRegion* r = _heap->get_region(i);
+      if (r->is_empty_committed()) {
+        double uncommit_time = r->uncommit_time();
+        if (uncommit_time <= now) {
+          // Do nothing, already planned for uncommit.
+        } else if (prompt_request) {
+          // Non-matching regions under prompt request get the earliest deadline.
+          r->set_uncommit_time(MIN2(uncommit_time, now + plan_prompt * prompt_per_region_delay));
+          plan_prompt--;
+        } else if (uncommit_time == DBL_MAX) {
+          // Newly empty regions get the later deadline.
+          r->set_uncommit_time(deferred_base_time + plan_deferred * deferred_per_region_delay);
+          plan_deferred--;
         }
       }
     }
