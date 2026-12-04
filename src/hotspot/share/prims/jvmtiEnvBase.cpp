@@ -66,6 +66,7 @@
 #include "runtime/vmOperations.hpp"
 #include "runtime/vmThread.hpp"
 #include "services/threadService.hpp"
+#include "utilities/growableArray.hpp"
 
 
 ///////////////////////////////////////////////////////////////
@@ -1156,6 +1157,12 @@ JvmtiEnvBase::get_locked_objects_in_frame(JavaThread* calling_thread, JavaThread
   return err;
 }
 
+static void fill_stack_trace_frame(javaVFrame* jvf, jvmtiFrameInfo* info) {
+  Method* method = jvf->method();
+  info->method = method->jmethod_id();
+  info->location = method->is_native() ? -1 : jvf->bci();
+}
+
 jvmtiError
 JvmtiEnvBase::get_stack_trace(javaVFrame *jvf,
                               jint start_depth, jint max_count,
@@ -1163,58 +1170,56 @@ JvmtiEnvBase::get_stack_trace(javaVFrame *jvf,
   Thread *current_thread = Thread::current();
   ResourceMark rm(current_thread);
   HandleMark hm(current_thread);
-  int count = 0;
 
-  if (start_depth != 0) {
-    if (start_depth > 0) {
-      for (int j = 0; j < start_depth && jvf != nullptr; j++) {
-        jvf = jvf->java_sender();
-      }
-      if (jvf == nullptr) {
-        // start_depth is deeper than the stack depth.
+  if (start_depth < 0) {
+    if (max_count == 0) {
+      if (get_frame_count(jvf) + start_depth < 0) {
         return JVMTI_ERROR_ILLEGAL_ARGUMENT;
       }
-    } else { // start_depth < 0
-      // We are referencing the starting depth based on the oldest
-      // part of the stack.
-      // Optimize to limit the number of times that java_sender() is called.
-      javaVFrame *jvf_cursor = jvf;
-      javaVFrame *jvf_prev = nullptr;
-      javaVFrame *jvf_prev_prev = nullptr;
-      int j = 0;
-      while (jvf_cursor != nullptr) {
-        jvf_prev_prev = jvf_prev;
-        jvf_prev = jvf_cursor;
-        for (j = 0; j > start_depth && jvf_cursor != nullptr; j--) {
-          jvf_cursor = jvf_cursor->java_sender();
-        }
-      }
-      if (j == start_depth) {
-        // Previous pointer is exactly where we want to start.
-        jvf = jvf_prev;
-        j = 0;
-      } else {
-        if (jvf_prev_prev == nullptr) {
-          // The -start_depth is greater than the stack depth.
-          return JVMTI_ERROR_ILLEGAL_ARGUMENT;
-        }
-        // There are -j frames left starting at jvf_prev. Walk that many
-        // frames from jvf_prev_prev to leave -start_depth frames remaining.
-        jvf = jvf_prev_prev;
-      }
+      *count_ptr = 0;
+      return JVMTI_ERROR_NONE;
+    }
 
-      // Walking to the bottom may have changed or cleared the stack chunk
-      // in the saved frame's RegisterMap. Restore it before walking again.
-      jvf->restore_register_map_stack_chunk();
-      for (; j < 0; j++) {
-        jvf = jvf->java_sender();
+    // Keep the last -start_depth frames in a ring that grows as frames are seen.
+    // Reading a saved frame's method and BCI is safe, but calling java_sender()
+    // after the walk could use a shared RegisterMap handle whose chunk has changed.
+    const jlong tail_length = -static_cast<jlong>(start_depth);
+    GrowableArray<javaVFrame*> frames;
+    int oldest = 0;
+    for (; jvf != nullptr; jvf = jvf->java_sender()) {
+      if (frames.length() < tail_length) {
+        frames.append(jvf);
+      } else {
+        frames.at_put(oldest, jvf);
+        if (++oldest == frames.length()) {
+          oldest = 0;
+        }
       }
     }
+    if (frames.length() < tail_length) {
+      return JVMTI_ERROR_ILLEGAL_ARGUMENT;
+    }
+    const int count = MIN2(max_count, frames.length());
+    for (int i = 0; i < count; i++) {
+      fill_stack_trace_frame(frames.at(oldest), &frame_buffer[i]);
+      if (++oldest == frames.length()) {
+        oldest = 0;
+      }
+    }
+    *count_ptr = count;
+    return JVMTI_ERROR_NONE;
   }
-  for (; count < max_count && jvf != nullptr; count++) {
-    frame_buffer[count].method = jvf->method()->jmethod_id();
-    frame_buffer[count].location = (jvf->method()->is_native() ? -1 : jvf->bci());
+
+  for (int j = 0; j < start_depth && jvf != nullptr; j++) {
     jvf = jvf->java_sender();
+  }
+  if (jvf == nullptr && start_depth > 0) {
+    // start_depth is deeper than the stack depth.
+    return JVMTI_ERROR_ILLEGAL_ARGUMENT;
+  }
+  int count = 0;
+  for (; count < max_count && jvf != nullptr; count++, jvf = jvf->java_sender()) {
+    fill_stack_trace_frame(jvf, &frame_buffer[count]);
   }
   *count_ptr = count;
   return JVMTI_ERROR_NONE;

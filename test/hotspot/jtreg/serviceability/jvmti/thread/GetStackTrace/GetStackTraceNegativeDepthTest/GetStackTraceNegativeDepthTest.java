@@ -155,7 +155,7 @@ public class GetStackTraceNegativeDepthTest {
         }
         int n = full.length;
         for (int k : new int[] { 1, 3, n / 2, n - 1, n }) {
-            for (int maxCount : new int[] { 1024, 2 }) {
+            for (int maxCount : new int[] { 1024, 2, 0 }) {
                 String[] tail = stackTrace(thread, -k, maxCount);
                 if (tail == null) {
                     throw new RuntimeException(what + ": start_depth " + -k + " failed with " + lastError());
@@ -165,12 +165,18 @@ public class GetStackTraceNegativeDepthTest {
                                    withoutTopLocations(tail, n - k, thread))) {
                     throw new RuntimeException(what + ": start_depth " + -k + ", max_count " + maxCount + ": "
                                                + tail.length + " frames, first " + (tail.length > 0 ? tail[0] : "<none>")
-                                               + ", expected " + expected.length + ", first " + expected[0]);
+                                               + ", expected " + expected.length + ", first "
+                                               + (expected.length > 0 ? expected[0] : "<none>"));
                 }
             }
         }
-        if (stackTrace(thread, -(n + 1), 1024) != null || lastError() != JVMTI_ERROR_ILLEGAL_ARGUMENT) {
-            throw new RuntimeException(what + ": start_depth " + -(n + 1) + " did not fail with JVMTI_ERROR_ILLEGAL_ARGUMENT");
+        for (int startDepth : new int[] { -(n + 1), Integer.MIN_VALUE }) {
+            for (int maxCount : new int[] { 1024, 0 }) {
+                if (stackTrace(thread, startDepth, maxCount) != null || lastError() != JVMTI_ERROR_ILLEGAL_ARGUMENT) {
+                    throw new RuntimeException(what + ": start_depth " + startDepth + ", max_count " + maxCount
+                                               + " did not fail with JVMTI_ERROR_ILLEGAL_ARGUMENT");
+                }
+            }
         }
         System.out.println(what + ": " + n + " frames");
     }
