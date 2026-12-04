@@ -141,7 +141,7 @@ static void check_evex_locate(address start, address end, address target, const 
 }
 
 // Assembler::locate_operand decodes EVEX instructions with memory operands in all opcode
-// maps, including APX map 4, and with immediates of every size.
+// maps, including APX map 4, with and without immediates.
 TEST_VM(AssemblerX86, locate_evex) {
   if (UseAVX <= 2) {
     return; // EVEX encodings are not emitted
@@ -286,7 +286,7 @@ TEST_VM(AssemblerX86, locate_evex) {
   check_evex(apx, "epopcntl", [&](Address adr) { __ epopcntl(r24, adr, NoFlags); });  // 0x88
   check_evex(apx, "etzcntq", [&](Address adr) { __ etzcntq(r16, adr, SetFlags); });   // 0xF4, next to 0xF6/0xF7
   check_evex(apx, "ecmovl", [&](Address adr) { __ ecmovl(Assembler::notEqual, r31, r19, adr); }); // 0x40-0x4F
-  // Map 4: Group 3 (0xF7) forms other than /0 have no immediate
+  // Map 4: Group 3 (0xF7) forms other than /0 and /1 have no immediate
   check_evex(apx, "emull", [&](Address adr) { __ emull(adr, SetFlags); });
   check_evex(apx, "emulq", [&](Address adr) { __ emulq(adr, NoFlags); });
   check_evex(apx, "enegl", [&](Address adr) { __ enegl(r19, adr, SetFlags); });
