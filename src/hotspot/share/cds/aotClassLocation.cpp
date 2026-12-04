@@ -555,9 +555,11 @@ void AOTClassLocationConfig::dumptime_init(JavaThread* current) {
   }
 
   if (CDSConfig::is_dumping_aot_cache()) {
-    // The _max_used_index is usually updated by ClassLoader::record_result(). However,
-    // when dumping the AOT cache, the classes are loaded from their images in
-    // the AOT config file, so we don't go through ClassLoader::record_result().
+    // The _max_used_index is normally updated by on_klass_creation()
+    // as classes are loaded. During AOT cache assembly, classes from
+    // the AOT configuration file are mapped rather than created,
+    // so initialize the _max_used_index from the value recorded
+    // during training.
     dumptime_update_max_used_index(runtime()->_max_used_index); // Same value as recorded in the training run.
   }
 
