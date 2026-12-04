@@ -1010,6 +1010,14 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
             req.type_string(), requested, actual);
   }
 
+  if (result == nullptr && req.is_mutator_alloc() && !is_vm_created()) {
+    if (SafepointSynchronize::is_at_safepoint()) {
+      oom_at_safepoint_during_initialization();
+    } else {
+      safepoint_and_oom_during_initialization();
+    }
+  }
+
   return result;
 }
 
@@ -1360,7 +1368,7 @@ oop ShenandoahHeap::try_evacuate_object(oop p, Thread* thread, ShenandoahHeapReg
   size_t size = ShenandoahForwarding::size(p);
 
 #ifdef ASSERT
-  if (ShenandoahOOMDuringEvacALot &&
+  if (ShenandoahOOMDuringEvacALot && is_vm_created() &&
       (os::random() & 1) == 0) { // Simulate OOM every ~2nd slow-path call
     copy = nullptr;
   } else {
@@ -2672,7 +2680,7 @@ void ShenandoahHeap::safepoint_synchronize_end() {
 }
 
 void ShenandoahHeap::try_inject_alloc_failure() {
-  if (ShenandoahAllocFailureALot && !cancelled_gc() && ((os::random() % 1000) > 950)) {
+  if (ShenandoahAllocFailureALot && is_vm_created() && !cancelled_gc() && ((os::random() % 1000) > 950)) {
     _inject_alloc_failure.set();
   }
 }
