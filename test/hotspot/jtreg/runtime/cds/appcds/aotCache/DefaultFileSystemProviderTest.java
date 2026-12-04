@@ -28,24 +28,23 @@
  *          Properties with keys "((java)|(jdk)|(sun)).*[.]spi[.].*" should be ignored in the assembly run
  * @bug 8382093
  * @requires vm.cds.supports.aot.class.linking
- * @library /test/lib /test/jdk/java/nio/file/spi/
- * @build testfsp/* DefaultFileSystemProvider
+ * @library /test/lib
+ * @build DefaultFileSystemProviderTest
  * @run driver jdk.test.lib.helpers.ClassFileInstaller -jar app.jar
  *                 DefaultFileSystemProviderApp
- *                 testfsp.TestProvider$TestFileSystem
- *                 testfsp.TestProvider$TestPath$1
- *                 testfsp.TestProvider$TestPath
- *                 testfsp.TestProvider
- * @run driver DefaultFileSystemProvider AOT
+ *                 jdk.test.lib.nio.DummyFileSystemProvider
+ * @run driver DefaultFileSystemProviderTest AOT
  */
 
 import jdk.test.lib.cds.SimpleCDSAppTester;
 import jdk.test.lib.process.OutputAnalyzer;
 
-public class DefaultFileSystemProvider {
+public class DefaultFileSystemProviderTest {
+    static Class dummy = jdk.test.lib.nio.DummyFileSystemProvider.class;
+
     public static void main(String... args) throws Exception {
-        SimpleCDSAppTester.of("DefaultFileSystemProvider")
-            .addVmArgs("-Djava.nio.file.spi.DefaultFileSystemProvider=testfsp.TestProvider", // should warn and ignore
+        SimpleCDSAppTester.of("DefaultFileSystemProviderTest")
+            .addVmArgs("-Djava.nio.file.spi.DefaultFileSystemProvider=jdk.test.lib.nio.DummyFileSystemProvider", // should warn and ignore
 
                        "-Djava.foobar.spi.Foobar=Foobar", // should warn and ignore
                        "-Djdk.foobar.spi.Foobar=Foobar",  // should warn and ignore
@@ -64,7 +63,7 @@ public class DefaultFileSystemProvider {
             .appCommandLine("DefaultFileSystemProviderApp")
             .setAssemblyChecker((OutputAnalyzer out) -> {
                     out.shouldContain("Initializing 'java/lang/Object'");
-                    out.shouldNotContain("Initializing 'testfsp/TestProvider'");
+                    out.shouldNotContain("Initializing 'jdk/test/lib/nio/DummyFileSystemProvider'");
 
                     out.shouldContain("Incompatible property sun.foobar.spi.Foobar ignored when creating AOT cache");
                     out.shouldContain("Incompatible property jdk.foobar.spi.Foobar ignored when creating AOT cache");

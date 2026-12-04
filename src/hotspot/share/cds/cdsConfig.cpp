@@ -668,11 +668,27 @@ void CDSConfig::check_aotmode_create() {
     SystemProperty* p = Arguments::system_properties()->at(i);
     if (!p->internal()) {
       const char* key = p->key();
+      bool ignore = false;
+
       if (strncmp(key, "java.", 5) == 0 || strncmp(key, "jdk.", 4) == 0 || strncmp(key, "sun.", 4) == 0) {
         if (strstr(key, ".spi.") != nullptr) {
-          log_warning(aot)("Incompatible property %s ignored when creating AOT cache", key);
-          Arguments::system_properties()->delete_at(i);
+          ignore = true;
         }
+      } else {
+        static const char* ignored_properties[] = {
+          "java.time.zone.DefaultZoneRulesProvider",
+          "java.protocol.handler.pkgs",
+        };
+        for (const char* s : ignored_properties) {
+          if (strcmp(key, s) == 0) {
+            ignore = true;
+            break;
+          }
+        }
+      }
+      if (ignore) {
+        log_warning(aot)("Incompatible property %s ignored when creating AOT cache", key);
+        Arguments::system_properties()->delete_at(i);
       }
     }
   }
