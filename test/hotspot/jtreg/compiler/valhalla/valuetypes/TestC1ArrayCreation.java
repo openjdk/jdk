@@ -47,7 +47,7 @@ import jdk.internal.value.ValueClass;
  * @library /test/lib
  *
  * @requires vm.flagless
- * @requires os.arch=="x86" | os.arch=="amd64" | os.arch=="x86_64" | os.arch=="aarch64"
+ * @requires os.simpleArch=="x64" | os.simpleArch=="aarch64"
  * @requires vm.compiler1.enabled
  *
  * @run driver compiler.valhalla.valuetypes.TestC1ArrayCreation
@@ -70,7 +70,8 @@ public class TestC1ArrayCreation {
 
         analyzer.shouldHaveExitValue(0);
         if (opt.contains("-XX:+PatchALot")) return;
-        if (testName.contains("exclude")) return;
+        if (opt.contains("-XX:-UseSlowPath")) return;
+        if (testName.contains("noinline")) return;
         if (testName.contains("newNullableAtomicArray")) {
             analyzer.shouldContain("jdk.internal.value.ValueClass::newNullableAtomicArray0 (0 bytes)   intrinsic");
         } else if (testName.contains("newReferenceArray")) {
@@ -83,11 +84,12 @@ public class TestC1ArrayCreation {
         Method tests[] = c.getMethods();
         List<String> baseArguments = new ArrayList<>(List.of("-XX:+IgnoreUnrecognizedVMOptions", "--enable-preview", "-XX:TieredStopAtLevel=1",
             "-Xbatch", "-XX:+PrintCompilation", "-XX:+UnlockDiagnosticVMOptions", "-XX:+PrintInlining", "--add-exports", "java.base/jdk.internal.value=ALL-UNNAMED"));
-        List<List<String>> config = new ArrayList<List<String>>(4);
+        List<List<String>> config = new ArrayList<List<String>>(5);
         config.add(new ArrayList<String>());
         config.add(new ArrayList<String>(List.of("-XX:-UseArrayFlattening")));
         config.add(new ArrayList<String>(List.of("-XX:+PatchALot")));
         config.add(new ArrayList<String>(List.of("-XX:+DeoptimizeALot", "-XX:-UseTLAB")));
+        config.add(new ArrayList<String>(List.of("-XX:-UseSlowPath")));
         for (int i = 0; i < config.size(); i++) {
             for (Method m : tests) {
                 if (Modifier.isStatic(m.getModifiers()) && m.getName().startsWith("test_")) {
@@ -343,7 +345,7 @@ public class TestC1ArrayCreation {
             Asserts.assertFalse(TestC1ArrayCreation.UninitializedValueClassInitialized);
         }
 
-        public static void test_27_newNullableAtomicArray_exclude() {
+        public static void test_27_newNullableAtomicArray_noinline() {
             try {
                 ByteValue[] array = (ByteValue[])ValueClass.newNullableAtomicArray(nullClass, ARRAY_SIZE);
             } catch(NullPointerException e) {
@@ -352,7 +354,7 @@ public class TestC1ArrayCreation {
             Asserts.fail("No NPE thrown");
         }
 
-        public static void test_28_newReferenceArray_exclude() {
+        public static void test_28_newReferenceArray_noinline() {
             try {
                 ByteValue[] array = (ByteValue[])ValueClass.newReferenceArray(nullClass, ARRAY_SIZE);
             } catch(NullPointerException e) {
