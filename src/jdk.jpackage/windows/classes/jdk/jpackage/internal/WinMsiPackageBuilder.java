@@ -82,7 +82,7 @@ final class WinMsiPackageBuilder {
 
     static UUID productCode(String vendor, String name, String pkgVersion, Architecture arch) {
         if (arch == Architecture.X64) {
-            // product codes of x64 packages must stay the same with pre-arm64-msi-JDKs and post-arm64-msi-JDKs 
+            // discard architecture, so product codes of x64 packages stay the same as before JDK-8361207
             return createNameUUID("ProductCode", vendor, name, pkgVersion);
         } else {
             return createNameUUID("ProductCode", vendor, name, pkgVersion, arch.name());
