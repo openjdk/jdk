@@ -68,6 +68,11 @@ void ShenandoahUncommitThread::run_service() {
         continue;
       }
 
+      if (!_heap->is_idle()) {
+        // Do not attempt uncommits when GC is active, go back to sleep.
+        continue;
+      }
+
       prompt_request = _prompt_request.try_unset();
 
       _restart.unset();
@@ -130,11 +135,6 @@ void ShenandoahUncommitThread::run_service() {
 
     if (_heap->committed() <= _heap->min_capacity()) {
       // Do not uncommit below target.
-      continue;
-    }
-
-    if (!_heap->is_idle()) {
-      // Do not attempt uncommits when GC is active.
       continue;
     }
 
