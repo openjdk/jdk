@@ -12,7 +12,11 @@ class IncompleteInnerType {
 
         class Inner<U> implements I<U> { }
 
-        void test(I<String> x) {
+        void testTvar(I<T> x) {
+            Inner<?> inner = (Inner<?>)x; // should warn: Inner<?> in this context is really Outer<T>.Inner<?>
+        }
+
+        void testConcrete(I<String> x) {
             Inner<?> inner = (Inner<?>)x; // should warn: Inner<?> in this context is really Outer<T>.Inner<?>
         }
     }

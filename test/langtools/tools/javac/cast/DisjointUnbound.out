@@ -1,0 +1,3 @@
+DisjointUnbound.java:12:27: compiler.err.prob.found.req: (compiler.misc.inconvertible.types: DisjointUnbound.Parent<java.lang.String>, DisjointUnbound.Child<?>)
+DisjointUnbound.java:16:16: compiler.err.prob.found.req: (compiler.misc.inconvertible.types: DisjointUnbound.Parent<java.lang.String>, DisjointUnbound.Child<?>)
+2 errors
