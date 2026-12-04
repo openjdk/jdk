@@ -31,7 +31,11 @@ class RedundantWildcardBound {
     static class Parent<A> {}
     static class Child<X, Y extends Number> extends Parent<X> {}
 
-    Child<String, ? extends Number> m(Parent<String> p) {
+    Child<String, ? extends Number> test(Parent<String> p) {
         return (Child<String, ? extends Number>)p;
+    }
+
+    boolean testPattern(Parent<String> p) {
+        return p instanceof Child<String, ? extends Number> c;
     }
 }

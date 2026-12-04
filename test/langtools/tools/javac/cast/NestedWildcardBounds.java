@@ -41,5 +41,13 @@ class NestedWildcardBounds {
         Child<String> lower(Parent<? super List<String>> p) {
             return (Child<String>) p;
         }
+
+        boolean upperPattern(Parent<? extends List<String>> p) {
+            return p instanceof Child<String> c;
+        }
+
+        boolean lowerPattern(Parent<? super List<String>> p) {
+            return p instanceof Child<String> c;
+        }
     }
 }
