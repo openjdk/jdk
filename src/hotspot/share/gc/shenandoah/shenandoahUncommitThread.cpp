@@ -27,7 +27,6 @@
 #include "gc/shenandoah/shenandoahUncommitThread.hpp"
 #include "logging/log.hpp"
 #include "runtime/mutexLocker.hpp"
-#include "utilities/events.hpp"
 
 ShenandoahUncommitThread::ShenandoahUncommitThread(ShenandoahHeap* heap)
   : _heap(heap),

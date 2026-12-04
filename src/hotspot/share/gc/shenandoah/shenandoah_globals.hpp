@@ -307,8 +307,8 @@
           "Uncommit regions that were not used for longer than this time. " \
           "First use after uncommit would incur delays to commit memory. "  \
           "Actively used regions are unlikely to be uncommitted. Time is "  \
-          "in milliseconds. Setting this delay to 0 effectively uncommits " \
-          "regions almost immediately after they become unused.")           \
+          "in milliseconds. Setting this delay to 0 makes regions eligible "\
+          "for uncommit immediately after they become unused.")             \
                                                                             \
   product(uintx, ShenandoahUncommitDuration, 5*1000, EXPERIMENTAL,          \
           "When uncommitting eligible regions, try to complete the work "   \
