@@ -1302,12 +1302,20 @@ public:
   ~G1JFRTracerMark();
 };
 
-ALWAYSINLINE void assert_heap_locked()                                           NOT_DEBUG_RETURN;
-ALWAYSINLINE void assert_heap_locked_or_at_safepoint(bool _should_be_vm_thread_) NOT_DEBUG_RETURN;
-ALWAYSINLINE void assert_heap_locked_and_not_at_safepoint()                      NOT_DEBUG_RETURN;
-ALWAYSINLINE void assert_heap_not_locked()                                       NOT_DEBUG_RETURN;
-ALWAYSINLINE void assert_heap_not_locked_and_not_at_safepoint()                  NOT_DEBUG_RETURN;
-ALWAYSINLINE void assert_at_safepoint_on_vm_thread()                             NOT_DEBUG_RETURN;
-ALWAYSINLINE void assert_used_and_recalculate_used_equal(G1CollectedHeap* g1h)   NOT_DEBUG_RETURN;
+ALWAYSINLINE void assert_heap_locked_impl(const char*, int line)                                              NOT_DEBUG_RETURN;
+ALWAYSINLINE void assert_heap_locked_or_at_safepoint_impl(const char*, int line, bool _should_be_vm_thread_)  NOT_DEBUG_RETURN;
+ALWAYSINLINE void assert_heap_locked_and_not_at_safepoint_impl(const char*, int line)                         NOT_DEBUG_RETURN;
+ALWAYSINLINE void assert_heap_not_locked_impl(const char*, int line)                                          NOT_DEBUG_RETURN;
+ALWAYSINLINE void assert_heap_not_locked_and_not_at_safepoint_impl(const char*, int line)                     NOT_DEBUG_RETURN;
+ALWAYSINLINE void assert_at_safepoint_on_vm_thread_impl(const char*, int line)                                NOT_DEBUG_RETURN;
+ALWAYSINLINE void assert_used_and_recalculate_used_equal_impl(const char*, int line, G1CollectedHeap* g1h)    NOT_DEBUG_RETURN;
+
+#define assert_heap_locked()                                      assert_heap_locked_impl(__FILE__, __LINE__)
+#define assert_heap_locked_or_at_safepoint(_should_be_vm_thread_) assert_heap_locked_or_at_safepoint_impl(__FILE__, __LINE__,_should_be_vm_thread_)
+#define assert_heap_locked_and_not_at_safepoint()                 assert_heap_locked_and_not_at_safepoint_impl(__FILE__, __LINE__)
+#define assert_heap_not_locked()                                  assert_heap_not_locked_impl(__FILE__, __LINE__)
+#define assert_heap_not_locked_and_not_at_safepoint()             assert_heap_not_locked_and_not_at_safepoint_impl(__FILE__, __LINE__)
+#define assert_at_safepoint_on_vm_thread()                        assert_at_safepoint_on_vm_thread_impl(__FILE__, __LINE__)
+#define assert_used_and_recalculate_used_equal(g1h)               assert_used_and_recalculate_used_equal_impl(__FILE__, __LINE__,g1h)
 
 #endif // SHARE_GC_G1_G1COLLECTEDHEAP_HPP
