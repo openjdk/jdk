@@ -25,6 +25,7 @@
 #include "cds/aotCompressedPointers.hpp"
 #include "cds/aotLogging.hpp"
 #include "cds/aotMetaspace.hpp"
+#include "cds/aotSystemDictionary.hpp"
 #include "cds/archiveBuilder.hpp"
 #include "cds/archiveUtils.hpp"
 #include "cds/cdsConfig.hpp"
@@ -33,9 +34,7 @@
 #include "cds/dumpAllocStats.hpp"
 #include "cds/dynamicArchive.hpp"
 #include "cds/filemap.hpp"
-#include "cds/heapShared.hpp"
 #include "cds/lambdaProxyClassDictionary.hpp"
-#include "classfile/systemDictionaryShared.hpp"
 #include "classfile/vmClasses.hpp"
 #include "interpreter/bootstrapInfo.hpp"
 #include "memory/metaspaceUtils.hpp"
@@ -411,7 +410,7 @@ char* DumpRegion::allocate_metaspace_obj(size_t num_bytes, address src, Metaspac
 
   char* oldtop = top();
   if (is_instance_class) {
-    SystemDictionaryShared::validate_before_archiving((InstanceKlass*)src);
+    AOTSystemDictionary::validate_before_archiving((InstanceKlass*)src);
     allocate(RuntimeClassInfoPtrSize);
   }
 
@@ -449,15 +448,15 @@ void DumpRegion::report_gaps(DumpAllocStats* stats) {
   }
 }
 
-void DumpRegion::append_intptr_t(intptr_t n, bool need_to_mark) {
+void DumpRegion::append_intptr_t(intptr_t n) {
+  if (AOTWriteClosureDisabler::is_active()) {
+    n = 0;
+  }
   assert(is_aligned(_top, sizeof(intptr_t)), "bad alignment");
   intptr_t *p = (intptr_t*)_top;
   char* newtop = _top + sizeof(intptr_t);
   expand_top_to(newtop);
   *p = n;
-  if (need_to_mark) {
-    ArchivePtrMarker::mark_pointer(p);
-  }
 }
 
 void DumpRegion::print(size_t total_bytes) const {
@@ -499,10 +498,34 @@ void DumpRegion::pack(DumpRegion* next) {
   }
 }
 
+int AOTWriteClosureDisabler::_active_count = 0;
+
+AOTWriteClosureDisabler::AOTWriteClosureDisabler(bool is_active)
+  : _is_active(is_active)
+{
+  if (_is_active) {
+    precond(CDSConfig::is_redumping_aot_configuration());
+    _active_count ++;
+  }
+}
+
+AOTWriteClosureDisabler::~AOTWriteClosureDisabler() {
+  if (_is_active) {
+    _active_count --;
+  }
+  assert(_active_count >= 0, "must be");
+}
+
 void WriteClosure::do_ptr(void** p) {
-  address ptr = *(address*)p;
-  AOTCompressedPointers::narrowPtr narrowp = AOTCompressedPointers::encode(ptr);
-  _dump_region->append_intptr_t(checked_cast<intptr_t>(narrowp), false);
+  if (AOTWriteClosureDisabler::is_active()) {
+    // Note: a null pointer is represented with the value 0 in AOTCompressedPointers.
+    assert(checked_cast<intptr_t>(AOTCompressedPointers::null()) == 0, "must be");
+    _dump_region->append_intptr_t(0);
+  } else {
+    address ptr = *(address*)p;
+    AOTCompressedPointers::narrowPtr narrowp = AOTCompressedPointers::encode(ptr);
+    _dump_region->append_intptr_t(checked_cast<intptr_t>(narrowp));
+  }
 }
 
 void ReadClosure::do_ptr(void** p) {
@@ -538,7 +561,7 @@ void ArchiveUtils::log_to_classlist(BootstrapInfo* bootstrap_specifier, TRAPS) {
   if (ClassListWriter::is_enabled()) {
     if (LambdaProxyClassDictionary::is_supported_invokedynamic(bootstrap_specifier)) {
       const constantPoolHandle& pool = bootstrap_specifier->pool();
-      if (SystemDictionaryShared::is_builtin_loader(pool->pool_holder()->class_loader_data())) {
+      if (AOTSystemDictionary::is_builtin_loader(pool->pool_holder()->class_loader_data())) {
         // Currently lambda proxy classes are supported only for the built-in loaders.
         ResourceMark rm(THREAD);
         int pool_index = bootstrap_specifier->bss_index();
@@ -563,6 +586,30 @@ bool ArchiveUtils::has_aot_initialized_mirror(InstanceKlass* src_ik) {
   return ArchiveBuilder::current()->get_buffered_addr(src_ik)->has_aot_initialized_mirror();
 }
 
+// max_size_in_bytes - max size of an individual segment
+// array_size_alignment - each segment holds one refArrayOop, the byte size of which must
+//                        be aligned by this.
+HeapRootSegments::HeapRootSegments(int roots_count, size_t max_size_in_bytes,
+                                   size_t array_size_alignment) {
+  precond(roots_count > 0);
+  precond(is_power_of_2(max_size_in_bytes));
+  precond(is_power_of_2(array_size_alignment));
+  memset(this, 0, sizeof(*this));
+
+  _max_size_in_bytes = max_size_in_bytes;
+  _max_size_in_elems = checked_cast<int>(((_max_size_in_bytes - arrayOopDesc::header_size_in_bytes()) / heapOopSize));
+  assert(refArrayOopDesc::object_size(_max_size_in_elems) * HeapWordSize == _max_size_in_bytes,
+         "Should match exactly");
+
+  // We must align the size of the refArrayOop so that we never leave a gap that's smaller than
+  // the smallest filler object used by AOTMappedHeapWriter::maybe_fill_gc_region_gap().
+  _count = (roots_count + _max_size_in_elems - 1) / _max_size_in_elems;
+  const size_t used_bytes = _count * checked_cast<size_t>(refArrayOopDesc::base_offset_in_bytes()) +
+                             checked_cast<size_t>(roots_count) * heapOopSize;
+  const size_t pad_bytes = align_up(used_bytes, array_size_alignment) - used_bytes;
+  _roots_count = roots_count + checked_cast<int>(pad_bytes / heapOopSize);
+}
+
 size_t HeapRootSegments::size_in_bytes(size_t seg_idx) {
   assert(seg_idx < _count, "In range");
   return refArrayOopDesc::object_size(size_in_elems(seg_idx)) * HeapWordSize;
@@ -574,13 +621,18 @@ int HeapRootSegments::size_in_elems(size_t seg_idx) {
     return _max_size_in_elems;
   } else {
     // Last slice, leftover
-    return _roots_count % _max_size_in_elems;
+    int n = _roots_count % _max_size_in_elems;
+    if (n == 0) {
+      return _max_size_in_elems;
+    } else {
+      return n;
+    }
   }
 }
 
 size_t HeapRootSegments::segment_offset(size_t seg_idx) {
   assert(seg_idx < _count, "In range");
-  return _base_offset + seg_idx * _max_size_in_bytes;
+  return seg_idx * _max_size_in_bytes;
 }
 
 ArchiveWorkers::ArchiveWorkers() :

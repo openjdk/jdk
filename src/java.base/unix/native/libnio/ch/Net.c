@@ -43,8 +43,7 @@
 #include "nio.h"
 
 #ifdef _AIX
-#include <stdlib.h>
-#include <sys/utsname.h>
+#include <unistd.h>
 #endif
 
 /**
@@ -234,7 +233,7 @@ Java_sun_nio_ch_Net_canUseIPv6OptionsWithIPv4LocalAddress0(JNIEnv* env, jclass c
 
 JNIEXPORT jint JNICALL
 Java_sun_nio_ch_Net_socket0(JNIEnv *env, jclass cl, jboolean preferIPv6,
-                            jboolean stream, jboolean reuse, jboolean ignored)
+                            jboolean stream, jboolean reuse)
 {
     int fd;
     int type = (stream ? SOCK_STREAM : SOCK_DGRAM);
@@ -643,10 +642,13 @@ Java_sun_nio_ch_Net_joinOrDrop4(JNIEnv *env, jobject this, jboolean join, jobjec
 #ifdef _AIX
     // workaround AIX bug where IP_ADD_MEMBERSHIP fails intermittently
     if (n < 0 && errno == EAGAIN) {
-        int countdown = 3;
-        while (n < 0 && errno == EAGAIN && countdown > 0) {
+        int retries = 6;
+        useconds_t next_delay = 1000;
+        while (n < 0 && errno == EAGAIN && retries > 0) {
+            usleep(next_delay);
+            next_delay *= 2;
             n = setsockopt(fdval(env,fdo), IPPROTO_IP, opt, optval, optlen);
-            countdown--;
+            retries--;
         }
     }
 #endif
