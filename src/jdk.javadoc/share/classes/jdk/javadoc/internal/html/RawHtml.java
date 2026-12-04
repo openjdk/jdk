@@ -277,7 +277,7 @@ public class RawHtml extends Content {
 
     @Override
     public boolean write(ContentWriter out, boolean atNewline) throws IOException {
-        return out.writeMarkup(rawHtmlContent);
+        return out.writeRaw(rawHtmlContent);
     }
 
     /**

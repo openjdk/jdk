@@ -57,12 +57,11 @@ public class HtmlDocument {
      * Newlines are written using the platform line separator.
      *
      * @param docFile the file
-     * @param encoding the used character encoding
      * @throws DocFileIOException if an {@code IOException} occurs while writing the file
      */
-    public void write(DocFile docFile, String encoding) throws DocFileIOException {
+    public void write(DocFile docFile) throws DocFileIOException {
         try (Writer writer = docFile.openWriter()) {
-            write(new ContentWriter(writer, DocFile.PLATFORM_LINE_SEPARATOR, encoding));
+            write(new ContentWriter(writer, DocFile.PLATFORM_LINE_SEPARATOR));
         } catch (IOException e) {
             throw new DocFileIOException(docFile, DocFileIOException.Mode.WRITE, e);
         }

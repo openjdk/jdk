@@ -517,8 +517,7 @@ public abstract class HtmlDocletWriter {
 
         HtmlDocument htmlDocument = new HtmlDocument(
                 HtmlTree.HTML(configuration.getLocale().getLanguage(), head.toContent(), body));
-        htmlDocument.write(DocFile.createFileForOutput(configuration, path),
-                configuration.getOptions().docEncoding());
+        htmlDocument.write(DocFile.createFileForOutput(configuration, path));
     }
 
     /**
@@ -1488,7 +1487,7 @@ public abstract class HtmlDocletWriter {
                 start = m.end();
             }
             if (start < markdownOutput.length()) {
-                result.add(RawHtml.of(markdownOutput.substring(start)));
+                result.add(RawHtml.markdown(markdownOutput.substring(start)));
             }
         }
 

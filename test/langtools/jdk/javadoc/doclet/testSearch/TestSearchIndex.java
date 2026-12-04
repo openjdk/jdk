@@ -92,6 +92,11 @@ public class TestSearchIndex extends JavadocTester {
         checkJavaScriptEncoding(true);
         checkHtmlEncoding(true);
 
+        // Note: javadoc does not  escape Unicode characters when using
+        // legacy encodings. We therefore need to disable automatic link
+        // checking and can't invoke checkHtmlEncoding.
+        setAutomaticCheckLinks(false);
+
         javadoc("-Xdoclint:none",
                 "-docencoding", "ISO8859_1",
                 "-d", base.resolve("out-iso8859-1").toString(),
@@ -99,7 +104,6 @@ public class TestSearchIndex extends JavadocTester {
                 src.resolve("C.java").toString());
         checkExit(Exit.OK);
         checkJavaScriptEncoding(false);
-        checkHtmlEncoding(false);
 
         javadoc("-Xdoclint:none",
                 "-docencoding", "ASCII",
@@ -108,7 +112,6 @@ public class TestSearchIndex extends JavadocTester {
                 src.resolve("C.java").toString());
         checkExit(Exit.OK);
         checkJavaScriptEncoding(false);
-        checkHtmlEncoding(false);
     }
 
     void checkJavaScriptEncoding(boolean isUnicode) {

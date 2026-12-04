@@ -108,7 +108,6 @@ public class IndexRedirectWriter extends HtmlDocletWriter {
 
         HtmlDocument htmlDocument = new HtmlDocument(
                 HtmlTree.HTML(configuration.getLocale().getLanguage(), head.toContent(), body));
-        htmlDocument.write(DocFile.createFileForOutput(configuration, path),
-                configuration.getOptions().docEncoding());
+        htmlDocument.write(DocFile.createFileForOutput(configuration, path));
     }
 }
