@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -103,6 +103,35 @@ public class WinUpgradeUUIDTest {
         PackageTest test2 = init.get().addInitializer(cmd -> {
             cmd.setArgumentValue("--app-version", "2.0");
             cmd.setArgumentValue("--arguments", "bar");
+        });
+
+        new PackageTest.Group(test1, test2).run();
+    }
+
+    /**
+     * Installing a package with the same UpgradeCode and version, but a different
+     * ProductCode (e.g. the package for another architecture) should uninstall the
+     * product previously installed with the first package.
+     */
+    @Test
+    public static void testSameVersion() {
+        Supplier<PackageTest> init = () -> {
+            return new PackageTest()
+                .forTypes(PackageType.WINDOWS)
+                .configureHelloApp()
+                .addInitializer(cmd -> cmd.addArguments("--win-upgrade-uuid",
+                        "D3E2F1B8-6F0A-4C5E-9B7D-2A1C8E4F6B30"));
+        };
+
+        // Replace real uninstall command for the first package with nop action.
+        // It will be uninstalled automatically when the second
+        // package will be installed.
+        // However uninstall verification for the first package will be executed.
+        PackageTest test1 = init.get().disablePackageUninstaller();
+
+        // A different name results in a different ProductCode for the same version
+        PackageTest test2 = init.get().addInitializer(cmd -> {
+            cmd.setArgumentValue("--name", cmd.name() + "2");
         });
 
         new PackageTest.Group(test1, test2).run();
