@@ -42,18 +42,13 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.parsers.ParserConfigurationException;
-import javax.xml.xpath.XPath;
-import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathExpressionException;
 import javax.xml.xpath.XPathFactory;
 import jdk.jpackage.internal.model.AppImageLayout;
 import jdk.jpackage.internal.model.RuntimeLayout;
 import jdk.jpackage.internal.model.WinMsiPackage;
-import org.w3c.dom.Document;
-import org.w3c.dom.NodeList;
+import jdk.jpackage.internal.util.XmlUtils;
+import jdk.jpackage.internal.util.function.ExceptionBox;
 import org.xml.sax.SAXException;
 
 /**
@@ -372,28 +367,27 @@ final class WinMsiPackager implements Consumer<PackagingPipeline.Builder> {
     }
 
     private static String getCultureFromWxlFile(Path wxlPath) {
+
+        var xPath = XPathFactory.newInstance().newXPath();
+
         try {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setNamespaceAware(false);
-            DocumentBuilder builder = factory.newDocumentBuilder();
+            var doc = XmlUtils.initDocumentBuilder().parse(wxlPath.toFile());
 
-            Document doc = builder.parse(wxlPath.toFile());
-
-            XPath xPath = XPathFactory.newInstance().newXPath();
-            NodeList nodes = (NodeList) xPath.evaluate(
-                    "//WixLocalization/@Culture", doc, XPathConstants.NODESET);
-            if (nodes.getLength() != 1) {
+            var cultures = XmlUtils.queryNodes(doc, xPath, "//*[local-name()='WixLocalization']/@Culture").limit(2).toList();
+            if (cultures.size() != 1) {
                 throw new RuntimeException(I18N.format(
                         "error.extract-culture-from-wix-l10n-file",
                         wxlPath.toAbsolutePath().normalize()));
             }
 
-            return nodes.item(0).getNodeValue();
-        } catch (XPathExpressionException | ParserConfigurationException | SAXException ex) {
+            return cultures.getFirst().getNodeValue();
+
+        } catch (XPathExpressionException ex) {
+            // This should never happen as XPath expressions should be correct
+            throw ExceptionBox.toUnchecked(ex);
+        } catch (IOException | SAXException ex) {
             throw new RuntimeException(I18N.format(
                     "error.read-wix-l10n-file", wxlPath.toAbsolutePath().normalize()), ex);
-        } catch (IOException ex) {
-            throw new UncheckedIOException(ex);
         }
     }
 
