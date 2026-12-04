@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2025 SAP SE. All rights reserved.
+ * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -41,44 +42,53 @@ struct JfrCPUTimeSampleRequest {
   JfrCPUTimeSampleRequest() {}
 };
 
-// Fixed size async-signal-safe SPSC linear queue backed by an array.
-// Designed to be only used under lock and read linearly
-class JfrCPUTimeTraceQueue {
+// Per-thread state of the CPU-Time sampler. Includes a CPU timer
+// and an async-signal-safe SPSC request queue backed by an array.
+// All accesses to the state, with the exception of the atomic
+// lost-samples counters, are guarded by a tri-state lock:
+// - ENQUEUE: locked for enqueuing by a signal handler
+// - DEQUEUE: locked for dequeuing, queue reallocation, or timer configuration
+// - UNLOCKED: no lock held
+class JfrCPUSamplerState {
+ private:
+  enum LockState {
+    UNLOCKED,
+    ENQUEUE,
+    DEQUEUE
+  };
 
-  // the default queue capacity, scaled if the sampling period is smaller than 10ms
-  // when the thread is started
-  static const u4 CPU_TIME_QUEUE_CAPACITY = 500;
+  volatile LockState _lock;
 
-  JfrCPUTimeSampleRequest* _data;
-  volatile u4 _capacity;
+  bool _has_cpu_timer;
+  timer_t _cpu_timer;
+
+  JfrCPUTimeSampleRequest* _queue;
+  u4 _capacity;
   // next unfilled index
-  volatile u4 _head;
+  u4 _head;
 
   volatile u4 _lost_samples;
   volatile u4 _lost_samples_due_to_queue_full;
 
   static const u4 CPU_TIME_QUEUE_INITIAL_CAPACITY = 20;
   static const u4 CPU_TIME_QUEUE_MAX_CAPACITY     = 2000;
-public:
-  JfrCPUTimeTraceQueue(u4 capacity);
 
-  ~JfrCPUTimeTraceQueue();
+  LockState lock_state() const;
+
+ public:
+  JfrCPUSamplerState();
+
+  ~JfrCPUSamplerState();
 
   // signal safe, but can't be interleaved with dequeue
-  bool enqueue(JfrCPUTimeSampleRequest& trace);
+  bool enqueue(JfrCPUTimeSampleRequest& request);
 
-  JfrCPUTimeSampleRequest& at(u4 index);
+  JfrCPUTimeSampleRequest& request_at(u4 index);
 
-  u4 size() const;
-
-  void set_size(u4 size);
-
-  u4 capacity() const;
+  u4 request_count() const;
 
   // deletes all samples in the queue
   void set_capacity(u4 capacity);
-
-  bool is_empty() const;
 
   u4 lost_samples() const;
 
@@ -93,11 +103,23 @@ public:
 
   void resize_if_needed();
 
-  // init the queue capacity
-  void init();
+  bool has_cpu_timer() const;
+
+  // arms the timer and allocates the request queue
+  void init(timer_t timer, int64_t period_nanos);
+
+  void deallocate();
+
+  void update_timer_period(int64_t period_nanos);
 
   void clear();
 
+  // signal safe; fails if the lock is already held
+  bool try_acquire_enqueue_lock();
+  // waits while the lock is held for enqueue; fails if it is held for dequeue
+  bool try_acquire_dequeue_lock();
+  void acquire_dequeue_lock();
+  void release_lock();
 };
 
 
@@ -123,8 +145,6 @@ class JfrCPUTimeThreadSampling : public JfrCHeapObj {
 
   void update_run_state(JfrCPUSamplerThrottle& throttle);
 
-  static void set_rate(JfrCPUSamplerThrottle& throttle);
-
  public:
   static void set_rate(double rate);
   static void set_period(u8 nanos);
@@ -133,9 +153,9 @@ class JfrCPUTimeThreadSampling : public JfrCHeapObj {
   static void on_javathread_terminate(JavaThread* thread);
   void handle_timer_signal(siginfo_t* info, void* context);
 
-  static void send_empty_event(const JfrTicks& start_time, traceid tid, Tickspan cpu_time_period);
-  static void send_event(const JfrTicks& start_time, traceid sid, traceid tid, Tickspan cpu_time_period, bool biased);
-  static void send_lost_event(const JfrTicks& time, traceid tid, s4 lost_samples);
+  static void send_empty_event(const JfrTicks& start_time, Tickspan cpu_time_period);
+  static void send_event(const JfrTicks& start_time, traceid sid, Tickspan cpu_time_period, bool biased);
+  static void send_lost_event(const JfrTicks& time, s4 lost_samples);
 
   static void trigger_async_processing_of_cpu_time_jfr_requests();
 

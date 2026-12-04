@@ -34,6 +34,7 @@
 #include "oops/fieldInfo.hpp"
 #include "oops/instanceKlassFlags.hpp"
 #include "oops/instanceOop.hpp"
+#include "oops/layoutKind.hpp"
 #include "oops/refArrayKlass.hpp"
 #include "runtime/handles.hpp"
 #include "runtime/javaThread.hpp"
@@ -127,36 +128,28 @@ class OopMapBlock {
 
 struct JvmtiCachedClassFileData;
 
-class ValueFieldLayoutInfo : public MetaspaceObj {
+// This class is used to hold information about Value class fields.
+class ValueFieldInfo : public MetaspaceObj {
   friend class VMStructs;
 
   ValueKlass* _klass;
-  LayoutKind _kind;
-  int _null_marker_offset; // null marker offset for this field, relative to the beginning of the current container
+  OptionalFlatLayout _optional_flat_layout;
 
  public:
-  ValueFieldLayoutInfo(): _klass(nullptr), _kind(LayoutKind::UNKNOWN), _null_marker_offset(-1)  {}
+  ValueFieldInfo(): _klass(nullptr), _optional_flat_layout()  {}
 
   ValueKlass* klass() const { return _klass; }
   void set_klass(ValueKlass* k) { _klass = k; }
 
-  LayoutKind kind() const {
-    assert(_kind != LayoutKind::UNKNOWN, "Not set");
-    return _kind;
-  }
-  void set_kind(LayoutKind lk) { _kind = lk; }
+  FlatLayout flat_layout() const { return _optional_flat_layout.get(); }
+  void set_flat_layout(FlatLayout flat_layout) { _optional_flat_layout = flat_layout; }
 
-  int null_marker_offset() const {
-    assert(_null_marker_offset != -1, "Not set");
-    return _null_marker_offset;
-  }
-  void set_null_marker_offset(int o) { _null_marker_offset = o; }
+  LayoutKind flat_layout_kind() const { return _optional_flat_layout.get().layout_kind(); }
 
   void metaspace_pointers_do(MetaspaceClosure* it);
-  MetaspaceObj::Type type() const { return ValueFieldLayoutInfoType; }
+  MetaspaceObj::Type type() const { return ValueFieldInfoType; }
 
-  static ByteSize klass_offset() { return byte_offset_of(ValueFieldLayoutInfo, _klass); }
-  static ByteSize null_marker_offset_offset() { return byte_offset_of(ValueFieldLayoutInfo, _null_marker_offset); }
+  static ByteSize klass_offset() { return byte_offset_of(ValueFieldInfo, _klass); }
 
   // Print
   void print() const;
@@ -314,7 +307,7 @@ class InstanceKlass: public Klass {
   Array<u1>*          _fieldinfo_search_table;
   Array<FieldStatus>* _fields_status;
 
-  Array<ValueFieldLayoutInfo>* _value_field_layout_info_array;
+  Array<ValueFieldInfo>* _value_field_info_array;
   Array<u2>* _loadable_descriptors;
   Array<int>* _acmp_maps_array; // Metadata copy of the acmp_maps oop used in value classes.
                                 // When loading a value klass from the CDS/AOT archive
@@ -463,9 +456,10 @@ class InstanceKlass: public Klass {
   bool field_is_flat(int index) const { return field_flags(index).is_flat(); }
   bool field_has_null_marker(int index) const { return field_flags(index).has_null_marker(); }
   bool field_is_null_free_value_type(int index) const;
+  bool field_is_strict(int index) const { return field(index).access_flags().is_strict(); }
   bool is_class_in_loadable_descriptors_attribute(Symbol* name) const;
 
-  int field_null_marker_offset(int index) const { return value_field_layout_info(index).null_marker_offset(); }
+  int field_null_marker_offset(int index) const;
 
   // Number of Java declared fields
   int java_fields_count() const;
@@ -564,14 +558,6 @@ public:
   bool in_javabase_module() const;
   bool in_unnamed_package() const   { return (_package_entry == nullptr); }
   void set_package(ClassLoaderData* loader_data, PackageEntry* pkg_entry, TRAPS);
-  // If the package for the InstanceKlass is in the boot loader's package entry
-  // table then sets the classpath_index field so that
-  // get_system_package() will know to return a non-null value for the
-  // package's location.  And, so that the package will be added to the list of
-  // packages returned by get_system_packages().
-  // For packages whose classes are loaded from the boot loader class path, the
-  // classpath_index indicates which entry on the boot loader class path.
-  void set_classpath_index(s2 path_index);
   bool is_same_class_package(const Klass* class2) const;
   bool is_same_class_package(oop other_class_loader, const Symbol* other_class_name) const;
 
@@ -607,6 +593,8 @@ public:
   ClassState  init_state() const           { return AtomicAccess::load_acquire(&_init_state); }
   const char* init_state_name() const;
   bool is_rewritten() const                { return _misc_flags.rewritten(); }
+
+  static const char* state2name(ClassState state);
 
   // is this a sealed class
   bool is_sealed() const;
@@ -980,7 +968,7 @@ public:
   JFR_ONLY(DEFINE_KLASS_TRACE_ID_OFFSET;)
   static ByteSize init_thread_offset() { return byte_offset_of(InstanceKlass, _init_thread); }
 
-  static ByteSize value_field_layout_info_array_offset() { return byte_offset_of(InstanceKlass, _value_field_layout_info_array); }
+  static ByteSize value_field_info_array_offset() { return byte_offset_of(InstanceKlass, _value_field_info_array); }
   static ByteSize adr_value_klass_members_offset() { return byte_offset_of(InstanceKlass, _adr_value_klass_members); }
 
   // subclass/subinterface checks
@@ -1073,17 +1061,17 @@ public:
   // Sub-klasses can place their fields after this address.
   inline address end_of_instance_klass() const;
 
-  void set_value_field_layout_info_array(Array<ValueFieldLayoutInfo>* array) { _value_field_layout_info_array = array; }
-  Array<ValueFieldLayoutInfo>* value_field_layout_info_array() const { return _value_field_layout_info_array; }
+  void set_value_field_info_array(Array<ValueFieldInfo>* array) { _value_field_info_array = array; }
+  Array<ValueFieldInfo>* value_field_info_array() const { return _value_field_info_array; }
 
-  ValueFieldLayoutInfo value_field_layout_info(int index) const {
-    assert(_value_field_layout_info_array != nullptr, "Array not created");
-    return _value_field_layout_info_array->at(index);
+  ValueFieldInfo value_field_info(int index) const {
+    assert(_value_field_info_array != nullptr, "Array not created");
+    return _value_field_info_array->at(index);
   }
 
-  ValueFieldLayoutInfo* value_field_layout_info_adr(int index) {
-    assert(_value_field_layout_info_array != nullptr, "Array not created");
-    return _value_field_layout_info_array->adr_at(index);
+  ValueFieldInfo* value_field_info_adr(int index) {
+    assert(_value_field_info_array != nullptr, "Array not created");
+    return _value_field_info_array->adr_at(index);
   }
 
   inline ValueKlass* get_value_type_field_klass(int idx) const ;

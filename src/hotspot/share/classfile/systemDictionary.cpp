@@ -23,8 +23,9 @@
  */
 
 #include "cds/aotClassLocation.hpp"
+#include "cds/aotHeap.hpp"
+#include "cds/aotSystemDictionary.hpp"
 #include "cds/cdsConfig.hpp"
-#include "cds/heapShared.hpp"
 #include "classfile/classFileParser.hpp"
 #include "classfile/classFileStream.hpp"
 #include "classfile/classLoader.hpp"
@@ -78,16 +79,12 @@
 #include "runtime/sharedRuntime.hpp"
 #include "runtime/signature.hpp"
 #include "runtime/synchronizer.hpp"
-#include "services/classLoadingService.hpp"
 #include "services/diagnosticCommand.hpp"
 #include "services/finalizerService.hpp"
 #include "services/threadService.hpp"
 #include "utilities/growableArray.hpp"
 #include "utilities/macros.hpp"
 #include "utilities/utf8.hpp"
-#if INCLUDE_CDS
-#include "classfile/systemDictionaryShared.hpp"
-#endif
 #if INCLUDE_JFR
 #include "jfr/jfr.hpp"
 #endif
@@ -895,12 +892,12 @@ InstanceKlass* SystemDictionary::resolve_class_from_stream(
  InstanceKlass* k = nullptr;
 
 #if INCLUDE_CDS
-  if (!CDSConfig::is_dumping_static_archive()) {
-    k = SystemDictionaryShared::lookup_from_stream(class_name,
-                                                   class_loader,
-                                                   cl_info.protection_domain(),
-                                                   st,
-                                                   CHECK_NULL);
+  if (!CDSConfig::is_dumping_static_archive() || CDSConfig::is_redumping_aot_configuration()) {
+    k = AOTSystemDictionary::lookup_from_stream(class_name,
+                                                class_loader,
+                                                cl_info.protection_domain(),
+                                                st,
+                                                CHECK_NULL);
   }
 #endif
 
@@ -996,16 +993,14 @@ bool SystemDictionary::is_shared_class_visible_impl(Symbol* class_name,
                                                     InstanceKlass* ik,
                                                     PackageEntry* pkg_entry,
                                                     Handle class_loader) {
-  int scp_index = ik->shared_classpath_index();
   assert(!ik->defined_by_other_loaders(), "this function should be called for built-in classes only");
-  assert(scp_index >= 0, "must be");
-  const AOTClassLocation* cl = AOTClassLocationConfig::runtime()->class_location_at(scp_index);
+  const AOTClassLocation* cl = AOTClassLocationConfig::runtime()->class_location_not_null(ik);
   if (!Universe::is_module_initialized()) {
     assert(cl != nullptr, "must be");
     // At this point, no modules have been defined yet. KlassSubGraphInfo::check_allowed_klass()
     // has restricted the classes can be loaded at this step to be only:
     // [1] cs->is_modules_image(): classes in java.base, or,
-    // [2] HeapShared::is_a_test_class_in_unnamed_module(ik): classes in bootstrap/unnamed module
+    // [2] AOTHeap::is_a_test_class_in_unnamed_module(ik): classes in bootstrap/unnamed module
     assert(cl->is_modules_image(),
            "only these classes can be loaded before the module system is initialized");
     assert(class_loader.is_null(), "sanity");
@@ -1029,7 +1024,7 @@ bool SystemDictionary::is_shared_class_visible_impl(Symbol* class_name,
   if (was_archived_from_named_module) {
     if (should_be_in_named_module) {
       // Is the module loaded from the same location as during dump time?
-      visible = mod_entry->shared_path_index() == scp_index;
+      visible = mod_entry->aot_class_location_id() == ik->aot_class_location_id();
       if (visible) {
         assert(!mod_entry->is_patched(), "cannot load archived classes for patched module");
       }
@@ -1199,6 +1194,11 @@ InstanceKlass* SystemDictionary::load_shared_class(InstanceKlass* ik,
   assert(AtomicAccess::add(&ik->_shared_class_load_count, 1) == 1, "shared class loaded more than once");
   Symbol* class_name = ik->name();
 
+  if (AOTSystemDictionary::is_excluded_by_alternate_system_loader(ik)) {
+    ik->set_shared_loading_failed();
+    return nullptr;
+  }
+
   if (!is_shared_class_visible(class_name, ik, pkg_entry, class_loader)) {
     ik->set_shared_loading_failed();
     return nullptr;
@@ -1280,15 +1280,11 @@ void SystemDictionary::load_shared_class_misc(InstanceKlass* ik, ClassLoaderData
   // For boot loader, ensure that GetSystemPackage knows that a class in this
   // package was loaded.
   if (loader_data->is_the_null_class_loader_data()) {
-    s2 path_index = ik->shared_classpath_index();
-    ik->set_classpath_index(path_index);
+    PackageEntry::set_boot_classpath_index(ik, AOTClassLocationConfig::runtime()->get_boot_classpath_index(ik));
   }
 
-  // notify a class loaded from shared object
-  ClassLoadingService::notify_class_loaded(ik, true /* shared class */);
-
-  if (CDSConfig::is_dumping_final_static_archive()) {
-    SystemDictionaryShared::init_dumptime_info_from_preimage(ik);
+  if (CDSConfig::is_dumping_with_input_archive()) {
+    AOTSystemDictionary::init_dumptime_info_from_input_archive(ik);
   }
 }
 
@@ -1436,7 +1432,7 @@ InstanceKlass* SystemDictionary::load_instance_class_impl(Symbol* class_name, Ha
     if (CDSConfig::is_using_archive())
     {
       PerfTraceTime vmtimer(ClassLoader::perf_shared_classload_time());
-      InstanceKlass* ik = SystemDictionaryShared::find_builtin_class(class_name);
+      InstanceKlass* ik = AOTSystemDictionary::find_builtin_class(class_name);
       if (ik != nullptr && ik->defined_by_boot_loader() && !ik->shared_loading_failed()) {
         SharedClassLoadingMark slm(THREAD, ik);
         k = load_shared_class(ik, class_loader, Handle(), nullptr,  pkg_entry, CHECK_NULL);
@@ -1564,19 +1560,6 @@ void SystemDictionary::define_instance_class(InstanceKlass* k, Handle class_load
   // which will require a token to perform the define class
   check_constraints(k, loader_data, true, CHECK);
 
-  // Register class just loaded with class loader (placed in ArrayList)
-  // Note we do this before updating the dictionary, as this can
-  // fail with an OutOfMemoryError (if it does, we will *not* put this
-  // class in the dictionary and will not update the class hierarchy).
-  // JVMTI FollowReferences needs to find the classes this way.
-  if (k->class_loader() != nullptr) {
-    methodHandle m(THREAD, Universe::loader_addClass_method());
-    JavaValue result(T_VOID);
-    JavaCallArguments args(class_loader);
-    args.push_oop(Handle(THREAD, k->java_mirror()));
-    JavaCalls::call(&result, m, &args, CHECK);
-  }
-
   JFR_ONLY(Jfr::on_definition(k, THREAD);)
 
   // Add to class hierarchy, and do possible deoptimizations.
@@ -1688,8 +1671,8 @@ InstanceKlass* SystemDictionary::find_or_define_instance_class(Symbol* class_nam
     assert(defined_k != nullptr, "Should have a klass if there's no exception");
     k->class_loader_data()->add_to_deallocate_list(k);
   } else if (HAS_PENDING_EXCEPTION) {
-    // Remove this InstanceKlass from the LoaderConstraintTable if added.
-    LoaderConstraintTable::remove_failed_loaded_klass(k, class_loader_data(class_loader));
+    // Validate that this InstanceKlass is not present in the LoaderConstraintTable.
+    LoaderConstraintTable::check_failed_loaded_klass(k, class_loader_data(class_loader));
     assert(defined_k == nullptr, "Should not have a klass if there's an exception");
     k->class_loader_data()->add_to_deallocate_list(k);
   }
@@ -1763,17 +1746,15 @@ void SystemDictionary::initialize(TRAPS) {
   ResolutionErrorTable::initialize();
   LoaderConstraintTable::initialize();
   PlaceholderTable::initialize();
-#if INCLUDE_CDS
-  SystemDictionaryShared::initialize();
+  AOTSystemDictionary::initialize();
   if (CDSConfig::is_dumping_archive()) {
     AOTClassLocationConfig::dumptime_init(THREAD);
   }
-#endif
   // Resolve basic classes
   vmClasses::resolve_all(CHECK);
   // Resolve classes used by archived heap objects
   if (CDSConfig::is_using_archive()) {
-    HeapShared::resolve_classes(THREAD);
+    AOTHeap::resolve_classes(THREAD);
   }
 }
 
@@ -1950,14 +1931,12 @@ bool SystemDictionary::add_loader_constraint(Symbol* class_name,
     InstanceKlass* klass2 = dictionary2->find_class(current, constraint_name);
     bool result = LoaderConstraintTable::add_entry(constraint_name, klass1, loader_data1,
                                                    klass2, loader_data2);
-#if INCLUDE_CDS
     if (CDSConfig::is_dumping_archive() && klass_being_linked != nullptr &&
         !klass_being_linked->in_aot_cache()) {
-         SystemDictionaryShared::record_linking_constraint(constraint_name,
+         AOTSystemDictionary::record_linking_constraint(constraint_name,
                                      InstanceKlass::cast(klass_being_linked),
                                      class_loader1, class_loader2);
     }
-#endif // INCLUDE_CDS
     if (Signature::is_array(class_name)) {
       constraint_name->decrement_refcount();
     }
@@ -2598,7 +2577,7 @@ bool SystemDictionary::is_nonpublic_Object_method(Method* m) {
 // ----------------------------------------------------------------------------
 
 void SystemDictionary::print_on(outputStream *st) {
-  CDS_ONLY(SystemDictionaryShared::print_on(st));
+  AOTSystemDictionary::print_on(st);
   GCMutexLocker mu(SystemDictionary_lock);
 
   ClassLoaderDataGraph::print_dictionary(st);
@@ -2630,7 +2609,7 @@ void SystemDictionary::dump(outputStream *st, bool verbose) {
   if (verbose) {
     print_on(st);
   } else {
-    CDS_ONLY(SystemDictionaryShared::print_table_statistics(st));
+    AOTSystemDictionary::print_table_statistics(st);
     ClassLoaderDataGraph::print_table_statistics(st);
     LoaderConstraintTable::print_table_statistics(st);
   }

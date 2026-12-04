@@ -265,7 +265,7 @@ public final class PlatformRecorder {
             currentChunk = newChunk;
             JVM.beginRecording();
             startNanos = JVMSupport.getChunkStartNanos();
-            startTime = Utils.epochNanosToInstant(startNanos);
+            startTime = MetadataRepository.getInstance().updateChunkStartTime(startNanos);
             if (currentChunk != null) {
                 currentChunk.setStartTime(startTime);
             }
@@ -333,7 +333,6 @@ public final class PlatformRecorder {
             }
         }
         OldObjectSample.emit(recording);
-        recording.setFinalStartnanos(JVMSupport.getChunkStartNanos());
 
         if (endPhysical) {
             PeriodicEvents.doChunkEnd();

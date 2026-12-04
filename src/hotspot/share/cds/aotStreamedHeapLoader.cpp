@@ -22,13 +22,13 @@
  *
  */
 
+#include "cds/aotHeap.inline.hpp"
 #include "cds/aotMetaspace.hpp"
+#include "cds/aotModules.hpp"
 #include "cds/aotStreamedHeapLoader.hpp"
 #include "cds/aotThread.hpp"
 #include "cds/cdsConfig.hpp"
 #include "cds/filemap.hpp"
-#include "cds/heapShared.inline.hpp"
-#include "classfile/classLoaderDataShared.hpp"
 #include "classfile/javaClasses.inline.hpp"
 #include "classfile/stringTable.hpp"
 #include "classfile/vmClasses.hpp"
@@ -41,7 +41,6 @@
 #include "oops/access.inline.hpp"
 #include "oops/objArrayOop.inline.hpp"
 #include "oops/oop.inline.hpp"
-#include "oops/oopCast.inline.hpp"
 #include "runtime/globals.hpp"
 #include "runtime/globals_extension.hpp"
 #include "runtime/handles.inline.hpp"
@@ -330,7 +329,7 @@ void AOTStreamedHeapLoader::copy_object_impl(oopDesc* archive_object,
     // A concurrent GC thread might racingly read the object payload after GC is enabled.
     InPlaceLinkingOopClosure cl(heap_object, linker);
     heap_object->oop_iterate(&cl);
-    HeapShared::remap_loaded_metadata(heap_object);
+    AOTHeap::remap_loaded_metadata(heap_object);
     return;
   }
 
@@ -354,7 +353,7 @@ void AOTStreamedHeapLoader::copy_object_impl(oopDesc* archive_object,
   // shady metadata fields from the archive that do not point at real metadata.
   // We deal with this by explicitly reading the requested address from the
   // archive and fixing it to real Metadata before writing it into the heap object.
-  HeapShared::do_metadata_offsets(heap_object, [&](int metadata_offset) {
+  AOTHeap::do_metadata_offsets(heap_object, [&](int metadata_offset) {
     BitMap::idx_t metadata_field_idx = header_bit + (size_t)metadata_offset / sizeof(RawElementT);
     BitMap::idx_t skip = word_scale;
     assert(metadata_field_idx >= start_bit && metadata_field_idx + skip <= end_bit,
@@ -436,7 +435,8 @@ oop AOTStreamedHeapLoader::TracingObjectLoader::materialize_object_inner(int obj
   oop heap_object;
 
   if (string_intern) {
-    int value_object_index = archived_string_value_object_index(archive_object);
+    int value_object_index = object_index + 1;
+    assert(archived_string_value_object_index(archive_object) == value_object_index, "interned string value must be adjacent");
 
     // Materialize the value object.
     (void)materialize_object(value_object_index, dfs_stack, CHECK_NULL);
@@ -549,12 +549,11 @@ void AOTStreamedHeapLoader::IterativeObjectLoader::initialize_range(int first_ob
     markWord mark = archive_object->mark();
     bool string_intern = mark.is_marked();
     if (string_intern) {
-      int value_object_index = archived_string_value_object_index(archive_object);
-      if (value_object_index == i + 1) {
-        // Interned strings are eagerly materialized in the allocation phase, so there is
-        // nothing else to do for interned strings here for the string nor its value array.
-        i++;
-      }
+      assert(archived_string_value_object_index(archive_object) == i + 1,
+             "interned string value must be adjacent from dump time");
+      // Interned strings are eagerly materialized in the allocation phase, so there is
+      // nothing else to do for interned strings here for the string nor its value array.
+      i++;
       continue;
     }
     size_t size = archive_object_size(archive_object);
@@ -588,7 +587,7 @@ size_t AOTStreamedHeapLoader::IterativeObjectLoader::materialize_range(int first
     }
 
     if (!string_intern) {
-     // The normal case; no lazy loading have loaded the object yet
+      // The normal case; no lazy loading have loaded the object yet
       heap_object = allocate_object(archive_object, mark, size, CHECK_0);
       set_heap_object_for_object_index(i, heap_object);
       continue;
@@ -596,35 +595,18 @@ size_t AOTStreamedHeapLoader::IterativeObjectLoader::materialize_range(int first
 
     // Eagerly materialize interned strings to ensure that objects earlier than the string
     // in a batch get linked to the intended interned string, and not a copy.
-    int value_object_index = archived_string_value_object_index(archive_object);
+    int value_object_index = i + 1;
+    assert(archived_string_value_object_index(archive_object) == value_object_index,
+           "interned string value must be adjacent from dump time");
+    assert(value_object_index <= last_object_index, "Must be within this batch");
 
-    bool is_normal_interned_string = value_object_index == i + 1;
-
-    if (value_object_index < first_object_index) {
-      // If materialized in a previous batch, the value should already be allocated and initialized.
-      assert(heap_object_for_object_index(value_object_index) != nullptr, "should be materialized");
-    } else {
-      // Materialize the value object.
+    oop value_heap_object = heap_object_for_object_index(value_object_index);
+    if (value_heap_object == nullptr) {
       oopDesc* archive_value_object = archive_object_for_object_index(value_object_index);
-      markWord value_mark = archive_value_object->mark();
       size_t value_size = archive_object_size(archive_value_object);
-      oop value_heap_object;
-
-      if (is_normal_interned_string) {
-        // The common case: the value is next to the string. This happens when only the interned
-        // string points to its value character array.
-        assert(value_object_index <= last_object_index, "Must be within this batch: %d <= %d", value_object_index, last_object_index);
-        value_heap_object = allocate_object(archive_value_object, value_mark, value_size, CHECK_0);
-        set_heap_object_for_object_index(value_object_index, value_heap_object);
-        materialized_words += value_size;
-      } else {
-        // In the uncommon case, multiple strings point to the value of an interned string.
-        // The string can then be earlier in the batch.
-        assert(value_object_index < i, "surprising index");
-        value_heap_object = heap_object_for_object_index(value_object_index);
-      }
-
+      value_heap_object = allocate_object(archive_value_object, archive_value_object->mark(), value_size, CHECK_0);
       copy_object_eager_linking(archive_value_object, value_heap_object, value_size);
+      set_heap_object_for_object_index(value_object_index, value_heap_object);
     }
     // Allocate and link the string.
     heap_object = allocate_object(archive_object, mark, size, CHECK_0);
@@ -636,10 +618,9 @@ size_t AOTStreamedHeapLoader::IterativeObjectLoader::materialize_range(int first
     heap_object = StringTable::intern(heap_object, CHECK_0);
     set_heap_object_for_object_index(i, heap_object);
 
-    if (is_normal_interned_string) {
-      // Skip over the string value, already materialized
-      i++;
-    }
+    // Skip over the string value, already materialized
+    materialized_words += archive_object_size(archive_object_for_object_index(value_object_index));
+    i++;
   }
 
   if (lazy_object_indices.is_empty()) {
@@ -799,10 +780,12 @@ void AOTStreamedHeapLoader::cleanup() {
   }
 
   FREE_C_HEAP_ARRAY(_object_index_to_heap_object_table);
+  _object_index_to_heap_object_table = nullptr;
+  _roots_archive = nullptr;
 
   // Unmap regions
-  FileMapInfo::current_info()->unmap_region(AOTMetaspace::hp);
-  FileMapInfo::current_info()->unmap_region(AOTMetaspace::bm);
+  FileMapInfo::static_input_archive()->unmap_region(AOTMetaspace::hp);
+  FileMapInfo::static_input_archive()->unmap_region(AOTMetaspace::bm);
 
   _cleanup_materialization_time_ns = (Ticks::now() - start).nanoseconds();
 
@@ -972,21 +955,21 @@ void AOTStreamedHeapLoader::initialize() {
   EXCEPTION_MARK
 
   _materialization_start_ticks = Ticks::now();
+  FileMapInfo* mapinfo = FileMapInfo::static_input_archive();
+  mapinfo->map_bitmap_region();
 
-  FileMapInfo::current_info()->map_bitmap_region();
-
-  _heap_region = FileMapInfo::current_info()->region_at(AOTMetaspace::hp);
-  _bitmap_region = FileMapInfo::current_info()->region_at(AOTMetaspace::bm);
+  _heap_region = mapinfo->region_at(AOTMetaspace::hp);
+  _bitmap_region = mapinfo->region_at(AOTMetaspace::bm);
 
   assert(_heap_region->used() > 0, "empty heap archive?");
 
   _is_in_use = true;
 
   // archived roots are at this offset in the stream.
-  size_t roots_offset = FileMapInfo::current_info()->streamed_heap()->roots_offset();
-  size_t forwarding_offset = FileMapInfo::current_info()->streamed_heap()->forwarding_offset();
-  size_t root_highest_object_index_table_offset = FileMapInfo::current_info()->streamed_heap()->root_highest_object_index_table_offset();
-  _num_archived_objects = FileMapInfo::current_info()->streamed_heap()->num_archived_objects();
+  size_t roots_offset = mapinfo->streamed_heap()->roots_offset();
+  size_t forwarding_offset = mapinfo->streamed_heap()->forwarding_offset();
+  size_t root_highest_object_index_table_offset = mapinfo->streamed_heap()->root_highest_object_index_table_offset();
+  _num_archived_objects = mapinfo->streamed_heap()->num_archived_objects();
 
   // The first int is the length of the array
   _roots_archive = ((int*)(((address)_heap_region->mapped_base()) + roots_offset)) + 1;

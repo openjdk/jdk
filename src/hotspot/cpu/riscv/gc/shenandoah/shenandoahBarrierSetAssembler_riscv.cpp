@@ -223,14 +223,11 @@ void ShenandoahBarrierSetAssembler::load_reference_barrier(MacroAssembler* masm,
 
   // Test for in-cset
   if (is_strong) {
-#if INCLUDE_CDS
     if (AOTCodeCache::is_on_for_dump()) {
       __ ld(t1, ExternalAddress(AOTRuntimeConstants::cset_base_address()));
       __ lwu(t0, ExternalAddress(AOTRuntimeConstants::grain_shift_address()));
       __ srl(t0, x10, t0);
-    } else
-#endif
-    {
+    } else {
       __ mv(t1, ShenandoahHeap::in_cset_fast_test_addr());
       __ srli(t0, x10, ShenandoahHeapRegion::region_size_bytes_shift_jint());
     }
@@ -449,14 +446,11 @@ void ShenandoahBarrierSetAssembler::try_peek_weak_handle_in_nmethod(MacroAssembl
 void ShenandoahBarrierSetAssembler::check_oop(MacroAssembler* masm, Register obj, Register tmp1, Register tmp2, Label& L_error) {
   assert_different_registers(obj, tmp1, tmp2);
   // Check if the oop is in the right area of memory
-#if INCLUDE_CDS
   if (AOTCodeCache::is_on_for_dump()) {
     __ ld(tmp2, ExternalAddress(AOTRuntimeConstants::verify_oop_mask_address()));
     __ andr(tmp1, obj, tmp2);
     __ ld(tmp2, ExternalAddress(AOTRuntimeConstants::verify_oop_bits_address()));
-  } else
-#endif
-  {
+  } else {
     __ mv(tmp2, (intptr_t) Universe::verify_oop_mask());
     __ andr(tmp1, obj, tmp2);
     __ mv(tmp2, (intptr_t) Universe::verify_oop_bits());
@@ -568,7 +562,7 @@ void ShenandoahBarrierSetAssembler::keepalive_barrier_c1_stub(LIR_Assembler* ce,
   Register obj = stub->obj()->as_register();
 
   if (stub->do_load()) {
-    ce->mem2reg(stub->addr(), stub->obj(), T_OBJECT, lir_patch_none, nullptr, false /* wide */);
+    ce->mem2reg(stub->addr(), stub->obj(), T_OBJECT, lir_patch_none, stub->info(), false /* wide */);
   }
   __ beqz(obj, *stub->continuation(), /* is_far */ true);
 
@@ -635,19 +629,65 @@ void ShenandoahBarrierSetAssembler::load_reference_barrier_c1_runtime_stub(StubA
 #undef __
 #define __ masm->
 
-void ShenandoahBarrierSetAssembler::load_c2(const MachNode* node, MacroAssembler* masm, Register dst, Address src, Register tmp1, Register tmp2, bool is_narrow) {
+void ShenandoahBarrierSetAssembler::load_c2(const MachNode* node, MacroAssembler* masm, Register dst, Address src,
+    Register tmp1, Register tmp2, bool is_narrow, bool is_acquire) {
   // Do the actual load. This load is the candidate for implicit null check, and MUST come first.
   if (is_narrow) {
-    __ lwu(dst, src);
+    if (is_acquire) {
+      assert(UseZalasr, "acquire path requires Zalasr");
+      assert(src.getMode() == Address::base_plus_offset && src.offset() == 0,
+          "acquire path requires address to be base-only");
+      __ lw_aq(dst, src.base());
+      __ zext(dst, dst, 32);
+    } else {
+      __ lwu(dst, src);
+    }
   } else {
-    __ ld(dst, src);
+    if (is_acquire) {
+      assert(UseZalasr, "acquire path requires Zalasr");
+      assert(src.getMode() == Address::base_plus_offset && src.offset() == 0,
+          "acquire path requires address to be base-only");
+      __ ld_aq(dst, src.base());
+    } else {
+      __ ld(dst, src);
+    }
   }
 
-  ShenandoahBarrierStubC2::load_post(masm, node, dst, src, tmp1, tmp2, is_narrow);
+  ShenandoahBarrierStubC2::load_post(masm, node, dst, src, tmp1, tmp2, is_narrow, noreg);
+}
+
+void ShenandoahBarrierSetAssembler::load_c2_special(const MachNode* node, MacroAssembler* masm, Register dst, Address src, int offset,
+    Register tmp1, Register tmp2, Register tmp3) {
+  assert(src.index() == noreg, "Base register only");
+  assert(src.offset() == 0, "Base register only");
+  Register src_base = src.base();
+
+  bool first_oop = offset == 0 || offset == -1;
+  bool second_oop = offset == 4 || offset == -1;
+
+  // Do the actual load. This load is the candidate for implicit null check, and MUST come first.
+  // We must perform a single load for atomicity reasons.
+  __ ld(dst, Address(src_base));
+
+  // Separate words into tmp and dst.
+  __ zext(tmp1, dst, 32);
+  __ srli(dst, dst, 32);
+
+  // Do barriers if needed.
+  if (first_oop) {
+    ShenandoahBarrierStubC2::load_post(masm, node, tmp1, Address(src_base), tmp2, tmp3, /* narrow = */ true, dst);
+  }
+  if (second_oop) {
+    ShenandoahBarrierStubC2::load_post(masm, node, dst, Address(src_base, 4), tmp2, tmp3, /* narrow = */ true, tmp1);
+  }
+
+  // Recombine barrier results into dst.
+  __ slli(dst, dst, 32);
+  __ orr(dst, dst, tmp1);
 }
 
 void ShenandoahBarrierSetAssembler::store_c2(const MachNode* node, MacroAssembler* masm, Address dst, bool dst_narrow,
-    Register src, bool src_narrow, Register tmp1, Register tmp2, Register tmp3) {
+    Register src, bool src_narrow, Register tmp1, Register tmp2, Register tmp3, bool is_volatile) {
 
   ShenandoahBarrierStubC2::store_pre(masm, node, dst, tmp1, tmp2, tmp3, dst_narrow);
 
@@ -663,31 +703,69 @@ void ShenandoahBarrierSetAssembler::store_c2(const MachNode* node, MacroAssemble
       }
       src = tmp1;
     }
-    __ sw(src, dst);
+    if (is_volatile) {
+      assert(UseZalasr, "volatile path requires Zalasr");
+      assert(dst.getMode() == Address::base_plus_offset && dst.offset() == 0,
+          "volatile path requires address to be base-only");
+      __ sw_rl(src, dst.base());
+    } else {
+      __ sw(src, dst);
+    }
   } else {
-    __ sd(src, dst);
+    if (is_volatile) {
+      assert(UseZalasr, "volatile path requires Zalasr");
+      assert(dst.getMode() == Address::base_plus_offset && dst.offset() == 0,
+          "volatile path requires address to be base-only");
+      __ sd_rl(src, dst.base());
+    } else {
+      __ sd(src, dst);
+    }
   }
 
   ShenandoahBarrierStubC2::store_post(masm, node, dst, tmp2, tmp3);
 }
 
+void ShenandoahBarrierSetAssembler::store_c2_special(const MachNode* node, MacroAssembler* masm, Address dst, Register src, int offset,
+    Register tmp1, Register tmp2, Register tmp3) {
+  assert(dst.index() == noreg, "Base register only");
+  assert(dst.offset() == 0, "Base register only");
+  Register dst_base = dst.base();
+
+  bool first_oop = offset == 0 || offset == -1;
+  bool second_oop = offset == 4 || offset == -1;
+
+  if (first_oop) {
+    ShenandoahBarrierStubC2::store_pre(masm, node, Address(dst_base), tmp1, tmp2, tmp3, true);
+  }
+  if (second_oop) {
+    ShenandoahBarrierStubC2::store_pre(masm, node, Address(dst_base, 4), tmp1, tmp2, tmp3, true);
+  }
+
+  // Do the actual store
+  __ sd(src, Address(dst_base));
+
+  if (first_oop || second_oop) {
+    // Since the atomic store is aligned, we can update one card for both oops.
+    ShenandoahBarrierStubC2::store_post(masm, node, Address(dst_base), tmp1, tmp2);
+  }
+}
+
 void ShenandoahBarrierSetAssembler::compare_and_set_c2(const MachNode* node, MacroAssembler* masm, Register res, Register addr,
     Register oldval, Register newval, Register tmp1, Register tmp2, Register tmp3, bool exchange, bool narrow, bool is_acquire) {
-  const Assembler::Aqrl acquire = is_acquire ? Assembler::aq : Assembler::relaxed;
-  const Assembler::Aqrl release = Assembler::rl;
+  const atomic_memory_order order = is_acquire ? memory_order_seq_cst : memory_order_release;
   const Assembler::operand_size size = narrow ? Assembler::uint32 : Assembler::int64;
 
   ShenandoahBarrierStubC2::load_store_pre(masm, node, Address(addr), tmp1, tmp2, tmp3, narrow);
 
   // CAS!
-  __ cmpxchg(addr, oldval, newval, size, acquire, release, /* result */ res, !exchange /* result_as_bool */);
+  __ cmpxchg(addr, oldval, newval, size, order, /* result */ res, /* result_as_bool */ !exchange);
 
   ShenandoahBarrierStubC2::load_store_post(masm, node, Address(addr, 0), tmp2, tmp3);
 }
 
 void ShenandoahBarrierSetAssembler::get_and_set_c2(const MachNode* node, MacroAssembler* masm, Register preval,
     Register newval, Register addr, Register tmp1, Register tmp2, Register tmp3, bool is_acquire) {
-  const bool is_narrow = node->bottom_type()->isa_narrowoop();
+  const bool is_narrow = node->bottom_type()->is_narrowoop();
 
   ShenandoahBarrierStubC2::load_store_pre(masm, node, Address(addr, 0), tmp1, tmp2, tmp3, is_narrow);
 
@@ -883,7 +961,7 @@ void ShenandoahBarrierStubC2::lrb(MacroAssembler& masm) {
     __ mv(_tmp2, _obj);
   }
 
-  if (AOTCodeCache::is_on_for_dump()) {
+  if (Compile::current()->is_aot_compile()) {
     __ lwu(_tmp1, ExternalAddress(AOTRuntimeConstants::grain_shift_address()));
     __ srl(_tmp2, _tmp2, _tmp1);
     __ ld(_tmp1, ExternalAddress(AOTRuntimeConstants::cset_base_address()));

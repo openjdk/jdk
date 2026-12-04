@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -38,7 +38,7 @@ import jdk.test.lib.process.OutputAnalyzer;
 
 /**
  * @test
- * @bug 8253050
+ * @bug 8253050 8394396
  * @summary Test jfr split
  * @requires vm.flagless
  * @requires vm.hasJFR
@@ -55,15 +55,18 @@ public class TestDisassemble {
         Path recordingFileB = Paths.get("many-chunks-B-" + dateText + ".jfr");
         Path recordingFileC = Paths.get("many-chunks-C-" + dateText + ".jfr");
         Path recordingFileD = Paths.get("many-chunks-D-" + dateText + ".jfr");
+        Path recordingFileE = Paths.get("many-chunks-E-" + dateText + ".jfr");
         makeRecordingWithChunks(6, recordingFileA);
         Files.copy(recordingFileA, recordingFileB);
         Files.copy(recordingFileA, recordingFileC);
         Files.copy(recordingFileA, recordingFileD);
+        Files.copy(recordingFileA, recordingFileE);
 
         String fileAText = recordingFileA.toAbsolutePath().toString();
         String fileBText = recordingFileB.toAbsolutePath().toString();
         String fileCText = recordingFileC.toAbsolutePath().toString();
         String fileDText = recordingFileD.toAbsolutePath().toString();
+        String fileEText = recordingFileE.toAbsolutePath().toString();
 
         OutputAnalyzer output = ExecuteHelper.jfr("disassemble");
         output.shouldContain("missing file");
@@ -76,6 +79,9 @@ public class TestDisassemble {
 
         output = ExecuteHelper.jfr("disassemble", "--max-chunks", "-3", fileAText);
         output.shouldContain("max chunks must be at least 1");
+
+        output = ExecuteHelper.jfr("disassemble", "--max-chunks", "invalid", fileAText);
+        output.shouldContain("not a valid value for --max-chunks");
 
         output = ExecuteHelper.jfr("disassemble", "--max-chunks", "1000", fileAText);
         output.shouldContain("number of chunks in recording");
@@ -108,6 +114,10 @@ public class TestDisassemble {
         for (long i = 0; i < Long.parseLong(chunks); i++) {
             verifyRecording(chunkFilePrefix + String.format("%0" + chunks.length() + "d", i) + ".jfr");
         }
+
+        // test JDK-8392857
+        output = ExecuteHelper.jfr("disassemble", "--max-size", "10000", "--max-chunks", "3", fileEText);
+        output.shouldNotContain("number of chunks in recording");
     }
 
     private static void verifyRecording(String name) throws IOException {

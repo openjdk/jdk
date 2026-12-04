@@ -238,6 +238,7 @@
   do_stub(monitor_notifyAll, 0, false, false)                          \
   do_stub(rethrow, 2, true, true)                                      \
   do_stub(slow_arraycopy, 0, false, false)                             \
+  do_stub(compile_method, 0,  true, false)                             \
   do_stub(register_finalizer, 0, false, false)                         \
   do_stub(load_unknown_value, 0, true, false)                         \
   do_stub(store_unknown_value, 0, true, false)                        \
@@ -819,6 +820,12 @@
   do_stub(compiler, intpoly_square_25519)                               \
   do_entry(compiler, intpoly_square_25519,                              \
            intpoly_square_25519, intpoly_square_25519)                  \
+  do_stub(compiler, intpoly_mult_P384)                                  \
+  do_entry(compiler, intpoly_mult_P384,                                 \
+           intpoly_mult_P384, intpoly_mult_P384)                        \
+  do_stub(compiler, intpoly_square_P384)                                \
+  do_entry(compiler, intpoly_square_P384,                               \
+           intpoly_square_P384, intpoly_square_P384)                    \
   do_stub(compiler, md5_implCompress)                                   \
   do_entry(compiler, md5_implCompress, md5_implCompress,                \
            md5_implCompress)                                            \

@@ -1,6 +1,8 @@
 /*
  * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2014, 2025, Red Hat Inc. All rights reserved.
+ * Copyright (c) 2026, IBM Inc. All rights reserved.
+ * Copyright 2026 Arm Limited and/or its affiliates.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -157,6 +159,13 @@ static const int64_t _modulus_P256[5] = {
   0x000fffffffffffffL, 0x00000fffffffffffL,
   0x0000001000000000L, 0x0000ffffffff0000L
 };
+
+const int32_t LIMBS_P384      = 7;
+const int32_t BPL_P384        = 55;
+const int32_t REM_P384        = 64 - BPL_P384;
+const int32_t COLUMNS_P384    = LIMBS_P384 * 2;
+const uint64_t MASK_P384      = (uint64_t) -1 >> REM_P384;
+const uint64_t CARRY_ADD_P384 = (uint64_t) 1 << (BPL_P384 - 1);
 
 static const char _encodeBlock_toBase64[64] = {
   'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
@@ -2620,10 +2629,12 @@ class StubGenerator: public StubCodeGenerator {
     __ eor(rscratch2, rscratch2, scratch_src_klass);
     __ cbnz(rscratch2, L_failed);
 
-    if (Arguments::is_valhalla_enabled()) {
+    if (UseArrayFlattening) {
       // Check for flat value type array -> return -1
       __ test_flat_array_oop(src, rscratch2, L_failed);
+    }
 
+    if (Arguments::is_valhalla_enabled()) {
       // Check for null-free (non-flat) value type array -> handle as object array
       __ test_null_free_array_oop(src, rscratch2, L_objArray);
     }
@@ -5121,12 +5132,14 @@ class StubGenerator: public StubCodeGenerator {
     Register state0 = c_rarg0;
     Register state1 = c_rarg1;
 
-    // use r3.r17,r19..r28 to keep a0..a24.
+    // use r3..r17,r19..r28 to keep a0..a24.
+    RegSetIterator<Register> regs = (RegSet::range(r0, r28) - r18_tls).begin();
     // a0..a24 are respective locals from SHA3.java
-    const Register a[25] = {
-        r25, r26, r27, r3, r4, r5, r6, r7, rscratch1, rscratch2, r10, r11, r12,
-        r13, r14, r15, r16, r17, r28, r19, r20, r21, r22, r23, r24 };
-    Register tmp0 = r0, tmp1 = r1, tmp2 = r2;
+    Register a[25];
+    Register tmp0 = *regs, tmp1 = *++regs, tmp2 = *++regs;
+    for (int i = 0; i < 25; i++) {
+      a[i] = *++regs;
+    }
 
     Label rounds24_loop_0, rounds24_loop_1;
 
@@ -8463,21 +8476,21 @@ class StubGenerator: public StubCodeGenerator {
 
   address generate_intpoly_assign() {
     // KNOWN Lengths:
-    //   MontgomeryIntPolynP256:  5 = 4 + 1
-    //   IntegerPolynomial1305:   5 = 4 + 1
-    //   IntegerPolynomial25519: 10 = 8 + 2
+    //   MontgomeryIntPolynP256:  5 = 0 + 5
+    //   IntegerPolynomial1305:   5 = 0 + 5
+    //   IntegerPolynomial25519:  5 = 0 + 5
+    //   IntegerPolynomialP384:   7 = 6 + 1
     //   IntegerPolynomialP256:  10 = 8 + 2
     //   Curve25519OrderField:   10 = 8 + 2
     //   Curve25519OrderField:   10 = 8 + 2
     //   P256OrderField:         10 = 8 + 2
-    //   IntegerPolynomialP384:  14 = 8 + 4 + 2
-    //   P384OrderField:         14 = 8 + 4 + 2
-    //   IntegerPolynomial448:   16 = 8 + 8
-    //   Curve448OrderField:     16 = 8 + 8
-    //   Curve448OrderField:     16 = 8 + 8
-    //   IntegerPolynomialP521:  19 = 8 + 8 + 2 + 1
-    //   P521OrderField:         19 = 8 + 8 + 2 + 1
-    // Special Cases 5, 10, 14, 16, 19
+    //   P384OrderField:         14 = 10 + 4
+    //   IntegerPolynomial448:   16 = 16 + 0
+    //   Curve448OrderField:     16 = 16 + 0
+    //   Curve448OrderField:     16 = 16 + 0
+    //   IntegerPolynomialP521:  19 = 16 + 3
+    //   P521OrderField:         19 = 16 + 3
+    // Special Cases 5, 7, 10, 14, 16, 19
     assert(UseIntPolyIntrinsics, "what are we doing here?");
     StubId stub_id = StubId::stubgen_intpoly_assign_id;
     int entry_count = StubInfo::entry_count(stub_id);
@@ -8498,7 +8511,7 @@ class StubGenerator: public StubCodeGenerator {
     const Register bLimbs = c_rarg2;
     const Register length = c_rarg3;
 
-    Label L_Length5, L_Length10, L_Length14, L_Length16, L_Length19, L_Default, L_Done;
+    Label L_Length5, L_Length7, L_Length10, L_Length14, L_Length16, L_Length19, L_Default, L_Done;
 
     /*
     int maskValue = -set;
@@ -8515,6 +8528,8 @@ class StubGenerator: public StubCodeGenerator {
 
     __ cmp(length, (u1)5);
     __ br(Assembler::EQ, L_Length5);
+    __ cmp(length, (u1)7);
+    __ br(Assembler::EQ, L_Length7);
     __ cmp(length, (u1)10);
     __ br(Assembler::EQ, L_Length10);
     __ cmp(length, (u1)14);
@@ -8580,6 +8595,47 @@ class StubGenerator: public StubCodeGenerator {
       __ str(a4, Address(aLimbs, 4 * BytesPerLong));
 
       __ pop(r19, sp);
+      __ b(L_Done);
+    }
+
+    // Length = 7
+    // Split into 3 neon regs and 1 GPR
+    __ BIND(L_Length7);
+    {
+      Register a7 = r10;
+      Register b7 = r11;
+
+      VSeq<3> a_vec(16);
+      VSeq<3> b_vec(20);
+
+      int offsets[1] = { 0 };
+
+      __ ldr(a7, Address(aLimbs, 6 * BytesPerLong));
+      __ ldr(b7, Address(bLimbs, 6 * BytesPerLong));
+
+      __ ld1(a_vec[0], __ T2D, aLimbs);
+      vs_ldpq_indexed(vs_tail(a_vec), aLimbs, 16, offsets);
+
+      __ eor(b7, b7, a7);
+
+      __ ld1(b_vec[0], __ T2D, bLimbs);
+      vs_ldpq_indexed(vs_tail(b_vec), bLimbs, 16, offsets);
+
+      __ andr(b7, b7, mask_scalar);
+
+      vs_eor(b_vec, b_vec, a_vec);
+
+      __ eor(a7, a7, b7);
+
+      vs_andr(b_vec, b_vec, mask_vec);
+
+      __ str(a7, Address(aLimbs, 6 * BytesPerLong));
+
+      vs_eor(a_vec, a_vec, b_vec);
+
+      __ st1(a_vec[0], __ T2D, aLimbs);
+      vs_stpq_indexed(vs_tail(a_vec), aLimbs, 16, offsets);
+
       __ b(L_Done);
     }
 
@@ -8910,6 +8966,234 @@ class StubGenerator: public StubCodeGenerator {
     return start;
   }
 
+  void carry_reduce_P384(Register c[], Register carry_add, Register v, Register vt) {
+    // Reduce upper limbs
+    for (int i = 13; i > 6; i--) {
+      __ mov(v, c[i]);
+
+      __ ubfiz(vt, v, 19, 36);
+      __ add(c[i - 5], c[i - 5], vt);
+      __ add(c[i - 4], c[i - 4], v, Assembler::ASR, 36);
+
+      __ ubfiz(vt, v, 42, 13);
+      __ add(c[i - 6], c[i - 6], vt);
+      __ add(c[i - 5], c[i - 5], v, Assembler::ASR, 13);
+
+      __ ubfiz(vt, v, 33, 22);
+      __ sub(c[i - 7], c[i - 7], vt);
+      __ sub(c[i - 6], c[i - 6], v, Assembler::ASR, 22);
+
+      __ ubfiz(vt, v, 1, 54);
+      __ add(c[i - 7], c[i - 7], vt);
+      __ add(c[i - 6], c[i - 6], v, Assembler::ASR, 54);
+    }
+
+    // Carry-add with reduction from high limb
+    __ mov(carry_add, CARRY_ADD_P384);
+
+    // Limb 5
+    __ add(v, c[5], carry_add);
+    __ asr(v, v, BPL_P384);
+    __ add(c[6], c[6], v);
+    __ lsl(v, v, BPL_P384);
+    __ sub(c[5], c[5], v);
+
+    // Limb 6
+    __ add(v, c[6], carry_add);
+    __ asr(v, v, BPL_P384);
+    __ sub(c[6], c[6], v, Assembler::LSL, BPL_P384);
+
+    // Reduce high order limb and fold back into low order limb
+    __ ubfiz(vt, v, 19, 36);
+    __ add(c[2], c[2], vt);
+    __ add(c[3], c[3], v, Assembler::ASR, 36);
+
+    __ ubfiz(vt, v, 42, 13);
+    __ add(c[1], c[1], vt);
+    __ add(c[2], c[2], v, Assembler::ASR, 13);
+
+    __ ubfiz(vt, v, 33, 22);
+    __ sub(c[0], c[0], vt);
+    __ sub(c[1], c[1], v, Assembler::ASR, 22);
+
+    __ ubfiz(vt, v, 1, 54);
+    __ add(c[0], c[0], vt);
+    __ add(c[1], c[1], v, Assembler::ASR, 54);
+
+    // Limbs 0 - 5
+    for (int i = 0; i < 6; i++) {
+      __ add(v, c[i], carry_add);
+      __ asr(v, v, BPL_P384);
+      __ add(c[i + 1], c[i + 1], v);
+      __ lsl(v, v, BPL_P384);
+      __ sub(c[i], c[i], v);
+    }
+  }
+
+  // output a * b as 2*55 bit products in (high, low) and
+  // accumulate (high << lshift, low << lshift) into (c[i], c[i+1])
+  void mulhl_P384(Register a, Register b, Register high, Register low, Register c[], int i, int lshift = 0) {
+    __ smulh(high, a, b);
+    __ mul(low, a, b);
+    __ extr(high, high, low, BPL_P384);
+    __ andr(low, low,  MASK_P384);
+    __ add(c[i], c[i], low, Assembler::LSL, lshift);
+    __ add(c[i + 1], c[i + 1], high, Assembler::LSL, lshift);
+  }
+
+  /**
+   * Arithmetic polynomial multiplication in CurveP384.  The algorithm mimics
+   * the version in the IntegerPolynomialP384 class, including the use of all
+   * columns (no folding method).
+   *
+   * Arguments:
+   *
+   * Inputs:
+   *   c_rarg0   - long[] aLimbs
+   *   c_rarg1   - long[] bLimbs
+   *
+   * Output:
+   *   c_rarg2   - long[] rLimbs result
+   */
+  address generate_intpoly_mult_P384() {
+    StubId stub_id = StubId::stubgen_intpoly_mult_P384_id;
+    int entry_count = StubInfo::entry_count(stub_id);
+    assert(entry_count == 1, "sanity check");
+    address start = load_archive_data(stub_id);
+    if (start != nullptr) {
+      return start;
+    }
+    __ align(CodeEntryAlignment);
+    StubCodeMark mark(this, stub_id);
+    start = __ pc();
+    __ enter();
+
+    // Register Map
+    const Register aLimbs  = c_rarg0; // r0
+    const Register bLimbs  = c_rarg1; // r1
+    const Register rLimbs  = c_rarg2; // r2
+
+    RegSetIterator<Register> regs = (RegSet::range(r3, r21) - r18_tls).begin();
+    auto saved_regs = RegSet::range(r19, r21);
+
+    Register a     = *regs++;
+    Register b     = *regs++;
+    Register low   = *regs++;
+    Register high  = *regs++;
+    Register c[COLUMNS_P384];
+
+    // save callee-saved registers on stack
+    __ push(saved_regs, sp);
+
+    for (int i = 0; i < COLUMNS_P384; i++) {
+      c[i] = *regs++;
+      __ mov(c[i], zr);
+    }
+
+    // Perform high/low multiplication with signed 7x55 bit limbs
+    for (int i = 0; i < LIMBS_P384; i++) {
+      __ ldr(b, Address(bLimbs, i * 8));
+      for (int j = 0; j < LIMBS_P384; j++) {
+        __ ldr(a, Address(aLimbs, j * 8));
+        mulhl_P384(a, b, high, low, c, i + j);
+      }
+    }
+
+    carry_reduce_P384(c, low, high, a);
+
+    for (int i = 0; i < LIMBS_P384 - 1; i += 2) {
+      __ stp(c[i], c[i + 1], Address(rLimbs, i * 8));
+    }
+    __ str(c[LIMBS_P384 - 1], Address(rLimbs, (LIMBS_P384 - 1) * 8));
+
+    // restore calleee-saved registers from stack
+    __ pop(saved_regs, sp);
+
+    __ mov(r0, 0);
+    __ leave();   // required for proper stackwalking of RuntimeStub frame
+    __ ret(lr);
+
+    // record the stub entry and end
+    store_archive_data(stub_id, start, __ pc());
+
+    return start;
+  }
+
+  /**
+   * Arithmetic polynomial squaring in CurveP384.  The algorithm mimics
+   * the version in the IntegerPolynomialP384 class, including the use of all
+   * columns (no folding method).
+   *
+   * Arguments:
+   *
+   * Inputs:
+   *   c_rarg0   - long[] aLimbs
+   *
+   * Output:
+   *   c_rarg1   - long[] rLimbs result
+   */
+  address generate_intpoly_square_P384() {
+    StubId stub_id = StubId::stubgen_intpoly_square_P384_id;
+    int entry_count = StubInfo::entry_count(stub_id);
+    assert(entry_count == 1, "sanity check");
+    address start = load_archive_data(stub_id);
+    if (start != nullptr) {
+      return start;
+    }
+    __ align(CodeEntryAlignment);
+    StubCodeMark mark(this, stub_id);
+    start = __ pc();
+    __ enter();
+
+    // Register Map
+    const Register aLimbs  = c_rarg0; // r0
+    const Register rLimbs  = c_rarg1; // r1
+
+    RegSetIterator<Register> regs = (RegSet::range(r2, r20) - r18_tls).begin();
+    auto saved_regs = RegSet::range(r19, r20);
+
+    Register a     = *regs++;
+    Register aArg  = *regs++;
+    Register low   = *regs++;
+    Register high  = *regs++;
+    Register c[COLUMNS_P384];
+
+    __ push(saved_regs, sp);
+
+    for (int i = 0; i < 14; i++) {
+      c[i] = *regs++;
+      __ mov(c[i], zr);
+    }
+
+    // Perform high/low multiplication with signed 7x55-bit limbs
+    for (int i = 0; i < LIMBS_P384; i++) {
+      __ ldr(aArg, Address(aLimbs, i * 8));
+      mulhl_P384(aArg, aArg, high, low, c, i * 2);
+      for (int j = i + 1; j < LIMBS_P384; j++) {
+        __ ldr(a, Address(aLimbs, j * 8));
+        mulhl_P384(a, aArg, high, low, c, i + j, 1);
+      }
+    }
+
+    carry_reduce_P384(c, low, high, a);
+
+    for (int i = 0; i < (LIMBS_P384 - 1); i += 2) {
+      __ stp(c[i], c[i + 1], Address(rLimbs, i * 8));
+    }
+    __ str(c[LIMBS_P384 - 1], Address(rLimbs, (LIMBS_P384 - 1) * 8));
+
+    __ pop(saved_regs, sp);
+
+    __ mov(r0, 0);
+    __ leave();   // required for proper stackwalking of RuntimeStub frame
+    __ ret(lr);
+
+    // record the stub entry and end
+    store_archive_data(stub_id, start, __ pc());
+
+    return start;
+  }
+
   void bcax5(Register a0, Register a1, Register a2, Register a3, Register a4,
              Register tmp0, Register tmp1, Register tmp2) {
     __ bic(tmp0, a2, a1); // for a0
@@ -8935,7 +9219,7 @@ class StubGenerator: public StubCodeGenerator {
   // used to store this data.
 
   // When `r18` is not reserved and frame pointers need not be preserved then
-  // `rfp` and `r18` are aliased to temporaries `tmp3` and `tmp4`, respectively.
+  // `r18` and `rfp` are aliased to temporaries `tmp3` and `tmp4`, respectively.
   // All other register mappings are determined by the emitter.
 
   // If `r18` or `rfp` cannot be used then 2 of the 31 live register values are
@@ -8956,7 +9240,7 @@ class StubGenerator: public StubCodeGenerator {
   // When `r18` and `rfp` are available then `saved_regs` will be empty.  In
   // this case push/pop will not emit any instructions, introducing no spills.
   void keccak_round_gpr(bool can_use_fp, bool can_use_r18, Register rc,
-                        const Register a[], Register tmp0, Register tmp1,
+                        Register a[], Register tmp0, Register tmp1,
                         Register tmp2) {
     __ eor3(tmp1, a[4], a[9], a[14]);
     __ eor3(tmp0, tmp1, a[19], a[24]); // tmp0 = a4^a9^a14^a19^a24 = c4
@@ -8964,19 +9248,22 @@ class StubGenerator: public StubCodeGenerator {
     __ eor3(tmp1, tmp2, a[16], a[21]); // tmp1 = a1^a6^a11^a16^a21 = c1
     __ rax1(tmp2, tmp0, tmp1); // d0
     {
-
-      Register tmp3, tmp4;
-      RegSet saved_regs;
+      Register tmp3, tmp4, a4 = a[4], a9 = a[9];
+      RegSet saved_regs, tmp_regs;
 
       if (can_use_fp && can_use_r18) {
-        tmp3 = rfp;
-        tmp4 = r18_tls;
+        tmp_regs = RegSet::of(r18_tls, rfp);
       } else {
-        tmp3 = a[4];
-        tmp4 = a[9];
-        saved_regs = RegSet::of(tmp3, tmp4);
+        tmp_regs = RegSet::of(a4, a9);
+        a[4] = a[9] = noreg;
+        saved_regs = tmp_regs;
       }
       __ push(saved_regs, sp);
+
+      RegSetIterator<Register> regs = tmp_regs.begin();
+
+      tmp3 = *regs;
+      tmp4 = *++regs;
 
       __ eor3(tmp3, a[0], a[5], a[10]);
       __ eor3(tmp4, tmp3, a[15], a[20]); // tmp4 = a0^a5^a10^a15^a20 = c0
@@ -9007,6 +9294,8 @@ class StubGenerator: public StubCodeGenerator {
       __ eor(a[12], a[12], tmp2);
       __ rax1(tmp0, tmp0, tmp4); // d4
       __ pop(saved_regs, sp);
+      a[4] = a4;
+      a[9] = a9;
 
       __ eor(a[17], a[17], tmp2);
       __ eor(a[22], a[22], tmp2);
@@ -9090,12 +9379,14 @@ class StubGenerator: public StubCodeGenerator {
     Register ofs           = c_rarg3;
     Register limit         = c_rarg4;
 
-    // use r3.r17,r19..r28 to keep a0..a24.
+    // use r3..r17,r19..r28 to keep a0..a24.
+    RegSetIterator<Register> regs = (RegSet::range(r0, r28) - r18_tls).begin();
     // a0..a24 are respective locals from SHA3.java
-    const Register a[25] = {
-        r25, r26, r27, r3, r4, r5, r6, r7, rscratch1, rscratch2, r10, r11, r12,
-        r13, r14, r15, r16, r17, r28, r19, r20, r21, r22, r23, r24 };
-    Register tmp0 = block_size, tmp1 = buf, tmp2 = state, tmp3 = lr;
+    Register a[25];
+    Register tmp1 = *regs, tmp2 = *++regs, tmp0 = *++regs, tmp3 = lr;
+    for (int i = 0; i < 25; i++) {
+      a[i] = *++regs;
+    }
 
     Label sha3_loop, rounds24_preloop, loop_body;
     Label sha3_512_or_sha3_384, shake128;
@@ -10233,8 +10524,8 @@ class StubGenerator: public StubCodeGenerator {
         SMALL_LOOP, POST_LOOP;
     const int PRE_LOOP_SIZE = UseSIMDForArrayEquals ? 0 : 16;
     // calculate if at least 32 prefetched bytes are used
-    int prefetchLoopThreshold = SoftwarePrefetchHintDistance + 32;
     int nonPrefetchLoopThreshold = (64 + PRE_LOOP_SIZE);
+    int prefetchLoopThreshold = MAX2(SoftwarePrefetchHintDistance + 32, nonPrefetchLoopThreshold);
     RegSet spilled_regs = RegSet::range(tmp6, tmp8);
     assert_different_registers(a1, a2, result, cnt1, tmp1, tmp2, tmp3, tmp4,
         tmp5, tmp6, tmp7, tmp8);
@@ -10325,8 +10616,29 @@ class StubGenerator: public StubCodeGenerator {
   // result = r0 - return value. Contains initial hashcode value on entry.
   // ary = r1 - array address
   // cnt = r2 - elements count
-  // Clobbers: v0-v13, rscratch1, rscratch2
-  address generate_large_arrays_hashcode(BasicType eltype) {
+  // Clobbers (must match ad rule):
+  // r3 (blocks) : number of 16-element blocks = cnt / 16
+  // r4 (tail)   : remaining elements   = cnt % 16
+  // r5 (sum) : scalar temporary for horizontal-reduce results and
+  //            Horner multipliers used by P16/P8/P7 accumulation.
+  // rscratch1    : temporary scratch
+  // rscratch2    : 31^16 mod 2^32; loaded only when blocks != 0
+  // SIMD regs    : v0-v7, v12-v13
+  //
+  // Notes:
+  //  - All counts are element counts (not byte counts).
+  //  - v12/v13 are input halves; v0..v3 hold block accumulators used in the vector multiply/reduction.
+  //  - The AD rule must list the same temps; the ARRAYS_HASHCODE_REGISTERS assert enforces that.
+  //  - Algorithm uses Horner method:
+  //      * P16: vector polynomial for each 16-element block
+  //      * P8 : single 8-element block in tail (if present)
+  //      * P7 : scalar unrolled loop for remaining <= 7 elements
+  // Performance:
+  // Reduce each block immediately instead of carrying vector accumulators across the entire loop.
+  // Delaying the reduction increases loop-carried vector
+  // dependencies and register pressure, and was measured to perform worse on AArch64.
+  // See: https://github.com/openjdk/jdk/pull/31674#discussion_r3497411227
+  address generate_large_arrays_hashcode(BasicType eltype, Label& L_pow_table) {
     StubId stub_id;
     switch (eltype) {
     case T_BOOLEAN:
@@ -10354,46 +10666,62 @@ class StubGenerator: public StubCodeGenerator {
     if (start != nullptr) {
       return start;
     }
-    const Register result = r0, ary = r1, cnt = r2;
-    const FloatRegister vdata0 = v3, vdata1 = v2, vdata2 = v1, vdata3 = v0;
-    const FloatRegister vmul0 = v4, vmul1 = v5, vmul2 = v6, vmul3 = v7;
-    const FloatRegister vpow = v12;  // powers of 31: <31^3, ..., 31^0>
-    const FloatRegister vpowm = v13;
+
+    const Register result = r0;
+    const Register ary    = r1;
+    const Register cnt    = r2;
+
+    const Register blocks = r3;
+    const Register tail   = r4;
+    const Register sum    = r5;
+
+    const FloatRegister v_input1  = v12;
+    const FloatRegister v_input2  = v13;
+
+    const FloatRegister v_block0 = v0;
+    const FloatRegister v_block1 = v1;
+    const FloatRegister v_block2 = v2;
+    const FloatRegister v_block3 = v3;
+
+    const FloatRegister v_p0 = v4;
+    const FloatRegister v_p1 = v5;
+    const FloatRegister v_p2 = v6;
+    const FloatRegister v_p3 = v7;
 
     ARRAYS_HASHCODE_REGISTERS;
 
-    Label SMALL_LOOP, LARGE_LOOP_PREHEADER, LARGE_LOOP, TAIL, TAIL_SHORTCUT, BR_BASE;
+    Label L_loop, L_tail_setup, L_tail_lt8, L_done;
 
-    unsigned int vf; // vectorization factor
-    bool multiply_by_halves;
-    Assembler::SIMD_Arrangement load_arrangement;
-    switch (eltype) {
-    case T_BOOLEAN:
-    case T_BYTE:
-      load_arrangement = Assembler::T8B;
-      multiply_by_halves = true;
-      vf = 8;
-      break;
-    case T_CHAR:
-    case T_SHORT:
-      load_arrangement = Assembler::T8H;
-      multiply_by_halves = true;
-      vf = 8;
-      break;
-    case T_INT:
-      load_arrangement = Assembler::T4S;
-      multiply_by_halves = false;
-      vf = 4;
-      break;
-    default:
-      ShouldNotReachHere();
-    }
+    const int elem_bytes = type2aelembytes(eltype);
+    const bool widen_signed = is_signed_subword_type(eltype);
 
-    // Unroll factor
-    const unsigned uf = 4;
+    auto widen = [this](FloatRegister dst1,
+                        FloatRegister dst2,
+                        FloatRegister src,
+                        Assembler::SIMD_Arrangement dst_arr,
+                        Assembler::SIMD_Arrangement src_arr1,
+                        Assembler::SIMD_Arrangement src_arr2,
+                        bool is_signed) {
+      if (is_signed) {
+        __ sxtl(dst1, dst_arr, src, src_arr1);
+        __ sshll2(dst2, dst_arr, src, src_arr2, 0);
+      } else {
+        __ uxtl(dst1, dst_arr, src, src_arr1);
+        __ ushll2(dst2, dst_arr, src, src_arr2, 0);
+      }
+    };
 
-    // Effective vectorization factor
-    const unsigned evf = vf * uf;
+    auto widen_low = [this](FloatRegister dst,
+                            FloatRegister src,
+                            Assembler::SIMD_Arrangement dst_arr,
+                            Assembler::SIMD_Arrangement src_arr,
+                            bool is_signed) {
+      if (is_signed) {
+        __ sxtl(dst, dst_arr, src, src_arr);
+      } else {
+        __ uxtl(dst, dst_arr, src, src_arr);
+      }
+    };
 
     __ align(CodeEntryAlignment);
 
@@ -10402,231 +10730,171 @@ class StubGenerator: public StubCodeGenerator {
     address entry = __ pc();
     __ enter();
 
-    // Put 0-3'th powers of 31 into a single SIMD register together. The register will be used in
-    // the SMALL and LARGE LOOPS' epilogues. The initialization is hoisted here and the register's
-    // value shouldn't change throughout both loops.
-    __ movw(rscratch1, intpow(31U, 3));
-    __ mov(vpow, Assembler::S, 0, rscratch1);
-    __ movw(rscratch1, intpow(31U, 2));
-    __ mov(vpow, Assembler::S, 1, rscratch1);
-    __ movw(rscratch1, intpow(31U, 1));
-    __ mov(vpow, Assembler::S, 2, rscratch1);
-    __ movw(rscratch1, intpow(31U, 0));
-    __ mov(vpow, Assembler::S, 3, rscratch1);
+    // blocks = cnt >> 4 ; tail = cnt & 15
+    __ lsr(blocks, cnt, 4);
+    __ andr(tail, cnt, 15);
 
-    __ mov(vmul0, Assembler::T16B, 0);
-    __ mov(vmul0, Assembler::S, 3, result);
+    // -----------------------------
+    // Load pow table; if blocks != 0 load rscratch2 with 31^16.
+    // -----------------------------
+    __ adr(rscratch1, L_pow_table);
+    __ ld1(v_p0, v_p1, v_p2, v_p3, Assembler::T4S, Address(rscratch1));
 
-    __ andr(rscratch2, cnt, (uf - 1) * vf);
-    __ cbz(rscratch2, LARGE_LOOP_PREHEADER);
+    __ cbz(blocks, L_tail_setup);
+    // rscratch2 = 31^16 mod 2^32 = 0x50A9DE01
+    __ movw(rscratch2, intpow(31U, 16));
 
-    __ movw(rscratch1, intpow(31U, multiply_by_halves ? vf / 2 : vf));
-    __ mov(vpowm, Assembler::S, 0, rscratch1);
+    // -----------------------------
+    // Main loop over 16 elements to calculate P16
+    // -----------------------------
 
-    // SMALL LOOP
-    __ bind(SMALL_LOOP);
+    __ bind(L_loop);
 
-    __ ld1(vdata0, load_arrangement, Address(__ post(ary, vf * type2aelembytes(eltype))));
-    __ mulvs(vmul0, Assembler::T4S, vmul0, vpowm, 0);
-    __ subsw(rscratch2, rscratch2, vf);
+    if (elem_bytes == 1) {
+      __ ld1(v_input1, Assembler::T16B, Address(__ post(ary, 16)));
 
-    if (load_arrangement == Assembler::T8B) {
-      // Extend 8B to 8H to be able to use vector multiply
-      // instructions
-      assert(load_arrangement == Assembler::T8B, "expected to extend 8B to 8H");
-      if (is_signed_subword_type(eltype)) {
-        __ sxtl(vdata0, Assembler::T8H, vdata0, load_arrangement);
-      } else {
-        __ uxtl(vdata0, Assembler::T8H, vdata0, load_arrangement);
-      }
+      // byte -> half
+      widen(v_input2, v_input1, v_input1, Assembler::T8H, Assembler::T8B, Assembler::T16B, widen_signed);
+      // first half -> int
+      widen(v_block3, v_block0, v_input2, Assembler::T4S, Assembler::T4H, Assembler::T8H, widen_signed);
+      __ mulv(v_block3, Assembler::T4S, v_block3, v_p0);
+      __ mulv(v_block0, Assembler::T4S, v_block0, v_p1);
+      __ addv(v_block3, Assembler::T4S, v_block3, v_block0);
+
+      // second half -> int
+      widen(v_block0, v_block1, v_input1, Assembler::T4S, Assembler::T4H, Assembler::T8H, widen_signed);
+      __ mulv(v_block0, Assembler::T4S, v_block0, v_p2);
+      __ mulv(v_block1, Assembler::T4S, v_block1, v_p3);
+      __ addv(v_block0, Assembler::T4S, v_block0, v_block1);
+
+      __ addv(v_block3, Assembler::T4S, v_block3, v_block0);
+
+      __ addv(v_block3, Assembler::T4S, v_block3);
+      __ umov(sum, v_block3, Assembler::S, 0);
+      __ maddw(result, result, rscratch2, sum);
+
+    } else if (elem_bytes == 2) {
+      __ ld1(v_input2, Assembler::T8H, Address(__ post(ary, 16)));
+      __ ld1(v_input1, Assembler::T8H, Address(__ post(ary, 16)));
+
+      widen(v_block3, v_block0, v_input2, Assembler::T4S, Assembler::T4H, Assembler::T8H, widen_signed);
+      __ mulv(v_block3, Assembler::T4S, v_block3, v_p0);
+      __ mulv(v_block0, Assembler::T4S, v_block0, v_p1);
+      __ addv(v_block3, Assembler::T4S, v_block3, v_block0);
+
+      widen(v_block0, v_block1, v_input1, Assembler::T4S, Assembler::T4H, Assembler::T8H, widen_signed);
+      __ mulv(v_block0, Assembler::T4S, v_block0, v_p2);
+      __ mulv(v_block1, Assembler::T4S, v_block1, v_p3);
+      __ addv(v_block0, Assembler::T4S, v_block0, v_block1);
+
+      __ addv(v_block3, Assembler::T4S, v_block3, v_block0);
+
+      __ addv(v_block3, Assembler::T4S, v_block3);
+      __ umov(sum, v_block3, Assembler::S, 0);
+      __ maddw(result, result, rscratch2, sum);
+
+    } else {
+      __ ld1(v_block0, v_block1, v_block2, v_block3, Assembler::T4S, Address(__ post(ary, 64)));
+
+      __ mulv(v_block0, Assembler::T4S, v_block0, v_p0);
+      __ mulv(v_block1, Assembler::T4S, v_block1, v_p1);
+      __ mulv(v_block2, Assembler::T4S, v_block2, v_p2);
+      __ mulv(v_block3, Assembler::T4S, v_block3, v_p3);
+
+      __ addv(v_block0, Assembler::T4S, v_block0, v_block1);
+      __ addv(v_block2, Assembler::T4S, v_block2, v_block3);
+      __ addv(v_block0, Assembler::T4S, v_block0, v_block2);
+
+      __ addv(v_block0, Assembler::T4S, v_block0);
+      __ umov(sum, v_block0, Assembler::S, 0);
+      __ maddw(result, result, rscratch2, sum);
     }
 
-    switch (load_arrangement) {
-    case Assembler::T4S:
-      __ addv(vmul0, load_arrangement, vmul0, vdata0);
-      break;
-    case Assembler::T8B:
-    case Assembler::T8H:
-      assert(is_subword_type(eltype), "subword type expected");
-      if (is_signed_subword_type(eltype)) {
-        __ saddwv(vmul0, vmul0, Assembler::T4S, vdata0, Assembler::T4H);
-      } else {
-        __ uaddwv(vmul0, vmul0, Assembler::T4S, vdata0, Assembler::T4H);
-      }
-      break;
-    default:
-      __ should_not_reach_here();
+    __ subs(blocks, blocks, 1);
+    __ br(Assembler::HI, L_loop);
+
+    __ bind(L_tail_setup);
+    __ cbz(tail, L_done);
+
+    // If (tail & 8) do P8, then do <8 computed-branch.
+    __ tbz(tail, 3, L_tail_lt8);
+
+    // P8: result = result * 31^8 + Horner hash of next 8 elements
+    __ umov(sum, v_p1, Assembler::S, 3);   // sum = 31^8
+
+    if (elem_bytes == 1) {
+      __ ld1(v_input1, Assembler::T8B, Address(__ post(ary, 8)));
+      // 8B -> 8H (low half only)
+      widen_low(v_input2, v_input1, Assembler::T8H, Assembler::T8B, widen_signed);
+      // 8H -> two 4S
+      widen(v_block0, v_block1, v_input2, Assembler::T4S, Assembler::T4H, Assembler::T8H, widen_signed);
+
+      __ mulv(v_block0, Assembler::T4S, v_block0, v_p2);
+      __ mulv(v_block1, Assembler::T4S, v_block1, v_p3);
+      __ addv(v_block0, Assembler::T4S, v_block0, v_block1);
+
+      __ addv(v_block0, Assembler::T4S, v_block0);
+      __ umov(rscratch1, v_block0, Assembler::S, 0);
+      __ maddw(result, result, sum, rscratch1);
+
+    } else if (elem_bytes == 2) {
+      __ ld1(v_input2, Assembler::T8H, Address(__ post(ary, 16)));
+
+      // 8H -> two 4S
+      widen(v_block0, v_block1, v_input2, Assembler::T4S, Assembler::T4H, Assembler::T8H, widen_signed);
+
+      __ mulv(v_block0, Assembler::T4S, v_block0, v_p2);
+      __ mulv(v_block1, Assembler::T4S, v_block1, v_p3);
+      __ addv(v_block0, Assembler::T4S, v_block0, v_block1);
+
+      __ addv(v_block0, Assembler::T4S, v_block0);
+      __ umov(rscratch1, v_block0, Assembler::S, 0);
+      __ maddw(result, result, sum, rscratch1);
+
+    } else {
+      __ ld1(v_block0, Assembler::T4S, Address(__ post(ary, 16)));
+      __ ld1(v_block1, Assembler::T4S, Address(__ post(ary, 16)));
+
+      __ mulv(v_block0, Assembler::T4S, v_block0, v_p2);
+      __ mulv(v_block1, Assembler::T4S, v_block1, v_p3);
+      __ addv(v_block0, Assembler::T4S, v_block0, v_block1);
+
+      __ addv(v_block0, Assembler::T4S, v_block0);
+      __ umov(rscratch1, v_block0, Assembler::S, 0);
+      __ maddw(result, result, sum, rscratch1);
     }
 
-    // Process the upper half of a vector
-    if (load_arrangement == Assembler::T8B || load_arrangement == Assembler::T8H) {
-      __ mulvs(vmul0, Assembler::T4S, vmul0, vpowm, 0);
-      if (is_signed_subword_type(eltype)) {
-        __ saddwv2(vmul0, vmul0, Assembler::T4S, vdata0, Assembler::T8H);
-      } else {
-        __ uaddwv2(vmul0, vmul0, Assembler::T4S, vdata0, Assembler::T8H);
-      }
-    }
+    // tail -= 8 after P8
+    __ subw(tail, tail, 8);
+    __ cbz(tail, L_done);
 
-    __ br(Assembler::HI, SMALL_LOOP);
+    // -----------------------------
+    // Tail < 8: HotSpot-style P7 scalar tail
+    // -----------------------------
+    __ bind(L_tail_lt8);
+    // tail in [1..7] here
 
-    // SMALL LOOP'S EPILOQUE
-    __ lsr(rscratch2, cnt, exact_log2(evf));
-    __ cbnz(rscratch2, LARGE_LOOP_PREHEADER);
-
-    __ mulv(vmul0, Assembler::T4S, vmul0, vpow);
-    __ addv(vmul0, Assembler::T4S, vmul0);
-    __ umov(result, vmul0, Assembler::S, 0);
-
-    // TAIL
-    __ bind(TAIL);
-
-    // The andr performs cnt % vf. The subtract shifted by 3 offsets past vf - 1 - (cnt % vf) pairs
-    // of load + madd insns i.e. it only executes cnt % vf load + madd pairs.
-    assert(is_power_of_2(vf), "can't use this value to calculate the jump target PC");
-    __ andr(rscratch2, cnt, vf - 1);
-    __ bind(TAIL_SHORTCUT);
-    __ adr(rscratch1, BR_BASE);
+    __ adr(rscratch1, L_done);
     // For Cortex-A53 offset is 4 because 2 nops are generated.
-    __ sub(rscratch1, rscratch1, rscratch2, ext::uxtw, VM_Version::supports_a53mac() ? 4 : 3);
-    __ movw(rscratch2, 0x1f);
+    __ sub(rscratch1, rscratch1, tail, ext::uxtw,
+           VM_Version::supports_a53mac() ? 4 : 3);
+    __ movw(sum, 0x1f);  // 31
     __ br(rscratch1);
 
-    for (size_t i = 0; i < vf - 1; ++i) {
-      __ load(rscratch1, Address(__ post(ary, type2aelembytes(eltype))),
-                                   eltype);
-      __ maddw(result, result, rscratch2, rscratch1);
-      // maddw generates an extra nop for Cortex-A53 (see maddw definition in macroAssembler).
+    __ align(8);
+
+    // Unrolled scalar Horner for up to 7 elements
+    for (int i = 0; i < 7; i++) {
+      __ load(rscratch1, Address(__ post(ary, elem_bytes)), eltype);
+      __ maddw(result, result, sum, rscratch1);
+      // maddw generates an extra nop for Cortex-A53 (see maddw definition).
       // Generate 2nd nop to have 4 instructions per iteration.
       if (VM_Version::supports_a53mac()) {
         __ nop();
       }
     }
-    __ bind(BR_BASE);
 
-    __ leave();
-    __ ret(lr);
-
-    // LARGE LOOP
-    __ bind(LARGE_LOOP_PREHEADER);
-
-    __ lsr(rscratch2, cnt, exact_log2(evf));
-
-    if (multiply_by_halves) {
-      // 31^4 - multiplier between lower and upper parts of a register
-      __ movw(rscratch1, intpow(31U, vf / 2));
-      __ mov(vpowm, Assembler::S, 1, rscratch1);
-      // 31^28 - remainder of the iteraion multiplier, 28 = 32 - 4
-      __ movw(rscratch1, intpow(31U, evf - vf / 2));
-      __ mov(vpowm, Assembler::S, 0, rscratch1);
-    } else {
-      // 31^16
-      __ movw(rscratch1, intpow(31U, evf));
-      __ mov(vpowm, Assembler::S, 0, rscratch1);
-    }
-
-    __ mov(vmul3, Assembler::T16B, 0);
-    __ mov(vmul2, Assembler::T16B, 0);
-    __ mov(vmul1, Assembler::T16B, 0);
-
-    __ bind(LARGE_LOOP);
-
-    __ mulvs(vmul3, Assembler::T4S, vmul3, vpowm, 0);
-    __ mulvs(vmul2, Assembler::T4S, vmul2, vpowm, 0);
-    __ mulvs(vmul1, Assembler::T4S, vmul1, vpowm, 0);
-    __ mulvs(vmul0, Assembler::T4S, vmul0, vpowm, 0);
-
-    __ ld1(vdata3, vdata2, vdata1, vdata0, load_arrangement,
-           Address(__ post(ary, evf * type2aelembytes(eltype))));
-
-    if (load_arrangement == Assembler::T8B) {
-      // Extend 8B to 8H to be able to use vector multiply
-      // instructions
-      assert(load_arrangement == Assembler::T8B, "expected to extend 8B to 8H");
-      if (is_signed_subword_type(eltype)) {
-        __ sxtl(vdata3, Assembler::T8H, vdata3, load_arrangement);
-        __ sxtl(vdata2, Assembler::T8H, vdata2, load_arrangement);
-        __ sxtl(vdata1, Assembler::T8H, vdata1, load_arrangement);
-        __ sxtl(vdata0, Assembler::T8H, vdata0, load_arrangement);
-      } else {
-        __ uxtl(vdata3, Assembler::T8H, vdata3, load_arrangement);
-        __ uxtl(vdata2, Assembler::T8H, vdata2, load_arrangement);
-        __ uxtl(vdata1, Assembler::T8H, vdata1, load_arrangement);
-        __ uxtl(vdata0, Assembler::T8H, vdata0, load_arrangement);
-      }
-    }
-
-    switch (load_arrangement) {
-    case Assembler::T4S:
-      __ addv(vmul3, load_arrangement, vmul3, vdata3);
-      __ addv(vmul2, load_arrangement, vmul2, vdata2);
-      __ addv(vmul1, load_arrangement, vmul1, vdata1);
-      __ addv(vmul0, load_arrangement, vmul0, vdata0);
-      break;
-    case Assembler::T8B:
-    case Assembler::T8H:
-      assert(is_subword_type(eltype), "subword type expected");
-      if (is_signed_subword_type(eltype)) {
-        __ saddwv(vmul3, vmul3, Assembler::T4S, vdata3, Assembler::T4H);
-        __ saddwv(vmul2, vmul2, Assembler::T4S, vdata2, Assembler::T4H);
-        __ saddwv(vmul1, vmul1, Assembler::T4S, vdata1, Assembler::T4H);
-        __ saddwv(vmul0, vmul0, Assembler::T4S, vdata0, Assembler::T4H);
-      } else {
-        __ uaddwv(vmul3, vmul3, Assembler::T4S, vdata3, Assembler::T4H);
-        __ uaddwv(vmul2, vmul2, Assembler::T4S, vdata2, Assembler::T4H);
-        __ uaddwv(vmul1, vmul1, Assembler::T4S, vdata1, Assembler::T4H);
-        __ uaddwv(vmul0, vmul0, Assembler::T4S, vdata0, Assembler::T4H);
-      }
-      break;
-    default:
-      __ should_not_reach_here();
-    }
-
-    // Process the upper half of a vector
-    if (load_arrangement == Assembler::T8B || load_arrangement == Assembler::T8H) {
-      __ mulvs(vmul3, Assembler::T4S, vmul3, vpowm, 1);
-      __ mulvs(vmul2, Assembler::T4S, vmul2, vpowm, 1);
-      __ mulvs(vmul1, Assembler::T4S, vmul1, vpowm, 1);
-      __ mulvs(vmul0, Assembler::T4S, vmul0, vpowm, 1);
-      if (is_signed_subword_type(eltype)) {
-        __ saddwv2(vmul3, vmul3, Assembler::T4S, vdata3, Assembler::T8H);
-        __ saddwv2(vmul2, vmul2, Assembler::T4S, vdata2, Assembler::T8H);
-        __ saddwv2(vmul1, vmul1, Assembler::T4S, vdata1, Assembler::T8H);
-        __ saddwv2(vmul0, vmul0, Assembler::T4S, vdata0, Assembler::T8H);
-      } else {
-        __ uaddwv2(vmul3, vmul3, Assembler::T4S, vdata3, Assembler::T8H);
-        __ uaddwv2(vmul2, vmul2, Assembler::T4S, vdata2, Assembler::T8H);
-        __ uaddwv2(vmul1, vmul1, Assembler::T4S, vdata1, Assembler::T8H);
-        __ uaddwv2(vmul0, vmul0, Assembler::T4S, vdata0, Assembler::T8H);
-      }
-    }
-
-    __ subsw(rscratch2, rscratch2, 1);
-    __ br(Assembler::HI, LARGE_LOOP);
-
-    __ mulv(vmul3, Assembler::T4S, vmul3, vpow);
-    __ addv(vmul3, Assembler::T4S, vmul3);
-    __ umov(result, vmul3, Assembler::S, 0);
-
-    __ mov(rscratch2, intpow(31U, vf));
-
-    __ mulv(vmul2, Assembler::T4S, vmul2, vpow);
-    __ addv(vmul2, Assembler::T4S, vmul2);
-    __ umov(rscratch1, vmul2, Assembler::S, 0);
-    __ maddw(result, result, rscratch2, rscratch1);
-
-    __ mulv(vmul1, Assembler::T4S, vmul1, vpow);
-    __ addv(vmul1, Assembler::T4S, vmul1);
-    __ umov(rscratch1, vmul1, Assembler::S, 0);
-    __ maddw(result, result, rscratch2, rscratch1);
-
-    __ mulv(vmul0, Assembler::T4S, vmul0, vpow);
-    __ addv(vmul0, Assembler::T4S, vmul0);
-    __ umov(rscratch1, vmul0, Assembler::S, 0);
-    __ maddw(result, result, rscratch2, rscratch1);
-
-    __ andr(rscratch2, cnt, vf - 1);
-    __ cbnz(rscratch2, TAIL_SHORTCUT);
+    __ bind(L_done);
 
     __ leave();
     __ ret(lr);
@@ -12240,270 +12508,6 @@ class StubGenerator: public StubCodeGenerator {
     return start;
   }
 
-#if defined (LINUX) && !defined (__ARM_FEATURE_ATOMICS)
-
-  // ARMv8.1 LSE versions of the atomic stubs used by AtomicAccess::PlatformXX.
-  //
-  // If LSE is in use, generate LSE versions of all the stubs. The
-  // non-LSE versions are in atomic_aarch64.S.
-
-  // class AtomicStubMark records the entry point of a stub and the
-  // stub pointer which will point to it. The stub pointer is set to
-  // the entry point when ~AtomicStubMark() is called, which must be
-  // after ICache::invalidate_range. This ensures safe publication of
-  // the generated code.
-  class AtomicStubMark {
-    address _entry_point;
-    aarch64_atomic_stub_t *_stub;
-    MacroAssembler *_masm;
-  public:
-    AtomicStubMark(MacroAssembler *masm, aarch64_atomic_stub_t *stub) {
-      _masm = masm;
-      __ align(32);
-      _entry_point = __ pc();
-      _stub = stub;
-    }
-    ~AtomicStubMark() {
-      *_stub = (aarch64_atomic_stub_t)_entry_point;
-    }
-  };
-
-  // NB: For memory_order_conservative we need a trailing membar after
-  // LSE atomic operations but not a leading membar.
-  //
-  // We don't need a leading membar because a clause in the Arm ARM
-  // says:
-  //
-  //   Barrier-ordered-before
-  //
-  //   Barrier instructions order prior Memory effects before subsequent
-  //   Memory effects generated by the same Observer. A read or a write
-  //   RW1 is Barrier-ordered-before a read or a write RW 2 from the same
-  //   Observer if and only if RW1 appears in program order before RW 2
-  //   and [ ... ] at least one of RW 1 and RW 2 is generated by an atomic
-  //   instruction with both Acquire and Release semantics.
-  //
-  // All the atomic instructions {ldaddal, swapal, casal} have Acquire
-  // and Release semantics, therefore we don't need a leading
-  // barrier. However, there is no corresponding Barrier-ordered-after
-  // relationship, therefore we need a trailing membar to prevent a
-  // later store or load from being reordered with the store in an
-  // atomic instruction.
-  //
-  // This was checked by using the herd7 consistency model simulator
-  // (http://diy.inria.fr/) with this test case:
-  //
-  // AArch64 LseCas
-  // { 0:X1=x; 0:X2=y; 1:X1=x; 1:X2=y; }
-  // P0 | P1;
-  // LDR W4, [X2] | MOV W3, #0;
-  // DMB LD       | MOV W4, #1;
-  // LDR W3, [X1] | CASAL W3, W4, [X1];
-  //              | DMB ISH;
-  //              | STR W4, [X2];
-  // exists
-  // (0:X3=0 /\ 0:X4=1)
-  //
-  // If X3 == 0 && X4 == 1, the store to y in P1 has been reordered
-  // with the store to x in P1. Without the DMB in P1 this may happen.
-  //
-  // At the time of writing we don't know of any AArch64 hardware that
-  // reorders stores in this way, but the Reference Manual permits it.
-
-  void gen_cas_entry(Assembler::operand_size size,
-                     atomic_memory_order order) {
-    Register prev = r3, ptr = c_rarg0, compare_val = c_rarg1,
-      exchange_val = c_rarg2;
-    bool acquire, release;
-    switch (order) {
-      case memory_order_relaxed:
-        acquire = false;
-        release = false;
-        break;
-      case memory_order_release:
-        acquire = false;
-        release = true;
-        break;
-      default:
-        acquire = true;
-        release = true;
-        break;
-    }
-    __ mov(prev, compare_val);
-    __ lse_cas(prev, exchange_val, ptr, size, acquire, release, /*not_pair*/true);
-    if (order == memory_order_conservative) {
-      __ membar(Assembler::StoreStore|Assembler::StoreLoad);
-    }
-    if (size == Assembler::xword) {
-      __ mov(r0, prev);
-    } else {
-      __ movw(r0, prev);
-    }
-    __ ret(lr);
-  }
-
-  void gen_ldadd_entry(Assembler::operand_size size, atomic_memory_order order) {
-    Register prev = r2, addr = c_rarg0, incr = c_rarg1;
-    // If not relaxed, then default to conservative.  Relaxed is the only
-    // case we use enough to be worth specializing.
-    if (order == memory_order_relaxed) {
-      __ ldadd(size, incr, prev, addr);
-    } else {
-      __ ldaddal(size, incr, prev, addr);
-      __ membar(Assembler::StoreStore|Assembler::StoreLoad);
-    }
-    if (size == Assembler::xword) {
-      __ mov(r0, prev);
-    } else {
-      __ movw(r0, prev);
-    }
-    __ ret(lr);
-  }
-
-  void gen_swpal_entry(Assembler::operand_size size) {
-    Register prev = r2, addr = c_rarg0, incr = c_rarg1;
-    __ swpal(size, incr, prev, addr);
-    __ membar(Assembler::StoreStore|Assembler::StoreLoad);
-    if (size == Assembler::xword) {
-      __ mov(r0, prev);
-    } else {
-      __ movw(r0, prev);
-    }
-    __ ret(lr);
-  }
-
-  void generate_atomic_entry_points() {
-    if (! UseLSE) {
-      return;
-    }
-    StubId stub_id = StubId::stubgen_atomic_entry_points_id;
-    GrowableArray<address> entries;
-    int entry_count = StubInfo::entry_count(stub_id);
-    address start = load_archive_data(stub_id, &entries);
-    if (start != nullptr) {
-      assert(entries.length() == entry_count - 1,
-             "unexpected extra entry count %d", entries.length());
-      aarch64_atomic_fetch_add_4_impl = (aarch64_atomic_stub_t)start;
-      int idx = 0;
-      aarch64_atomic_fetch_add_8_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_fetch_add_4_relaxed_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_fetch_add_8_relaxed_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_xchg_4_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_xchg_8_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_cmpxchg_1_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_cmpxchg_4_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_cmpxchg_8_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_cmpxchg_1_relaxed_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_cmpxchg_4_relaxed_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_cmpxchg_8_relaxed_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_cmpxchg_4_release_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_cmpxchg_8_release_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_cmpxchg_4_seq_cst_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      aarch64_atomic_cmpxchg_8_seq_cst_impl = (aarch64_atomic_stub_t)entries.at(idx++);
-      assert(idx == entries.length(), "sanity!");
-      return;
-    }
-
-    __ align(CodeEntryAlignment);
-    StubCodeMark mark(this, stub_id);
-    start = __ pc();
-    address end;
-    {
-    // ADD, memory_order_conservative
-    AtomicStubMark mark_fetch_add_4(_masm, &aarch64_atomic_fetch_add_4_impl);
-    gen_ldadd_entry(Assembler::word, memory_order_conservative);
-
-    AtomicStubMark mark_fetch_add_8(_masm, &aarch64_atomic_fetch_add_8_impl);
-    gen_ldadd_entry(Assembler::xword, memory_order_conservative);
-
-    // ADD, memory_order_relaxed
-    AtomicStubMark mark_fetch_add_4_relaxed
-      (_masm, &aarch64_atomic_fetch_add_4_relaxed_impl);
-    gen_ldadd_entry(MacroAssembler::word, memory_order_relaxed);
-
-    AtomicStubMark mark_fetch_add_8_relaxed
-      (_masm, &aarch64_atomic_fetch_add_8_relaxed_impl);
-    gen_ldadd_entry(MacroAssembler::xword, memory_order_relaxed);
-
-    // XCHG, memory_order_conservative
-    AtomicStubMark mark_xchg_4(_masm, &aarch64_atomic_xchg_4_impl);
-    gen_swpal_entry(Assembler::word);
-
-    AtomicStubMark mark_xchg_8(_masm, &aarch64_atomic_xchg_8_impl);
-    gen_swpal_entry(Assembler::xword);
-
-    // CAS, memory_order_conservative
-    AtomicStubMark mark_cmpxchg_1(_masm, &aarch64_atomic_cmpxchg_1_impl);
-    gen_cas_entry(MacroAssembler::byte, memory_order_conservative);
-
-    AtomicStubMark mark_cmpxchg_4(_masm, &aarch64_atomic_cmpxchg_4_impl);
-    gen_cas_entry(MacroAssembler::word, memory_order_conservative);
-
-    AtomicStubMark mark_cmpxchg_8(_masm, &aarch64_atomic_cmpxchg_8_impl);
-    gen_cas_entry(MacroAssembler::xword, memory_order_conservative);
-
-    // CAS, memory_order_relaxed
-    AtomicStubMark mark_cmpxchg_1_relaxed
-      (_masm, &aarch64_atomic_cmpxchg_1_relaxed_impl);
-    gen_cas_entry(MacroAssembler::byte, memory_order_relaxed);
-
-    AtomicStubMark mark_cmpxchg_4_relaxed
-      (_masm, &aarch64_atomic_cmpxchg_4_relaxed_impl);
-    gen_cas_entry(MacroAssembler::word, memory_order_relaxed);
-
-    AtomicStubMark mark_cmpxchg_8_relaxed
-      (_masm, &aarch64_atomic_cmpxchg_8_relaxed_impl);
-    gen_cas_entry(MacroAssembler::xword, memory_order_relaxed);
-
-    AtomicStubMark mark_cmpxchg_4_release
-      (_masm, &aarch64_atomic_cmpxchg_4_release_impl);
-    gen_cas_entry(MacroAssembler::word, memory_order_release);
-
-    AtomicStubMark mark_cmpxchg_8_release
-      (_masm, &aarch64_atomic_cmpxchg_8_release_impl);
-    gen_cas_entry(MacroAssembler::xword, memory_order_release);
-
-    AtomicStubMark mark_cmpxchg_4_seq_cst
-      (_masm, &aarch64_atomic_cmpxchg_4_seq_cst_impl);
-    gen_cas_entry(MacroAssembler::word, memory_order_seq_cst);
-
-    AtomicStubMark mark_cmpxchg_8_seq_cst
-      (_masm, &aarch64_atomic_cmpxchg_8_seq_cst_impl);
-    gen_cas_entry(MacroAssembler::xword, memory_order_seq_cst);
-
-    end = __ pc();
-
-    ICache::invalidate_range(start, end - start);
-    // exit block to force update of AtomicStubMark targets
-    }
-
-    assert(start == (address)aarch64_atomic_fetch_add_4_impl,
-           "atomic stub should be at start of buffer");
-    // record the stub start and end plus all the entries saved by the
-    // AtomicStubMark destructor
-    entries.append((address)aarch64_atomic_fetch_add_8_impl);
-    entries.append((address)aarch64_atomic_fetch_add_4_relaxed_impl);
-    entries.append((address)aarch64_atomic_fetch_add_8_relaxed_impl);
-    entries.append((address)aarch64_atomic_xchg_4_impl);
-    entries.append((address)aarch64_atomic_xchg_8_impl);
-    entries.append((address)aarch64_atomic_cmpxchg_1_impl);
-    entries.append((address)aarch64_atomic_cmpxchg_4_impl);
-    entries.append((address)aarch64_atomic_cmpxchg_8_impl);
-    entries.append((address)aarch64_atomic_cmpxchg_1_relaxed_impl);
-    entries.append((address)aarch64_atomic_cmpxchg_4_relaxed_impl);
-    entries.append((address)aarch64_atomic_cmpxchg_8_relaxed_impl);
-    entries.append((address)aarch64_atomic_cmpxchg_4_release_impl);
-    entries.append((address)aarch64_atomic_cmpxchg_8_release_impl);
-    entries.append((address)aarch64_atomic_cmpxchg_4_seq_cst_impl);
-    entries.append((address)aarch64_atomic_cmpxchg_8_seq_cst_impl);
-
-    assert(entries.length() == entry_count - 1,
-           "unexpected extra entry count %d", entries.length());
-
-    store_archive_data(stub_id, start, end, &entries);
-  }
-#endif // LINUX
-
   static void save_return_registers(MacroAssembler* masm) {
     if (ValueTypeReturnedAsFields) {
       masm->push(RegSet::range(r0, r7), sp);
@@ -13857,12 +13861,6 @@ class StubGenerator: public StubCodeGenerator {
     StubRoutines::_upcall_stub_exception_handler = generate_upcall_stub_exception_handler();
     StubRoutines::_upcall_stub_load_target = generate_upcall_stub_load_target();
 
-#if defined (LINUX) && !defined (__ARM_FEATURE_ATOMICS)
-
-    generate_atomic_entry_points();
-
-#endif // LINUX
-
 #ifdef COMPILER2
     if (UseSecondarySupersTable) {
       StubRoutines::_lookup_secondary_supers_table_slow_path_stub = generate_lookup_secondary_supers_table_slow_path_stub();
@@ -13879,6 +13877,23 @@ class StubGenerator: public StubCodeGenerator {
     StubRoutines::aarch64::set_completed(); // Inidicate that arraycopy and zero_blocks stubs are generated
   }
 
+  // Generate the shared table of powers of 31 used by the large
+  // Arrays.hashCode stubs. The table is emitted once and referenced by
+  // each element-type-specific stub.
+  void generate_large_arrays_hashcode_pow_table(Label& L_pow_table) {
+    _masm->align(16);
+    _masm->bind(L_pow_table);
+
+    uint32_t* pow_table = (uint32_t*)  _masm->pc();
+    _masm->code_section()->set_end(address(pow_table + 16));
+
+    // Fill the table in memory order as 31^15, 31^14, ..., 31^0.
+    uint32_t n = 1;
+    for (int i = 15; i >= 0; i--, n *= 31) {
+      pow_table[i] = n;
+    }
+  }
+
   void generate_compiler_stubs() {
 #ifdef COMPILER2
 
@@ -13891,12 +13906,15 @@ class StubGenerator: public StubCodeGenerator {
       StubRoutines::aarch64::_large_array_equals = generate_large_array_equals();
     }
 
-    // arrays_hascode stub for large arrays.
-    StubRoutines::aarch64::_large_arrays_hashcode_boolean = generate_large_arrays_hashcode(T_BOOLEAN);
-    StubRoutines::aarch64::_large_arrays_hashcode_byte = generate_large_arrays_hashcode(T_BYTE);
-    StubRoutines::aarch64::_large_arrays_hashcode_char = generate_large_arrays_hashcode(T_CHAR);
-    StubRoutines::aarch64::_large_arrays_hashcode_int = generate_large_arrays_hashcode(T_INT);
-    StubRoutines::aarch64::_large_arrays_hashcode_short = generate_large_arrays_hashcode(T_SHORT);
+    // arrays_hashcode stubs for large arrays. They all use the same 16-word table of powers of 31.
+    Label L_large_arrays_hashcode_pow_table;
+    StubRoutines::aarch64::_large_arrays_hashcode_boolean = generate_large_arrays_hashcode(T_BOOLEAN, L_large_arrays_hashcode_pow_table);
+    StubRoutines::aarch64::_large_arrays_hashcode_byte = generate_large_arrays_hashcode(T_BYTE, L_large_arrays_hashcode_pow_table);
+    StubRoutines::aarch64::_large_arrays_hashcode_char = generate_large_arrays_hashcode(T_CHAR, L_large_arrays_hashcode_pow_table);
+    StubRoutines::aarch64::_large_arrays_hashcode_int = generate_large_arrays_hashcode(T_INT, L_large_arrays_hashcode_pow_table);
+    StubRoutines::aarch64::_large_arrays_hashcode_short = generate_large_arrays_hashcode(T_SHORT, L_large_arrays_hashcode_pow_table);
+
+    generate_large_arrays_hashcode_pow_table(L_large_arrays_hashcode_pow_table);
 
     // byte_array_inflate stub for large arrays.
     StubRoutines::aarch64::_large_byte_array_inflate = generate_large_byte_array_inflate();
@@ -14046,6 +14064,11 @@ class StubGenerator: public StubCodeGenerator {
       StubRoutines::_intpoly_mult_25519 = generate_intpoly_mult_25519();
     }
 
+    if (UseIntPolyP384Intrinsics) {
+      StubRoutines::_intpoly_mult_P384 = generate_intpoly_mult_P384();
+      StubRoutines::_intpoly_square_P384 = generate_intpoly_square_P384();
+    }
+
     // generate Adler32 intrinsics code
     if (UseAdler32Intrinsics) {
       StubRoutines::_updateBytesAdler32 = generate_updateBytesAdler32();
@@ -14108,34 +14131,3 @@ void StubGenerator_init_AOTAddressTable(GrowableArray<address>& addresses) {
 }
 #endif // INCLUDE_CDS
 
-#if defined (LINUX)
-
-// Define pointers to atomic stubs and initialize them to point to the
-// code in atomic_aarch64.S.
-
-#define DEFAULT_ATOMIC_OP(OPNAME, SIZE, RELAXED)                                \
-  extern "C" uint64_t aarch64_atomic_ ## OPNAME ## _ ## SIZE ## RELAXED ## _default_impl \
-    (volatile void *ptr, uint64_t arg1, uint64_t arg2);                 \
-  aarch64_atomic_stub_t aarch64_atomic_ ## OPNAME ## _ ## SIZE ## RELAXED ## _impl \
-    = aarch64_atomic_ ## OPNAME ## _ ## SIZE ## RELAXED ## _default_impl;
-
-DEFAULT_ATOMIC_OP(fetch_add, 4, )
-DEFAULT_ATOMIC_OP(fetch_add, 8, )
-DEFAULT_ATOMIC_OP(fetch_add, 4, _relaxed)
-DEFAULT_ATOMIC_OP(fetch_add, 8, _relaxed)
-DEFAULT_ATOMIC_OP(xchg, 4, )
-DEFAULT_ATOMIC_OP(xchg, 8, )
-DEFAULT_ATOMIC_OP(cmpxchg, 1, )
-DEFAULT_ATOMIC_OP(cmpxchg, 4, )
-DEFAULT_ATOMIC_OP(cmpxchg, 8, )
-DEFAULT_ATOMIC_OP(cmpxchg, 1, _relaxed)
-DEFAULT_ATOMIC_OP(cmpxchg, 4, _relaxed)
-DEFAULT_ATOMIC_OP(cmpxchg, 8, _relaxed)
-DEFAULT_ATOMIC_OP(cmpxchg, 4, _release)
-DEFAULT_ATOMIC_OP(cmpxchg, 8, _release)
-DEFAULT_ATOMIC_OP(cmpxchg, 4, _seq_cst)
-DEFAULT_ATOMIC_OP(cmpxchg, 8, _seq_cst)
-
-#undef DEFAULT_ATOMIC_OP
-
-#endif // LINUX

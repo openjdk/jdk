@@ -264,7 +264,7 @@ class LibraryCallKit : public GraphKit {
   DecoratorSet mo_decorator_for_access_kind(AccessKind kind);
   bool inline_unsafe_access(bool is_store, BasicType type, AccessKind kind, bool is_unaligned);
   bool inline_unsafe_flat_access(bool is_store, AccessKind kind);
-  static bool klass_needs_init_guard(Node* kls);
+  bool klass_needs_init_guard(Node* kls) const;
   bool inline_unsafe_allocate();
   bool inline_unsafe_newArray(bool uninitialized);
   bool inline_newArray(bool null_free, bool atomic);
@@ -295,14 +295,12 @@ class LibraryCallKit : public GraphKit {
 #endif
 
 #ifdef JFR_HAVE_INTRINSICS
-  bool inline_native_classID();
   bool inline_native_getEventWriter();
   bool inline_native_jvm_commit();
   void extend_setCurrentThread(Node* jt, Node* thread);
   bool inline_native_try_update_epoch();
 #endif
   bool inline_native_Class_query(vmIntrinsics::ID id);
-  bool inline_primitive_Class_conversion(vmIntrinsics::ID id);
   bool inline_native_subtype_check();
   bool inline_native_getLength();
   bool inline_array_copyOf(bool is_copyOfRange);
@@ -311,6 +309,7 @@ class LibraryCallKit : public GraphKit {
   bool inline_array_equals(StrIntrinsicNode::ArgEnc ae);
   bool inline_preconditions_checkIndex(BasicType bt);
   void copy_to_clone(Node* obj, Node* alloc_obj, Node* obj_size, bool is_array);
+  static bool should_emit_flat_array_guard_for_clone(const TypeOopPtr* obj_type);
   bool inline_native_clone(bool is_virtual);
   bool inline_native_Reflection_getCallerClass();
   // Helper function for inlining native object hash method
@@ -386,6 +385,8 @@ private:
   bool inline_intpoly_assign();
   bool inline_intpoly_mult_25519();
   bool inline_intpoly_square_25519();
+  bool inline_intpoly_mult_P384();
+  bool inline_intpoly_square_P384();
   bool inline_digestBase_implCompress(vmIntrinsics::ID id);
   bool inline_keccak(vmIntrinsics::ID id);
   bool inline_digestBase_implCompressMB(int predicate);
@@ -420,8 +421,6 @@ private:
   bool inline_profileBoolean();
   bool inline_isCompileConstant();
 
-  bool inline_continuation_do_yield();
-
   // Vector API support
   bool inline_vector_nary_operation(int n);
   bool inline_vector_call(int arity);
@@ -445,8 +444,6 @@ private:
   bool inline_index_vector();
   bool inline_index_partially_in_upper_range();
   bool inline_vector_select_from_two_vectors();
-
-  Node* gen_call_to_vector_math(int vector_api_op_id, BasicType bt, int num_elem, Node* opd1, Node* opd2);
 
   enum VectorMaskUseType {
     VecMaskUseLoad  = 1 << 0,
