@@ -93,6 +93,14 @@ static void asm_check(const uint8_t* emitted, size_t emitted_size, const uint8_t
         print_bytes(ss, "GNU Assembler: ", expected_inst, len);
         ADD_FAILURE() << ss.as_string();
       }
+
+      // The instruction decoder used must agree with the GNU assembler on the 
+      // length of EVEX-encoded instructions.
+      if (emitted_inst[0] == 0x62) {
+        address inst = const_cast<address>(emitted_inst);
+        EXPECT_EQ(inst + len, Assembler::locate_next_instruction(inst))
+          << inst_strs[i] << ": locate_next_instruction found the wrong instruction end";
+      }
     }
 
     expected_offset += len;
@@ -118,6 +126,158 @@ TEST_VM(AssemblerX86, validate) {
   static_assert(sizeof(insns_enabled) / sizeof(insns_enabled[0]) == num_insts, "insns_enabled and insns_lens differ in length");
   const size_t emitted_size = __ pc() - entry;
   asm_check((const uint8_t*)entry, emitted_size, (const uint8_t*)insns, insns_lens, insns_strs, insns_enabled, num_insts);
+  BufferBlob::free(b);
+}
+
+// Checks an EVEX instruction emitted at [start, end): the decoder must find its end,
+// and for a RIP-relative operand the emitted displacement must resolve to target.
+static void check_evex_locate(address start, address end, address target, const char* insn) {
+  ASSERT_EQ(0x62, start[0]) << insn << ": expected an EVEX encoding";
+  EXPECT_EQ(end, Assembler::locate_next_instruction(start)) << insn << ": wrong instruction end";
+  if (target != nullptr) {
+    address disp = Assembler::locate_operand(start, Assembler::disp32_operand);
+    EXPECT_EQ(target, end + *(int32_t*)disp) << insn << ": wrong RIP-relative displacement";
+  }
+}
+
+// Assembler::locate_operand decodes EVEX instructions with memory operands in all opcode
+// maps, including APX map 4, and with immediates of every size.
+TEST_VM(AssemblerX86, locate_evex) {
+  if (UseAVX <= 2) {
+    return; // EVEX encodings are not emitted
+  }
+  ResourceMark rm;
+  BufferBlob* b = BufferBlob::create("x64LocateTest", 64 * K);
+  CodeBuffer code(b);
+  MacroAssembler _masm(&code);
+  address target = __ pc();
+
+  const bool has_evex = VM_Version::supports_evex();
+  const bool avx512bw = VM_Version::supports_avx512bw();
+  const bool avx512dq = VM_Version::supports_avx512dq();
+  const bool avx512vl = VM_Version::supports_avx512vl();
+  const bool avx10_2 = VM_Version::supports_avx10_2();
+  const bool apx = UseAPX;
+  const bool bmi2 = VM_Version::supports_bmi2();
+  // The vector length does not affect the instruction length, so one length
+  // is enough. 512-bit is used because, unlike 128/256-bit with xmm16+, it does not
+  // require AVX512VL.
+  const int vlen = Assembler::AVX_512bit;
+
+  // Names for the bool arguments of the Assembler
+  enum Masking : bool { ZeroMasking = false, MergeMasking = true };  // merge
+  enum Signedness : bool { Unsigned = false, Signed = true };         // is_signed
+  enum Flags : bool { SetFlags = false, NoFlags = true };             // no_flags (APX)
+
+  // Each instruction is emitted with every addressing mode. The modes encode the
+  // memory operand with different lengths, and the decoder must skip all of them
+  // to find the immediate (if any) and the end of the instruction.
+  enum AddressingMode {
+    Disp32,       // [base + index*scale + disp32]
+    Disp8,        // [base + disp8], EVEX compressed displacement
+    RipRelative,  // [rip + disp32], as emitted for an AddressLiteral
+    ExtendedGPRs, // [base + index*scale + disp32] with r16-r31, APX only
+    NumAddressingModes
+  };
+
+  // Returns the memory operand for mode. A RIP-relative operand is relative to the
+  // current pc, so it must be created right before the instruction is emitted.
+  auto memory_operand = [&](AddressingMode mode) {
+    switch (mode) {
+      case Disp32:       return Address(r10, rcx, Address::times_4, 0x12345);
+      case Disp8:        return Address(r10, -0x40);
+      case RipRelative:  return __ as_Address(InternalAddress(target));
+      case ExtendedGPRs: return Address(r17, r20, Address::times_8, 0x12345);
+      default:           ShouldNotReachHere(); return Address();
+    }
+  };
+
+  // Emits an instruction with every addressing mode and checks how it is decoded.
+  // emit_insn emits the instruction with the memory operand it is given.
+  // Nothing is emitted if the CPU does not support the instruction.
+  auto check_evex = [&](bool supported, const char* insn, auto emit_insn) {
+    if (!supported) {
+      return;
+    }
+    for (int m = 0; m < NumAddressingModes; m++) {
+      const AddressingMode mode = static_cast<AddressingMode>(m);
+      if (mode == ExtendedGPRs && !UseAPX) {
+        continue; // r16-r31 require APX
+      }
+      Address adr = memory_operand(mode);
+      address start = __ pc();
+      emit_insn(adr);
+      address end = __ pc();
+      check_evex_locate(start, end, (mode == RipRelative) ? target : nullptr, insn);
+    }
+  };
+
+  // Map 0F: imm8 depends on the opcode
+  check_evex(avx512bw, "pinsrw", [&](Address adr) { __ pinsrw(xmm19, adr, 3); });
+  check_evex(avx512vl, "pshufd", [&](Address adr) { __ pshufd(xmm28, adr, 0x1b); });
+
+  // Map 0F38: no imm8
+  check_evex(has_evex, "evpabsq", [&](Address adr) { __ evpabsq(xmm21, k3, adr, ZeroMasking, vlen); });
+  check_evex(has_evex, "vpmaxud", [&](Address adr) { __ vpmaxud(xmm30, xmm17, adr, vlen); });
+  check_evex(has_evex, "evpmaxud", [&](Address adr) { __ evpmaxud(xmm24, k5, xmm19, adr, MergeMasking, vlen); });
+  check_evex(has_evex, "evpmaxuq", [&](Address adr) { __ evpmaxuq(xmm16, k2, xmm27, adr, MergeMasking, vlen); });
+
+  // Map 0F3A: always imm8
+  check_evex(avx512bw, "pinsrb", [&](Address adr) { __ pinsrb(xmm22, adr, 3); });
+  check_evex(avx512dq, "pinsrd", [&](Address adr) { __ pinsrd(xmm29, adr, 3); });
+  check_evex(avx512dq, "pinsrq", [&](Address adr) { __ pinsrq(xmm18, adr, 1); });
+  check_evex(avx512bw, "pextrb", [&](Address adr) { __ pextrb(adr, xmm25, 3); });
+  check_evex(avx512bw, "pextrw", [&](Address adr) { __ pextrw(adr, xmm20, 3); });
+  check_evex(avx512dq, "pextrd", [&](Address adr) { __ pextrd(adr, xmm31, 3); });
+  check_evex(avx512dq, "pextrq", [&](Address adr) { __ pextrq(adr, xmm23, 1); });
+  check_evex(avx512vl, "vinsertf128", [&](Address adr) { __ vinsertf128(xmm26, xmm16, adr, 1); });
+  check_evex(avx512vl, "vinserti128", [&](Address adr) { __ vinserti128(xmm17, xmm30, adr, 1); });
+  check_evex(has_evex, "vinsertf32x4", [&](Address adr) { __ vinsertf32x4(xmm20, xmm29, adr, 3); });
+  check_evex(has_evex, "vinserti32x4", [&](Address adr) { __ vinserti32x4(xmm27, xmm18, adr, 3); });
+  check_evex(has_evex, "vinsertf64x4", [&](Address adr) { __ vinsertf64x4(xmm31, xmm22, adr, 1); });
+  check_evex(avx512vl, "vextractf128", [&](Address adr) { __ vextractf128(adr, xmm19, 1); });
+  check_evex(avx512vl, "vextracti128", [&](Address adr) { __ vextracti128(adr, xmm24, 1); });
+  check_evex(has_evex, "vextractf32x4", [&](Address adr) { __ vextractf32x4(adr, xmm16, 3); });
+  check_evex(has_evex, "vextracti32x4", [&](Address adr) { __ vextracti32x4(adr, xmm28, 3); });
+  check_evex(has_evex, "vextractf64x4", [&](Address adr) { __ vextractf64x4(adr, xmm21, 1); });
+  check_evex(has_evex, "vextracti64x4", [&](Address adr) { __ vextracti64x4(adr, xmm26, 1); });
+  check_evex(has_evex, "vcvtps2ph", [&](Address adr) { __ vcvtps2ph(adr, xmm23, 3, vlen); });
+  check_evex(has_evex, "evcvtps2ph", [&](Address adr) { __ evcvtps2ph(adr, k6, xmm18, 3, vlen); });
+  check_evex(has_evex, "vpternlogd", [&](Address adr) { __ vpternlogd(xmm25, 0xA8, xmm31, adr, vlen); });
+  check_evex(has_evex, "vpternlogq", [&](Address adr) { __ vpternlogq(xmm17, 0xA8, xmm22, adr, vlen); });
+  check_evex(has_evex, "evpternlogd", [&](Address adr) { __ evpternlogd(xmm29, 0xA8, k4, xmm20, adr, MergeMasking, vlen); });
+  check_evex(has_evex, "evpternlogq", [&](Address adr) { __ evpternlogq(xmm16, 0xA8, k7, xmm26, adr, MergeMasking, vlen); });
+  check_evex(has_evex, "evpcmpd", [&](Address adr) { _masm.Assembler::evpcmpd(k5, k3, xmm30, adr, Assembler::lt, Signed, vlen); }); // hidden by MacroAssembler
+  check_evex(avx512bw, "evpcmpuw", [&](Address adr) { __ evpcmpuw(k6, xmm19, adr, Assembler::lt, vlen); });
+  check_evex(has_evex, "vrndscalepd", [&](Address adr) { __ vrndscalepd(xmm27, adr, 3, vlen); });
+  check_evex(avx10_2, "evminmaxps", [&](Address adr) { __ evminmaxps(xmm18, k2, xmm24, adr, MergeMasking, 1, vlen); });
+  check_evex(avx10_2, "evminmaxpd", [&](Address adr) { __ evminmaxpd(xmm31, k6, xmm21, adr, MergeMasking, 1, vlen); });
+  check_evex(avx10_2, "evminmaxph", [&](Address adr) { __ evminmaxph(xmm22, k1, xmm28, adr, MergeMasking, 1, vlen); });
+
+  // VEX instructions promoted to EVEX by extended GPRs
+  check_evex(apx && bmi2, "rorxl", [&](Address adr) { __ rorxl(r23, adr, 3); });
+  check_evex(apx && bmi2, "rorxq", [&](Address adr) { __ rorxq(r29, adr, 3); });
+  check_evex(apx && bmi2, "shlxl", [&](Address adr) { __ shlxl(r18, adr, r21); });
+
+  // Map 4: imm8
+  check_evex(apx, "esall", [&](Address adr) { __ esall(r25, adr, 3, SetFlags); });
+  check_evex(apx, "esarq", [&](Address adr) { __ esarq(r19, adr, 3, NoFlags); });
+  check_evex(apx, "eshrl", [&](Address adr) { __ eshrl(r30, adr, 3, SetFlags); });
+  check_evex(apx, "eorb", [&](Address adr) { __ eorb(r22, adr, 3, SetFlags); });
+  check_evex(apx, "eaddl", [&](Address adr) { __ eaddl(r17, adr, 5, SetFlags); });
+  check_evex(apx, "esubq", [&](Address adr) { __ esubq(r28, adr, -5, NoFlags); });
+  check_evex(apx, "eandl", [&](Address adr) { __ eandl(r20, adr, 0x7f, SetFlags); });
+  check_evex(apx, "exorq", [&](Address adr) { __ exorq(r31, adr, 1, NoFlags); });
+  check_evex(apx, "eimull", [&](Address adr) { __ eimull(r24, adr, 5, SetFlags); });
+  // Map 4: imm32
+  check_evex(apx, "eaddq", [&](Address adr) { __ eaddq(r21, adr, 0x12345, SetFlags); });
+  check_evex(apx, "esubl", [&](Address adr) { __ esubl(r26, adr, 0x12345, NoFlags); });
+  check_evex(apx, "eorq", [&](Address adr) { __ eorq(r18, adr, 0x12345, SetFlags); });
+  check_evex(apx, "exorl", [&](Address adr) { __ exorl(r29, adr, 0x12345, NoFlags); });
+  check_evex(apx, "eimulq", [&](Address adr) { __ eimulq(r16, adr, 0x12345, SetFlags); });
+  // Map 4: no immediate
+  check_evex(apx, "eaddl", [&](Address adr) { __ eaddl(r27, r23, adr, SetFlags); });
+
   BufferBlob::free(b);
 }
 
