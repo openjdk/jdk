@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
- * Copyright (c) 2020, 2023, Huawei Technologies Co., Ltd. All rights reserved.
+ * Copyright (c) 2020, 2026, Huawei Technologies Co., Ltd. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -38,6 +38,7 @@
 #include "runtime/sharedRuntime.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/macros.hpp"
+#include "utilities/powerOfTwo.hpp"
 #ifdef COMPILER1
 #include "c1/c1_LIRAssembler.hpp"
 #include "c1/c1_MacroAssembler.hpp"
@@ -230,6 +231,7 @@ static void store_barrier_buffer_add(MacroAssembler* masm,
                                      Address ref_addr,
                                      Register tmp1,
                                      Register tmp2,
+                                     bool is_nokeepalive,
                                      Label& slow_path) {
   Address buffer(xthread, ZThreadLocalData::store_barrier_buffer_offset());
   assert_different_registers(ref_addr.base(), tmp1, tmp2);
@@ -252,9 +254,13 @@ static void store_barrier_buffer_add(MacroAssembler* masm,
   __ la(tmp1, ref_addr);
   __ sd(tmp1, Address(tmp2, in_bytes(ZStoreBarrierEntry::p_offset())));
 
-  // Load and log the prev value
-  __ ld(tmp1, tmp1);
-  __ sd(tmp1, Address(tmp2, in_bytes(ZStoreBarrierEntry::prev_offset())));
+  // No-keepalive stores only need to record the field address.
+  if (is_nokeepalive) {
+    __ sd(zr, Address(tmp2, in_bytes(ZStoreBarrierEntry::prev_offset())));
+  } else {
+    __ ld(tmp1, tmp1);
+    __ sd(tmp1, Address(tmp2, in_bytes(ZStoreBarrierEntry::prev_offset())));
+  }
 }
 
 void ZBarrierSetAssembler::store_barrier_medium(MacroAssembler* masm,
@@ -264,6 +270,7 @@ void ZBarrierSetAssembler::store_barrier_medium(MacroAssembler* masm,
                                                 Register rtmp3,
                                                 bool is_native,
                                                 bool is_atomic,
+                                                bool is_nokeepalive,
                                                 Label& medium_path_continuation,
                                                 Label& slow_path,
                                                 Label& slow_path_continuation) const {
@@ -302,6 +309,7 @@ void ZBarrierSetAssembler::store_barrier_medium(MacroAssembler* masm,
                              ref_addr,
                              rtmp1,
                              rtmp2,
+                             is_nokeepalive,
                              slow_path);
     __ bind(slow_path_continuation);
     __ j(medium_path_continuation);
@@ -352,6 +360,7 @@ void ZBarrierSetAssembler::store_at(MacroAssembler* masm,
                          noreg /* tmp3 */,
                          false /* is_native */,
                          false /* is_atomic */,
+                         false /* is_nokeepalive */,
                          medium_continuation,
                          slow,
                          slow_continuation);
@@ -467,7 +476,7 @@ static void copy_store_barrier(MacroAssembler* masm,
   __ andr(tmp1, pre_ref, tmp1);
   __ beqz(tmp1, done);
 
-  store_barrier_buffer_add(masm, src, tmp1, tmp2, slow);
+  store_barrier_buffer_add(masm, src, tmp1, tmp2, false /* is_nokeepalive */, slow);
   __ j(done);
 
   __ bind(slow);
@@ -650,10 +659,15 @@ void ZBarrierSetAssembler::patch_barrier_relocation(address addr, int format) {
   int bytes;
   switch (format) {
     case ZBarrierRelocationFormatLoadBadMask:
+      assert(MacroAssembler::is_slli_at(addr), "invalid zgc barrier");
+      // Shift the load-bad bit into the sign bit for bgez.
+      Assembler::patch(addr, 25, 20, 63 - exact_log2(value));
+      bytes = MacroAssembler::instruction_size;
+      break;
     case ZBarrierRelocationFormatMarkBadMask:
     case ZBarrierRelocationFormatStoreGoodBits:
     case ZBarrierRelocationFormatStoreBadMask:
-      assert(MacroAssembler::is_li16u_at(addr), "invalide zgc barrier");
+      assert(MacroAssembler::is_li16u_at(addr), "invalid zgc barrier");
       bytes = MacroAssembler::pd_patch_instruction_size(addr, (address)(uintptr_t)value);
       break;
     default:
@@ -772,6 +786,7 @@ void ZBarrierSetAssembler::generate_c2_store_barrier_stub(MacroAssembler* masm, 
                        t0,
                        stub->is_native(),
                        stub->is_atomic(),
+                       stub->is_nokeepalive(),
                        *stub->continuation(),
                        slow,
                        slow_continuation);
@@ -817,15 +832,26 @@ static void z_uncolor(LIR_Assembler* ce, LIR_Opr ref) {
   __ srli(ref->as_register(), ref->as_register(), ZPointerLoadShift);
 }
 
-static void check_color(LIR_Assembler* ce, LIR_Opr ref, bool on_non_strong) {
+static void check_color(LIR_Assembler* ce, LIR_Opr ref, bool on_non_strong, Label& good) {
   assert_different_registers(t0, xthread, ref->as_register());
   int format = on_non_strong ? ZBarrierRelocationFormatMarkBadMask
                              : ZBarrierRelocationFormatLoadBadMask;
-  Label good;
+  if (!on_non_strong) {
+    // The load bad mask is a single bit; shift it into the sign bit so the good check is a plain
+    // bgez. The GC patches the shamt field when the remapped bit changes. The raw _slli form must
+    // be used: for the zero unpatched shamt the slli wrapper emits a register move, leaving no
+    // shamt field for the patcher.
+    __ relocate(barrier_Relocation::spec(), [&] {
+      __ _slli(t0, ref->as_register(), barrier_Relocation::unpatched);
+    }, format);
+    __ bgez(t0, good);
+    return;
+  }
   __ relocate(barrier_Relocation::spec(), [&] {
     __ li16u(t0, barrier_Relocation::unpatched);
   }, format);
   __ andr(t0, ref->as_register(), t0);
+  __ beqz(t0, good);
 }
 
 void ZBarrierSetAssembler::generate_c1_color(LIR_Assembler* ce, LIR_Opr ref) const {
@@ -841,8 +867,7 @@ void ZBarrierSetAssembler::generate_c1_load_barrier(LIR_Assembler* ce,
                                                     ZLoadBarrierStubC1* stub,
                                                     bool on_non_strong) const {
   Label good;
-  check_color(ce, ref, on_non_strong);
-  __ beqz(t0, good);
+  check_color(ce, ref, on_non_strong, good);
   __ j(*stub->entry());
 
   __ bind(good);
@@ -980,6 +1005,7 @@ void ZBarrierSetAssembler::generate_c1_store_barrier_stub(LIR_Assembler* ce,
                        stub->tmp()->as_pointer_register(),
                        false /* is_native */,
                        stub->is_atomic(),
+                       false /* is_nokeepalive */,
                        *stub->continuation(),
                        slow,
                        slow_continuation);
@@ -1045,14 +1071,11 @@ void ZBarrierSetAssembler::check_oop(MacroAssembler* masm, Register obj, Registe
 
   __ bind(check_zaddress);
   // Check if the oop is the right area of memory
-#if INCLUDE_CDS
   if (AOTCodeCache::is_on_for_dump()) {
     __ ld(tmp1, ExternalAddress(AOTRuntimeConstants::verify_oop_mask_address()));
     __ andr(tmp1, tmp1, obj);
     __ ld(obj, ExternalAddress(AOTRuntimeConstants::verify_oop_bits_address()));
-  } else
-#endif
-  {
+  } else {
     __ mv(tmp1, (intptr_t) Universe::verify_oop_mask());
     __ andr(tmp1, tmp1, obj);
     __ mv(obj, (intptr_t) Universe::verify_oop_bits());

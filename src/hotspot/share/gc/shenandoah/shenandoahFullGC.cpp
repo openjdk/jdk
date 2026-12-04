@@ -65,6 +65,7 @@
 #include "memory/universe.hpp"
 #include "oops/compressedOops.inline.hpp"
 #include "oops/oop.inline.hpp"
+#include "runtime/java.hpp"
 #include "runtime/orderAccess.hpp"
 #include "runtime/vmThread.hpp"
 #include "utilities/copy.hpp"
@@ -126,6 +127,13 @@ void ShenandoahFullGC::op_full(GCCause::Cause cause) {
     // Nothing to do. Tell the allocation path that we have failed to make
     // progress, and it can finally fail.
     heap->notify_gc_no_progress();
+
+    const bool allocation_failure = ShenandoahCollectorPolicy::is_allocation_failure(cause) ||
+                                    cause == GCCause::_shenandoah_upgrade_to_full_gc;
+
+    if (allocation_failure && !is_vm_created()) {
+      heap->oom_at_safepoint_during_initialization();
+    }
   }
 
   // Regardless if progress was made, we record that we completed a full GC.
@@ -618,7 +626,7 @@ public:
       }
     } else if (r->is_humongous_continuation()) {
       // If we hit continuation, the non-live humongous starts should have been trashed already
-      assert(r->humongous_start_region()->has_live(), "Region %zu should have live", r->index());
+      assert(_heap->get_region(r->humongous_start_region())->has_live(), "Region %zu should have live", r->index());
     } else if (r->is_regular()) {
       if (!r->has_live()) {
         r->make_trash_immediate();
@@ -1089,7 +1097,7 @@ void ShenandoahFullGC::compact_humongous_objects() {
           if (c == new_start) {
             r->make_humongous_start_bypass(original_affiliation);
           } else {
-            r->make_humongous_cont_bypass(original_affiliation);
+            r->make_humongous_cont_bypass(original_affiliation, checked_cast<uint32_t>(new_start));
           }
 
           // Trailing region may be non-full, record the remainder there
