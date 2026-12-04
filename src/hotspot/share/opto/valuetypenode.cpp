@@ -529,7 +529,7 @@ static ValueTypeNode* do_flat_array_access(const FlatArrayAccessContext& ctx, bo
     ctx._kit->inc_sp(ctx._stack_adj);
     ctx._kit->uncommon_trap(Deoptimization::Reason_unloaded,
                             Deoptimization::Action_reinterpret,
-                            array_klass, "Flat array class meta-data unavailable");
+                            array_klass, "Flat array class meta-data unavailable", false, /*keep_exact_action=*/false);
     return nullptr;
   }
   ValueTypeNode* res = nullptr;
@@ -2204,15 +2204,15 @@ void LoadFlatNode::expand_atomic(PhaseIterGVN& igvn) const {
     // Shenandoah: LBE, needs special handling.
     // Z: does not produce flat atomics on this shape.
     assert(!has_oops || !UseZGC, "ZGC does not have special loads with oops");
-    bool needs_special = has_oops && UseShenandoahGC;
+    bool needs_embedded_oop_handling = has_oops && UseShenandoahGC;
 
     BasicType payload_bt = _vk->atomic_size_to_basic_type(_null_free);
-    assert(!needs_special || payload_bt == T_LONG, "Unexpected payload type");
+    assert(!needs_embedded_oop_handling || payload_bt == T_LONG, "Unexpected payload type");
     payload = kit.access_load_at(base, ptr, TypeRawPtr::BOTTOM, Type::get_const_basic_type(payload_bt), payload_bt,
-                                    _decorators | C2_MISMATCHED | C2_CONTROL_DEPENDENT_LOAD | C2_UNKNOWN_CONTROL_LOAD | (needs_special ? C2_SPECIAL_ACCESS : 0),
+                                    _decorators | C2_MISMATCHED | C2_CONTROL_DEPENDENT_LOAD | C2_UNKNOWN_CONTROL_LOAD | (needs_embedded_oop_handling ? C2_EMBEDDED_OOPS : 0),
                                     kit.control());
-    if (needs_special) {
-      assert(payload->Opcode() == Op_LoadLSpecial, "must be special");
+    if (needs_embedded_oop_handling) {
+      assert(payload->Opcode() == Op_LoadLWithNarrowOops, "must be special");
       Node* oop_offset_node = (oop_off_2 == -1) ? igvn.intcon(oop_off_1) : igvn.intcon(-1);
       payload->add_req(oop_offset_node);
     }
@@ -2517,15 +2517,15 @@ void StoreFlatNode::expand_atomic(PhaseIterGVN& igvn) const {
     // Shenandoah: LBE, needs special handling.
     // Z: does not produce flat atomics on this shape.
     assert(!has_oops || !UseZGC, "ZGC does not have special stores with oops");
-    bool needs_special = has_oops && (UseG1GC || UseShenandoahGC);
+    bool needs_embedded_oop_handling = has_oops && (UseG1GC || UseShenandoahGC);
     BasicType payload_bt = vk->atomic_size_to_basic_type(_null_free);
-    assert(!needs_special || payload_bt == T_LONG, "Unexpected payload type");
+    assert(!needs_embedded_oop_handling || payload_bt == T_LONG, "Unexpected payload type");
 
     Node* store = kit.access_store_at(base, ptr, TypeRawPtr::BOTTOM, payload, Type::get_const_basic_type(payload_bt), payload_bt,
-                                      _decorators | C2_MISMATCHED | (needs_special ? C2_SPECIAL_ACCESS : 0),
+                                      _decorators | C2_MISMATCHED | (needs_embedded_oop_handling ? C2_EMBEDDED_OOPS : 0),
                                       true, value);
-    if (needs_special) {
-      assert(store->Opcode() == Op_StoreLSpecial, "must be special");
+    if (needs_embedded_oop_handling) {
+      assert(store->Opcode() == Op_StoreLWithNarrowOops, "must be special");
       assert(!oop_1->is_top(), "if no oop, the store shouldn't be special");
       Node* oop_offset_node = (oop_off_2 == -1) ? igvn.intcon(oop_off_1) : igvn.C->top();
       store->add_req(oop_offset_node);
