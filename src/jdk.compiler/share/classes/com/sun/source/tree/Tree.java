@@ -82,7 +82,7 @@ public interface Tree {
 
         /**
          * Used for instances of {@link EnhancedVariableDeclarationTree}.
-         * @since 28
+         * @since 29
          */
         @PreviewFeature(feature=PreviewFeature.Feature.ENHANCED_LOCAL_VARIABLE_DECLARATIONS, reflective=true)
         ENHANCED_VARIABLE_DECLARATION(EnhancedVariableDeclarationTree.class),

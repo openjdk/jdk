@@ -283,7 +283,7 @@ public abstract class Snippet {
         /**
          * An binding variable.
          * {@code SubKind} of {@link Kind#VAR}.
-         * @since 28
+         * @since 29
          */
         @PreviewFeature(feature=PreviewFeature.Feature.ENHANCED_LOCAL_VARIABLE_DECLARATIONS, reflective=true)
         VAR_BINDING_SUBKIND(Kind.VAR, true, true, true),
