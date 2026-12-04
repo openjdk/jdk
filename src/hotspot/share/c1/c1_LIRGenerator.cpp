@@ -2208,9 +2208,6 @@ LIR_Condition LIRGenerator::is_array_null_free(LIRItem& array, CodeEmitInfo* inf
 }
 
 bool LIRGenerator::needs_flat_array_store_check(StoreIndexed* x) {
-  if (!Arguments::is_valhalla_enabled()) {
-    return false;
-  }
   if (x->elt_type() == T_OBJECT && x->array()->maybe_flat_array()) {
     ciType* exact_type = x->value()->exact_type();
     ciType* type = (exact_type == nullptr) ? x->value()->declared_type() : exact_type;
@@ -2231,7 +2228,7 @@ bool LIRGenerator::needs_flat_array_store_check(StoreIndexed* x) {
 }
 
 bool LIRGenerator::needs_null_free_array_store_check(StoreIndexed* x) {
-  return Arguments::is_valhalla_enabled() && x->elt_type() == T_OBJECT && x->array()->maybe_null_free_array();
+  return x->elt_type() == T_OBJECT && x->array()->maybe_null_free_array();
 }
 
 void LIRGenerator::do_StoreIndexed(StoreIndexed* x) {
@@ -2823,7 +2820,7 @@ void LIRGenerator::do_LoadIndexed(LoadIndexed* x) {
       profile_null_free_array(array, md, data, new CodeEmitInfo(check_info));
     }
 
-    if (Arguments::is_valhalla_enabled() && x->elt_type() == T_OBJECT && x->array()->maybe_flat_array()) {
+    if (x->elt_type() == T_OBJECT && x->array()->maybe_flat_array()) {
       assert(x->delayed() == nullptr, "Delayed LoadIndexed only apply to loaded_flat_arrays");
       LateControlFlowDiamond lcfd(this, x, [&](BlockBegin* taken, BlockBegin* not_taken) {
         const LIR_Condition cond = is_array_flat(array, new CodeEmitInfo(check_info));
