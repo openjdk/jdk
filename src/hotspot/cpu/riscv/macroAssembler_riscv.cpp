@@ -4319,11 +4319,11 @@ void MacroAssembler::lookup_interface_method(Register recv_klass,
     // Adjust recv_klass by scaled itable_index, so we can free itable_index.
     assert(itableMethodEntry::size() * wordSize == wordSize, "adjust the scaling in the code below");
     if (itable_index.is_register()) {
-      slli(t0, itable_index.as_register(), 3);
+      shift_left_add(recv_klass, itable_index.as_register(), recv_klass, 3, t0);
     } else {
       mv(t0, itable_index.as_constant() << 3);
+      add(recv_klass, recv_klass, t0);
     }
-    add(recv_klass, recv_klass, t0);
     if (itentry_off) {
       add(recv_klass, recv_klass, itentry_off);
     }
@@ -5453,11 +5453,12 @@ void MacroAssembler::lookup_secondary_supers_table_var(Register r_sub_klass,
 
   // This next instruction is equivalent to:
   // mv(tmp_reg, (u1)(Klass::SECONDARY_SUPERS_TABLE_SIZE - 1));
-  // sub(r_array_index, slot, tmp_reg);
+  // sub(r_array_index, tmp_reg, slot);
+  static_assert(Klass::SECONDARY_SUPERS_TABLE_SIZE == 64, "bgez requires a 64-bit bitmap");
   xori(r_array_index, slot, (u1)(Klass::SECONDARY_SUPERS_TABLE_SIZE - 1));
   sll(r_array_index, r_bitmap, r_array_index);
-  test_bit(t0, r_array_index, Klass::SECONDARY_SUPERS_TABLE_SIZE - 1);
-  beqz(t0, L_fallthrough);
+  // The tested bit is now the sign bit, so nonnegative means it was clear.
+  bgez(r_array_index, L_fallthrough);
 
   // Get the first array index that can contain super_klass into r_array_index.
   population_count(r_array_index, r_array_index, tmp1, tmp2);

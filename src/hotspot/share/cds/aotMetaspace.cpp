@@ -1561,7 +1561,6 @@ void AOTMetaspace::writing_error(oop exception_oop) {
   }
 }
 
-
 void AOTMetaspace::initialize_runtime_shared_and_meta_spaces() {
   assert(CDSConfig::is_using_archive(), "Must be called when UseSharedSpaces is enabled");
   MapArchiveResult result = MAP_ARCHIVE_OTHER_FAILURE;
@@ -1612,28 +1611,32 @@ void AOTMetaspace::initialize_runtime_shared_and_meta_spaces() {
       AutoCreateSharedArchive = false;
     }
   } else {
+    if (result == MAP_ARCHIVE_OTHER_FAILURE) {
+      AOTMetaspace::report_loading_error("Loading %s failed.", CDSConfig::type_of_archive_being_loaded());
+    }
     set_aot_metaspace_range(nullptr, nullptr, nullptr);
     if (CDSConfig::is_dumping_dynamic_archive()) {
       aot_log_warning(aot)("-XX:ArchiveClassesAtExit is unsupported when base CDS archive is not loaded. Run with -Xlog:cds for more info.");
     }
-    UseSharedSpaces = false;
+    if (PrintSharedArchiveAndExit) {
+      AOTMetaspace::unrecoverable_loading_error("Unable to use shared archive.");
+    } else if (RequireSharedSpaces) {
+      AOTMetaspace::unrecoverable_loading_error("Unable to map shared spaces");
+    } else if (CDSConfig::is_redumping_aot_configuration()) {
+      assert(AOTIgnoreIncompatibleCacheInTraining, "Or else RequireSharedSpaces would have been set");
+      log_error(aot)("-XX:AOTCache=%s is ignored because it is incompatible with the current VM settings", AOTCache);
+    } else {
+      report_loading_error("Unable to map shared spaces");
+    }
+    FLAG_SET_ERGO(AOTReplayTraining, false);
+    FLAG_SET_ERGO(AOTCompileEagerly, false);
+    AOTCodeCache::disable_caching();
     // The base archive cannot be mapped. We cannot dump the dynamic shared archive.
     AutoCreateSharedArchive = false;
     CDSConfig::disable_dumping_dynamic_archive();
-    if (PrintSharedArchiveAndExit) {
-      AOTMetaspace::unrecoverable_loading_error("Unable to use shared archive.");
-    } else {
-      if (RequireSharedSpaces) {
-        AOTMetaspace::unrecoverable_loading_error("Unable to map shared spaces");
-      } else {
-        if (CDSConfig::is_dumping_aot_configuration()) {
-          precond(AOTIgnoreIncompatibleCacheInTraining);
-          log_error(aot)("-XX:AOTCache=%s is ignored because it is incompatible with the current VM settings", AOTCache);
-        } else {
-          report_loading_error("Unable to map shared spaces");
-        }
-      }
-    }
+    // Set UseSharedSpaces at the end because some previous checks may depend on UseSharedSpaces.
+    // For example is_redumping_aot_configuration() relies on UseSharedSpaces.
+    UseSharedSpaces = false;
   }
 
   // If mapping failed and -XShare:on, the vm should exit
@@ -2190,20 +2193,7 @@ MapArchiveResult AOTMetaspace::map_archive(FileMapInfo* mapinfo, char* mapped_ba
     return result;
   }
 
-  if (!mapinfo->validate_class_location()) {
-    unmap_archive(mapinfo);
-    return MAP_ARCHIVE_OTHER_FAILURE;
-  }
-
-  if (mapinfo->is_static()) {
-    // Currently, only static archive uses early serialized data.
-    char* buffer = mapinfo->early_serialized_data();
-    intptr_t* array = (intptr_t*)buffer;
-    ReadClosure rc(&array, (address)mapped_base_address);
-    early_serialize(&rc);
-  }
-
-  if (!mapinfo->validate_aot_class_linking()) {
+  if (!mapinfo->validate_aot_cache_settings()) {
     unmap_archive(mapinfo);
     return MAP_ARCHIVE_OTHER_FAILURE;
   }
@@ -2307,7 +2297,7 @@ void AOTMetaspace::initialize_shared_spaces() {
     if (AOTHeap::is_loading() && AOTHeap::is_loading_mapping_mode()) {
       tty->print_cr("Number of shared strings: %zu", StringTable::shared_entry_count());
     }
-    tty->print_cr("VM version: %s\r\n", static_mapinfo->vm_version());
+    tty->print_cr("VM version: %s\r\n", static_mapinfo->jvm_ident());
     if (_archive_loading_failed) {
       tty->print_cr("archive is invalid");
       vm_exit(1);

@@ -573,6 +573,8 @@ bool LIR_Assembler::is_null_or_zero_constant(BasicType type, LIR_Opr opr) {
     case T_OBJECT:
     case T_ARRAY:
       return c->as_jobject() == nullptr;
+    case T_METADATA:
+      return c->as_metadata() == nullptr;
     default:
       return false;
   }
@@ -910,6 +912,89 @@ void LIR_Assembler::emit_op3(LIR_Op3* op) {
 // Consider using cmov (Zicond)
 void LIR_Assembler::cmove(LIR_Condition condition, LIR_Opr opr1, LIR_Opr opr2, LIR_Opr result, BasicType type,
                           LIR_Opr cmp_opr1, LIR_Opr cmp_opr2) {
+  if (result->is_cpu_register() && cmp_opr1->is_cpu_register()) {
+    jlong true_value = -1;
+    jlong false_value = -1;
+    if (opr1->is_constant() && opr2->is_constant() &&
+        opr1->type() == result->type() && opr2->type() == result->type()) {
+      if (result->type() == T_INT) {
+        true_value = opr1->as_jint();
+        false_value = opr2->as_jint();
+      } else if (result->type() == T_LONG) {
+        true_value = opr1->as_jlong();
+        false_value = opr2->as_jlong();
+      }
+    }
+    bool is_boolean = (true_value == 0 && false_value == 1) ||
+                      (true_value == 1 && false_value == 0);
+    if (is_boolean) {
+      Register left = as_reg(cmp_opr1);
+      Register right;
+      if (cmp_opr2->is_cpu_register()) {
+        right = as_reg(cmp_opr2);
+      } else if (is_null_or_zero_constant(cmp_opr2->type(), cmp_opr2)) {
+        right = zr;
+      } else {
+        LIR_Opr tmp = cmp_opr2->type() == T_LONG ? FrameMap::t0_long_opr : FrameMap::t0_opr;
+        const2reg(cmp_opr2, tmp, lir_patch_none, nullptr);
+        right = t0;
+      }
+
+      Register dst = as_reg(result);
+      switch (condition) {
+        case lir_cond_equal:
+          if (right != zr) {
+            __ xorr(dst, left, right);
+          }
+          if (true_value == 1) {
+            __ seqz(dst, right == zr ? left : dst);
+          } else {
+            __ snez(dst, right == zr ? left : dst);
+          }
+          break;
+        case lir_cond_notEqual:
+          if (right != zr) {
+            __ xorr(dst, left, right);
+          }
+          if (true_value == 1) {
+            __ snez(dst, right == zr ? left : dst);
+          } else {
+            __ seqz(dst, right == zr ? left : dst);
+          }
+          break;
+        case lir_cond_less:
+          __ slt(dst, left, right);
+          if (true_value == 0) {
+            __ xori(dst, dst, 1);
+          }
+          break;
+        case lir_cond_lessEqual:
+          __ slt(dst, right, left);
+          if (true_value == 1) {
+            __ xori(dst, dst, 1);
+          }
+          break;
+        case lir_cond_greaterEqual:
+          __ slt(dst, left, right);
+          if (true_value == 1) {
+            __ xori(dst, dst, 1);
+          }
+          break;
+        case lir_cond_greater:
+          __ slt(dst, right, left);
+          if (true_value == 0) {
+            __ xori(dst, dst, 1);
+          }
+          break;
+        case lir_cond_belowEqual:
+        case lir_cond_aboveEqual:
+        default:
+          ShouldNotReachHere();
+      }
+      return;
+    }
+  }
+
   Label label;
 
   emit_branch(condition, cmp_opr1, cmp_opr2, label, /* is_far */ false,
@@ -952,8 +1037,17 @@ void LIR_Assembler::emit_branch(LIR_Condition cmp_flag, LIR_Opr cmp1, LIR_Opr cm
       Register reg2 = as_reg(cmp2);
       __ c1_cmp_branch(cmp_flag, reg1, reg2, label, cmp1->type(), is_far);
     } else if (cmp2->is_constant()) {
-      const2reg_helper(cmp2);
-      __ c1_cmp_branch(cmp_flag, reg1, t0, label, cmp2->type(), is_far);
+      BasicType type = cmp2->type();
+      assert(type == T_INT || type == T_LONG || type == T_ADDRESS ||
+             type == T_METADATA || is_reference_type(type),
+             "unexpected constant type for a CPU comparison");
+      Register reg2 = zr;
+      if (!is_null_or_zero_constant(type, cmp2)) {
+        LIR_Opr tmp = type == T_LONG ? FrameMap::t0_long_opr : FrameMap::t0_opr;
+        const2reg(cmp2, tmp, lir_patch_none, nullptr);
+        reg2 = as_reg(tmp);
+      }
+      __ c1_cmp_branch(cmp_flag, reg1, reg2, label, type, is_far);
     } else {
       ShouldNotReachHere();
     }
@@ -2256,13 +2350,12 @@ void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr 
         RegisterOrConstant inc;
         Register tmp = as_reg(tmp_op);
         Register dst = as_reg(dest);
+        assert_different_registers(dst, addr.base(), tmp, t0, t1,
+                                   data->is_constant() ? noreg : as_reg(data));
         if (data->is_constant()) {
           inc = RegisterOrConstant(as_long(data));
-          assert_different_registers(dst, addr.base(), tmp);
-          assert_different_registers(tmp, t0);
         } else {
           inc = RegisterOrConstant(as_reg(data));
-          assert_different_registers(inc.as_register(), dst, addr.base(), tmp);
         }
         __ la(tmp, addr);
         (_masm->*add)(dst, inc, tmp);
@@ -2273,12 +2366,12 @@ void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr 
         Register tmp = tmp_op->as_register();
         Register obj = as_reg(data);
         Register dst = as_reg(dest);
+        assert_different_registers(obj, addr.base(), tmp, t0, t1);
+        assert_different_registers(dst, addr.base(), tmp, t0, t1);
         if (is_oop && UseCompressedOops) {
           __ encode_heap_oop(t0, obj);
           obj = t0;
         }
-        assert_different_registers(obj, addr.base(), tmp);
-        assert_different_registers(dst, addr.base(), tmp);
         __ la(tmp, addr);
         (_masm->*xchg)(dst, obj, tmp);
         if (is_oop && UseCompressedOops) {
@@ -2289,7 +2382,6 @@ void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr 
     default:
       ShouldNotReachHere();
   }
-  __ membar(MacroAssembler::AnyAny);
 }
 
 int LIR_Assembler::array_element_size(BasicType type) const {
@@ -2451,25 +2543,6 @@ void LIR_Assembler::lir_store_slowcheck(Register k_RInfo, Register klass_RInfo, 
   __ addi(sp, sp, 2 * wordSize); // 2: pop out k_RInfo and klass_RInfo
   // result is a boolean
   __ beqz(k_RInfo, *failure_target, /* is_far */ true);
-}
-
-void LIR_Assembler::const2reg_helper(LIR_Opr src) {
-  switch (src->as_constant_ptr()->type()) {
-    case T_INT:
-    case T_ADDRESS:
-    case T_OBJECT:
-    case T_ARRAY:
-    case T_METADATA:
-        const2reg(src, FrameMap::t0_opr, lir_patch_none, nullptr);
-        break;
-    case T_LONG:
-        const2reg(src, FrameMap::t0_long_opr, lir_patch_none, nullptr);
-        break;
-    case T_FLOAT:
-    case T_DOUBLE:
-    default:
-      ShouldNotReachHere();
-  }
 }
 
 void LIR_Assembler::logic_op_reg32(Register dst, Register left, Register right, LIR_Code code) {

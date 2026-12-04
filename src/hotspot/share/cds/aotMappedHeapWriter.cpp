@@ -276,7 +276,7 @@ void AOTMappedHeapWriter::ensure_buffer_space(size_t min_bytes) {
 
 objArrayOop AOTMappedHeapWriter::allocate_root_segment(size_t offset, int element_count) {
   HeapWord* mem = offset_to_buffered_address<HeapWord *>(offset);
-  memset(mem, 0, refArrayOopDesc::object_size(element_count));
+  memset(mem, 0, refArrayOopDesc::object_size(element_count) * HeapWordSize);
 
   // The initialization code is copied from MemAllocator::finish and ObjArrayAllocator::initialize.
   if (UseCompactObjectHeaders) {
@@ -309,17 +309,11 @@ void AOTMappedHeapWriter::copy_roots_to_buffer(GrowableArrayCHeap<oop, mtClassSh
   // or immediately after the last segment. This allows starting the object dump immediately
   // after the roots.
 
-  assert((_buffer_used % MIN_GC_REGION_ALIGNMENT) == 0,
-         "Pre-condition: Roots start at aligned boundary: %zu", _buffer_used);
+  assert(_buffer_used == 0, "Roots start at the bottom of AOT heap");
 
-  int max_elem_count = ((MIN_GC_REGION_ALIGNMENT - arrayOopDesc::header_size_in_bytes()) / heapOopSize);
-  assert(refArrayOopDesc::object_size(max_elem_count)*HeapWordSize == MIN_GC_REGION_ALIGNMENT,
-         "Should match exactly");
-
-  HeapRootSegments segments(_buffer_used,
-                            roots->length(),
+  HeapRootSegments segments(roots->length(),
                             MIN_GC_REGION_ALIGNMENT,
-                            max_elem_count);
+                            filler_array_byte_size(0));
 
   int root_index = 0;
   for (size_t seg_idx = 0; seg_idx < segments.count(); seg_idx++) {
@@ -335,7 +329,7 @@ void AOTMappedHeapWriter::copy_roots_to_buffer(GrowableArrayCHeap<oop, mtClassSh
            segments.count(), oop_offset);
 
     objArrayOop seg_oop = allocate_root_segment(oop_offset, size_elems);
-    for (int i = 0; i < size_elems; i++) {
+    for (int i = 0; i < size_elems && root_index < roots->length(); i++) {
       root_segment_at_put(seg_oop, i, roots->at(root_index++));
     }
 

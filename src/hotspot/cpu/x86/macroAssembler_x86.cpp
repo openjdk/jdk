@@ -794,6 +794,21 @@ void MacroAssembler::align32() {
   align(32, (uint)(uintptr_t)pc());
 }
 
+void MacroAssembler::emit_data512(jlong data1, jlong data2, jlong data3, jlong data4,
+                                  jlong data5, jlong data6, jlong data7, jlong data8,
+                                  relocInfo::relocType rtype, int format) {
+  assert((p2u(pc()) & 0x3f) == 0, "not 64-byte aligned: " INTPTR_FORMAT, p2i(pc()));
+
+  emit_data64(data1, rtype, format);
+  emit_data64(data2, rtype, format);
+  emit_data64(data3, rtype, format);
+  emit_data64(data4, rtype, format);
+  emit_data64(data5, rtype, format);
+  emit_data64(data6, rtype, format);
+  emit_data64(data7, rtype, format);
+  emit_data64(data8, rtype, format);
+}
+
 void MacroAssembler::align(uint modulus) {
   // 8273459: Ensure alignment is possible with current segment alignment
   assert(modulus <= CodeEntryAlignment, "Alignment must be <= CodeEntryAlignment");
