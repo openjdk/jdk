@@ -604,14 +604,16 @@ class Stream<T> extends ExchangeImpl<T> {
         if (debug.on()) debug.log("incoming: %s", frame);
         var cancelled = checkRequestCancelled() || closed;
         if ((frame instanceof HeaderFrame hf)) {
+            if (hf.getFlag(HeaderFrame.END_STREAM)) {
+                endStreamSeen = true;
+            }
             if (hf.endHeaders()) {
                 Log.logTrace("handling response (streamid={0})", streamid);
                 handleResponse(hf);
-            }
-            if (hf.getFlag(HeaderFrame.END_STREAM)) {
-                endStreamSeen = true;
-                if (debug.on()) debug.log("handling END_STREAM: %d", streamid);
-                receiveDataFrame(new DataFrame(streamid, DataFrame.END_STREAM, List.of()));
+                if (endStreamSeen) {
+                    if (debug.on()) debug.log("handling END_STREAM: %d", streamid);
+                    receiveDataFrame(new DataFrame(streamid, DataFrame.END_STREAM, List.of()));
+                }
             }
         } else if (frame instanceof DataFrame df) {
             if (df.getFlag(DataFrame.END_STREAM)) endStreamSeen = true;
@@ -1051,10 +1053,15 @@ class Stream<T> extends ExchangeImpl<T> {
 
         // sending the headers will cause the allocation of the stream id
         OutgoingHeaders<Stream<T>> f = headerFrame(requestContentLen);
-        connection.sendFrame(f);
-        CompletableFuture<ExchangeImpl<T>> cf = new MinimalFuture<>();
-        cf.complete(this);  // #### good enough for now
-        return cf;
+        if (connection.sendFrame(f)) {
+            CompletableFuture<ExchangeImpl<T>> cf = new MinimalFuture<>();
+            cf.complete(this);  // #### good enough for now
+            return cf;
+        }
+        errorRef.getAndUpdate((e) -> e != null ? e : new IOException("HEADERS not enqueued"));
+        t = errorRef.get();
+        if (debug.on()) debug.log("headers not sent: %s", (Object)t);
+        return MinimalFuture.failedFuture(t);
     }
 
     @Override
@@ -1079,10 +1086,13 @@ class Stream<T> extends ExchangeImpl<T> {
         boolean cancelled = closed || exchange.multi.requestCancelled();
         if (!cancelled || registerIfCancelled) {
             this.streamid = id;
-            connection.putStream(this, streamid);
-            if (debug.on()) {
-                debug.log("Stream %d registered (cancelled: %b, registerIfCancelled: %b)",
-                        streamid, cancelled, registerIfCancelled);
+            if (connection.putStream(this, id)) {
+                if (debug.on()) {
+                    debug.log("Stream %d registered (cancelled: %b, registerIfCancelled: %b)",
+                            id, cancelled, registerIfCancelled);
+                }
+            } else {
+                return false;
             }
         }
         return !cancelled;
@@ -1568,6 +1578,10 @@ class Stream<T> extends ExchangeImpl<T> {
         cancelImpl(e, ResetFrame.CANCEL);
     }
 
+    // If resetFrameErrorCode is -1, no RST_STREAM frame will be sent.
+    // Otherwise, an RST_STREAM frame is sent if this stream has been
+    // registered (this.streamid != 0) and RST_STREAM has not been sent
+    // yet (streamState == 0)
     void cancelImpl(final Throwable e, final int resetFrameErrCode) {
         errorRef.compareAndSet(null, e);
         if (debug.on()) {
@@ -1625,7 +1639,8 @@ class Stream<T> extends ExchangeImpl<T> {
             // will send a RST_STREAM frame
             if (streamid != 0 && streamState == 0) {
                 final Throwable cause = Utils.getCompletionCause(e);
-                if (cause instanceof EOFException) {
+                // do not send RST_STREAM if resetFrameErrCode == -1
+                if (cause instanceof EOFException || resetFrameErrCode == -1) {
                     // read EOF: no need to try & send reset
                     connection.decrementStreamsCount(streamid);
                     connection.closeStream(streamid);
@@ -1926,25 +1941,21 @@ class Stream<T> extends ExchangeImpl<T> {
      * new connection.
      */
     void closeAsUnprocessed() {
-        try {
-            // null exchange implies a PUSH stream and those aren't
-            // initiated by the client, so we don't expect them to be
-            // considered unprocessed.
-            assert this.exchange != null : "PUSH streams aren't expected to be closed as unprocessed";
-            // We arrange for the request to be retried on a new connection as allowed by the RFC-9113
-            this.exchange.markUnprocessedByPeer();
-            this.errorRef.compareAndSet(null, new IOException("request not processed by peer"));
-            if (debug.on()) {
-                debug.log("closing " + this.request + " as unprocessed by peer");
-            }
-            // close the exchange and complete the response CF exceptionally
-            close();
-            completeResponseExceptionally(this.errorRef.get());
-        } finally {
-            // decrementStreamsCount isn't really needed but we do it to make sure
-            // the log messages, where these counts/states get reported, show the accurate state.
-            connection.decrementStreamsCount(streamid);
+        // null exchange implies a PUSH stream and those aren't
+        // initiated by the client, so we don't expect them to be
+        // considered unprocessed.
+        assert this.exchange != null : "PUSH streams aren't expected to be closed as unprocessed";
+        // We arrange for the request to be retried on a new connection as allowed by the RFC-9113
+        this.exchange.markUnprocessedByPeer();
+        this.errorRef.compareAndSet(null, new IOException("request not processed by peer"));
+        if (debug.on()) {
+            debug.log("closing " + this.request + " as unprocessed by peer");
         }
+        // The stream is being closed as unprocessed, do not
+        // send any RST_FRAME; cancelImpl() will take care of
+        // all the required bookkeeping, whatever state the
+        // stream is in.
+        cancelImpl(this.errorRef.get(), -1);
     }
 
     private final class HeadersConsumer extends ValidatingHeadersConsumer
