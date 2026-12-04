@@ -81,18 +81,15 @@ public abstract class SocketImpl implements SocketOptions {
      * Creates a stream socket.
      *
      * @apiNote
-     * The {@code stream} parameter provided a way in early JDK releases
+     * The parameter to this method provided a way in early JDK releases
      * to create a {@link Socket} that used a datagram socket.
-     * The Socket API no longer provides a way to do this, so the
-     * {@code create} method will always be called with a {@code stream}
-     * value of {@code true}.
+     * The Socket API no longer provides a way to do this.
      *
-     * @param      stream   must be {@code true}.
-     * @throws     IOException if {@code stream} is {@code false}
-     *             and the implementation doesn't support creating a datagram
-     *             socket or if an I/O error occurs while creating the socket.
+     * @param      ignored  the parameter will always be passed {@code true}; and can be
+     *                      ignored
+     * @throws     IOException if an I/O error occurs while creating the socket.
      */
-    protected abstract void create(boolean stream) throws IOException;
+    protected abstract void create(boolean ignored) throws IOException;
 
     /**
      * Connects this socket to the specified port on the named host.
