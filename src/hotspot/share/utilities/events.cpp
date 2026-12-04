@@ -166,8 +166,9 @@ void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
   st.print("Exception <");
   h_exception->print_value_on(&st);
   if (message != nullptr) {
-    int len = message_length_limit > 0 ? message_length_limit : (int)strlen(message);
-    st.print(": %.*s", len, message);
+    size_t len = message_length_limit > 0 ? strnlen(message, message_length_limit) : strlen(message);
+    st.print_raw(": ");
+    st.write(message, len);
   }
   st.print("> (" PTR_FORMAT ") \n"
            "thrown [%s, line %d]",
