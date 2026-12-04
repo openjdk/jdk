@@ -1146,7 +1146,19 @@ address Assembler::locate_operand(address inst, WhichOperand which) {
         break;
       case 0x69: // imul r, r/a, #16/#32
       case 0x81: // add/or/adc/sbb/and/sub/xor/cmp r/a, #16/#32
-        tail_size = (evex_pp == VEX_SIMD_66) ? 2 : 4;
+        // W=1 (64-bit operand size) takes precedence over the 66 prefix: imm32
+        tail_size = (evex_pp == VEX_SIMD_66 && !is_64bit) ? 2 : 4;
+        break;
+      case 0xF6: // Group 3 (byte): only ctest (/0 and /1) has an immediate, #8
+      case 0xF7: // Group 3: only ctest (/0 and /1) has an immediate, #16/#32
+        // not/neg/mul/imul/div/idiv (/2../7) have no immediate
+        if (((ip[1] >> 3) & 0x07) <= 1) { // ModRM.reg, the byte after the opcode
+          if (evex_opcode == 0xF6) {
+            tail_size = 1;
+          } else {
+            tail_size = (evex_pp == VEX_SIMD_66 && !is_64bit) ? 2 : 4;
+          }
+        }
         break;
       default:
         break;
