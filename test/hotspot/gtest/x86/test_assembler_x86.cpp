@@ -94,7 +94,7 @@ static void asm_check(const uint8_t* emitted, size_t emitted_size, const uint8_t
         ADD_FAILURE() << ss.as_string();
       }
 
-      // The instruction decoder used must agree with the GNU assembler on the 
+      // The instruction decoder used must agree with the GNU assembler on the
       // length of EVEX-encoded instructions.
       if (emitted_inst[0] == 0x62) {
         address inst = const_cast<address>(emitted_inst);
