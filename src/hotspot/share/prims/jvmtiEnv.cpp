@@ -706,9 +706,7 @@ JvmtiEnv::AddToSystemClassLoaderSearch(const char* segment) {
   jvmtiPhase phase = get_phase();
 
   if (phase == JVMTI_PHASE_ONLOAD) {
-    for (GrowableArrayIterator<SystemProperty*> it = Arguments::system_properties()->begin();
-         it != Arguments::system_properties()->end(); ++it) {
-      SystemProperty* p = *it;
+    for (SystemProperty* p : *Arguments::system_properties()) {
       if (strcmp("java.class.path", p->key()) == 0) {
         p->append_value(segment);
         break;
@@ -3817,9 +3815,7 @@ JvmtiEnv::GetSystemProperties(jint* count_ptr, char*** property_ptr) {
   }
   int readable_count = 0;
   // Loop through the system properties until all the readable properties are found.
-  for (GrowableArrayIterator<SystemProperty*> it = Arguments::system_properties()->begin();
-       it != Arguments::system_properties()->end(); ++it) {
-    SystemProperty* p = *it;
+  for (SystemProperty* p : *Arguments::system_properties()) {
     if (p->readable()) {
       const char *key = p->key();
       char **tmp_value = *property_ptr+readable_count;
@@ -3867,9 +3863,7 @@ JvmtiEnv::GetSystemProperty(const char* property, char** value_ptr) {
 // value - null is a valid value, must be checked
 jvmtiError
 JvmtiEnv::SetSystemProperty(const char* property, const char* value_ptr) {
-  for (GrowableArrayIterator<SystemProperty*> it = Arguments::system_properties()->begin();
-       it != Arguments::system_properties()->end(); ++it) {
-    SystemProperty* p = *it;
+  for (SystemProperty* p : *Arguments::system_properties()) {
     if (strcmp(property, p->key()) == 0) {
       if (p->writeable()) {
         if (p->set_value(value_ptr, AllocFailStrategy::RETURN_NULL)) {

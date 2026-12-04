@@ -769,9 +769,7 @@ void defaultStream::start_log() {
       // Print it as a java-style property list.
       // System properties don't generally contain newlines, so don't bother with unparsing.
       outputStream *text = xs->text();
-      for (GrowableArrayIterator<SystemProperty*> it = Arguments::system_properties()->begin();
-           it != Arguments::system_properties()->end(); ++it) {
-        SystemProperty* p = *it;
+      for (SystemProperty* p : *Arguments::system_properties()) {
         assert(p->key() != nullptr, "p->key() is null");
         if (p->readable()) {
           // Print in two stages to avoid problems with long

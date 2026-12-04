@@ -3670,9 +3670,8 @@ int Arguments::PropertyList_count() {
 // Return the number of readable properties.
 int Arguments::PropertyList_readable_count() {
   int count = 0;
-  for (GrowableArrayIterator<SystemProperty*> it = _system_properties->begin();
-       it != _system_properties->end(); ++it) {
-    if ((*it)->readable()) {
+  for (SystemProperty* prop : *Arguments::system_properties()) {
+    if (prop->readable()) {
       count++;
     }
   }
@@ -3681,9 +3680,7 @@ int Arguments::PropertyList_readable_count() {
 
 const char* Arguments::PropertyList_get_value(const char* key) {
   assert(key != nullptr, "just checking");
-  for (GrowableArrayIterator<SystemProperty*> it = _system_properties->begin();
-       it != _system_properties->end(); ++it) {
-    SystemProperty* prop = *it;
+  for (SystemProperty* prop : *Arguments::system_properties()) {
     if (strcmp(key, prop->key()) == 0) return prop->value();
   }
   return nullptr;
@@ -3694,9 +3691,7 @@ const char* Arguments::PropertyList_get_readable_value(const char* key) {
   assert(key != nullptr, "just checking");
   // Return the property value if the keys match and the property is not internal or
   // it's the special internal property "jdk.boot.class.path.append".
-  for (GrowableArrayIterator<SystemProperty*> it = _system_properties->begin();
-       it != _system_properties->end(); ++it) {
-    SystemProperty* prop = *it;
+  for (SystemProperty* prop : *Arguments::system_properties()) {
     if (strcmp(key, prop->key()) == 0) {
       if (!prop->internal()) {
         return prop->value();
@@ -3727,9 +3722,7 @@ void Arguments::PropertyList_unique_add(const char* k, const char* v,
                                         PropertyInternal internal) {
   // If property key exists and is writeable, then update with new value.
   // Trying to update a non-writeable property is silently ignored.
-  for (GrowableArrayIterator<SystemProperty*> it = _system_properties->begin();
-       it != _system_properties->end(); ++it) {
-    SystemProperty* prop = *it;
+  for (SystemProperty* prop : *Arguments::system_properties()) {
     if (strcmp(k, prop->key()) == 0) {
       if (append == AppendProperty) {
         prop->append_writeable_value(v);
