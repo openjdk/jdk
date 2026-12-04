@@ -57,6 +57,7 @@
 #include "runtime/javaCalls.hpp"
 #include "runtime/jniHandles.hpp"
 #include "runtime/os.hpp"
+#include "runtime/revivalDiagnostic.hpp"
 #include "runtime/vm_version.hpp"
 #include "runtime/vmOperations.hpp"
 #include "services/diagnosticArgument.hpp"
@@ -518,7 +519,7 @@ void HeapDumpDCmd::execute(DCmdSource source, TRAPS) {
   // Request a full GC before heap dump if _all is false
   // This helps reduces the amount of unreachable objects in the dump
   // and makes it easier to browse.
-  bool gcBeforeDump = Thread::is_revived() ? false : !_all.value();
+  bool gcBeforeDump = RevivalDiagnostic::is_revived() ? false : !_all.value();
   HeapDumper dumper(gcBeforeDump);
   dumper.dump(_filename.value(), output(), (int) level, _overwrite.value(), (uint)parallel);
 }
@@ -549,7 +550,7 @@ void ClassHistogramDCmd::execute(DCmdSource source, TRAPS) {
       ? MAX2<uint>(1, (uint)os::initial_active_processor_count() * 3 / 8)
       : num;
   // Request a full GC before heap dump if _all is false, but do not request GC if revived.
-  bool gcBeforeDump = Thread::is_revived() ? false : !_all.value();
+  bool gcBeforeDump = RevivalDiagnostic::is_revived() ? false : !_all.value();
   VM_GC_HeapInspection heapop(output(),
                               gcBeforeDump,
                               parallel_thread_num);
@@ -568,7 +569,7 @@ ThreadDumpDCmd::ThreadDumpDCmd(outputStream* output, bool heap) :
 
 void ThreadDumpDCmd::execute(DCmdSource source, TRAPS) {
 
-  if (Thread::is_revived() && _locks.value()) {
+  if (RevivalDiagnostic::is_revived() && _locks.value()) {
     // In VMThread, VM_PrintThreads::doit_prologue is not called.
     Heap_lock->lock();
   }
@@ -578,12 +579,12 @@ void ThreadDumpDCmd::execute(DCmdSource source, TRAPS) {
   VMThread::execute(&op1);
 
   // Deadlock detection
-  if (!Thread::is_revived()) {
+  if (!RevivalDiagnostic::is_revived()) {
     VM_FindDeadlocks op2(output());
     VMThread::execute(&op2);
   }
 
-  if (Thread::is_revived() && _locks.value()) {
+  if (RevivalDiagnostic::is_revived() && _locks.value()) {
     Heap_lock->unlock();
   }
 }

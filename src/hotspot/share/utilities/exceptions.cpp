@@ -39,6 +39,7 @@
 #include "runtime/javaCalls.hpp"
 #include "runtime/javaThread.hpp"
 #include "runtime/os.hpp"
+#include "runtime/revivalDiagnostic.hpp"
 #include "utilities/events.hpp"
 #include "utilities/exceptions.hpp"
 #include "utilities/utf8.hpp"
@@ -114,7 +115,7 @@ bool Exceptions::special_exception(JavaThread* thread, const char* file, int lin
   assert(h_exception.is_null() != (h_name == nullptr), "either exception (" PTR_FORMAT ") or "
          "symbol (" PTR_FORMAT ") must be non-null but not both", p2i(h_exception()), p2i(h_name));
 
-  if (Thread::is_revived()) {
+  if (RevivalDiagnostic::is_revived()) {
     const char* exc_name = h_name != nullptr ? h_name->as_C_string() : "Exception";
     fprintf(stderr, "%s: %s\n", exc_name, (message == nullptr) ? "" : message);
     os::_exit(1);

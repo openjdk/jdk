@@ -41,6 +41,7 @@
 #include "runtime/osThread.hpp"
 #include "runtime/park.hpp"
 #include "runtime/perfMemory.hpp"
+#include "runtime/revivalDiagnostic.hpp"
 #include "runtime/sharedRuntime.hpp"
 #include "services/attachListener.hpp"
 #include "utilities/align.hpp"
@@ -1463,7 +1464,7 @@ void os::Posix::init(void) {
     }
   }
 
-  if (!Thread::is_revived()) {
+  if (!RevivalDiagnostic::is_revived()) {
    _initial_time_count = javaTimeNanos();
    _initial_time_date = (uint64_t) time(nullptr);
   }

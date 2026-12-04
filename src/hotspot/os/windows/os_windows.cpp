@@ -4280,7 +4280,7 @@ OSReturn os::get_native_priority(const Thread* const thread,
   }
   int os_prio = GetThreadPriority(thread->osthread()->thread_handle());
   if (os_prio == THREAD_PRIORITY_ERROR_RETURN) {
-    assert(Thread::is_revived(), "GetThreadPriority failed"); // Always assert, unless revived.
+    assert(RevivalDiagnostic::is_revived(), "GetThreadPriority failed"); // Always assert, unless revived.
     return OS_ERR;
   }
   *priority_ptr = os_prio;
@@ -5388,7 +5388,7 @@ void os::exit(int num) {
 }
 
 void os::_exit(int num) {
-  if (!Thread::is_revived()) {
+  if (!RevivalDiagnostic::is_revived()) {
     exit_process_or_thread(EPT_PROCESS_DIE, num);
   } else {
     TerminateProcess(GetCurrentProcess(), num);
@@ -6091,7 +6091,6 @@ PlatformMonitor::~PlatformMonitor() {
 }
 
 void PlatformMutex::clear_for_revive() {
-  guarantee(Thread::is_revived(), "Must be in revived VM to revive PlatformMutex");
   memset(&_mutex, 0, sizeof(CRITICAL_SECTION));
   InitializeCriticalSection(&_mutex);
 }

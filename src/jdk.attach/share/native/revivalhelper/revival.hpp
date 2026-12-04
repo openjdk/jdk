@@ -130,7 +130,7 @@ struct revival_data {
   uint64_t initial_time_date;  // Linux: time_t since epoch
   double error_time;
 
-  void* vm_thread;
+  void* thread;
   void* tty;
   void* parse_and_execute;
 };
@@ -276,13 +276,14 @@ void* do_mmap_pd(void* addr, size_t length, const char* filename, int fd, size_t
 
 /**
  * Create a memory mapped allocation at a given address, length.
+ * Return address of allocation, or -1 for failure.
  */
 void* do_map_allocate_pd(void* addr, size_t length, int prot, bool guard);
 
 /**
- * Return the VMThread created.
+ * Return the HotSpot Thread object to be used during revival (e.g. pass to DCmd parser).
  */
-void* revived_vm_thread();
+void* revived_thread();
 
 /**
  * Utilities to return a boolean for file or directory existence.

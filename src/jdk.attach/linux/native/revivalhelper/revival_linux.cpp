@@ -38,6 +38,7 @@
 #include <time.h>
 #include <unistd.h>
 
+//#include <sys/auxv.h>
 #include <sys/mman.h>
 #include <sys/personality.h>
 #include <sys/sendfile.h>
@@ -59,9 +60,11 @@
 long vaddr_align;
 uint64_t bin_addr;
 uint64_t bin_end;
+uint64_t heap_end;
 uint64_t libc_addr;
 uint64_t libc_end;
-uint64_t heap_end;
+uint64_t vdso_addr;
+uint64_t vdso_end;
 
 char* basename_pd(char* s) {
     return basename(s);
@@ -131,6 +134,29 @@ uint64_t end_address_for_sharedobject_live(void* h) {
     return x.end;
 }
 
+// Lookup the shared library for a symbol, and set base and end addresses.
+// Set base address to zero if not resolved.
+void library_range_by_symbol(const char* symbol, uint64_t* addr, uint64_t* end) {
+    void* sym = dlsym(RTLD_DEFAULT, symbol);
+    Dl_info di;
+    *addr = 0;
+    if (sym != nullptr && dladdr(sym, &di)) {
+        if (di.dli_saddr != nullptr) {
+            h = dlopen(di.dli_fname, RTLD_NOW);
+            if (h == nullptr) {
+                warn("revival: library_range_by_symbol: dlopen failed: %s", di.dli_fname);
+            } else {
+                *addr = (uint64_t) base_address_for_sharedobject_live(h);
+                logd("revival: library_range_by_symbol: addr = 0x%lx", *addr);
+                *end = (uint64_t) end_address_for_sharedobject_live(h);
+                *end += 0x200000; // data area add a generous margin.
+                logd("revival: library_range_by_symbol: end = 0x%lx", *end);
+            }
+        }
+    }
+
+}
+
 void init_pd() {
     // Check LD_USE_LOAD_BIAS is set:
     char* env = getenv("LD_USE_LOAD_BIAS");
@@ -168,29 +194,17 @@ void init_pd() {
         bin_end = (uint64_t) end_address_for_sharedobject_live(h);
         logv("revival: binary end: 0x%lx", bin_end);
     }
-    // Find "libc" without hard-coding its name:
-    void* sym = dlsym(RTLD_DEFAULT, "printf"); // representative "libc" function
-    Dl_info di;
-    libc_addr = 0;
-    if (sym != nullptr && dladdr(sym, &di)) {
-        if (di.dli_saddr != nullptr) {
-            h = dlopen(di.dli_fname, RTLD_NOW);
-            if (h == nullptr) {
-                warn("revival: init_pd: dlopen libc failed");
-            } else {
-                libc_addr = (uint64_t) base_address_for_sharedobject_live(h);
-                logv("revival: libc address: 0x%lx", libc_addr);
-                libc_end = (uint64_t) end_address_for_sharedobject_live(h);
-                // libc data area will be fairly predictable but add a generous margin.
-                libc_end += 0x200000;
-                logv("revival: libc end: 0x%lx", libc_end);
-            }
-        }
-    }
     // Here in the throwaway revivalhelper launcher app, we expect low native heap usage,
     // no large/mmap allocations. Traditional program break is adequate.
     heap_end = (uint64_t) sbrk(0) + 0x100000;
     logv("revival: heap end: 0x%lx", heap_end);
+
+    // Find "libc" without hard-coding its name:
+    library_range_by_symbol("printf", &libc_addr, &libc_end);
+    logv("revival: libc: 0x%lx - 0x%lx", libc_addr, libc_end);
+    library_range_by_symbol("gettimeofday", &vdso_addr, &vdso_end);
+    // VDSO addr also availble in (uint64_t) getauxval(AT_SYSINFO_EHDR);
+    logv("revival: vdso: 0x%lx - 0x%lx", vdso_addr, vdso_end);
 }
 
 const char* conflict_check_pd(void* vaddr, size_t length) {
@@ -202,12 +216,15 @@ const char* conflict_check_pd(void* vaddr, size_t length) {
     if (bin_addr !=0 && clash_range((uint64_t) vaddr, vaddr_end, bin_addr, bin_end)) {
         return "conflict with this binary";
     }
-    if (libc_addr != 0 && clash_range((uint64_t) vaddr, vaddr_end, libc_addr, libc_end)) {
-        return "conflict with libc";
-    }
     // Checking from base of binary to end of heap is simple, if slightly over-cautious:
     if (heap_end != 0 && clash_range((uint64_t) vaddr, vaddr_end, bin_addr, heap_end)) {
         return "conflict with live c heap";
+    }
+    if (libc_addr != 0 && clash_range((uint64_t) vaddr, vaddr_end, libc_addr, libc_end)) {
+        return "conflict with libc";
+    }
+    if (vdso_addr != 0 && clash_range((uint64_t) vaddr, vaddr_end, vdso_addr, vdso_end)) {
+        return "conflict with vdso";
     }
     return nullptr;
 }
@@ -310,18 +327,20 @@ bool can_lazycopy_pd(void* addr) {
 }
 
 void* do_mmap_pd(void* addr, size_t length, const char* filename, int fd, size_t offset, int prot) {
-    int flags = MAP_PRIVATE | MAP_FIXED;
-    // Values given should simply work for a regular Linux core file.
+    // Parameters given should simply work for a regular Linux core file.
     // Failure with EINVAL is expected on a Linux gcore (gdb) due to unaligned file offsets.
+    //
+    // MAP_FIXED_NOREPLACE could offer automatic conflict detection, but may cause more retries, and would
+    // need to permit replacing when we intentionally map data from a core over that of a loaded shared library.
+    int flags = MAP_PRIVATE | MAP_FIXED;
     void* e = mmap(addr, length, prot, flags, fd, offset);
     if (e == (void*) -1L) {
-        logv("do_mmap_pd: mmap(%p, %zu, %d, %d, %d, file offset 0x%lx) failed: errno = %d: %s",
+        warn("do_mmap_pd: mmap(%p, %zu, %d, %d, %d, file offset 0x%lx) failed: errno = %d: %s",
             addr, length, prot, flags, fd, offset, errno, strerror(errno));
     }
     return e;
 }
 
-// prot = 0 for guarded, 1 for RWX, or a literal value to pass to mmap.
 void* do_map_allocate_pd(void* vaddr, size_t length, int prot, bool guard) {
     if (guard) {
         prot = PROT_NONE;

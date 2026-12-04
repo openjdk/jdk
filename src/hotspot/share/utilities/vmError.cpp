@@ -49,6 +49,7 @@
 #include "runtime/javaThread.inline.hpp"
 #include "runtime/os.inline.hpp"
 #include "runtime/osThread.hpp"
+#include "runtime/revivalDiagnostic.hpp"
 #include "runtime/safefetch.hpp"
 #include "runtime/safepointMechanism.hpp"
 #include "runtime/stackFrameStream.inline.hpp"
@@ -842,7 +843,7 @@ void VMError::report(outputStream* st, bool _verbose) {
     // process id, thread id
     st->print(", pid=%d", os::current_process_id());
     st->print(", tid=%zu", os::current_thread_id());
-    if (Thread::is_revived()) {
+    if (RevivalDiagnostic::is_revived()) {
       st->print(" (revived)");
     }
     st->cr();
@@ -1757,7 +1758,7 @@ void VMError::report_and_die(int id, const char* message, const char* detail_fmt
     // or in the same thread during error reporting.
     if (_first_error_tid.load_relaxed() != mytid) {
 
-      if (Thread::is_revived()) {
+      if (RevivalDiagnostic::is_revived()) {
         jio_vsnprintf(_detail_msg, sizeof(_detail_msg), detail_fmt, detail_args);
         if (strlen(_detail_msg) > 0) {
           out.print_raw_cr(_detail_msg);

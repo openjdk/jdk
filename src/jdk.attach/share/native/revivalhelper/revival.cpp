@@ -270,7 +270,7 @@ void conflict_check(void* vaddr, size_t length) {
 
 /**
  * Create a memory mapping, at some virtual address, directly from a file/offset/length.
- * Return -1 on failure.
+ * Return -1 on failure, including if the mapping cannot be made the the requested address.
  */
 int revival_mapping_mmap(void* vaddr, size_t length, size_t offset, const char* filename, int fd, int prot) {
     int e = 0;
@@ -291,6 +291,7 @@ int revival_mapping_mmap(void* vaddr, size_t length, size_t offset, const char* 
 
 /**
  * Create a memory allocation at some address, length.
+ * Return -1 on failure, including if the mapping cannot be made the the requested address.
  */
 int revival_mapping_allocate(void* vaddr, size_t length, int prot, bool guard) {
     void* e = do_map_allocate_pd(vaddr, length, prot, guard);
@@ -421,6 +422,7 @@ int mappings_file_read(const char* corename, const char* dirname, const char* ma
     // Use generous sizes for scanf string destinations, easily within BUFLEN.
     // Read header:
     int e = fscanf(f, "revival %32s\n", s1 /* version */);
+    lines++;
     if (e != 1) {
         warn("mappings_file_read: unrecognised header in: %s", mappings_filename);
         fclose(f);
@@ -430,12 +432,12 @@ int mappings_file_read(const char* corename, const char* dirname, const char* ma
 
     // Read corefile details:
     e = fscanf(f, "core %32s %128s\n", s2 /* length */, s3 /* possible checksum */);
+    lines++;
     if (e != 2) {
         warn("mappings_file_read: unrecognised core file info in: %s", mappings_filename);
         fclose(f);
         return -1;
     }
-    lines++;
     // Compare size: must match.
     unsigned long long parsedSize = strtoull(s2, nullptr, 10);
     unsigned long long coresize = file_size(corename);
@@ -446,11 +448,11 @@ int mappings_file_read(const char* corename, const char* dirname, const char* ma
     // timestamp from core file is used for time of crash if nothing better is available from VM.  millis since epoch.
     core_timestamp = 0;
     e = fscanf(f, "time %32s\n", s1);
+    lines++;
     if (e == 1) {
         core_timestamp = (long long) strtoull(s1, nullptr, 10);
         logd("core file timestamp: %lld", core_timestamp);
     }
-    lines++;
 
     // Linux needs an fd to pass to mmap.  Windows will pass a filename.
     int core_fd = -1;
@@ -473,7 +475,7 @@ int mappings_file_read(const char* corename, const char* dirname, const char* ma
         }
 
         lines++;
-        logd("mappings_file_read: line %d", lines);
+        logd("mappings_file_read: reading line %d", lines);
         s1[0] = '\0';
         char s3[BUFLEN];
         char s4[BUFLEN];
@@ -897,8 +899,8 @@ int revive_image_cooperative() {
     if (rdata->size_this != sizeof(struct revival_data)) {
         warn("revival: VM data size mismatch, this helper %ld VM data claims %ld", sizeof(struct revival_data), rdata->size_this);
     }
-    logv("revive_image: revival_data %s/%s/%s/%s", rdata->runtime_name, rdata->runtime_version, rdata->runtime_vendor_version, rdata->jdk_debug_level);
-    logv("revive_image: VM Thread object = %p", rdata->vm_thread);
+    logv("revive_image: revival_data '%s/%s/%s/%s'", rdata->runtime_name, rdata->runtime_version, rdata->runtime_vendor_version, rdata->jdk_debug_level);
+    logv("revive_image: Thread object         = %p", rdata->thread);
     logv("revive_image: initial_time_count ns = %lld", (unsigned long long) rdata->initial_time_count);
     logv("revive_image: initial_time_date  s  = %lld", (unsigned long long) rdata->initial_time_date);
     logv("revive_image: error time         s  = %f", rdata->error_time);
@@ -1020,7 +1022,7 @@ bool revival_cache_exists(char* dirname, const char* mappings_filename) {
 int revive_image(const char* corename, const char* libdirs, const char* revival_cache_path) {
     int e;
     char* dirname;
-    if (rdata != nullptr && rdata->vm_thread) {
+    if (rdata != nullptr && rdata->thread) {
         warn("revive_image: already called.");
         return -1;
     }
@@ -1128,11 +1130,11 @@ int revive_image(const char* corename, const char* libdirs, const char* revival_
     return e;
 }
 
-void* revived_vm_thread() {
-    if (!rdata || !rdata->vm_thread) {
-        error("revived_vm_thread: call revive_image first.");
+void* revived_thread() {
+    if (!rdata || !rdata->thread) {
+        error("revived_thread: call revive_image first.");
     }
-    return rdata->vm_thread;
+    return rdata->thread;
 }
 
 void* revived_tty() {
@@ -1158,8 +1160,8 @@ int revived_dcmd(const char* command) {
     logv("revived_dcmd: '%s'", command);
     // We can call parse_and_execute like this:
     //   int(*dcmd_parse)(int, void*, const char*, char, void*) = (int(*)(int, void*, const char*, char, void*)) s;
-    //   (dcmd_parse)(DCMD_SOURCE, revived_tty(), command, ' ', revived_vm_thread());
+    //   (dcmd_parse)(DCMD_SOURCE, revived_tty(), command, ' ', revived_thread());
     // Or with:
-    call5(s, (void*) DCMD_SOURCE, revived_tty(), (void*) command, (void*) ' ', revived_vm_thread());
+    call5(s, (void*) DCMD_SOURCE, revived_tty(), (void*) command, (void*) ' ', revived_thread());
     return 0;
 }
