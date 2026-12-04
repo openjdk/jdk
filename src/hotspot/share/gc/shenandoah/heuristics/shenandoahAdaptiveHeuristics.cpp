@@ -272,7 +272,7 @@ bool ShenandoahAdaptiveHeuristics::trigger_for_humongous(double anticipated_gc_d
   const size_t humongous_requested = heap->total_humongous_region_count_requested_since_gc_end();
   const size_t humongous_budget_curr = (humongous_budget_since_gc_end > humongous_requested ? humongous_budget_since_gc_end - humongous_requested : 0) * ShenandoahHeapRegion::region_size_bytes();
 
-  if (humongous_budget_cannot_max_request(humongous_budget_curr)) {
+  if (humongous_budget_cannot_fit_max_request(humongous_budget_curr)) {
     trigger = true;
   } else if (heap->humongous_alloc_backoff_epochs_left() == 0) {
     const ShenandoahAnticipatedConsumption humongous_consumption =
@@ -289,7 +289,7 @@ bool ShenandoahAdaptiveHeuristics::trigger_for_humongous(double anticipated_gc_d
   return trigger;
 }
 
-bool ShenandoahAdaptiveHeuristics::humongous_budget_cannot_max_request(size_t max_humongous_budget_byte) {
+bool ShenandoahAdaptiveHeuristics::humongous_budget_cannot_fit_max_request(size_t max_humongous_budget_byte) {
   const size_t max_requested_regions = ShenandoahHeap::heap()->max_humongous_region_count_requested_since_gc_end();
   if (max_requested_regions == 0) {
     return false;
