@@ -26,6 +26,7 @@
  * @bug 8339569
  * @summary Verifies unrecoverable stack overflow handling
  * @requires os.family == "windows" | os.family == "linux" | os.family == "mac"
+ * @requires vm.flavor != "zero"
  * @library /test/lib
  * @run main/native ${test.main.class} fatal
  */
@@ -68,6 +69,7 @@
  * @summary Verifies native execution can access all yellow pages before
  *          and after a recoverable stack overflow in the interpreter
  * @requires os.family == "windows" | os.family == "linux" | os.family == "mac"
+ * @requires vm.flavor != "zero"
  * @requires vm.flagless
  * @library /test/lib
  * @build jdk.test.whitebox.WhiteBox
