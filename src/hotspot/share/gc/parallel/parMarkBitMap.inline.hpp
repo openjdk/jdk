@@ -27,6 +27,7 @@
 
 #include "gc/parallel/parMarkBitMap.hpp"
 
+#include "oops/oop.inline.hpp"
 #include "utilities/align.hpp"
 #include "utilities/bitMap.inline.hpp"
 
@@ -40,7 +41,8 @@ inline void ParMarkBitMap::clear_range(HeapWord* beg, HeapWord* end) {
   _beg_bits.clear_range(beg_bit, end_bit);
 }
 
-inline bool ParMarkBitMap::iterate(ParMarkBitMapClosure* cl, MemRegion mr) {
+template <typename Function>
+inline void ParMarkBitMap::iterate(Function function, MemRegion mr) {
   assert(!mr.is_empty(), "Does not support empty memregion to iterate over");
   assert(heap_start() <= mr.start() && heap_end() >= mr.end(),
          "Given MemRegion from " PTR_FORMAT " to " PTR_FORMAT " not contained in heap area",
@@ -53,14 +55,11 @@ inline bool ParMarkBitMap::iterate(ParMarkBitMapClosure* cl, MemRegion mr) {
   while (offset < end_offset) {
     HeapWord* const addr = bit_to_addr(offset);
     size_t const obj_size = cast_to_oop(addr)->size();
-    if (!cl->do_addr(addr, obj_size)) {
-      return false;
-    }
+    function(addr, obj_size);
     offset += words_to_bits(obj_size);
     offset = MIN2(offset, aligned_end_offset); // Clamp - object might extend beyond region.
     offset = _beg_bits.find_first_set_bit_aligned_right(offset, aligned_end_offset);
   }
-  return true;
 }
 
 inline HeapWord* ParMarkBitMap::heap_start() const {

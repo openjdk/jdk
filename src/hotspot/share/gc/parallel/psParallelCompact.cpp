@@ -1393,38 +1393,25 @@ void PSParallelCompact::forward_to_new_addr() {
       }
     }
 
-    class ForwardObjectsClosure : public ParMarkBitMapClosure {
-      ParCompactionManager* _cm;
-      HeapWord* _new_addr;
-      HeapWord* _end;
-
-      public:
-        ForwardObjectsClosure(ParCompactionManager* cm, HeapWord* destination, HeapWord* end)
-          : _cm(cm), _new_addr(destination), _end(end) {}
-
-        bool do_addr(HeapWord* cur_addr, size_t obj_size) override {
-          assert(mark_bitmap()->is_marked(cur_addr), "inv");
-          assert(_new_addr <= cur_addr, "must forward to lower addr");
-          oop obj = cast_to_oop(cur_addr);
-
-          if (_new_addr != cur_addr) {
-            if (should_preserve_mark(obj, _end)) {
-              _cm->preserved_marks()->push_always(obj, obj->mark());
-            }
-
-            FullGCForwarding::forward_to(obj, cast_to_oop(_new_addr));
-          }
-          _new_addr += obj_size;
-          return true;
-        }
-    };
-
     static void forward_objs_in_range(ParCompactionManager* cm,
                                       HeapWord* start,
                                       HeapWord* end,
                                       HeapWord* destination) {
-      ForwardObjectsClosure closure(cm, destination, end);
-      _mark_bitmap.iterate(&closure, MemRegion { start, end });
+      HeapWord* new_addr = destination;
+      _mark_bitmap.iterate([&](HeapWord* cur_addr, size_t obj_size) {
+        assert(mark_bitmap()->is_marked(cur_addr), "inv");
+        assert(new_addr <= cur_addr, "must forward to lower addr");
+        oop obj = cast_to_oop(cur_addr);
+
+        if (new_addr != cur_addr) {
+          if (should_preserve_mark(obj, end)) {
+            cm->preserved_marks()->push_always(obj, obj->mark());
+          }
+
+          FullGCForwarding::forward_to(obj, cast_to_oop(new_addr));
+        }
+        new_addr += obj_size;
+      }, MemRegion { start, end });
     }
 
     void work(uint worker_id) override {
