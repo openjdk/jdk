@@ -85,8 +85,7 @@ public abstract class SocketImpl implements SocketOptions {
      * to create a {@link Socket} that used a datagram socket.
      * The Socket API no longer provides a way to do this.
      *
-     * @param      ignored  the parameter will always be passed {@code true}; and can be
-     *                      ignored
+     * @param      ignored  can be ignored
      * @throws     IOException if an I/O error occurs while creating the socket.
      */
     protected abstract void create(boolean ignored) throws IOException;
