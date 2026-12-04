@@ -392,10 +392,9 @@ bool ShenandoahOldHeuristics::top_off_collection_set(ShenandoahCollectionSet* co
       _unspent_unfragmented_old_budget += supplement_without_waste;
       _old_generation->augment_evacuation_reserve(budget_supplement);
       young_generation->set_evacuation_reserve(max_young_cset - budget_supplement);
-      assert(young_generation->get_evacuation_reserve() >=
-             collection_set->get_live_bytes_in_untenurable_regions() * ShenandoahEvacWaste,
+      assert(young_generation->get_evacuation_reserve() >= consumed_from_young_cset,
              "adjusted evac reserve (%zu) must be large enough for planned evacuation (%zu)",
-             young_generation->get_evacuation_reserve(), collection_set->get_live_bytes_in_untenurable_regions());
+             young_generation->get_evacuation_reserve(), consumed_from_young_cset);
       return add_old_regions_to_cset(collection_set);
     } else {
       add_regions_to_old = 0;
@@ -858,18 +857,6 @@ void ShenandoahOldHeuristics::record_full_gc(GCCause::Cause cause) {
   // Forget any triggers that occurred while OLD GC was ongoing.  If we really need to start another, it will retrigger.
   clear_triggers();
   this->ShenandoahHeuristics::record_full_gc(cause);
-}
-
-const char* ShenandoahOldHeuristics::name() {
-  return "Old";
-}
-
-bool ShenandoahOldHeuristics::is_diagnostic() {
-  return false;
-}
-
-bool ShenandoahOldHeuristics::is_experimental() {
-  return true;
 }
 
 void ShenandoahOldHeuristics::choose_collection_set_from_regiondata(ShenandoahCollectionSet* set,

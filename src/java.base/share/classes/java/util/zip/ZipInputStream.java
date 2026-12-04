@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1996, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1996, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -524,7 +524,13 @@ public class ZipInputStream extends InflaterInputStream implements ZipConstants 
             throw (ZipException) new ZipException(
                     "invalid LOC header (bad entry name)").initCause(ex);
         }
-        ZipEntry e = createZipEntry(entryName);
+        ZipEntry e;
+        try {
+            e = createZipEntry(entryName);
+        } catch (IllegalArgumentException ex) {
+            throw (ZipException) new ZipException(
+                    "invalid LOC header (bad entry name)").initCause(ex);
+        }
         // now get the remaining fields for the entry
         if ((flag & 1) == 1) {
             throw new ZipException("encrypted ZIP entry not supported");
@@ -553,8 +559,13 @@ public class ZipInputStream extends InflaterInputStream implements ZipConstants 
         if (len > 0) {
             byte[] extra = new byte[len];
             readFully(extra, 0, len);
-            e.setExtra0(extra,
+            try {
+                e.setExtra0(extra,
                         e.csize == ZIP64_MAGICVAL || e.size == ZIP64_MAGICVAL, true);
+            } catch (IllegalArgumentException ex) {
+                throw (ZipException) new ZipException(
+                        "invalid LOC header (bad extra field length)").initCause(ex);
+            }
             // Determine if readEnd should expect 64-bit size fields in the Data Descriptor
             expect64BitDataDescriptor = expect64BitDataDescriptor(extra, flag, csize, size);
         }
