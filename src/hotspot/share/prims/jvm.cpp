@@ -109,6 +109,7 @@
 #include "utilities/defaultStream.hpp"
 #include "utilities/dtrace.hpp"
 #include "utilities/events.hpp"
+#include "utilities/growableArray.hpp"
 #include "utilities/macros.hpp"
 #include "utilities/utf8.hpp"
 #include "utilities/zipLibrary.hpp"
@@ -337,15 +338,14 @@ JVM_ENTRY(jobjectArray, JVM_GetProperties(JNIEnv *env))
   int ndx = 0;
   int fixedCount = 2;
 
-  SystemProperty* p = Arguments::system_properties();
-  int count = Arguments::PropertyList_count(p);
+  int count = Arguments::PropertyList_count();
 
   // Allocate result String array
   InstanceKlass* ik = vmClasses::String_klass();
   objArrayOop r = oopFactory::new_objArray(ik, (count + fixedCount) * 2, CHECK_NULL);
   objArrayHandle result_h(THREAD, r);
 
-  while (p != nullptr) {
+  for (SystemProperty* p : *Arguments::system_properties()) {
     const char * key = p->key();
     if (strcmp(key, "sun.nio.MaxDirectMemorySize") != 0) {
         const char * value = p->value();
@@ -355,7 +355,6 @@ JVM_ENTRY(jobjectArray, JVM_GetProperties(JNIEnv *env))
         result_h->obj_at_put(ndx * 2 + 1, value_str());
         ndx++;
     }
-    p = p->next();
   }
 
   // Convert the -XX:MaxDirectMemorySize= command line flag
