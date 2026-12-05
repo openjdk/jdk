@@ -31,13 +31,18 @@
 #include "classfile/classLoader.hpp"
 #include "classfile/javaClasses.hpp"
 #include "classfile/javaStackTraceClasses.hpp"
+#include "classfile/symbolTable.hpp"
 #include "classfile/systemDictionary.hpp"
 #include "classfile/vmClasses.hpp"
+#include "classfile/vmIntrinsics.hpp"
 #include "memory/oopFactory.hpp"
 #include "memory/resourceArea.hpp"
 #include "oops/constantPool.inline.hpp"
+#include "oops/method.hpp"
+#include "prims/methodHandles.hpp"
 #include "runtime/handles.inline.hpp"
 #include "runtime/mutexLocker.hpp"
+#include "runtime/safepoint.hpp"
 
 static AOTMetaspaceRecipes* _aot_metaspace_recipes = nullptr;
 
@@ -152,6 +157,66 @@ void AOTMetaspaceRecipes::record_recipes_for_constantpool() {
   ArchivePtrMarker::mark_pointer(&_flags);
 }
 
+class MHIntrinsicRecipe {
+public:
+  Symbol* _signature;
+  int     _id; // intrinsic id
+
+  MHIntrinsicRecipe() : _signature(nullptr), _id(0) {}
+  MHIntrinsicRecipe(Symbol* signature, int id) : _signature(signature), _id(id) {}
+};
+
+static int compare_MH_intrinsic_recipes(MHIntrinsicRecipe* a, MHIntrinsicRecipe* b) {
+  int res = a->_id - b->_id;
+  if (res != 0) {
+    return res;
+  }
+  Symbol* sa = a->_signature;
+  Symbol* sb = b->_signature;
+  int sa_len = sa->utf8_length();
+  int sb_len = sb->utf8_length();
+  int len = MIN2(sa_len, sb_len);
+  res = memcmp(sa->bytes(), sb->bytes(), len);
+  return res != 0 ? res : sa_len - sb_len;
+}
+
+void AOTMetaspaceRecipes::record_recipes_for_MH_intrinsics() {
+  precond(SafepointSynchronize::is_at_safepoint());
+
+  // Collect MH instinsics signature and ID
+  GrowableArray<Symbol*> mh_signatures;
+  GrowableArray<int>     mh_ids;
+  SystemDictionary::get_all_method_handle_intrinsic_keys(&mh_signatures, &mh_ids);
+  assert(mh_signatures.length() == mh_ids.length(), "must be");
+
+  GrowableArray<MHIntrinsicRecipe> recipes(mh_signatures.length());
+  for (int i = 0; i < mh_signatures.length(); i++) {
+    recipes.append(MHIntrinsicRecipe(mh_signatures.at(i), mh_ids.at(i)));
+  }
+  // Sort recipes for deterministic output
+  recipes.sort(compare_MH_intrinsic_recipes);
+
+  // Dump sorted MH instinsics recipes (intrinsic ID +  signature)
+  GrowableArray<Array<char>*> signatures(recipes.length());
+  GrowableArray<int>          ids(recipes.length());
+  for (int i = 0; i < recipes.length(); i++) {
+    MHIntrinsicRecipe recipe = recipes.at(i);
+    Symbol* signature = recipe._signature;
+    Array<char>* cached_signature = ArchiveBuilder::new_ro_array<char>(signature->utf8_length());
+    memcpy(cached_signature->adr_at(0), signature->bytes(), signature->utf8_length());
+    signatures.append(cached_signature);
+    ids.append(recipe._id);
+  }
+
+  _MH_intrinsic_ids = ArchiveUtils::archive_array(&ids);
+  ArchivePtrMarker::mark_pointer(&_MH_intrinsic_ids);
+
+  _MH_intrinsic_signatures = ArchiveUtils::archive_array(&signatures);
+  ArchivePtrMarker::mark_pointer(&_MH_intrinsic_signatures);
+
+  log_debug(aot)("Recorded %d MethodHandle intrinsic recipes", recipes.length());
+}
+
 void AOTMetaspaceRecipes::apply_recipes_for_constantpool(JavaThread* current) {
   assert(CDSConfig::is_dumping_aot_cache(), "must be");
 
@@ -180,6 +245,67 @@ void AOTMetaspaceRecipes::apply_recipes_for_constantpool(JavaThread* current) {
           AOTConstantPoolResolver::preresolve_indy_cp_entries(current, ik, &preresolve_list);
         }
       }
+    }
+  }
+}
+
+void AOTMetaspaceRecipes::apply_recipes_for_MH_intrinsics(JavaThread* THREAD) {
+  if (_MH_intrinsic_ids == nullptr ||
+      _MH_intrinsic_signatures == nullptr ||
+      _MH_intrinsic_ids->length() != _MH_intrinsic_signatures->length()) {
+    log_warning(aot)("Skipping invalid MethodHandle intrinsic recipes");
+    return;
+  }
+  for (int i = 0; i < _MH_intrinsic_ids->length(); i++) {
+    ResourceMark rm(THREAD);
+    int id = _MH_intrinsic_ids->at(i);
+    if (!vmIntrinsics::is_valid_id(id)) {
+      log_warning(aot)("Skipping MethodHandle intrinsic recipe with invalid ID: %d",  id);
+      continue;
+    }
+    vmIntrinsicID iid = vmIntrinsics::ID_from(id);
+    if (!MethodHandles::is_signature_polymorphic(iid) ||
+        !MethodHandles::is_signature_polymorphic_intrinsic(iid)) {
+      log_warning(aot)("Skipping invalid MethodHandle intrinsic recipe for ID: %d", id);
+      continue;
+    }
+    Array<char>* cached_signature = _MH_intrinsic_signatures->at(i);
+    int signature_len = cached_signature == nullptr ? 0 : cached_signature->length();
+    if (signature_len < 3 || signature_len > Symbol::max_length() ||
+        cached_signature->at(0) != JVM_SIGNATURE_FUNC) {
+      log_warning(aot)("Skipping MethodHandle intrinsic recipe for ID: %d with invalid signature",  id);
+      continue;
+    }
+    TempNewSymbol signature = SymbolTable::new_symbol(cached_signature->adr_at(0), signature_len);
+    TempNewSymbol basic_signature = MethodHandles::lookup_basic_type_signature(
+                                      signature, MethodHandles::is_signature_polymorphic_static(iid));
+    if (basic_signature != signature) {
+      log_warning(aot)("Skipping MethodHandle intrinsic recipe %s%s with non-basic signature",
+                       vmIntrinsics::name_at(iid), signature->as_C_string());
+      continue;
+    }
+    Method* method = SystemDictionary::find_method_handle_intrinsic(iid, signature, THREAD);
+    if (HAS_PENDING_EXCEPTION) {
+      oop exception = PENDING_EXCEPTION;
+      oop message   = java_lang_Throwable::message(exception);
+      log_warning(aot)("Skipping MethodHandle intrinsic recipe %s%s because %s was thrown: %s",
+                       vmIntrinsics::name_at(iid), signature->as_C_string(),
+                       exception->klass()->external_name(),
+                       (message == nullptr ? "(no message)" : java_lang_String::as_utf8_string(message)));
+      CLEAR_PENDING_EXCEPTION;
+      continue;
+    }
+    if (method == nullptr) {
+      log_warning(aot)("Skipping MethodHandle intrinsic recipe %s%s: intrinsic creation returned null",
+                       vmIntrinsics::name_at(iid), signature->as_C_string());
+      continue;
+    }
+    if (!method->is_method_handle_intrinsic() ||
+        method->intrinsic_id() != iid ||
+        method->signature() != signature) {
+      log_warning(aot)("Skipping MethodHandle intrinsic recipe %s%s: intrinsic creation returned an unexpected method",
+                       vmIntrinsics::name_at(iid), signature->as_C_string());
+      continue;
     }
   }
 }
@@ -259,6 +385,7 @@ void AOTMetaspaceRecipes::record_recipes() {
   _aot_metaspace_recipes = new AOTMetaspaceRecipes();
   _aot_metaspace_recipes->record_all_classes();
   _aot_metaspace_recipes->record_recipes_for_constantpool();
+  _aot_metaspace_recipes->record_recipes_for_MH_intrinsics();
 }
 
 void AOTMetaspaceRecipes::apply_recipes(TRAPS) {
@@ -284,6 +411,7 @@ void AOTMetaspaceRecipes::apply_recipes_impl(TRAPS) {
   link_all_classes(CHECK);
   initialize_all_safe_classes(CHECK);
   apply_recipes_for_constantpool(THREAD);
+  apply_recipes_for_MH_intrinsics(THREAD);
 }
 
 void AOTMetaspaceRecipes::serialize(SerializeClosure* soc) {
