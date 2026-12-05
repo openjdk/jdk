@@ -1310,7 +1310,9 @@ bool os::Posix::handle_stack_overflow(JavaThread* thread, address addr, address 
           frame activation =
             SharedRuntime::look_for_reserved_stack_annotated_method(thread, fr);
           if (activation.sp() != nullptr) {
-            overflow_state->disable_stack_reserved_zone();
+            if (!overflow_state->disable_stack_reserved_zone()) {
+              return false;
+            }
             if (activation.is_interpreted_frame()) {
               overflow_state->set_reserved_stack_activation((address)(activation.fp()
                 // Some platforms use frame pointers for interpreter frames, others use initial sp.
@@ -1328,11 +1330,15 @@ bool os::Posix::handle_stack_overflow(JavaThread* thread, address addr, address 
 #endif // ARM
       // Throw a stack overflow exception.  Guard pages will be re-enabled
       // while unwinding the stack.
-      overflow_state->disable_stack_yellow_reserved_zone();
+      if (!overflow_state->disable_stack_yellow_reserved_zone()) {
+        return false;
+      }
       *stub = SharedRuntime::continuation_for_implicit_exception(thread, pc, SharedRuntime::STACK_OVERFLOW);
     } else {
       // Thread was in the vm or native code.  Return and try to finish.
-      overflow_state->disable_stack_yellow_reserved_zone();
+      if (!overflow_state->disable_stack_yellow_reserved_zone()) {
+        return false;
+      }
       return true; // just continue
     }
   } else if (overflow_state->in_stack_red_zone(addr)) {
