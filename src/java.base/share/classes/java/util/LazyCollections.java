@@ -197,45 +197,151 @@ final class LazyCollections {
 
     }
 
+    private sealed interface KeyIndexMap<K> {
+        int findSlot(Object key);
+
+        K keyAt(int index);
+
+        int valueAt(int index);
+
+        static <K> KeyIndexMap<K> of(Set<K> keys) {
+            if (keys.isEmpty()) {
+                return new EmptyKeyIndexMap<>();
+            }
+            if (keys.size() == 1) {
+                return new SingletonKeyIndexMap<>(keys.iterator().next());
+            }
+
+            return new HashKeyIndexMap<>(keys);
+        }
+
+        final class EmptyKeyIndexMap<K> implements KeyIndexMap<K> {
+            @Override
+            public int findSlot(Object key) { return -1; }
+
+            @Override
+            public K keyAt(int index) { throw new IndexOutOfBoundsException(); }
+
+            @Override
+            public int valueAt(int index) { throw new IndexOutOfBoundsException(); }
+        }
+
+        final class SingletonKeyIndexMap<K> implements KeyIndexMap<K> {
+            @Stable
+            private final K key;
+
+            SingletonKeyIndexMap(K key) {
+                Objects.requireNonNull(key);
+                this.key = key;
+            }
+
+            @Override
+            public int findSlot(Object key) { return this.key.equals(key) ? 0 : -1; }
+
+            @Override
+            public K keyAt(int index) {
+                if (index != 0) throw new IndexOutOfBoundsException();
+                return key;
+            }
+
+            @Override
+            public int valueAt(int index) {
+                if (index != 0) throw new IndexOutOfBoundsException();
+                return 0;
+            }
+        }
+
+        final class HashKeyIndexMap<K> implements KeyIndexMap<K> {
+            @Stable
+            private final int[] indices;
+            @Stable
+            private final K[] keys;
+
+            HashKeyIndexMap(Set<K> keys) {
+                this.keys = newGenericArray(keys.size() << 1);
+                this.indices = new int[keys.size() << 1];
+                int i = 1;  // Allow constant folding even for the first index
+                for (K key : keys) {
+                    int slot = findSlot(key);
+                    int idx = -(slot + 1);
+                    this.keys[idx] = Objects.requireNonNull(key);
+                    this.indices[idx] = i++;
+                }
+            }
+
+            @Override
+            public int findSlot(Object key) {
+                int idx = Math.floorMod(key.hashCode(), keys.length);
+                while (true) {
+                    K ek = keys[idx];
+                    if (ek == null) {
+                        return -idx - 1;
+                    } else if (key.equals(ek)) {
+                        return idx;
+                    } else if (++idx == keys.length) {
+                        idx = 0;
+                    }
+                }
+            }
+
+            @Override
+            public K keyAt(int index) {
+                if (index < 0 || index >= keys.length) {
+                    throw new IndexOutOfBoundsException();
+                }
+                return keys[index];
+            }
+
+            @Override
+            public int valueAt(int index) {
+                if (index < 0 || index >= keys.length) {
+                    throw new IndexOutOfBoundsException();
+                }
+                return indices[index] - 1;
+            }
+        }
+    }
+
     @jdk.internal.vm.annotation.TrustFinalFields
     private static final class LazyMap<K, V>
             extends AbstractLazyMap<K, V> {
-
-        // Use an unmodifiable map with known entries that are @Stable. Lookups through this map can be folded because
-        // it is created using Map.ofEntries. This allows us to avoid creating a separate hashing function.
-        private final Map<K, Integer> indexMapper;
+        private final KeyIndexMap<K> indexMapper;
 
         public LazyMap(Set<K> keys, Function<? super K, ? extends V> computingFunction) {
-            @SuppressWarnings("unchecked")
-            final Entry<K, Integer>[] entries = (Entry<K, Integer>[]) new Entry<?, ?>[keys.size()];
-            int i = 0;
-            for (K k : keys) {
-                entries[i] = Map.entry(k, i++);
-            }
-            this.indexMapper = Map.ofEntries(entries);
+            this.indexMapper = KeyIndexMap.of(keys);
+
+            final int i = keys.size();
             super(keys, i, i, computingFunction);
         }
 
         @ForceInline
         @Override
         public V getOrDefault(Object key, V defaultValue) {
-            final Integer index = indexMapper.get(key);
-            if (index != null) {
-                @SuppressWarnings("unchecked")
-                final K k = (K) key;
-                return orElseCompute(k, index);
+            Objects.requireNonNull(key);
+            int slot = indexMapper.findSlot(key);
+            if (slot >= 0) {
+                final K k = indexMapper.keyAt(slot);
+                return orElseCompute(k, indexMapper.valueAt(slot));
             }
+
             return defaultValue;
         }
 
-        @Override public boolean containsKey(Object o) { return indexMapper.containsKey(o); }
+        @Override public boolean containsKey(Object o) {
+            Objects.requireNonNull(o);
+            return indexMapper.findSlot(o) >= 0;
+        }
 
         @ForceInline
         @Override
-        // This method will throw an NPE if the key does not exist. So, callers need to
-        // make sure the key exist before invoking this method.
+        // This method will throw a NoSuchElementException if the key does not exist.
+        // So, callers need to make sure the key exist before invoking this method.
         int indexFor(K key) {
-            return indexMapper.get(key);
+            int slot = indexMapper.findSlot(key);
+            if (slot < 0) {
+                throw new NoSuchElementException("Key not found: " + key);
+            }
+            return indexMapper.valueAt(slot);
         }
     }
 
