@@ -45,9 +45,9 @@ final class DESedeCrypt extends DESCrypt implements DESConstants {
     /*
      * the expanded key used in encrypt/decrypt/encrypt phase
      */
-    private byte[] key1 = null;
-    private byte[] key2 = null;
-    private byte[] key3 = null;
+    private int[] key1 = null;
+    private int[] key2 = null;
+    private int[] key3 = null;
 
     void init(boolean decrypting, String algorithm, byte[] keys)
             throws InvalidKeyException {
@@ -63,27 +63,24 @@ final class DESedeCrypt extends DESCrypt implements DESConstants {
         byte[] keybuf = new byte[DES_BLOCK_SIZE];
 
         // retrieve the first key
-        key1 = new byte[128];
         System.arraycopy(keys, 0, keybuf, 0, DES_BLOCK_SIZE);
         expandKey(keybuf);
-        System.arraycopy(expandedKey, 0, key1, 0, 128);
+        key1 = expandedKey;
 
         // check if the third key is the same
         if (keyEquals(keybuf, 0, keys, DES_BLOCK_SIZE*2, DES_BLOCK_SIZE)) {
             key3 = key1;
         } else {
-            key3 = new byte[128];
             System.arraycopy(keys, DES_BLOCK_SIZE*2, keybuf, 0,
                              DES_BLOCK_SIZE);
             expandKey(keybuf);
-            System.arraycopy(expandedKey, 0, key3, 0, 128);
+            key3 = expandedKey;
         }
 
         // retrieve the second key
-        key2 = new byte[128];
         System.arraycopy(keys, DES_BLOCK_SIZE, keybuf, 0, DES_BLOCK_SIZE);
         expandKey(keybuf);
-        System.arraycopy(expandedKey, 0, key2, 0, 128);
+        key2 = expandedKey;
 
     }
 
