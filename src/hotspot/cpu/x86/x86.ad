@@ -13842,19 +13842,20 @@ instruct cadd_cmpLTMask(rRegI p, rRegI q, rRegI y, rFlagsReg cr)
   match(Set p (AddI (AndI (CmpLTMask p q) y) (SubI p q)));
   effect(KILL cr);
   ins_cost(300);
-  format %{ "subl    $p,$q\t# cadd_cmpLTMask\n\t"
+  format %{ "cmpl    $p,$q\t# cadd_cmpLTMask\n\t"
             "jge     done\n\t"
             "addl    $p,$y\n"
-            "done:   " %}
+            "done:   subl    $p,$q" %}
   ins_encode %{
     Register Rp = $p$$Register;
     Register Rq = $q$$Register;
     Register Ry = $y$$Register;
     Label done;
-    __ subl(Rp, Rq);
+    __ cmpl(Rp, Rq);
     __ jccb(Assembler::greaterEqual, done);
     __ addl(Rp, Ry);
     __ bind(done);
+    __ subl(Rp, Rq);
   %}
   ins_pipe(pipe_cmplt);
 %}
