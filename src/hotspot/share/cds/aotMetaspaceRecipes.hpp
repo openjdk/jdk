@@ -42,6 +42,7 @@ template <typename T> class Array;
 // The following information are recorded:
 //   - The list of all classes that are stored in the AOTConfiguration file.
 //   - The list of all classes that require AOT resolution of invokedynamic call sites.
+//   - The list of signature-polymorphic MethodHandle intrinsic encountered during training.
 class AOTMetaspaceRecipes {
   static constexpr int CP_RESOLVE_CLASS            = 0x1 << 0; // CP has preresolved class entries
   static constexpr int CP_RESOLVE_FIELD_AND_METHOD = 0x1 << 1; // CP has preresolved field/method entries
@@ -57,13 +58,26 @@ class AOTMetaspaceRecipes {
   Array<Array<int>*>* _cp_recipes;
   Array<int>* _flags;
 
-  AOTMetaspaceRecipes() : _all_klasses(nullptr), _cp_recipes(nullptr), _flags(nullptr) {}
+  // The intrinsic ID and signature for each signature-polymorphic MethodHandle
+  // intrinsic encountered during the training run. Signatures are stores as
+  // bytes instead of Symbols because recipes are recorded after metadata graph
+  // has been gathered.
+  Array<int>*          _MH_intrinsic_ids;
+  Array<Array<char>*>* _MH_intrinsic_signatures;
+
+  AOTMetaspaceRecipes() :
+    _all_klasses(nullptr),
+    _cp_recipes(nullptr),
+    _flags(nullptr),
+    _MH_intrinsic_ids(nullptr),
+    _MH_intrinsic_signatures(nullptr) {}
 
   void* operator new(size_t size) throw();
 
   // Called when dumping AOT configuration.
   void record_all_classes();
   void record_recipes_for_constantpool();
+  void record_recipes_for_MH_intrinsics();
 
   // Called when dumping AOT cache
   void apply_recipes_impl(TRAPS);
@@ -71,6 +85,7 @@ class AOTMetaspaceRecipes {
   void link_all_classes(TRAPS);
   void initialize_all_safe_classes(TRAPS);
   void apply_recipes_for_constantpool(JavaThread* current);
+  void apply_recipes_for_MH_intrinsics(JavaThread* current);
 
 public:
   static void serialize(SerializeClosure* soc);
