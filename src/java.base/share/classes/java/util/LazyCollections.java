@@ -236,17 +236,17 @@ final class LazyCollections {
             }
 
             @Override
-            public int findSlot(Object key) { return this.key.equals(key) ? 0 : -1; }
+            public int findSlot(Object key) { return key.equals(this.key) ? 0 : -1; }
 
+            @ForceInline
             @Override
             public K keyAt(int index) {
-                if (index != 0) throw new IndexOutOfBoundsException();
                 return key;
             }
 
+            @ForceInline
             @Override
             public int valueAt(int index) {
-                if (index != 0) throw new IndexOutOfBoundsException();
                 return 0;
             }
         }
@@ -286,17 +286,11 @@ final class LazyCollections {
 
             @Override
             public K keyAt(int index) {
-                if (index < 0 || index >= keys.length) {
-                    throw new IndexOutOfBoundsException();
-                }
                 return keys[index];
             }
 
             @Override
             public int valueAt(int index) {
-                if (index < 0 || index >= keys.length) {
-                    throw new IndexOutOfBoundsException();
-                }
                 return indices[index] - 1;
             }
         }
