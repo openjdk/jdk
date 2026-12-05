@@ -2979,6 +2979,7 @@ void ClassFileParser::parse_classfile_source_debug_extension_attribute(const Cla
 
   const u1* const sde_buffer = cfs->current();
   assert(sde_buffer != nullptr, "null sde buffer");
+  cfs->guarantee_more(length, CHECK);
 
   // Don't bother storing it if there is no way to retrieve it
   if (JvmtiExport::can_get_source_debug_extension()) {
