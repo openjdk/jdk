@@ -4909,6 +4909,7 @@ void MacroAssembler::atomic_##NAME(Register prev, RegisterOrConstant incr, Regis
   if (incr.is_register()) {                                                                 \
     AOP(prev, addr, incr.as_register(), (Assembler::Aqrl)(ACQUIRE | RELEASE));              \
   } else {                                                                                  \
+    assert_different_registers(addr, t0);                                                   \
     mv(t0, incr.as_constant());                                                             \
     AOP(prev, addr, t0, (Assembler::Aqrl)(ACQUIRE | RELEASE));                              \
   }                                                                                         \
