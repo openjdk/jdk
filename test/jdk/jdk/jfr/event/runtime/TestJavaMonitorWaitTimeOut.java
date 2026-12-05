@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2013, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,6 +23,9 @@
 
 package jdk.jfr.event.runtime;
 
+import static jdk.test.lib.Asserts.assertFalse;
+import static jdk.test.lib.Asserts.assertTrue;
+
 import java.util.List;
 
 import jdk.jfr.Recording;
@@ -34,12 +37,21 @@ import jdk.test.lib.jfr.EventNames;
 import jdk.test.lib.jfr.Events;
 
 /**
- * @test
+ * @test id=platform
  * @requires vm.flagless
  * @requires vm.hasJFR
  * @library /test/lib
- * @run main/othervm jdk.jfr.event.runtime.TestJavaMonitorWaitTimeOut
+ * @run main/othervm jdk.jfr.event.runtime.TestJavaMonitorWaitTimeOut platform
  */
+
+/**
+ * @test id=virtual
+ * @requires vm.flagless
+ * @requires vm.hasJFR
+ * @library /test/lib
+ * @run main/othervm jdk.jfr.event.runtime.TestJavaMonitorWaitTimeOut virtual
+ */
+
 public class TestJavaMonitorWaitTimeOut {
 
     static final class Lock {
@@ -48,11 +60,10 @@ public class TestJavaMonitorWaitTimeOut {
 
     private static final String THREAD_NAME = "Notifier";
 
-    static class Notifierhread extends Thread {
+    static class Notifier implements Runnable {
         private final Object lock;
 
-        Notifierhread(Object lock) {
-            super(THREAD_NAME);
+        Notifier(Object lock) {
             this.lock = lock;
         }
 
@@ -64,28 +75,47 @@ public class TestJavaMonitorWaitTimeOut {
     }
 
     public static void main(String[] args) throws Throwable {
+        boolean testVirtual = args.length > 0 && args[0].equals("virtual");
+        Thread.Builder builder = testVirtual ? Thread.ofVirtual() : Thread.ofPlatform();
+
         try (Recording recording = new Recording()) {
-            recording.enable(EventNames.JavaMonitorWait).withoutThreshold().withoutStackTrace();
+            recording.enable(EventNames.JavaMonitorWait).withoutThreshold();
             recording.start();
+
             Lock lock = new Lock();
+            Thread waitThread1 = builder.start(() -> {
+                try {
+                    synchronized (lock) {
+                        // event without notifier, should be null
+                        lock.wait(2000);
+                    }
+                } catch (InterruptedException e) {}
+            });
+            waitThread1.join();
 
-            synchronized (lock) {
-                // event without notifier, should be null
-                lock.wait(10);
-            }
-            Notifierhread s = new Notifierhread(lock);
+            Thread notifier = builder.name(THREAD_NAME).unstarted(new Notifier(lock));
+            Thread waitThread2 = builder.start(() -> {
+                try {
+                    synchronized (lock) {
+                        notifier.start();
+                        // event with a notifier
+                        lock.wait(1_000_000);
+                        notifier.join();
+                    }
+                } catch (InterruptedException e) {}
+            });
+            waitThread2.join();
 
-            synchronized (lock) {
-                s.start();
-                // event with a notifier
-                lock.wait(1_000_000);
-                s.join();
-            }
+            Thread waitThread3 = builder.start(() -> {
+                try {
+                    synchronized (lock) {
+                        // event without a notifier, should be null
+                        lock.wait(2100);
+                    }
+                } catch (InterruptedException e) {}
+            });
+            waitThread3.join();
 
-            synchronized (lock) {
-                // event without a notifier, should be null
-                lock.wait(11);
-            }
             recording.stop();
             List<RecordedEvent> events = Events.fromRecording(recording);
             for (RecordedEvent e : events) {
@@ -93,9 +123,9 @@ public class TestJavaMonitorWaitTimeOut {
                     System.out.println(e);
                 }
             }
-            assertTimeOutEvent(events, 10, null);
-            assertTimeOutEvent(events, 1_000_000, THREAD_NAME);
-            assertTimeOutEvent(events, 11, null);
+            assertTimeOutEvent(events, 2000, waitThread1, null);
+            assertTimeOutEvent(events, 1_000_000, waitThread2, notifier);
+            assertTimeOutEvent(events, 2100, waitThread3, null);
         }
     }
 
@@ -104,21 +134,29 @@ public class TestJavaMonitorWaitTimeOut {
         return t != null && t.getName().equals(Lock.class.getName());
     }
 
-    private static void assertTimeOutEvent(List<RecordedEvent> events, long timeout, String expectedThreadName) {
+    private static void assertTimeOutEvent(List<RecordedEvent> events, long timeout, Thread waitThread, Thread notifier) {
+        boolean isAnyFound = false;
         for (RecordedEvent e : events) {
             if (isWaitEvent(e)) {
                 Long l = e.getValue("timeout");
                 if (l == timeout) {
-                    RecordedThread notifier = e.getValue("notifier");
-                    String threadName = null;
-                    if (notifier != null) {
-                        threadName = notifier.getJavaName();
+                    assertFalse(isAnyFound, "Found more than 1 event");
+                    isAnyFound = true;
+
+                    Events.assertEventThread(e, waitThread);
+                    Events.assertField(e, "address").notEqual(0L);
+                    Events.assertField(e, "timedOut").equal(notifier == null);
+                    Events.assertTopFrame(e, Object.class, "wait0");
+                    if (notifier == null) {
+                        Events.assertField(e, "notifier").isNull();
+                        long duration = e.getDuration().toMillis();
+                        assertTrue(duration >= timeout - 100, "Duration " + duration + "ms, expected >= " + (timeout - 100) + "ms");
+                    } else {
+                        Events.assertEventThread(e, "notifier", notifier);
                     }
-                    Asserts.assertEquals(threadName, expectedThreadName, "Invalid thread");
-                    return;
                 }
             }
         }
-        Asserts.fail("Could not find event with monitorClass" + Lock.class.getName());
+        assertTrue(isAnyFound, "Correct event not found");
     }
 }
