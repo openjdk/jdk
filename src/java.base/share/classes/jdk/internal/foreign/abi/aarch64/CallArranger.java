@@ -293,7 +293,7 @@ public abstract class CallArranger {
                 nRegs[regType] = MAX_REGISTER_ARGUMENTS;
             }
 
-            if (requiresSubSlotStackPacking() && !isFieldWise) {
+            if (requiresSubSlotStackPacking() && !isFieldWise && !hasEnoughRegisters) {
                 // Pad to the next stack slot boundary instead of packing
                 // additional arguments into the unused space.
                 alignStack(STACK_SLOT_SIZE);
@@ -326,7 +326,7 @@ public abstract class CallArranger {
                 offset += copyLayout.byteSize();
             }
 
-            if (requiresSubSlotStackPacking() && !isFieldWise) {
+            if (requiresSubSlotStackPacking() && !isFieldWise && !hasEnoughRegisters) {
                 // Pad to the next stack slot boundary instead of packing
                 // additional arguments into the unused space.
                 alignStack(STACK_SLOT_SIZE);
