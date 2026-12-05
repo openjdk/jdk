@@ -26,6 +26,7 @@
 #include "asm/macroAssembler.hpp"
 #include "cds/aotCacheAccess.hpp"
 #include "cds/aotCompressedPointers.hpp"
+#include "cds/aotLogging.hpp"
 #include "cds/aotMetaspace.hpp"
 #include "cds/cds_globals.hpp"
 #include "cds/cdsConfig.hpp"
@@ -816,6 +817,34 @@ bool AOTCodeCache::Header::verify_c2_state() const {
 }
 #endif // COMPILER2
 
+void AOTCodeCache::Header::print_cpu_features(outputStream* st, bool actual_jvm_setting) const {
+  ResourceMark rm;
+  stringStream ss;
+  int archived_cpu_features_size;
+  int cpu_features_size_jvm = VM_Version::cpu_features_size();
+  void* archived_cpu_features = AOTCacheAccess::archived_cpu_features(archived_cpu_features_size);
+  st->print_cr("- cpu features size:                         %d", actual_jvm_setting ? cpu_features_size_jvm : archived_cpu_features_size);
+  if (archived_cpu_features != nullptr) {
+    VM_Version::get_cpu_features_name(archived_cpu_features, ss);
+    stringStream ss_jvm;
+    void* cpu_features_jvm = NEW_RESOURCE_ARRAY(char, VM_Version::cpu_features_size());
+    VM_Version::cpu_features_for_aot_cache(cpu_features_jvm);
+    VM_Version::get_cpu_features_name(cpu_features_jvm, ss_jvm);
+    st->print_cr("- cpu features:                             %s", actual_jvm_setting ? ss_jvm.as_string() : ss.as_string());
+  }
+}
+
+void AOTCodeCache::Header::log_cpu_features() const {
+  if (log_is_enabled(Info, aot, setting, required)) {
+    LogStreamHandle(Info, aot, setting, required) aot_settings_log;
+    print_cpu_features(&aot_settings_log, /* actual_jvm_setting */ false);
+  }
+  if (log_is_enabled(Info, aot, setting, selected)) {
+    LogStreamHandle(Info, aot, setting, selected) jvm_settings_log;
+    print_cpu_features(&jvm_settings_log, /* actual_jvm_setting */ true);
+  }
+}
+
 bool AOTCodeCache::Header::verify_cpu_features(AOTCodeCache* cache) const {
   LogStreamHandle(Debug, aot, codecache, init) log;
   int cpu_features_size;
@@ -848,7 +877,7 @@ bool AOTCodeCache::Header::verify_cpu_features(AOTCodeCache* cache) const {
       ResourceMark rm; // required for stringStream::as_string()
       load_failure_log().print_cr("AOT Code Cache disabled: cpu features are incompatible");
       char* runtime_cpu_features = NEW_RESOURCE_ARRAY(char, VM_Version::cpu_features_size());
-      VM_Version::store_cpu_features(runtime_cpu_features);
+      VM_Version::cpu_features_for_aot_cache(runtime_cpu_features);
 
       stringStream missing_features;
       VM_Version::get_missing_features_name(cached_cpu_features_buffer, runtime_cpu_features, missing_features);
@@ -906,6 +935,87 @@ bool check_config(T saved, T current, const char* name) {
     return false;
   } else {
     return true;
+  }
+}
+
+// Helpers to output aot cache config and actual jvm config to make an easy diff between them.
+inline void print_config_prefix(outputStream* st, const char* name) {
+  st->print("- %s:%*s", name, MAX2(1, 41 - (int)strlen(name)), "");
+}
+
+inline void print_config_value(outputStream* st, const char* name, CollectedHeap::Name value) {
+  print_config_prefix(st, name);
+  st->print_cr("%s", GCConfig::hs_err_name(value));
+}
+
+inline void print_config_value(outputStream* st, const char* name, bool value) {
+  print_config_prefix(st, name);
+  st->print_cr("%s", value ? "true" : "false");
+}
+
+inline void print_config_value(outputStream* st, const char* name, int value) {
+  print_config_prefix(st, name);
+  st->print_cr("%d", value);
+}
+
+inline void print_config_value(outputStream* st, const char* name, uint value) {
+  print_config_prefix(st, name);
+  st->print_cr("%u", value);
+}
+
+inline void print_config_value(outputStream* st, const char* name, address value) {
+  print_config_prefix(st, name);
+  st->print_cr("%p", value);
+}
+
+#ifdef _LP64
+inline void print_config_value(outputStream* st, const char* name, intx value) {
+  print_config_prefix(st, name);
+  st->print_cr("%zd", value);
+}
+
+inline void print_config_value(outputStream* st, const char* name, uintx value) {
+  print_config_prefix(st, name);
+  st->print_cr("%zu", value);
+}
+#endif
+
+void AOTCodeCache::Config::print_on(outputStream* st, bool actual_jvm_setting) const {
+#define AOTCODECACHE_LOG_VAR(type, name) \
+  print_config_value(st, #name, actual_jvm_setting ? name : _saved_ ## name);
+#define AOTCODECACHE_LOG_FUN(type, name, fun) \
+  print_config_value(st, #name, actual_jvm_setting ? fun : _saved_ ## name);
+
+  AOTCODECACHE_CONFIGS_DO(AOTCODECACHE_LOG_VAR, AOTCODECACHE_LOG_FUN);
+
+#undef AOTCODECACHE_LOG_VAR
+#undef AOTCODECACHE_LOG_FUN
+
+  // Special configs that cannot be checked with macros.
+  // Conditions for logging them should match with Config::verify().
+#if defined(X86) && !defined(ZERO)
+  print_config_value(st, "UseUnalignedLoadStores", actual_jvm_setting ? UseUnalignedLoadStores : _useUnalignedLoadStores);
+#endif
+
+#if (defined(AARCH64) || defined(RISCV64)) && !defined(ZERO)
+  print_config_value(st, "AvoidUnalignedAccesses", actual_jvm_setting ? AvoidUnalignedAccesses : _avoidUnalignedAccesses);
+#endif
+
+#if defined(RISCV64) && defined(COMPILER2)
+  print_config_value(st, "AlignVector", actual_jvm_setting ? AlignVector : _alignVector);
+#endif
+
+  print_config_value(st, "JVMTI state", actual_jvm_setting ? AOTCodeCache::get_jvmti_state() : _jvmti_state);
+}
+
+void AOTCodeCache::Config::log_settings() const {
+  if (log_is_enabled(Info, aot, setting, required)) {
+    LogStreamHandle(Info, aot, setting, required) aot_config_log;
+    print_on(&aot_config_log, false);
+  }
+  if (log_is_enabled(Info, aot, setting, selected)) {
+    LogStreamHandle(Info, aot, setting, selected) jvm_config_log;
+    print_on(&jvm_config_log, true);
   }
 }
 
