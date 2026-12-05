@@ -338,6 +338,7 @@ class Compile : public Phase {
   uintx                 _max_node_limit;        // Max unique node count during a single compilation.
   uint             _node_count_inlining_cutoff; // Number of nodes in the graph above which inlining is denied
 
+  bool                _escape_analysis_started; // Escape analysis has started at least once
   bool                  _post_loop_opts_phase;  // Loop opts are finished.
   bool               _post_macro_expand_phase;  // Macro expansion is finished.
   bool                  _merge_stores_phase;    // Phase for merging stores, after post loop opts phase.
@@ -824,6 +825,9 @@ public:
   void remove_coarsened_lock(Node* n);
   bool coarsened_locks_consistent();
   void mark_unbalanced_boxes() const;
+
+  bool escape_analysis_started() const { return _escape_analysis_started; }
+  void set_escape_analysis_started()   { _escape_analysis_started = true; }
 
   bool       post_loop_opts_phase() { return _post_loop_opts_phase;  }
   void   set_post_loop_opts_phase() { _post_loop_opts_phase = true;  }
