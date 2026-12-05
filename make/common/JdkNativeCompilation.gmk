@@ -267,6 +267,7 @@ define AddJdkLibrary
 endef
 
 GLOBAL_VERSION_INFO_RESOURCE := $(TOPDIR)/src/java.base/windows/native/common/version.rc
+JAVA_MANIFEST := $(TOPDIR)/src/java.base/windows/native/launcher/java.manifest
 
 # \xA9 is the copyright symbol in ANSI encoding (Windows-1252), which rc.exe
 # assumes the resource file is in.

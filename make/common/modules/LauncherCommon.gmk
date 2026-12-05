@@ -47,7 +47,6 @@ ifeq ($(call isTargetOs, aix), true)
 endif
 
 MACOSX_PLIST_DIR := $(TOPDIR)/src/java.base/macosx/native/launcher
-JAVA_MANIFEST := $(TOPDIR)/src/java.base/windows/native/launcher/java.manifest
 
 INCLUDED_LAUNCHERS_FILE := $(SUPPORT_OUTPUTDIR)/modules_static-launchers/$(MODULE)/module-included-launchers.txt
 INCLUDED_LAUNCHERS :=
