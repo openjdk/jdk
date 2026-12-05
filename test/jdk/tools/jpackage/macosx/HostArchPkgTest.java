@@ -21,19 +21,17 @@
  * questions.
  */
 
-import java.nio.file.Files;
 import java.nio.file.Path;
-import javax.xml.parsers.DocumentBuilder;
-import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPath;
 import javax.xml.xpath.XPathConstants;
 import javax.xml.xpath.XPathFactory;
 import jdk.internal.util.Architecture;
+import jdk.jpackage.internal.util.XmlUtils;
+import jdk.jpackage.test.Annotations.Test;
 import jdk.jpackage.test.JPackageCommand;
 import jdk.jpackage.test.PackageTest;
 import jdk.jpackage.test.PackageType;
 import jdk.jpackage.test.TKit;
-import jdk.jpackage.test.Annotations.Test;
 
 /**
  * Test will generation default pkg package and will validate "hostArchitectures"
@@ -59,12 +57,7 @@ public class HostArchPkgTest {
                 .resolve("data")
                 .resolve("Distribution");
 
-        DocumentBuilderFactory dbf
-                = DocumentBuilderFactory.newDefaultInstance();
-        dbf.setFeature("http://apache.org/xml/features/" +
-                       "nonvalidating/load-external-dtd", false);
-        DocumentBuilder b = dbf.newDocumentBuilder();
-        org.w3c.dom.Document doc = b.parse(distributionFile.toFile());
+        var doc = XmlUtils.initDocumentBuilder().parse(distributionFile.toFile());
 
         XPath xPath = XPathFactory.newInstance().newXPath();
 

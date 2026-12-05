@@ -118,7 +118,7 @@ public record WinL10nTest(
         ), List.of("en-us")));
 
         testCases.add(new WinL10nTest(List.of(
-                WixFileInitializer.create("a.wxl", "fr")
+                WixFileInitializer.createWithExternalEntity("a.wxl", "fr")
         ), List.of("fr", "en-us")));
 
         testCases.add(new WinL10nTest(List.of(
@@ -365,6 +365,37 @@ public record WinL10nTest(
                 TKit.TextStreamVerifier createCmdOutputVerifier(Path wixSrcDir) {
                     return TKit.assertTextStream(String.format(
                             "Failed to parse %s file", wixSrcDir.resolve("b.wxl")));
+                }
+            };
+        }
+
+        static WixFileInitializer createWithExternalEntity(String name, String culture) {
+            return new WixFileInitializer(name, Objects.requireNonNull(culture)) {
+                @Override
+                void apply(Path root) throws IOException {
+                    // Create entity file outside the resource directory.
+                    var entityPath = TKit.createTempFile("culture.dtd");
+                    TKit.createTextFile(entityPath, List.of("<!ENTITY culture \"%s\">".formatted(culture)));
+
+                    TKit.createTextFile(root.resolve(name), List.of("""
+                            <?xml version="1.0" encoding="utf-8"?>
+                            <!DOCTYPE WixLocalization [
+                              <!ELEMENT WixLocalization EMPTY>
+                              <!ATTLIST WixLocalization
+                                        Culture CDATA #REQUIRED
+                                        xmlns CDATA #IMPLIED
+                                        Codepage CDATA #IMPLIED>
+                              <!ENTITY %% definitions SYSTEM "%s">
+                              %%definitions;
+                              <!ENTITY culture "">
+                            ]>
+                            <WixLocalization Culture="%s&culture;" xmlns="http://schemas.microsoft.com/wix/2006/localization" Codepage='1252'/>
+                            """.formatted(entityPath.toUri(), culture)));
+                }
+
+                @Override
+                public String toString() {
+                    return String.format("name=%s; culture=%s; with-external-entity", name, culture);
                 }
             };
         }
