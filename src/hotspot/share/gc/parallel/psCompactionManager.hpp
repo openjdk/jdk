@@ -81,7 +81,8 @@ class ParCompactionManager : public CHeapObj<mtGC> {
 
   PSMarkTaskQueue               _marking_stack;
 
-  size_t                        _next_shadow_region;
+  // Next candidate in this worker's strided scan for unavailable regions.
+  size_t                        _region_scan_cursor;
 
   PCMarkAndPushClosure _mark_and_push_closure;
   // Is there a way to reuse the _oop_stack for the
@@ -161,11 +162,11 @@ public:
   static void    push_shadow_region(size_t shadow_region);
   static void    remove_all_shadow_regions();
 
-  inline size_t  next_shadow_region() { return _next_shadow_region; }
-  inline void    set_next_shadow_region(size_t record) { _next_shadow_region = record; }
-  inline size_t  move_next_shadow_region_by(size_t workers) {
-    _next_shadow_region += workers;
-    return next_shadow_region();
+  inline size_t  region_scan_cursor() { return _region_scan_cursor; }
+  inline void    set_region_scan_cursor(size_t region_idx) { _region_scan_cursor = region_idx; }
+  inline size_t  advance_region_scan_cursor(size_t stride) {
+    _region_scan_cursor += stride;
+    return region_scan_cursor();
   }
 
   void flush_string_dedup_requests() {
