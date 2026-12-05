@@ -532,6 +532,8 @@ public:
   do_fun(int,   VM_zva_length, UseBlockZeroing ? VM_Version::zva_length() : 0) \
   do_fun(int,   VM_dcache_line_size, VM_Version::dcache_line_size()) \
   do_fun(bool,  VM_use_rop_protection, VM_Version::use_rop_protection()) \
+  /* changes the trap sites of C2 code */ \
+  do_var(bool,  AvoidLosableStateAtTraps)               /* C2 nmethods */ \
   // END
 #else
 #define AOTCODECACHE_CONFIGS_AARCH64_DO(do_var, do_fun)
@@ -543,6 +545,8 @@ public:
   do_var(int,   CopyAVX3Threshold) \
   do_var(bool,  EnableX86ECoreOpts)                     /* nmethods */ \
   do_var(bool,  UseCountTrailingZerosInstruction) \
+  /* changes the trap sites of C1 and C2 code */ \
+  do_var(bool,  AvoidLosableStateAtTraps)               /* C1 and C2 nmethods */ \
   do_var(bool,  UseLibmIntrinsic) \
   do_var(bool,  UseSSE42Intrinsics) \
   do_var(bool,  CheckJNICalls) \

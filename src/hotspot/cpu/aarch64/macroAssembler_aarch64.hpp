@@ -134,6 +134,10 @@ class MacroAssembler: public Assembler {
  virtual void check_and_handle_earlyret(Register java_thread);
 
   void safepoint_poll(Label& slow_path, bool at_return, bool in_nmethod, Register tmp = rscratch1);
+  // Loop poll that branches to slow_path instead of faulting (see AvoidLosableStateAtTraps).
+  // The handler resumes past it, so it has a fixed size. Clobbers rscratch1.
+  void branch_safepoint_poll(Label& slow_path);
+  static int branch_safepoint_poll_size();
   void rt_call(address dest, Register tmp = rscratch1);
 
   // Load Effective Address

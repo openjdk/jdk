@@ -555,6 +555,17 @@ int LIR_Assembler::store_value_type_fields_to_buf(ciValueKlass* vk) {
 int LIR_Assembler::safepoint_poll(LIR_Opr tmp, CodeEmitInfo* info) {
   guarantee(info != nullptr, "Shouldn't be null");
   int offset = __ offset();
+  if (FrameMap::uses_losable_xmm_regs()) {
+    // Values can be live in xmm16-31 (see AvoidLosableStateAtTraps): branch to a stub that saves
+    // every register instead of faulting. The safepoint pc is the test; the handler resumes past
+    // the branch.
+    C1SafepointPollStub* stub = new C1SafepointPollStub(false /* at_return */);
+    append_code_stub(stub);
+    add_debug_info_for_branch(info);
+    stub->set_safepoint_offset(__ offset());
+    __ branch_safepoint_poll(*stub->entry());
+    return offset;
+  }
   const Register poll_addr = rscratch1;
   __ movptr(poll_addr, Address(r15_thread, JavaThread::polling_page_offset()));
   add_debug_info_for_branch(info);
