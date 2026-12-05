@@ -68,30 +68,38 @@ public class PNGImageDecoder_8bit_uninterlaced {
 
     @Setup
     public void setup() throws Exception {
-        pngImageData_aliased_circles = createImageData(2_500, ImageContent.ALIASED_CIRCLES);
-        pngImageData_antialiased_circles = createImageData(2_500, ImageContent.ANTIALIASED_CIRCLES);
-        pngImageData_static_noise = createImageData(2_500, ImageContent.STATIC_NOISE);
+        pngImageData_aliased_circles = createImageData(2_500,
+                ImageContent.ALIASED_CIRCLES);
+        pngImageData_antialiased_circles = createImageData(2_500,
+                ImageContent.ANTIALIASED_CIRCLES);
+        pngImageData_static_noise = createImageData(2_500,
+                ImageContent.STATIC_NOISE);
     }
 
     @Benchmark
     public void measurePNGImageDecoder(Blackhole bh) throws Exception {
-        Image img = Toolkit.getDefaultToolkit().createImage(pngImageData_aliased_circles);
+        Image img = Toolkit.getDefaultToolkit().createImage(
+                pngImageData_aliased_circles);
         BufferedImage bi = createBufferedImage(img);
         bi.flush();
         bh.consume(bi);
     }
 
     @Benchmark
-    public void measurePNGImageDecoder_antialiased_circles(Blackhole bh) throws Exception {
-        Image img = Toolkit.getDefaultToolkit().createImage(pngImageData_antialiased_circles);
+    public void measurePNGImageDecoder_antialiased_circles(Blackhole bh)
+            throws Exception {
+        Image img = Toolkit.getDefaultToolkit().createImage(
+                pngImageData_antialiased_circles);
         BufferedImage bi = createBufferedImage(img);
         bi.flush();
         bh.consume(bi);
     }
 
     @Benchmark
-    public void measurePNGImageDecoder_static_noise(Blackhole bh) throws Exception {
-        Image img = Toolkit.getDefaultToolkit().createImage(pngImageData_static_noise);
+    public void measurePNGImageDecoder_static_noise(Blackhole bh)
+            throws Exception {
+        Image img = Toolkit.getDefaultToolkit().createImage(
+                pngImageData_static_noise);
         BufferedImage bi = createBufferedImage(img);
         bi.flush();
         bh.consume(bi);
@@ -102,7 +110,9 @@ public class PNGImageDecoder_8bit_uninterlaced {
      *
      * @return the byte representation of the PNG image.
      */
-    private static byte[] createImageData(int squareSize, ImageContent content) throws Exception {
+    private static byte[] createImageData(int squareSize,
+                                          ImageContent content)
+            throws Exception {
         BufferedImage bi = new BufferedImage(squareSize, squareSize,
                 BufferedImage.TYPE_BYTE_INDEXED);
         Random r = new Random(0);
