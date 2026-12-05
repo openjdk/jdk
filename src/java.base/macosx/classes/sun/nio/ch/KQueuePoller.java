@@ -26,6 +26,9 @@ package sun.nio.ch;
 
 import java.io.IOException;
 import java.lang.ref.Cleaner.Cleanable;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 import jdk.internal.ref.CleanerFactory;
 import static sun.nio.ch.KQueue.*;
 
@@ -42,13 +45,23 @@ class KQueuePoller extends Poller {
     private final int fd0;
     private final int fd1;
 
-    // close action, and cleaner if this is subpoller
+    // close action, and cleaner if this is sub-poller
     private final Runnable closer;
     private final Cleanable cleaner;
 
-    KQueuePoller(Poller.Mode mode, boolean subPoller, boolean read) throws IOException {
-        int maxEvents = (subPoller) ? 16 : 64;
+    // maps kqueue fd to sub-poller thread when this poller is a master poller
+    private final Map<Integer, Thread> subPollers;
 
+    /**
+     * Create a kqueue based poller.
+     * @param master true for a master poller, otherwise false
+     * @param subPoller true for a sub-poller, otherwise false
+     * @param read true for read, false for write
+     */
+    KQueuePoller(boolean master, boolean subPoller, boolean read) throws IOException {
+        assert !subPoller || !master;
+
+        int maxEvents = (subPoller) ? 16 : 64;
         int kqfd = KQueue.create();
         long address = 0L;
         int fd0 = -1;
@@ -79,9 +92,16 @@ class KQueuePoller extends Poller {
         this.fd0 = fd0;
         this.fd1 = fd1;
 
-        // create action to close kqueue, register cleaner for per-carrier sub-pollers
+        // master poller allow sub-pollers to register
+        if (master) {
+            this.subPollers = new ConcurrentHashMap<>();
+        } else {
+            this.subPollers = null;
+        }
+
+        // create action to close kqueue and register cleaner for sub-pollers
         this.closer = closer(kqfd, address, fd0, fd1);
-        if ((mode == Mode.POLLER_PER_CARRIER) && subPoller) {
+        if (subPoller) {
             this.cleaner = CleanerFactory.cleaner().register(this, closer);
         } else {
             this.cleaner = null;
@@ -132,6 +152,22 @@ class KQueuePoller extends Poller {
     }
 
     @Override
+    void registerPoller(Poller subPoller) {
+        int fdVal = subPoller.fdVal();
+        assert filter == EVFILT_READ && !subPollers.containsKey(fdVal);
+        Thread previous = subPollers.putIfAbsent(fdVal, Thread.currentThread());
+        assert previous == null;
+    }
+
+    @Override
+    void deregisterPoller(Poller subPoller) {
+        int fdVal = subPoller.fdVal();
+        assert subPollers.containsKey(fdVal);
+        Thread thread = subPollers.remove(fdVal);
+        assert thread == Thread.currentThread();
+    }
+
+    @Override
     void wakeupPoller() throws IOException {
         IOUtil.write1(fd1, (byte)0);
     }
@@ -145,7 +181,12 @@ class KQueuePoller extends Poller {
             long keventAddress = KQueue.getEvent(address, i);
             int fdVal = KQueue.getDescriptor(keventAddress);
             if (fdVal != fd0) {
-                polled(fdVal);
+                Thread subPoller = (subPollers != null) ? subPollers.get(fdVal) : null;
+                if (subPoller != null) {
+                    polled(subPoller);
+                } else {
+                    polled(fdVal);
+                }
                 polled++;
             }
             i++;
