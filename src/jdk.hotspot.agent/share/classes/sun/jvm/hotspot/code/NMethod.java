@@ -465,6 +465,9 @@ public class NMethod extends CodeBlob {
 
   public String toString() {
     Method method = getMethod();
+    if (null == method) {
+        return "NMethod for " + super.toString();
+    }
     return "NMethod for " +
             method.getMethodHolder().getName().asString() + "." +
             method.getName().asString() + method.getSignature().asString() + "==>n" +
@@ -478,6 +481,9 @@ public class NMethod extends CodeBlob {
 
   public String getName() {
     Method method = getMethod();
+    if (null == method) {
+        return "NMethod for " + super.toString();
+    }
     return "NMethod for " +
            method.getMethodHolder().getName().asString() + "." +
            method.getName().asString() +
