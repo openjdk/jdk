@@ -846,6 +846,12 @@ public:
   // self-forwarded bit on src, flags src's region, and returns src.
   virtual oop evacuate_object(oop src, Thread* thread);
 
+  // Decide whether GC workers can start this cycle's evacuation with the largest GCLAB.
+  static bool worker_gclab_starts_at_max(size_t young_evac_bytes,
+                                         uint max_workers,
+                                         double evac_waste,
+                                         size_t gclab_max_size_words);
+
 // ---------- Helper functions
 //
 public:
