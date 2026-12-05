@@ -532,9 +532,9 @@ static bool can_scalarize_phi_input(PhiNode* phi, bool has_sfp_uses, JavaObjectN
     return false;
   }
   AllocateNode* alloc = input->ideal_node()->as_Allocate();
-  // Check NoEscape state instead of SR here otherwise later
-  // can_reduce_phi() call can skip SR protected input and
-  // add the Phi through another SR input.
+  // If the Phi is used at a safepoint, scalarizing a NoEscape input
+  // requires rematerialization. Reject such input when its allocation
+  // may be covered by an OOME handler.
   if (input->escape_state() == PointsToNode::NoEscape && has_sfp_uses &&
       PhaseMacroExpand::allocation_oome_may_be_caught(alloc, Compile::current()->env())) {
     NOT_PRODUCT(if (TraceReduceAllocationMerges) tty->print_cr("Can't reduce Phi %d: allocation %d has OOME handler.", phi->_idx, alloc->_idx);)
