@@ -76,6 +76,7 @@ public class PNGImageDecoder_8bit_uninterlaced {
                 ImageContent.STATIC_NOISE);
     }
 
+    // used for 8374377 and 8399155
     @Benchmark
     public void measurePNGImageDecoder(Blackhole bh) throws Exception {
         Image img = Toolkit.getDefaultToolkit().createImage(
@@ -85,6 +86,7 @@ public class PNGImageDecoder_8bit_uninterlaced {
         bh.consume(bi);
     }
 
+    // added for 8399155
     @Benchmark
     public void measurePNGImageDecoder_antialiased_circles(Blackhole bh)
             throws Exception {
@@ -95,6 +97,7 @@ public class PNGImageDecoder_8bit_uninterlaced {
         bh.consume(bi);
     }
 
+    // added for 8399155
     @Benchmark
     public void measurePNGImageDecoder_static_noise(Blackhole bh)
             throws Exception {
