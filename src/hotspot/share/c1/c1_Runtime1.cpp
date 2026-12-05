@@ -58,6 +58,7 @@
 #include "oops/objArrayKlass.hpp"
 #include "oops/objArrayOop.inline.hpp"
 #include "oops/oop.inline.hpp"
+#include "oops/valuePayload.inline.hpp"
 #include "prims/jvmtiExport.hpp"
 #include "runtime/atomicAccess.hpp"
 #include "runtime/fieldDescriptor.inline.hpp"
@@ -386,6 +387,7 @@ const char* Runtime1::name_for_address(address entry) {
   FUNCTION_CASE(entry, os::javaTimeMillis);
   FUNCTION_CASE(entry, os::javaTimeNanos);
   FUNCTION_CASE(entry, SharedRuntime::OSR_migration_end);
+  FUNCTION_CASE(entry, Runtime1::store_nullable_flat_field_nonatomically);
   FUNCTION_CASE(entry, SharedRuntime::d2f);
   FUNCTION_CASE(entry, SharedRuntime::d2i);
   FUNCTION_CASE(entry, SharedRuntime::d2l);
@@ -613,6 +615,12 @@ JRT_ENTRY(void, Runtime1::store_flat_array(JavaThread* current, flatArrayOopDesc
   } else {
     array->obj_at_put(index, value, CHECK);
   }
+JRT_END
+
+JRT_LEAF(void, Runtime1::store_nullable_flat_field_nonatomically(oopDesc* destination, oopDesc* source, int offset,
+                                                             ValueKlass* vk, LayoutKind lk))
+  FlatValuePayload payload = FlatValuePayload::construct_from_parts(destination, offset, vk, FlatLayout(lk));
+  payload.write_without_nullability_check(valueOop(source));
 JRT_END
 
 JRT_ENTRY(int, Runtime1::substitutability_check(JavaThread* current, oopDesc* left, oopDesc* right))
