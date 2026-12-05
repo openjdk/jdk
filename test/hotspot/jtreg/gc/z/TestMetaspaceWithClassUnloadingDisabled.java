@@ -66,9 +66,8 @@ public class TestMetaspaceWithClassUnloadingDisabled {
 
     public static class Test {
         public static void main(String[] args) throws Throwable {
-            // Concurrent allocation failures can wait for another thread's GC.
-            // With class unloading disabled, those requests must still complete
-            // so that every worker gets OOME instead of remaining blocked.
+            // Trigger concurrent allocation failures. With class unloading disabled,
+            // each worker must get OOME rather than wait indefinitely for GC.
             int count = 8;
             CyclicBarrier start = new CyclicBarrier(count);
             TestThread[] workers = new TestThread[count];
