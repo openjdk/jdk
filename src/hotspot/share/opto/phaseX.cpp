@@ -39,6 +39,7 @@
 #include "opto/node.hpp"
 #include "opto/opcodes.hpp"
 #include "opto/phaseX.hpp"
+#include "opto/phasetype.hpp"
 #include "opto/regalloc.hpp"
 #include "opto/rootnode.hpp"
 #include "opto/vectornode.hpp"
@@ -1124,6 +1125,11 @@ bool PhaseIterGVN::drain_worklist() {
       DEBUG_ONLY(int live_nodes_before = C->live_nodes();)
       NOT_PRODUCT(uint progress_before = made_progress();)
       Node* nn = transform_old(n);
+      if (C->failing_internal()) {
+        C->print_method(PHASE_AFTER_ITER_GVN, 3);
+        return true;
+      }
+
       NOT_PRODUCT(bool progress = (made_progress() - progress_before) > 0;)
       DEBUG_ONLY(int live_nodes_after = C->live_nodes();)
       // Ensure we did not increase the live node count with more than
@@ -3254,6 +3260,9 @@ void PhaseCCP::analyze() {
       _root_and_safepoints.push(n);
     }
     analyze_step(worklist, n);
+    if (C->failing_internal()) {
+      return;
+    }
   }
 
   // More rounds to catch updates far in the graph.
@@ -3263,10 +3272,16 @@ void PhaseCCP::analyze() {
     while (worklist.size() != 0) {
       Node* n = fetch_next_node(worklist);
       analyze_step(worklist, n);
+      if (C->failing_internal()) {
+        return;
+      }
     }
     for (uint t = 0; t < worklist_revisit.size(); t++) {
       Node* n = worklist_revisit.at(t);
       analyze_step(worklist, n);
+      if (C->failing_internal()) {
+        return;
+      }
     }
   } while (worklist.size() != 0);
 
