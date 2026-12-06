@@ -174,8 +174,8 @@ int LogFileStreamOutput::write_blocking(const LogDecorations& decorations, const
   return flush() ? written : -1;
 }
 
-int LogFileStreamOutput::write(const LogDecorations& decorations, const char* msg) {
-  if (AsyncLogWriter::enqueue(*this, decorations, msg)) {
+int LogFileStreamOutput::write(const LogDecorations& decorations, const char* msg, size_t msg_len) {
+  if (AsyncLogWriter::enqueue(*this, decorations, msg, msg_len)) {
     return 0;
   }
 
