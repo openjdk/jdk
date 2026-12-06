@@ -29,6 +29,7 @@
 #include "c1/c1_Instruction.hpp"
 #include "c1/c1_InstructionPrinter.hpp"
 #include "c1/c1_ValueType.hpp"
+#include "c1_globals.hpp"
 #include "ci/ciCallSite.hpp"
 #include "ci/ciField.hpp"
 #include "ci/ciFlatArrayKlass.hpp"
@@ -2169,6 +2170,7 @@ void GraphBuilder::access_field(Bytecodes::Code code) {
         // Flat field
         assert(!needs_patching, "Can't patch flat value type field access");
         ciValueKlass* value_klass = field_type->as_value_klass();
+
         if (field->is_atomic()) {
           if (field->is_null_free()) {
             null_check(val);
@@ -2180,38 +2182,42 @@ void GraphBuilder::access_field(Bytecodes::Code code) {
           copy_value_content(value_klass, val, value_klass->payload_offset(), obj, offset, state_before, null_checks, field);
           assert(!null_checks.needs_src && !null_checks.needs_dst, "null checks should have been emitted");
         } else {
-          if (!value_klass->is_initialized()) {
-            // null_reset_value is not available, bailout for now
-            bailout("store to an uninitialized nullable non-atomic flat field");
-            return;
-          }
           CopyNullChecks null_checks = { false, true };
+
           if (value_klass->is_empty()) {
             // The content copy emits no access that can implicitly null-check the holder.
             null_check(obj);
             null_checks.needs_dst = false;
           }
-
-          // Store the subfields when field is a nullable non-atomic field
-          Value object_null = append(new Constant(objectNull));
-          Value null_reset_value = load_null_reset_value(value_klass);
-          Value src = append(new IfOp(val, Instruction::neq, object_null, val, null_reset_value, state_before, false));
-          copy_value_content(value_klass, src, value_klass->payload_offset(), obj, offset, state_before, null_checks);
-          assert(!null_checks.needs_src && !null_checks.needs_dst, "null checks should have been emitted");
-
-          // Store the null marker
-          Value int_one = append(new Constant(new IntConstant(1)));
-          Value int_zero = append(new Constant(intZero));
-          Value nm = append(new IfOp(val, Instruction::neq, object_null, int_one, int_zero, state_before, false));
-          Value nm_offset = append(new Constant(new LongConstant(offset + value_klass->null_marker_offset_in_payload())));
-          append(new UnsafePut(T_BOOLEAN, obj, nm_offset, nm, false));
+          if (C1UseNonAtomicFlatFieldStoreRuntimeALot || !value_klass->has_null_reset_value()) {
+            if (!C1UseNonAtomicFlatFieldStoreRuntime) {
+              bailout("runtime support for nullable non-atomic flat field stores is disabled or not available");
+              return;
+            }
+            // Defer to runtime
+            append(new StoreField(obj, offset, field, val, false, state_before, needs_patching));
+            return;
+          } else {
+            Value object_null = append(new Constant(objectNull));
+            // Store the subfields when a null-reset value is available
+            Value null_reset_value = load_null_reset_value(value_klass);
+            Value src = append(new IfOp(val, Instruction::neq, object_null, val, null_reset_value, state_before, false));
+            copy_value_content(value_klass, src, value_klass->payload_offset(), obj, offset, state_before, null_checks);
+            assert(!null_checks.needs_src && !null_checks.needs_dst, "null checks should have been emitted");
+            // Store the null marker
+            Value int_one = append(new Constant(new IntConstant(1)));
+            Value int_zero = append(new Constant(intZero));
+            Value nm = append(new IfOp(val, Instruction::neq, object_null, int_one, int_zero, state_before, false));
+            Value nm_offset = append(new Constant(new LongConstant(offset + value_klass->null_marker_offset_in_payload())));
+            append(new UnsafePut(T_BOOLEAN, obj, nm_offset, nm, false));
+          }
         }
       }
       break;
     }
-    default:
-      ShouldNotReachHere();
-      break;
+  default:
+    ShouldNotReachHere();
+    break;
   }
 }
 
