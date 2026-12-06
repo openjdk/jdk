@@ -5780,6 +5780,76 @@ class StubGenerator: public StubCodeGenerator {
       }
     }
 
+    // Resident-constant mode: round constants stay in v1..v19,v31 across blocks.
+    // Two scratch registers alternate so the next W+K is precomputed in the
+    // cl/ms/ch gap. Emits the schedule-generating quad-rounds followed by the
+    // compression-only quad-rounds.
+    void sha2_resident_rounds(Assembler::SEW vset_sew, VectorRegister rotation_regs[4],
+                              VectorRegister vTmp0, VectorRegister vTmp1,
+                              VectorRegister vState0, VectorRegister vState1) {
+      const int qr_end = vset_sew == Assembler::e32 ? 12 : 16;
+      const int qr_c_end = qr_end + 4;
+      int rot_pos = 0;
+      __ vadd_vv(vTmp0, v1, rotation_regs[0]);
+      // Quad-round #0 (+0, vW0->vW1->vW2->vW3) ... #11 (+3, vW3->vW0->vW1->vW2)
+      for (int i = 0; i < qr_end; i++) {
+        VectorRegister sum = (i & 1) == 0 ? vTmp0 : vTmp1;
+        VectorRegister next_sum = (i & 1) == 0 ? vTmp1 : vTmp0;
+        VectorRegister w0 = rotation_regs[(rot_pos + 0) & 3];
+        VectorRegister w1 = rotation_regs[(rot_pos + 1) & 3];
+        __ vmerge_vvm(next_sum, rotation_regs[(rot_pos + 2) & 3], w1);
+        __ vsha2cl_vv(vState1, vState0, sum);
+        __ vsha2ms_vv(w0, next_sum, rotation_regs[(rot_pos + 3) & 3]);
+        // The merge scratch is dead; w1 still holds the next quad-round's words.
+        __ vadd_vv(next_sum, as_VectorRegister(i + 2), w1);
+        __ vsha2ch_vv(vState0, vState1, sum);
+        ++rot_pos;
+      }
+      // Quad-round #12 ... #15: stop generating schedule words, all consumed
+      // words (W[63:60]) are already produced.
+      for (int i = qr_end; i < qr_c_end; i++) {
+        VectorRegister sum = (i & 1) == 0 ? vTmp0 : vTmp1;
+        VectorRegister next_sum = (i & 1) == 0 ? vTmp1 : vTmp0;
+        __ vsha2cl_vv(vState1, vState0, sum);
+        if (i + 1 < qr_c_end) {
+          VectorRegister next_k = as_VectorRegister(i + 1 == 19 ? 31 : i + 2);
+          __ vadd_vv(next_sum, next_k, rotation_regs[(rot_pos + 1) & 3]);
+        }
+        __ vsha2ch_vv(vState0, vState1, sum);
+        ++rot_pos;
+      }
+    }
+
+    // Streamed-constant mode: each quad-round loads its round constant from the
+    // consts pointer. Used by single-block and the SHA-512 VLEN=128 path.
+    void sha2_streamed_rounds(Assembler::SEW vset_sew, VectorRegister rotation_regs[4],
+                              Register consts, VectorRegister vTmp0, VectorRegister vTmp1,
+                              VectorRegister vState0, VectorRegister vState1) {
+      const int qr_end = vset_sew == Assembler::e32 ? 12 : 16;
+      const int qr_c_end = qr_end + 4;
+      int rot_pos = 0;
+      for (int i = 0; i < qr_end; i++) {
+        sha2_quad_round(vset_sew,
+                   rotation_regs[(rot_pos + 0) & 0x3],
+                   rotation_regs[(rot_pos + 1) & 0x3],
+                   rotation_regs[(rot_pos + 2) & 0x3],
+                   rotation_regs[(rot_pos + 3) & 0x3],
+                   consts,
+                   vTmp1, vTmp0, vState0, vState1);
+        ++rot_pos;
+      }
+      for (int i = qr_end; i < qr_c_end; i++) {
+        sha2_quad_round(vset_sew,
+                   rotation_regs[(rot_pos + 0) & 0x3],
+                   rotation_regs[(rot_pos + 1) & 0x3],
+                   rotation_regs[(rot_pos + 2) & 0x3],
+                   rotation_regs[(rot_pos + 3) & 0x3],
+                   consts,
+                   vTmp1, vTmp0, vState0, vState1, false, i < (qr_c_end-1));
+        ++rot_pos;
+      }
+    }
+
     // Arguments:
     //
     // Inputs:
@@ -5818,9 +5888,29 @@ class StubGenerator: public StubCodeGenerator {
       if (start != nullptr) {
         return start;
       }
+      // LMUL=1 leaves room for every round constant across the block loop.
+      // The SHA512 LMUL=2 path retains the streamed layout.
+      const bool use_resident_constants = multi_block &&
+                            !(vset_sew == Assembler::e64 && MaxVectorSize == 16);
+      if (use_resident_constants) {
+        return generate_sha2_implCompress_impl<true>(vset_sew, stub_id, multi_block, const_add);
+      } else {
+        return generate_sha2_implCompress_impl<false>(vset_sew, stub_id, multi_block, const_add);
+      }
+    }
+
+    // Mode-specific SHA-2 compress generator. UseResidentConstants selects the
+    // register layout and whether round constants stay resident across blocks;
+    // the shared setup, message load and finalization are written once and the
+    // mode checks fold at compile time, so each instantiation emits the same
+    // stub as the previous single-function version.
+    template <bool UseResidentConstants>
+    address generate_sha2_implCompress_impl(Assembler::SEW vset_sew, StubId stub_id,
+                                            bool multi_block, int const_add) {
+      constexpr bool use_resident_constants = UseResidentConstants;
       __ align(CodeEntryAlignment);
       StubCodeMark mark(_cgen, stub_id);
-      start = __ pc();
+      address start = __ pc();
 
       Register buf   = c_rarg0;
       Register state = c_rarg1;
@@ -5828,17 +5918,18 @@ class StubGenerator: public StubCodeGenerator {
       Register limit = c_rarg3;
       Register consts =  t2; // caller saved
       Register state_c = x28; // caller saved
-      VectorRegister vindex = v2;
-      VectorRegister vW0 = v4;
-      VectorRegister vW1 = v6;
-      VectorRegister vW2 = v8;
-      VectorRegister vW3 = v10;
-      VectorRegister vState0 = v12;
-      VectorRegister vState1 = v14;
-      VectorRegister vHash0  = v16;
-      VectorRegister vHash1  = v18;
-      VectorRegister vTmp0   = v20;
-      VectorRegister vTmp1   = v22;
+      const bool wide_load = use_resident_constants && VM_Version::initial_vector_length() == 32;
+      VectorRegister vindex = use_resident_constants ? v30 : v2;
+      VectorRegister vW0 = use_resident_constants ? v20 : v4;
+      VectorRegister vW1 = use_resident_constants ? (wide_load && vset_sew == Assembler::e32 ? v22 : v21) : v6;
+      VectorRegister vW2 = use_resident_constants ? (wide_load && vset_sew == Assembler::e32 ? v21 : v22) : v8;
+      VectorRegister vW3 = use_resident_constants ? v23 : v10;
+      VectorRegister vState0 = use_resident_constants ? v24 : v12;
+      VectorRegister vState1 = use_resident_constants ? v25 : v14;
+      VectorRegister vHash0  = use_resident_constants ? v26 : v16;
+      VectorRegister vHash1  = use_resident_constants ? v27 : v18;
+      VectorRegister vTmp0   = use_resident_constants ? v28 : v20;
+      VectorRegister vTmp1   = use_resident_constants ? v29 : v22;
 
       Label multi_block_loop;
 
@@ -5895,6 +5986,18 @@ class StubGenerator: public StubCodeGenerator {
         __ vsetivli(x0, 4, vset_sew, Assembler::m1, Assembler::ma, Assembler::ta);
       }
 
+      if (use_resident_constants) {
+        const int quad_rounds = vset_sew == Assembler::e32 ? 16 : 20;
+        // v1..v19 and v31 are disjoint from schedule, state and scratch.
+        for (int i = 0; i < quad_rounds; i++) {
+          VectorRegister k = as_VectorRegister(i == 19 ? 31 : i + 1);
+          __ vleXX_v(vset_sew, k, consts);
+          __ addi(consts, consts, const_add);
+        }
+        __ vid_v(v0);
+        __ vmseq_vi(v0, v0, 0);
+      }
+
       int64_t indexes = vset_sew == Assembler::e32 ? 0x00041014ul : 0x00082028ul;
       __ li(t0, indexes);
       __ vmv_v_x(vindex, t0);
@@ -5922,50 +6025,52 @@ class StubGenerator: public StubCodeGenerator {
       //  sequence = [3 2 1 0   7 6 5 4  11 10 9 8   15 14 13 12]
       //   <https://oeis.org/A004444> gives us "N ^ 3" as a nice formula to generate
       //  this sequence. 'vid' gives us the N.
-      __ vleXX_v(vset_sew, vW0, buf);
-      __ vrev8_v(vW0, vW0);
-      __ addi(buf, buf, const_add);
-      __ vleXX_v(vset_sew, vW1, buf);
-      __ vrev8_v(vW1, vW1);
-      __ addi(buf, buf, const_add);
-      __ vleXX_v(vset_sew, vW2, buf);
-      __ vrev8_v(vW2, vW2);
-      __ addi(buf, buf, const_add);
-      __ vleXX_v(vset_sew, vW3, buf);
-      __ vrev8_v(vW3, vW3);
-      __ addi(buf, buf, const_add);
+      if (wide_load) {
+        // At VLEN=256 the complete block occupies v20:v21 (SHA256)
+        // or v20..v23 (SHA512). Reverse bytes before returning to VL=4.
+        __ vsetivli(x0, 16, vset_sew,
+                    vset_sew == Assembler::e32 ? Assembler::m2 : Assembler::m4,
+                    Assembler::ma, Assembler::ta);
+        __ vleXX_v(vset_sew, v20, buf);
+        __ vrev8_v(v20, v20);
+        __ addi(buf, buf, const_add * 4);
+        // Return to VL=4 for the SHA-2 round instructions. The slides below
+        // read source words [4..7], beyond VL but within VLMAX; those words
+        // stay valid because the block was loaded at VL=16 and vsetivli only
+        // changes vl/vtype, leaving the source registers untouched.
+        __ vsetivli(x0, 4, vset_sew, Assembler::m1, Assembler::ma, Assembler::ta);
+        if (vset_sew == Assembler::e32) {
+          __ vslidedown_vi(v22, v20, 4);
+          __ vslidedown_vi(v23, v21, 4);
+        }
+      } else {
+        __ vleXX_v(vset_sew, vW0, buf);
+        __ vrev8_v(vW0, vW0);
+        __ addi(buf, buf, const_add);
+        __ vleXX_v(vset_sew, vW1, buf);
+        __ vrev8_v(vW1, vW1);
+        __ addi(buf, buf, const_add);
+        __ vleXX_v(vset_sew, vW2, buf);
+        __ vrev8_v(vW2, vW2);
+        __ addi(buf, buf, const_add);
+        __ vleXX_v(vset_sew, vW3, buf);
+        __ vrev8_v(vW3, vW3);
+        __ addi(buf, buf, const_add);
+      }
 
       // Set v0 up for the vmerge that replaces the first word (idx==0)
-      __ vid_v(v0);
-      __ vmseq_vi(v0, v0, 0x0);  // v0.mask[i] = (i == 0 ? 1 : 0)
+      if (!use_resident_constants) {
+        __ vid_v(v0);
+        __ vmseq_vi(v0, v0, 0x0);  // v0.mask[i] = (i == 0 ? 1 : 0)
+      }
 
       VectorRegister rotation_regs[] = {vW0, vW1, vW2, vW3};
-      int rot_pos = 0;
-      // Quad-round #0 (+0, vW0->vW1->vW2->vW3) ... #11 (+3, vW3->vW0->vW1->vW2)
-      const int qr_end = vset_sew == Assembler::e32 ? 12 : 16;
-      for (int i = 0; i < qr_end; i++) {
-        sha2_quad_round(vset_sew,
-                   rotation_regs[(rot_pos + 0) & 0x3],
-                   rotation_regs[(rot_pos + 1) & 0x3],
-                   rotation_regs[(rot_pos + 2) & 0x3],
-                   rotation_regs[(rot_pos + 3) & 0x3],
-                   consts,
-                   vTmp1, vTmp0, vState0, vState1);
-        ++rot_pos;
-      }
-      // Quad-round #12 (+0, vW0->vW1->vW2->vW3) ... #15 (+3, vW3->vW0->vW1->vW2)
-      // Note that we stop generating new message schedule words (Wt, vW0-13)
-      // as we already generated all the words we end up consuming (i.e., W[63:60]).
-      const int qr_c_end = qr_end + 4;
-      for (int i = qr_end; i < qr_c_end; i++) {
-        sha2_quad_round(vset_sew,
-                   rotation_regs[(rot_pos + 0) & 0x3],
-                   rotation_regs[(rot_pos + 1) & 0x3],
-                   rotation_regs[(rot_pos + 2) & 0x3],
-                   rotation_regs[(rot_pos + 3) & 0x3],
-                   consts,
-                   vTmp1, vTmp0, vState0, vState1, false, i < (qr_c_end-1));
-        ++rot_pos;
+      // Select the round-generation mode once at stub-generation time; the
+      // helpers emit the schedule-generating then compression-only quad-rounds.
+      if (use_resident_constants) {
+        sha2_resident_rounds(vset_sew, rotation_regs, vTmp0, vTmp1, vState0, vState1);
+      } else {
+        sha2_streamed_rounds(vset_sew, rotation_regs, consts, vTmp0, vTmp1, vState0, vState1);
       }
 
       //--------------------------------------------------------------------------------
@@ -5979,8 +6084,10 @@ class StubGenerator: public StubCodeGenerator {
       __ vadd_vv(vState1, vHash1, vState1);
 
       if (multi_block) {
-        int total_adds = vset_sew == Assembler::e32 ? 240 : 608;
-        __ subi(consts, consts, total_adds);
+        if (!use_resident_constants) {
+          int total_adds = vset_sew == Assembler::e32 ? 240 : 608;
+          __ subi(consts, consts, total_adds);
+        }
         __ addi(ofs, ofs, vset_sew == Assembler::e32 ? 64 : 128);
         __ ble(ofs, limit, multi_block_loop);
         __ mv(c_rarg0, ofs); // return ofs
