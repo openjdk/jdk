@@ -177,14 +177,12 @@ void ShenandoahControlThread::run_service() {
       MetaspaceUtils::print_metaspace_change(meta_sizes);
     }
 
-    // Check if we have seen a new target for soft max heap size or if a gc was requested.
-    // Either of these conditions will attempt to uncommit regions.
-    if (ShenandoahUncommit) {
-      if (heap->check_soft_max_changed()) {
-        heap->notify_soft_max_changed();
-      } else if (ShenandoahCollectorPolicy::is_explicit_gc(cause)) {
-        heap->notify_explicit_gc_requested();
-      }
+    // Check if we have seen a soft max heap change.
+    heap->check_soft_max_changed();
+
+    // Check if explicit GC is requested, uncommit promptly.
+    if (ShenandoahUncommit && ShenandoahCollectorPolicy::is_explicit_gc(cause)) {
+      heap->request_prompt_uncommit();
     }
 
     // Wait before performing the next action. If allocation happened during this wait,
