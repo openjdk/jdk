@@ -3282,6 +3282,7 @@ static HDC getDefaultPrinterDC(JNIEnv *env, jobject printerJob) {
         int maxCopies = 1;
         int nCopies = getCopies(env, printerJob);
         if (nCopies < 0) {
+            ::DeleteDC(pd.hDC);
             return NULL;
         }
         SAVE_CONTROLWORD
@@ -3331,11 +3332,11 @@ static HDC getDefaultPrinterDC(JNIEnv *env, jobject printerJob) {
         jboolean err;
         err = setBooleanField(env, printerJob, DRIVER_COPIES_STR,
                               (devWillDoCopies ? JNI_TRUE : JNI_FALSE));
-        if (err) return NULL;
+        if (err) { ::DeleteDC(pd.hDC); return NULL; }
         err = setBooleanField(env, printerJob, DRIVER_COLLATE_STR, JNI_FALSE);
-        if (err) return NULL;
+        if (err) { ::DeleteDC(pd.hDC); return NULL; }
         err = setBooleanField(env, printerJob, USER_COLLATE_STR, JNI_FALSE);
-        if (err) return NULL;
+        if (err) { ::DeleteDC(pd.hDC); return NULL; }
     }
 
     return printDC;

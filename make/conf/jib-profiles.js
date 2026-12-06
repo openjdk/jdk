@@ -428,7 +428,8 @@ var getJibProfilesProfiles = function (input, common, data) {
             target_cpu: "aarch64",
             dependencies: ["devkit", "gtest", "graphviz", "pandoc", "tidy"],
             configure_args: [
-                "--with-macosx-version-max=11.00.00"
+                "--with-macosx-version-max=11.00.00",
+                "--with-zlib=system"
             ],
         },
 
