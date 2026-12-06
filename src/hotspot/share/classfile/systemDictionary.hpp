@@ -239,9 +239,6 @@ public:
                                               TRAPS);
 
   static void get_all_method_handle_intrinsics(GrowableArray<Method*>* methods) NOT_CDS_RETURN;
-  // The returned Symbols are borrowed and must be consumed at the current safepoint.
-  static void get_all_method_handle_intrinsic_keys(GrowableArray<Symbol*>* signatures,
-                                                   GrowableArray<int>* ids) NOT_CDS_RETURN;
   static void restore_archived_method_handle_intrinsics() NOT_CDS_RETURN;
 
   // compute java_mirror (java.lang.Class instance) for a type ("I", "[[B", "LFoo;", etc.)

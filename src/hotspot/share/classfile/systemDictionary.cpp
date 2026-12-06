@@ -110,8 +110,6 @@ class InvokeMethodKey : public StackObj {
         return (unsigned int) (hash ^ iid);
     }
 
-    Symbol* signature()       const { return _symbol; }
-    int intrinsic_id_as_int() const { return checked_cast<int>(_iid); }
 };
 
 using InvokeMethodIntrinsicTable = HashTable<InvokeMethodKey, Method*, 139, AnyObj::C_HEAP, mtClass,
@@ -2181,30 +2179,9 @@ Method* SystemDictionary::find_method_handle_intrinsic(vmIntrinsicID iid,
 void SystemDictionary::get_all_method_handle_intrinsics(GrowableArray<Method*>* methods) {
   assert(SafepointSynchronize::is_at_safepoint(), "must be");
   auto do_method = [&] (InvokeMethodKey& key, Method*& m) {
-    // MH intrinsic creation may still be in progress. It it finishes
-    // after the metadata snapshot, it will not be in AOT cache and
-    // AOT code which references it will be skipped.
-    if (m != nullptr) {
-      methods->append(m);
-    }
+    methods->append(m);
   };
   _invoke_method_intrinsic_table->iterate_all(do_method);
-}
-
-void SystemDictionary::get_all_method_handle_intrinsic_keys(GrowableArray<Symbol*>* signatures,
-                                                            GrowableArray<int>* ids) {
-  assert(SafepointSynchronize::is_at_safepoint(), "must be");
-  auto do_key = [&] (InvokeMethodKey& key, Method*& m) {
-    assert(m == nullptr ||
-           (m->signature() == key.signature() &&
-            vmIntrinsics::as_int(m->intrinsic_id()) == key.intrinsic_id_as_int()),
-          "Table entry must match its key");
-    // Include in-progress entries (m == null). Replaying the key before the next
-    // metadata snapshot gives thier Method an other opportunity to be archived.
-    signatures->append(key.signature());
-    ids->append(key.intrinsic_id_as_int());
-  };
-  _invoke_method_intrinsic_table->iterate_all(do_key);
 }
 
 void SystemDictionary::restore_archived_method_handle_intrinsics() {
