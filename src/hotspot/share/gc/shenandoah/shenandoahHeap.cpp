@@ -848,14 +848,39 @@ void ShenandoahHeap::handle_force_counters_update() {
   monitoring_support()->handle_force_counters_update();
 }
 
+bool ShenandoahHeap::worker_gclab_starts_at_max(size_t young_evac_bytes,
+                                                uint max_workers,
+                                                double evac_waste,
+                                                size_t gclab_max_size_words) {
+  // Calculate how much reserve is left for waste. Given the waste, set aside a budget
+  // for how much waste the workers are allowed to use. Workers may use half of it, the
+  // other half is left for other evacuation waste. Assume every worker ends evacuation
+  // holding an almost unused max size GCLAB. If that estimate <= budget, then workers
+  // start this cycle at the max GCLAB size.
+  const double waste = (double)young_evac_bytes * (evac_waste - 1.0);
+  const double budget = waste / 2.0;
+  const double worst = (double)max_workers * (double)gclab_max_size_words * HeapWordSize;
+  return worst <= budget;
+}
+
 HeapWord* ShenandoahHeap::allocate_from_gclab_slow(Thread* thread, size_t size) {
   // New object should fit the GCLAB size
   size_t min_size = MAX2(size, PLAB::min_size());
 
-  // Figure out size of new GCLAB, looking back at heuristics. Expand aggressively.
-  size_t new_size = ShenandoahThreadLocalData::gclab_size(thread) * 2;
+  size_t prev_size = ShenandoahThreadLocalData::gclab_size(thread);
+  size_t new_size;
 
-  new_size = MIN2(new_size, PLAB::max_size());
+  // On a worker's first refill, start at the max GCLAB if worker_gclab_starts_at_max() is true.
+  // Otherwise, grow the GCLAB as usual.
+  if (prev_size == 0 && thread->is_Worker_thread() &&
+      worker_gclab_starts_at_max(collection_set()->get_live_bytes_in_untenurable_regions(),
+                                 max_workers(), ShenandoahEvacWaste, PLAB::max_size())) {
+    new_size = PLAB::max_size();
+  } else {
+    // Figure out size of new GCLAB, looking back at heuristics. Expand aggressively.
+    new_size = prev_size * 2;
+    new_size = MIN2(new_size, PLAB::max_size());
+  }
   new_size = MAX2(new_size, PLAB::min_size());
 
   // Record new heuristic value even if we take any shortcut. This captures
