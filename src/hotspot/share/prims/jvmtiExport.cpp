@@ -800,7 +800,7 @@ void JvmtiExport::post_vm_death() {
   JvmtiTagMap::flush_all_object_free_events();
 
   // It is needed to disable event generation before setting DEAD phase and wait
-  // until already executing events are finished.
+  // until already executing events on other threads are finished.
   // The VM_DEATH should be the last posted event.
   JvmtiEventController::vm_death();
 
