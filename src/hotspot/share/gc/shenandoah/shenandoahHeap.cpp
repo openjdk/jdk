@@ -177,6 +177,11 @@ static ReservedSpace reserve(size_t size, size_t preferred_page_size) {
 }
 
 jint ShenandoahHeap::initialize() {
+  assert(_plab_min_size == 0, "Should only set it once");
+  _plab_min_size = PLAB::min_size();
+  assert(_plab_max_size == 0, "Should only set it once");
+  _plab_max_size = ShenandoahHeapRegion::max_tlab_size_words();
+
   //
   // Figure out heap sizing
   //
@@ -354,8 +359,8 @@ jint ShenandoahHeap::initialize() {
   // Create regions and region sets
   //
   size_t region_granule = align_up(sizeof(ShenandoahHeapRegion), SHENANDOAH_CACHE_LINE_SIZE);
-  assert(region_granule == 2 * SHENANDOAH_CACHE_LINE_SIZE,
-         "Performance: should take exactly two cache lines: %zu", region_granule);
+  assert(region_granule <= 3 * SHENANDOAH_CACHE_LINE_SIZE,
+         "Performance: should take at most three cache lines: %zu", region_granule);
   size_t region_storage_size_orig = region_granule * _num_regions;
   size_t region_storage_size = align_up(region_storage_size_orig,
                                         MAX2(region_page_size, os::vm_allocation_granularity()));
@@ -541,6 +546,9 @@ void ShenandoahHeap::initialize_heuristics() {
   _global_generation = new ShenandoahGlobalGeneration(mode()->is_generational(), max_workers());
   _global_generation->initialize_heuristics(mode());
 }
+
+size_t ShenandoahHeap::_plab_min_size = 0;
+size_t ShenandoahHeap::_plab_max_size = 0;
 
 #ifdef _MSC_VER
 #pragma warning( push )
@@ -850,13 +858,13 @@ void ShenandoahHeap::handle_force_counters_update() {
 
 HeapWord* ShenandoahHeap::allocate_from_gclab_slow(Thread* thread, size_t size) {
   // New object should fit the GCLAB size
-  size_t min_size = MAX2(size, PLAB::min_size());
+  size_t min_size = MAX2(size, plab_min_size());
 
   // Figure out size of new GCLAB, looking back at heuristics. Expand aggressively.
   size_t new_size = ShenandoahThreadLocalData::gclab_size(thread) * 2;
 
-  new_size = MIN2(new_size, PLAB::max_size());
-  new_size = MAX2(new_size, PLAB::min_size());
+  new_size = MIN2(new_size, plab_max_size());
+  new_size = MAX2(new_size, plab_min_size());
 
   // Record new heuristic value even if we take any shortcut. This captures
   // the case when moderately-sized objects always take a shortcut. At some point,
@@ -931,7 +939,7 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
   if (req.is_mutator_alloc()) {
 
     if (!ShenandoahAllocFailureALot || !should_inject_alloc_failure()) {
-      result = allocate_memory_work(req, in_new_region);
+      result = allocate_memory_work<true>(req, in_new_region);
     }
 
     // Check that gc overhead is not exceeded.
@@ -961,7 +969,7 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
       const size_t original_count = shenandoah_policy()->reclaiming_gc_count();
       while (result == nullptr && !control_thread()->should_terminate()) {
         control_thread()->handle_alloc_failure(req);
-        result = allocate_memory_work(req, in_new_region);
+        result = allocate_memory_work<true>(req, in_new_region);
         if (result == nullptr) {
           const size_t current_count = shenandoah_policy()->reclaiming_gc_count();
           if (current_count - original_count >= ShenandoahFullGCThreshold) {
@@ -970,7 +978,7 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
               // while we waited, so request a full gc. Whether this satisfies the allocation or not,
               // we are done trying.
               control_thread()->handle_alloc_failure_full();
-              result = allocate_memory_work(req, in_new_region);
+              result = allocate_memory_work<true>(req, in_new_region);
             }
             break;
           }
@@ -990,7 +998,7 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
     }
   } else {
     assert(req.is_gc_alloc(), "Can only accept GC allocs here");
-    result = allocate_memory_work(req, in_new_region);
+    result = allocate_memory_work<false>(req, in_new_region);
   }
 
   if (in_new_region) {
@@ -1021,31 +1029,33 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
   return result;
 }
 
+template<bool IS_MUTATOR>
 HeapWord* ShenandoahHeap::allocate_memory_work(ShenandoahAllocRequest& req, bool& in_new_region) {
-  // Reserve the promotion budget up front so it is enforced atomically without the heap lock.
-  // If the reserve is exhausted, deny the promotion rather than overshoot it; the reservation
-  // is refunded below if the allocation itself fails.
-  if (req.is_promotion() && !old_generation()->try_expend_promoted(req.size() << LogHeapWordSize)) {
+  assert(IS_MUTATOR == req.is_mutator_alloc(), "Sanity");
+  // Reserve the promotion budget before allocating. Refunded below if the allocation fails.
+  if (!IS_MUTATOR && req.is_promotion() && !old_generation()->try_expend_promoted(req.size() << LogHeapWordSize)) {
     return nullptr;
   }
 
   HeapWord* result = _allocator->allocate(req, in_new_region);
 
-  if (result != nullptr) {
-    if (req.is_mutator_alloc()) {
+  if constexpr (IS_MUTATOR) {
+    if (result != nullptr) {
       _alloc_rate.allocated((req.actual_size() + req.waste()) * HeapWordSize);
     }
-
-    if (req.is_old()) {
-      if (req.is_lab_alloc()) {
-        old_generation()->configure_plab_for_current_thread(req);
-      } else if (req.is_promotion()) {
-        log_debug(gc, plab)("Expend shared promotion of %zu bytes", req.actual_size() * HeapWordSize);
+  } else {
+    if (result != nullptr) {
+      if (req.is_old()) {
+        if (req.is_lab_alloc()) {
+          old_generation()->configure_plab_for_current_thread(req);
+        } else if (req.is_promotion()) {
+          log_debug(gc, plab)("Expend shared promotion of %zu bytes", req.actual_size() * HeapWordSize);
+        }
       }
+    } else if (req.is_promotion()) {
+      // Allocation failed, so refund the promotion budget reserved above.
+      old_generation()->unexpend_promoted(req.size() << LogHeapWordSize);
     }
-  } else if (req.is_promotion()) {
-    // Allocation failed, so refund the promotion budget reserved above.
-    old_generation()->unexpend_promoted(req.size() << LogHeapWordSize);
   }
   return result;
 }

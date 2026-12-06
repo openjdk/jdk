@@ -48,6 +48,8 @@ enum class ShenandoahFreeSetPartitionId : uint8_t {
                                 //    for Mutator, making similar adjustments to used (net impact on available is neutral).
 };
 
+template<ShenandoahFreeSetPartitionId PARTITION> class ShenandoahPartitionAllocator;
+
 // ShenandoahRegionPartitions provides an abstraction to help organize the implementation of ShenandoahFreeSet.  This
 // class implements partitioning of regions into distinct sets.  Each ShenandoahHeapRegion is either in the Mutator free set,
 // the Collector free set, or in neither free set (NotFree).  When we speak of a "free partition", we mean partitions that
@@ -294,7 +296,10 @@ public:
   }
 
   inline void increase_empty_region_counts(ShenandoahFreeSetPartitionId which_partition, size_t regions);
-  inline void decrease_empty_region_counts(ShenandoahFreeSetPartitionId which_partition, size_t regions);
+  inline void decrease_empty_region_counts(ShenandoahFreeSetPartitionId which_partition, size_t regions) {
+    assert(_empty_region_counts[int(which_partition)] >= regions, "Cannot remove more regions than are present");
+    _empty_region_counts[int(which_partition)] -= regions;
+  }
   inline size_t get_empty_region_counts(ShenandoahFreeSetPartitionId which_partition) {
     assert (which_partition < NumPartitions, "selected free set must be valid");
     return _empty_region_counts[int(which_partition)];
@@ -436,6 +441,7 @@ public:
 //     during the next GC pass.
 
 class ShenandoahFreeSet : public CHeapObj<mtGC> {
+  template<ShenandoahFreeSetPartitionId PARTITION> friend class ShenandoahPartitionAllocator;
 
 using idx_t = ShenandoahSimpleBitMap::idx_t;
 private:
@@ -608,6 +614,13 @@ private:
   // log status, assuming lock has already been acquired by the caller.
   void log_status();
 
+  // Reserve regions from PARTITION for striped CAS allocation, each with at least min_free_words
+  // free. Regions are retired (pre-charged) and partition totals recomputed once for the whole
+  // batch. next_slot() returns the slot to fill next, or nullptr to stop reserving. install()
+  // takes delivery of a retired and activated region. Caller must hold the heap lock.
+  template<ShenandoahFreeSetPartitionId PARTITION, typename NextSlotFn, typename InstallFn>
+  void reserve_alloc_regions(size_t min_free_words, NextSlotFn next_slot, InstallFn install);
+
 public:
   ShenandoahFreeSet(ShenandoahHeap* heap, size_t max_regions);
 
@@ -648,15 +661,24 @@ public:
   void increase_partition_used(ShenandoahFreeSetPartitionId partition, size_t bytes);
   void mark_region_used(ShenandoahFreeSetPartitionId partition);
   size_t retire_region(ShenandoahFreeSetPartitionId partition, size_t idx, size_t used_bytes);
+  void unretire_alloc_region(ShenandoahFreeSetPartitionId partition, ShenandoahHeapRegion* r);
 
   // Public because ShenandoahRegionPartitions assertions require access.
   size_t alloc_capacity(ShenandoahHeapRegion *r) const;
   size_t alloc_capacity(size_t idx) const;
 
+  // Saturating precharged_used minus remnant_bytes. See the net accessors in the .cpp.
+  static size_t net_used(size_t precharged_used, size_t remnant_bytes);
+
+  // Raw used totals, including the full CAS alloc-region pre-charge. Stable under the heap lock.
+  size_t young_used_raw() const { return _total_young_used; }
+  size_t old_used_raw() const   { return _total_old_used; }
+  size_t global_used_raw() const { return _total_global_used; }
+  // Mutator available, excluding the alloc-region remnant. Caller must hold the heap lock.
+  size_t available_locked_raw() const { return _partitions.available_in(ShenandoahFreeSetPartitionId::Mutator); }
+
   // Return bytes used by old
-  inline size_t old_used() {
-    return _total_old_used;
-  }
+  size_t old_used();
 
   ShenandoahFreeSetPartitionId prepare_to_promote_in_place(size_t idx, size_t bytes);
   void account_for_pip_regions(size_t mutator_regions, size_t mutator_bytes, size_t collector_regions, size_t collector_bytes);
@@ -665,14 +687,10 @@ public:
   void resize_old_collector_capacity(size_t desired_regions);
 
   // Return bytes used by young
-  inline size_t young_used() {
-    return _total_young_used;
-  }
+  size_t young_used();
 
   // Return bytes used by global
-  inline size_t global_used() {
-    return _total_global_used;
-  }
+  size_t global_used();
 
   // A negative argument results in moving from old_collector to collector
   void move_unaffiliated_regions_from_collector_to_old_collector(ssize_t regions);
@@ -782,34 +800,17 @@ public:
     ShenandoahRebuildLocker locker(rebuild_lock());
     return _partitions.capacity_of(ShenandoahFreeSetPartitionId::Mutator);
   }
-  inline size_t used_holding_lock() const {
-    shenandoah_assert_heaplocked();
-    return _partitions.used_by(ShenandoahFreeSetPartitionId::Mutator);
-  }
-  inline size_t used_not_holding_lock() {
-    shenandoah_assert_not_heaplocked();
-    ShenandoahRebuildLocker locker(rebuild_lock());
-    return _partitions.used_by(ShenandoahFreeSetPartitionId::Mutator);
-  }
+  size_t used_holding_lock() const;
+  size_t used_not_holding_lock();
   inline size_t reserved()  const { return _partitions.capacity_of(ShenandoahFreeSetPartitionId::Collector);           }
-  inline size_t available() {
-    shenandoah_assert_not_heaplocked();
-    ShenandoahRebuildLocker locker(rebuild_lock());
-    return _partitions.available_in_locked_for_rebuild(ShenandoahFreeSetPartitionId::Mutator);
-  }
+  size_t available();
 
   // Use this version of available() if the heap lock is held.
-  inline size_t available_locked() const {
-    return _partitions.available_in(ShenandoahFreeSetPartitionId::Mutator);
-  }
+  size_t available_locked() const;
 
-  inline size_t collector_available_locked() const {
-    return _partitions.available_in(ShenandoahFreeSetPartitionId::Collector);
-  }
+  size_t collector_available_locked() const;
 
-  inline size_t old_collector_available_locked() const {
-    return _partitions.available_in(ShenandoahFreeSetPartitionId::OldCollector);
-  }
+  size_t old_collector_available_locked() const;
 
   inline size_t total_humongous_waste() const      { return _total_humongous_waste; }
   inline size_t humongous_waste_in_mutator() const {
