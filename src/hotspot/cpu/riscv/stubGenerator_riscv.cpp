@@ -5888,9 +5888,29 @@ class StubGenerator: public StubCodeGenerator {
       if (start != nullptr) {
         return start;
       }
+      // LMUL=1 leaves room for every round constant across the block loop.
+      // The SHA512 LMUL=2 path retains the streamed layout.
+      const bool use_resident_constants = multi_block &&
+                            !(vset_sew == Assembler::e64 && MaxVectorSize == 16);
+      if (use_resident_constants) {
+        return generate_sha2_implCompress_impl<true>(vset_sew, stub_id, multi_block, const_add);
+      } else {
+        return generate_sha2_implCompress_impl<false>(vset_sew, stub_id, multi_block, const_add);
+      }
+    }
+
+    // Mode-specific SHA-2 compress generator. UseResidentConstants selects the
+    // register layout and whether round constants stay resident across blocks;
+    // the shared setup, message load and finalization are written once and the
+    // mode checks fold at compile time, so each instantiation emits the same
+    // stub as the previous single-function version.
+    template <bool UseResidentConstants>
+    address generate_sha2_implCompress_impl(Assembler::SEW vset_sew, StubId stub_id,
+                                            bool multi_block, int const_add) {
+      constexpr bool use_resident_constants = UseResidentConstants;
       __ align(CodeEntryAlignment);
       StubCodeMark mark(_cgen, stub_id);
-      start = __ pc();
+      address start = __ pc();
 
       Register buf   = c_rarg0;
       Register state = c_rarg1;
@@ -5898,10 +5918,6 @@ class StubGenerator: public StubCodeGenerator {
       Register limit = c_rarg3;
       Register consts =  t2; // caller saved
       Register state_c = x28; // caller saved
-      // LMUL=1 leaves room for every round constant across the block loop.
-      // The SHA512 LMUL=2 path retains the streamed layout.
-      const bool use_resident_constants = multi_block &&
-                            !(vset_sew == Assembler::e64 && MaxVectorSize == 16);
       const bool wide_load = use_resident_constants && VM_Version::initial_vector_length() == 32;
       VectorRegister vindex = use_resident_constants ? v30 : v2;
       VectorRegister vW0 = use_resident_constants ? v20 : v4;
