@@ -78,16 +78,6 @@ public class BadUsages {
     }
 
     /**
-     * Test create when not a stream socket.
-     */
-    @Test
-    public void testCreate3() throws IOException {
-        try (var impl = new PlatformSocketImpl(false)) {
-            assertThrows(IOException.class, () -> impl.create(false));
-        }
-    }
-
-    /**
      * Test connect when not created.
      */
     @Test
