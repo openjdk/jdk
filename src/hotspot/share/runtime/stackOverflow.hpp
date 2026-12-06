@@ -306,9 +306,9 @@ class StackOverflow {
   void remove_stack_guard_pages();
 
   void enable_stack_reserved_zone(bool check_if_disabled = false);
-  void disable_stack_reserved_zone();
+  bool disable_stack_reserved_zone();
   void enable_stack_yellow_reserved_zone();
-  void disable_stack_yellow_reserved_zone();
+  bool disable_stack_yellow_reserved_zone();
   void disable_stack_red_zone();
 
   bool stack_guard_zone_unused() const { return _stack_guard_state == stack_guard_unused; }

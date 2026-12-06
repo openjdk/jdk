@@ -154,11 +154,11 @@ void StackOverflow::enable_stack_reserved_zone(bool check_if_disabled) {
   }
 }
 
-void StackOverflow::disable_stack_reserved_zone() {
+bool StackOverflow::disable_stack_reserved_zone() {
   assert(_stack_guard_state == stack_guard_enabled, "inconsistent state");
 
   // Simply return if called for a thread that does not use guard pages.
-  if (_stack_guard_state != stack_guard_enabled) return;
+  if (_stack_guard_state != stack_guard_enabled) return false;
 
   // The base notation is from the stack's point of view, growing downward.
   // We need to adjust it to work correctly with guard_memory()
@@ -166,8 +166,10 @@ void StackOverflow::disable_stack_reserved_zone() {
 
   if (os::unguard_memory((char *)base, stack_reserved_zone_size())) {
     _stack_guard_state = stack_guard_reserved_disabled;
+    return true;
   } else {
     warning("Attempt to unguard stack reserved zone failed.");
+    return false;
   }
 }
 
@@ -189,12 +191,12 @@ void StackOverflow::enable_stack_yellow_reserved_zone() {
   }
 }
 
-void StackOverflow::disable_stack_yellow_reserved_zone() {
+bool StackOverflow::disable_stack_yellow_reserved_zone() {
   assert(_stack_guard_state != stack_guard_unused, "must be using guard pages.");
   assert(_stack_guard_state != stack_guard_yellow_reserved_disabled, "already disabled");
 
   // Simply return if called for a thread that does not use guard pages.
-  if (_stack_guard_state == stack_guard_unused) return;
+  if (_stack_guard_state == stack_guard_unused) return false;
 
   // The base notation is from the stacks point of view, growing downward.
   // We need to adjust it to work correctly with guard_memory()
@@ -202,8 +204,10 @@ void StackOverflow::disable_stack_yellow_reserved_zone() {
 
   if (os::unguard_memory((char *)base, stack_yellow_reserved_zone_size())) {
     _stack_guard_state = stack_guard_yellow_reserved_disabled;
+    return true;
   } else {
     warning("Attempt to unguard stack yellow zone failed.");
+    return false;
   }
 }
 
