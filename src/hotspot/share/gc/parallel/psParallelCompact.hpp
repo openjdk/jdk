@@ -168,7 +168,7 @@ public:
     bool try_mark_shadow();
     // Finish shadow filling. Returns true if the caller must copy back immediately.
     bool finish_shadow_fill();
-    // Special case: see PSParallelCompact::fill_and_update_shadow_region.
+    // Special case: see PSParallelCompact::fill_and_update_unavailable_region.
     void shadow_to_normal();
     bool is_init() const { return state_status(state()) == status_init; }
     bool is_normal() const { return state_status(state()) == status_normal; }
@@ -672,11 +672,12 @@ public:
   static void fill_and_update_region(ParCompactionManager* cm, size_t region);
 
   static bool steal_unavailable_region(ParCompactionManager* cm, size_t& region_idx);
-  static void fill_and_update_shadow_region(ParCompactionManager* cm, size_t region);
+  // Fill the target claimed by steal_unavailable_region() via a shadow region,
+  // or directly if the shadow-region lookup finds the target is already available.
+  static void fill_and_update_unavailable_region(ParCompactionManager* cm, size_t target_region_idx);
   // Copy the content of a shadow region back to its corresponding heap region
   static void copy_back(HeapWord* shadow_addr, HeapWord* region_addr);
-  // Collect empty regions as shadow regions and initialize the
-  // _next_shadow_region filed for each compact manager
+  // Collect empty regions as shadow regions and initialize each worker's region scan cursor.
   static void initialize_shadow_regions(uint parallel_gc_threads);
 
   static ParMarkBitMap* mark_bitmap() { return &_mark_bitmap; }
