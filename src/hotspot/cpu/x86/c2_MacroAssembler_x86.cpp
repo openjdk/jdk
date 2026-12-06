@@ -5605,11 +5605,14 @@ void C2_MacroAssembler::vector_mask_operation(int opc, Register dst, KRegister m
                                               int masklen, int masksize, int vec_enc) {
   assert(VM_Version::supports_popcnt(), "");
 
-  if(VM_Version::supports_avx512bw()) {
-    kmovql(tmp, mask);
-  } else {
-    assert(masklen <= 16, "");
+  // Use the narrowest kmov that holds the mask (it zero extends into tmp): kmovq to a general
+  // purpose register is slower on AMD Zen 4.
+  if (masklen <= 16) {
     kmovwl(tmp, mask);
+  } else if (masklen <= 32) {
+    kmovdl(tmp, mask);
+  } else {
+    kmovql(tmp, mask);
   }
 
   // Mask generated out of partial vector comparisons/replicate/mask manipulation
