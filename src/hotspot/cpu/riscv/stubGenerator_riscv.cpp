@@ -6018,14 +6018,15 @@ class StubGenerator: public StubCodeGenerator {
         __ vleXX_v(vset_sew, v20, buf);
         __ vrev8_v(v20, v20);
         __ addi(buf, buf, const_add * 4);
+        // Return to VL=4 for the SHA-2 round instructions. The slides below
+        // read source words [4..7], beyond VL but within VLMAX; those words
+        // stay valid because the block was loaded at VL=16 and vsetivli only
+        // changes vl/vtype, leaving the source registers untouched.
+        __ vsetivli(x0, 4, vset_sew, Assembler::m1, Assembler::ma, Assembler::ta);
         if (vset_sew == Assembler::e32) {
-          // Keep eight source words active for the slide, since slides
-          // may read beyond VL but never beyond VLMAX.
-          __ vsetivli(x0, 8, vset_sew, Assembler::m1, Assembler::ma, Assembler::ta);
           __ vslidedown_vi(v22, v20, 4);
           __ vslidedown_vi(v23, v21, 4);
         }
-        __ vsetivli(x0, 4, vset_sew, Assembler::m1, Assembler::ma, Assembler::ta);
       } else {
         __ vleXX_v(vset_sew, vW0, buf);
         __ vrev8_v(vW0, vW0);
