@@ -49,10 +49,13 @@
  *     4366625 (P4/S4) multiple stack overflow causes HS crash
  *
  * @requires vm.opt.DeoptimizeALot != true
+ * @library /test/lib
  * @run main/othervm/timeout=900 -Xss448K StackOverflowNestedRecovery
  */
 
-public class StackOverflowNestedRecovery extends Thread {
+import jdk.test.lib.thread.ThreadWrapper;
+
+public class StackOverflowNestedRecovery extends ThreadWrapper {
     private final static int THREADS = 10;
     private final static int CYCLES = 10;
     private final static int STEP = 10;
