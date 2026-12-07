@@ -992,7 +992,9 @@ void CompilationPolicy::compile(const methodHandle& mh, int bci, CompLevel level
     update_rate(nanos_to_millis(os::javaTimeNanos()), mh);
     CompileTask::CompileReason reason = CompileTask::Reason_Tiered;
     // Check AOT code too
-    if (TrainingData::have_data() && (bci == InvocationEntryBci)) {
+    // Do not use AOT code for methods in uninitialized classes.
+    if (TrainingData::have_data() && (bci == InvocationEntryBci) &&
+        !mh->method_holder()->is_not_initialized()) {
       MethodTrainingData* mtd = MethodTrainingData::find_fast(mh);
       if (mtd != nullptr) {
         CompileTrainingData* ctd = mtd->compile_data_for_aot_code(level);
