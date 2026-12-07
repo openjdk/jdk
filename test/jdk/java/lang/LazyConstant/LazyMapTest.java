@@ -29,6 +29,7 @@
  * @run junit LazyMapTest
  */
 
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -748,6 +749,15 @@ final class LazyMapTest {
 
         Candidate lookup = new Candidate(0);
         assertSame(candidate, map.get(lookup));
+    }
+
+    @Test
+    void getAndForEachUseSameKeyInstance() {
+        var inner = Map.ofLazy(Set.of(KEY), Function.identity()).entrySet();
+        var outer = Map.ofLazy(inner, Function.identity());
+
+        outer.get(Map.entry(KEY, KEY));
+        outer.forEach(Assertions::assertSame);
     }
 
     // Support constructs

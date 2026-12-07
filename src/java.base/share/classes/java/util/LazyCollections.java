@@ -302,8 +302,11 @@ final class LazyCollections {
         private final KeyIndexMap<K> indexMapper;
 
         public LazyMap(Set<K> keys, Function<? super K, ? extends V> computingFunction) {
-            this.indexMapper = KeyIndexMap.of(keys);
+            if (keys instanceof AbstractLazyMap.LazyMapEntrySet<?,?> es) {
+                keys = Set.of(es.toArray(LazyCollections::newGenericArray));
+            }
 
+            this.indexMapper = KeyIndexMap.of(keys);
             final int i = keys.size();
             super(keys, i, i, computingFunction);
         }
