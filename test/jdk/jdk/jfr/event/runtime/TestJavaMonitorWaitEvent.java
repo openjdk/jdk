@@ -26,10 +26,10 @@ package jdk.jfr.event.runtime;
 import static jdk.test.lib.Asserts.assertFalse;
 import static jdk.test.lib.Asserts.assertTrue;
 
-import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.CountDownLatch;
 
+import jdk.jfr.Event;
 import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.test.lib.jfr.EventNames;
@@ -55,7 +55,9 @@ import jdk.test.lib.thread.XRun;
 public class TestJavaMonitorWaitEvent {
 
     private final static String EVENT_NAME = EventNames.JavaMonitorWait;
-    private static final int DELAY = 2000;
+
+    static class WaitMarker extends Event {
+    }
 
     static class Lock {
     }
@@ -65,7 +67,8 @@ public class TestJavaMonitorWaitEvent {
         Thread.Builder builder = testVirtual ? Thread.ofVirtual() : Thread.ofPlatform();
 
         Recording recording = new Recording();
-        recording.enable(EVENT_NAME).withThreshold(Duration.ofMillis(0));
+        recording.enable(EVENT_NAME).withoutThreshold();
+        recording.enable(WaitMarker.class).withoutThreshold();
         recording.start();
 
         final Lock lock = new Lock();
@@ -83,7 +86,9 @@ public class TestJavaMonitorWaitEvent {
         try {
             await(waitReady, waitThread, Thread.State.WAITING);
             synchronized (lock) {
-                Thread.sleep(DELAY);
+                WaitMarker marker = new WaitMarker();
+                marker.begin();
+                marker.commit();
                 lock.notifyAll();
             }
         } finally {
@@ -91,9 +96,18 @@ public class TestJavaMonitorWaitEvent {
             recording.stop();
         }
 
+        var events = Events.fromRecording(recording);
+        RecordedEvent markerEvent = events.stream()
+                .filter(e -> e.getEventType().getName().equals(WaitMarker.class.getName()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Wait marker not found"));
+
         boolean isAnyFound = false;
-        for (RecordedEvent event : Events.fromRecording(recording)) {
+        for (RecordedEvent event : events) {
             System.out.println("Event:" + event);
+            if (event == markerEvent) {
+                continue;
+            }
             if (isMyLock(Events.assertField(event, "monitorClass.name").getValue())) {
                 assertFalse(isAnyFound, "Found more than 1 event");
                 isAnyFound = true;
@@ -104,8 +118,10 @@ public class TestJavaMonitorWaitEvent {
                 Events.assertField(event, "timedOut").equal(false);
                 Events.assertEventThread(event, "notifier", Thread.currentThread());
                 Events.assertTopFrame(event, Object.class, "wait0");
-                long duration = event.getDuration().toMillis();
-                assertTrue(duration >= (DELAY - 100), "Duration " + duration + "ms, expected >= " + (DELAY - 100) + "ms");
+                assertFalse(event.getStartTime().isAfter(markerEvent.getStartTime()),
+                            "Wait event starts after the marker: " + event);
+                assertFalse(event.getEndTime().isBefore(markerEvent.getEndTime()),
+                            "Wait event ends before the marker: " + event);
             }
         }
         assertTrue(isAnyFound, "Correct event not found");

@@ -26,12 +26,12 @@ package jdk.jfr.event.runtime;
 import static jdk.test.lib.Asserts.assertFalse;
 import static jdk.test.lib.Asserts.assertTrue;
 
-import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadFactory;
 
+import jdk.jfr.Event;
 import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.test.lib.jfr.EventNames;
@@ -56,8 +56,9 @@ import jdk.test.lib.thread.XRun;
 
 public class TestJavaBlockedEvent {
     private static final String EVENT_NAME = EventNames.JavaMonitorEnter;
-    private static final long THRESHOLD_MILLIS = 1;
-    private static final int DELAY = 2000;
+
+    static class BlockingMarker extends Event {
+    }
 
     static class Lock {
     }
@@ -73,7 +74,8 @@ public class TestJavaBlockedEvent {
         Thread.Builder builder = testVirtual ? Thread.ofVirtual() : Thread.ofPlatform();
 
         Recording recording = new Recording();
-        recording.enable(EVENT_NAME).withThreshold(Duration.ofMillis(THRESHOLD_MILLIS));
+        recording.enable(EVENT_NAME).withoutThreshold();
+        recording.enable(BlockingMarker.class).withoutThreshold();
         recording.start();
 
         final Lock lock = new Lock();
@@ -94,7 +96,9 @@ public class TestJavaBlockedEvent {
         Thread blockedThread = builder.start(() -> enterMonitor(lock, blockedReady));
         await(blockedReady, blockedThread, Thread.State.BLOCKED);
 
-        Thread.sleep(DELAY);
+        BlockingMarker marker = new BlockingMarker();
+        marker.begin();
+        marker.commit();
         blockingFinished.countDown();
 
         blockedThread.join();
@@ -102,9 +106,16 @@ public class TestJavaBlockedEvent {
         recording.stop();
 
         List<RecordedEvent> events = Events.fromRecording(recording);
+        RecordedEvent markerEvent = events.stream()
+                .filter(e -> e.getEventType().getName().equals(BlockingMarker.class.getName()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Blocking marker not found"));
         boolean isAnyFound = false;
         for (RecordedEvent event : events) {
             System.out.println("Event:" + event);
+            if (event == markerEvent) {
+                continue;
+            }
             if (isMyLock(Events.assertField(event, "monitorClass.name").getValue())) {
                 assertFalse(isAnyFound, "Found multiple events");
                 isAnyFound = true;
@@ -113,8 +124,10 @@ public class TestJavaBlockedEvent {
                 Events.assertEventThread(event, "previousOwner", blockerThread);
                 Events.assertField(event, "address").above(0L);
                 Events.assertTopFrame(event, TestJavaBlockedEvent.class, "enterMonitor");
-                long duration = event.getDuration().toMillis();
-                assertTrue(duration >= (DELAY - 100), "Duration " + duration + "ms, expected >= " + (DELAY - 100) + "ms");
+                assertFalse(event.getStartTime().isAfter(markerEvent.getStartTime()),
+                            "Monitor enter starts after the marker: " + event);
+                assertFalse(event.getEndTime().isBefore(markerEvent.getEndTime()),
+                            "Monitor enter ends before the marker: " + event);
             }
         }
         assertTrue(isAnyFound, "No blocking event from " + blockedThread.getName());

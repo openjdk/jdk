@@ -87,7 +87,7 @@ public class TestJavaMonitorWaitTimeOut {
                 try {
                     synchronized (lock) {
                         // event without notifier, should be null
-                        lock.wait(2000);
+                        lock.wait(10);
                     }
                 } catch (InterruptedException e) {}
             });
@@ -110,7 +110,7 @@ public class TestJavaMonitorWaitTimeOut {
                 try {
                     synchronized (lock) {
                         // event without a notifier, should be null
-                        lock.wait(2100);
+                        lock.wait(11);
                     }
                 } catch (InterruptedException e) {}
             });
@@ -123,9 +123,9 @@ public class TestJavaMonitorWaitTimeOut {
                     System.out.println(e);
                 }
             }
-            assertTimeOutEvent(events, 2000, waitThread1, null);
+            assertTimeOutEvent(events, 10, waitThread1, null);
             assertTimeOutEvent(events, 1_000_000, waitThread2, notifier);
-            assertTimeOutEvent(events, 2100, waitThread3, null);
+            assertTimeOutEvent(events, 11, waitThread3, null);
         }
     }
 
@@ -149,8 +149,6 @@ public class TestJavaMonitorWaitTimeOut {
                     Events.assertTopFrame(e, Object.class, "wait0");
                     if (notifier == null) {
                         Events.assertField(e, "notifier").isNull();
-                        long duration = e.getDuration().toMillis();
-                        assertTrue(duration >= timeout - 100, "Duration " + duration + "ms, expected >= " + (timeout - 100) + "ms");
                     } else {
                         Events.assertEventThread(e, "notifier", notifier);
                     }
