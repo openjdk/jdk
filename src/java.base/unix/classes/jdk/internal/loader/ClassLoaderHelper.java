@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2012, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,6 +26,7 @@
 package jdk.internal.loader;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 
 class ClassLoaderHelper {
@@ -48,6 +49,15 @@ class ClassLoaderHelper {
      */
     static File mapAlternativeName(File lib) {
         return null;
+    }
+
+    /**
+     * Returns the specification of the native library to load. On this platform,
+     * this library's canonical path is suitable to pass to the platform's native
+     * library loader.
+     */
+    static NativeLibraries.LoadSpec nativeLibraryLoadSpecOf(File file) throws IOException {
+        return NativeLibraries.LoadSpec.ofCanonicalPath(file);
     }
 
     /**
