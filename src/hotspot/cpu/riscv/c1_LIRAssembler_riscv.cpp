@@ -2348,7 +2348,7 @@ void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr 
         Register inc = as_reg(data);
         Register tmp = as_reg(tmp_op);
         Register dst = as_reg(dest);
-        assert_different_registers(dst, addr.base(), tmp, t0, t1, inc);
+        assert_different_registers(dst, addr.base(), inc, tmp, t0, t1);
         __ la(tmp, addr);
         if (type == T_INT) {
           __ atomic_addalw(dst, inc, tmp);
