@@ -1667,12 +1667,11 @@ void PhaseStringOpts::copy_constant_string(GraphKit& kit, IdealKit& ideal, ciTyp
   }
   if (!dcon || dbyte) {
     // Destination is Latin1. Copy each byte of src_array into dst_array.
-    Node* index = start;
+    Node* base = kit.array_element_address(dst_array, start, T_BYTE);
     for (int i = 0; i < length; i++) {
-      Node* adr = kit.array_element_address(dst_array, index, T_BYTE);
+      Node* adr = kit.basic_plus_adr(dst_array, base, i);
       Node* val = __ ConI(src_array->byte_at(i));
       __ store(__ ctrl(), adr, val, T_BYTE, byte_adr_idx, MemNode::unordered);
-      index = kit.AddI(index, __ ConI(1));
     }
   }
   if (!dcon) {
@@ -1680,18 +1679,20 @@ void PhaseStringOpts::copy_constant_string(GraphKit& kit, IdealKit& ideal, ciTyp
   }
   if (!dcon || !dbyte) {
     // Destination is UTF16. Copy each char of src_array into dst_array.
-    Node* index = start;
+    Node* base = kit.array_element_address(dst_array, start, T_BYTE);
     for (int i = 0; i < length; i++) {
-      Node* adr = kit.array_element_address(dst_array, index, T_BYTE);
       jchar val;
+      int index;
       if (src_is_byte) {
+        index = 2 * i;
         val = src_array->byte_at(i) & 0xff;
       } else {
+        index = i;
         val = readChar(src_array, i++);
       }
+      Node* adr = kit.basic_plus_adr(dst_array, base, index);
       __ store(__ ctrl(), adr, __ ConI(val), T_CHAR, byte_adr_idx, MemNode::unordered, false /* require_atomic_access */,
                true /* mismatched */);
-      index = kit.AddI(index, __ ConI(2));
     }
     if (src_is_byte) {
       // Multiply count by two since we now need two bytes per char
