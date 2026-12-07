@@ -49,6 +49,8 @@ public class TestMetaspaceSizeFlags {
   public static final long DEFAULT_METASPACE_SIZE = (Platform.is64bit() ? 21 : 16) * M;
   // The minimum MaxMetaspaceSize is specified in globals.hpp:
   public static final long MIN_MAXMETASPACE_SIZE = 128L * K;
+  // On AIX we have different requirements, because we have no CDS
+  public static final long MIN_MAXMETASPACE_SIZE_AIX = 5L * M;
   // If we set a MaxMetaspaceSize value less than the default MetaspaceSize
   // value and then set a MaxMetaspaceSize value higher than the default
   // MetaspaceSize, then MetaspaceSize should be unaffected and remain at
@@ -72,9 +74,13 @@ public class TestMetaspaceSizeFlags {
     testMaxMetaspaceSizeIsOutOfRange(0);
     // Test minimum MaxMetaspaceSize value for both flags in either
     // order.
-    testEQFlagValues(MIN_MAXMETASPACE_SIZE);
-    // Test MaxMetaspaceSize just below minimum and verify a range failure.
-    testMaxMetaspaceSizeIsOutOfRange(MIN_MAXMETASPACE_SIZE - 1);
+    if (Platform.isAix()) {
+        testEQFlagValues(MIN_MAXMETASPACE_SIZE_AIX);
+    } else {
+        testEQFlagValues(MIN_MAXMETASPACE_SIZE);
+        // Test MaxMetaspaceSize just below minimum and verify a range failure.
+        testMaxMetaspaceSizeIsOutOfRange(MIN_MAXMETASPACE_SIZE - 1);
+    }
     // Testing a too small MaxMetaspaceSize and verifying an OOME
     // is done by runtime/Metaspace/MaxMetaspaceSizeTest.java so
     // we don't repeat that test here.
