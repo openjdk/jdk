@@ -214,11 +214,18 @@ sealed class DirectMethodHandle extends MethodHandle {
             which = LF_INVSTATIC_INIT;
         }
         if (needsReceiverTypeCheck) {
-            // Some invokeinterface calls are done as other calls.
-            // Use a lambda form that inserts an explicit
-            // receiver type check, so that we mimic the original
-            // invokeinterface behavior and throw ICCE when the
-            // receiver does not implement the interface.
+            // Some invokeinterface calls are resolved as either
+            // invokevirtual for methods inherited from Object,
+            // or as invokespecial for private/final methods.
+            // Interface types are not checked explicitly
+            // by the method handles wrapping the generated lambda form.
+            // It is also possible to spoof any object instance as an
+            // interface type due to lack of checks in the verifier.
+            // We use a special lambda form for these calls that
+            // inserts an explicit receiver type check, so that
+            // we mimic the original invokeinterface behavior
+            // and throw ICCE when the receiver does not
+            // implement the interface.
             if (which == LF_INVSPECIAL) {
                 which = LF_INVSPECIAL_IFC;
             } else if (which == LF_INVVIRTUAL) {
