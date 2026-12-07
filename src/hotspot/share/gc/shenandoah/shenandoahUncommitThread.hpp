@@ -44,6 +44,12 @@ class ShenandoahUncommitThread : public ConcurrentGCThread {
   // Indicates that current stride needs to be aborted
   ShenandoahSharedFlag _abort;
 
+  // Number of GCs that happened
+  Atomic<size_t> _gcs_happened;
+
+  // Number of GCs that uncommitter had reacted to
+  Atomic<size_t> _gcs_processed;
+
   // This lock is used to coordinate allowing or forbidding regions to be uncommitted
   Monitor _uncommit_lock;
 

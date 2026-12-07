@@ -48,38 +48,40 @@ void ShenandoahUncommitThread::run_service() {
   double next_uncommit_time = min_sleep;
 
   while (true) {
-    bool prompt_request;
 
-    {
+    // Sleep loop
+    while (true) {
       MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
-      if (should_terminate()) {
-        // Already requested termination, exit.
-        break;
-      }
-
-      // Figure out the next sleep target. Bracket it in sensible range.
-      double poll_interval = next_uncommit_time - os::elapsedTime();
-      poll_interval = MAX2<double>(poll_interval, min_sleep);
-      poll_interval = MIN2<double>(poll_interval, 5*60);
-      locker.wait((int64_t)(poll_interval * 1000));
-
       if (should_terminate() || _abort.is_set()) {
         // Wake up for terminating, exit.
+        return;
+      }
+
+      double sleep = 0;
+      if (_uncommit_allowed.is_unset() || !_heap->is_idle()) {
+        // GC is in progress. Long sleep until notified at the end of GC.
+        sleep = DBL_MAX;
+      } else if (_heap->committed() <= _heap->min_capacity()) {
+        // Not enough work, already at target. Short sleep until conditions change.
+        sleep = min_sleep;
+      } else if (_gcs_processed.load_relaxed() >= _gcs_happened.load_relaxed()) {
+        // No new GCs happened yet. See how long until the next uncommit candidate.
+        sleep = next_uncommit_time - os::elapsedTime();
+      }
+
+      if (sleep > 0) {
+        // Still need to sleep. Bracket sleeps in sensible range.
+        sleep = MAX2<double>(sleep, min_sleep);
+        sleep = MIN2<double>(sleep, 5*60);
+        locker.wait((int64_t)(sleep * 1000));
+      } else {
+        // Time to go and reconsider the plan / uncommit.
+        _gcs_processed.store_relaxed(_gcs_happened.load_relaxed());
         break;
       }
-
-      if (_uncommit_allowed.is_unset()) {
-        // Futile wakeup, go back to sleep.
-        continue;
-      }
-
-      if (!_heap->is_idle()) {
-        // Do not attempt uncommits when GC is active, go back to sleep.
-        continue;
-      }
-
-      prompt_request = _prompt_request.try_unset();
     }
+
+    bool prompt_request = _prompt_request.try_unset();
 
     double now = os::elapsedTime();
     size_t plan_prompt = 0;
@@ -136,11 +138,6 @@ void ShenandoahUncommitThread::run_service() {
 
     if (plan_uncommit == 0) {
       // Nothing planned.
-      continue;
-    }
-
-    if (_heap->committed() <= _heap->min_capacity()) {
-      // Do not uncommit below target.
       continue;
     }
 
@@ -255,6 +252,7 @@ void ShenandoahUncommitThread::gc_cycle_start() {
 
 void ShenandoahUncommitThread::gc_cycle_end(bool prompt) {
   MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
+  _gcs_happened.fetch_then_add(1U, memory_order_relaxed);
   _uncommit_allowed.set();
   if (prompt) {
     _prompt_request.try_set();
