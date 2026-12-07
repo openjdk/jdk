@@ -688,7 +688,6 @@ Compile::Compile(ciEnv* ci_env, ciMethod* target, int osr_bci,
       _stub_entry_point(nullptr),
       _max_node_limit(MaxNodeLimit),
       _node_count_inlining_cutoff(NodeCountInliningCutoff),
-      _escape_analysis_started(false),
       _post_loop_opts_phase(false),
       _merge_stores_phase(false),
       _allow_macro_nodes(true),
@@ -1004,7 +1003,6 @@ Compile::Compile(ciEnv* ci_env,
       _stub_entry_point(nullptr),
       _max_node_limit(MaxNodeLimit),
       _node_count_inlining_cutoff(NodeCountInliningCutoff),
-      _escape_analysis_started(false),
       _post_loop_opts_phase(false),
       _merge_stores_phase(false),
       _allow_macro_nodes(true),
@@ -3247,7 +3245,6 @@ void Compile::Optimize() {
       }
     }
 
-    set_escape_analysis_started();
     bool progress;
     do {
       ConnectionGraph::do_analysis(this, &igvn);
