@@ -11739,10 +11739,10 @@ instruct vneg(vecX dst, vecX src) %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     switch (bt) {
       case T_FLOAT:
-        __ z_vflnsb($dst$$VectorRegister, $src$$VectorRegister);
+        __ z_vflcsb($dst$$VectorRegister, $src$$VectorRegister);
         break;
       case T_DOUBLE:
-        __ z_vflndb($dst$$VectorRegister, $src$$VectorRegister);
+        __ z_vflcdb($dst$$VectorRegister, $src$$VectorRegister);
         break;
       default:
         ShouldNotReachHere();
