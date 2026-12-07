@@ -212,7 +212,7 @@ void fieldDescriptor::print_on_for(outputStream* st, oop obj, int indent, const 
     case T_CHAR:
       {
         jchar c = obj->char_field(field_offset_in_obj);
-        st->print("%c %d", isprint(c) ? c : ' ', c);
+        st->print("%c %d", (c <= 0xff && isprint(c)) ? c : ' ', c);
       }
       break;
     case T_DOUBLE:

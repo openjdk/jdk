@@ -5582,7 +5582,7 @@ void os::print_open_file_descriptors(outputStream* st) {
   jlong start = os::javaTimeNanos();
   assert(dirp != nullptr, "No proc fs?");
   while ((dentp = readdir(dirp)) != nullptr && !timed_out) {
-    if (isdigit(dentp->d_name[0])) fds++;
+    if (isdigit((unsigned char)dentp->d_name[0])) fds++;
     if (fds % 100 == 0) {
       jlong now = os::javaTimeNanos();
       if ((now - start) > TIMEOUT_NS) {

@@ -224,7 +224,7 @@ void VM_Version::setup_cpu_available_features() {
           char prebuf[3] = {};
           assert(strlen(tmp) > 1, "Must be");
           prebuf[0] = ' ';
-          prebuf[1] = (char)tolower(tmp[0]);
+          prebuf[1] = (char)tolower((unsigned char)tmp[0]);
           strcat(buf, prebuf);
           strcat(buf, &tmp[1]);
         }
