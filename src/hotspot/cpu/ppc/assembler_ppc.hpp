@@ -1061,6 +1061,14 @@ class Assembler : public AbstractAssembler {
     return is_power_of_2((x >> count_trailing_zeros(x)) + 1);
   }
 
+  // Test if set bits of x are within in a field of at most 16 bits (e.g. 0x00ABCD00).
+  static bool has_field16(julong x) {
+    if (x == 0) return false;
+    int lo = count_trailing_zeros(x);
+    int hi = 63 - count_leading_zeros(x);
+    return hi - lo + 1 <= 16;
+  }
+
  protected:
   // helpers
 
@@ -2665,10 +2673,14 @@ class Assembler : public AbstractAssembler {
   // Tmp can be used to increase ILP. Set return_simm16_rest = true to get a
   // 16 bit immediate offset. This is useful if the offset can be encoded in
   // a succeeding instruction.
-         int load_const_optimized(Register d, long a,  Register tmp = noreg, bool return_simm16_rest = false);
+  int load_const_optimized(Register d, long a, Register tmp = noreg, bool return_simm16_rest = false);
   inline int load_const_optimized(Register d, void* a, Register tmp = noreg, bool return_simm16_rest = false) {
     return load_const_optimized(d, (long)(unsigned long)a, tmp, return_simm16_rest);
   }
+  // Load a single contiguous run of one bits (or wrapping run) in 2 insns; returns false if x is not such a value.
+  bool load_consec_ones(Register d, long x);
+  // Load a 16-bit field shifted into place (rest all zeros) in 2 insns; returns false if x is not such a value.
+  bool load_field16(Register d, long x);
 
   // If return_simm16_rest, the return value needs to get added afterwards.
          int add_const_optimized(Register d, Register s, long x, Register tmp = R0, bool return_simm16_rest = false);

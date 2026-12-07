@@ -1353,12 +1353,14 @@ jvmtiError VM_RedefineClasses::load_new_class_versions() {
     // constant pools
     HandleMark hm(current);
     InstanceKlass* the_class = get_ik(_class_defs[i].klass);
-    physical_memory_size_type avail_mem = 0;
-    // Return value ignored - defaulting to 0 on failure.
-    (void)os::available_memory(avail_mem);
-    log_debug(redefine, class, load)
-      ("loading name=%s kind=%d (avail_mem=" PHYS_MEM_TYPE_FORMAT "K)",
-       the_class->external_name(), _class_load_kind, avail_mem >> 10);
+    if (log_is_enabled(Debug, redefine, class, load)) {
+      physical_memory_size_type avail_mem = 0;
+      // Return value ignored - defaulting to 0 on failure.
+      (void)os::available_memory(avail_mem);
+      log_debug(redefine, class, load)
+        ("loading name=%s kind=%d (avail_mem=" PHYS_MEM_TYPE_FORMAT "K)",
+         the_class->external_name(), _class_load_kind, avail_mem >> 10);
+    }
 
     ClassFileStream st((u1*)_class_defs[i].class_bytes,
                        _class_defs[i].class_byte_count,
@@ -1524,10 +1526,13 @@ jvmtiError VM_RedefineClasses::load_new_class_versions() {
         return JVMTI_ERROR_INTERNAL;
       }
     }
-    // Return value ignored - defaulting to 0 on failure.
-    (void)os::available_memory(avail_mem);
-    log_debug(redefine, class, load)
-      ("loaded name=%s (avail_mem=" PHYS_MEM_TYPE_FORMAT "K)", the_class->external_name(), avail_mem >> 10);
+    if (log_is_enabled(Debug, redefine, class, load)) {
+      physical_memory_size_type avail_mem = 0;
+      // Return value ignored - defaulting to 0 on failure.
+      (void)os::available_memory(avail_mem);
+      log_debug(redefine, class, load)
+        ("loaded name=%s (avail_mem=" PHYS_MEM_TYPE_FORMAT "K)", the_class->external_name(), avail_mem >> 10);
+    }
   }
 
   return JVMTI_ERROR_NONE;
@@ -4477,12 +4482,14 @@ void VM_RedefineClasses::redefine_single_class(Thread* current, jclass the_jclas
     ResourceMark rm(current);
     // increment the classRedefinedCount field in the_class and in any
     // direct and indirect subclasses of the_class
-    physical_memory_size_type avail_mem = 0;
-    // Return value ignored - defaulting to 0 on failure.
-    (void)os::available_memory(avail_mem);
-    log_info(redefine, class, load)
-      ("redefined name=%s, count=%d (avail_mem=" PHYS_MEM_TYPE_FORMAT "K)",
-       the_class->external_name(), java_lang_Class::classRedefinedCount(the_class->java_mirror()), avail_mem >> 10);
+    if (log_is_enabled(Info, redefine, class, load)) {
+      physical_memory_size_type avail_mem = 0;
+      // Return value ignored - defaulting to 0 on failure.
+      (void)os::available_memory(avail_mem);
+      log_info(redefine, class, load)
+        ("redefined name=%s, count=%d (avail_mem=" PHYS_MEM_TYPE_FORMAT "K)",
+         the_class->external_name(), java_lang_Class::classRedefinedCount(the_class->java_mirror()), avail_mem >> 10);
+    }
     Events::log_redefinition(current, "redefined class name=%s, count=%d",
                              the_class->external_name(),
                              java_lang_Class::classRedefinedCount(the_class->java_mirror()));

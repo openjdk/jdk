@@ -39,7 +39,7 @@
  * (classes and profiling) collected during application training run.
  * Additionally special AOT "preload" code is generated with class initialization
  * barriers which can be called on first Java method invocation.
- * Compiled AOT code is collected and stored in AOT cache.
+ * Compiled AOT code is collected and stored in AOT cache in the "ac" region.
  * In following "production" runs this code and data can be loaded from
  * AOT cache skipping execution in the Interpreter and JIT compilation
  * for corresponding hot methods.
@@ -77,9 +77,9 @@ class RelocIterator;
 
 // Descriptor of AOT Code Cache's entry
 //
-// These entries live in an array at the beginning of the "ac" region of the AOT cache.
+// These entries live in two, regular and preload, arrays in the AOT code cache.
 // State bits are mutated in place (monotonically) to manage the AOT code asset.
-// Main states are stored only, loaded, loaded & not_entrant, loaded & unloaded nmethod.
+// Main states are stored only, loaded, loaded & not_entrant nmethod.
 //
 // For an nmethod, the id field is a narrow Method pointer.
 // For an adapter or blob, it is an adapter ID or BlobId.
@@ -106,14 +106,14 @@ public:
 private:
   Kind    _kind;
   // Next field is exposed to external profilers - keep it as boolean.
-  bool    _for_preload;           // "preload" nmethod - runs before classes initialized
-  bool    _not_entrant;           // Deoptimized
+  bool    _for_preload;           // AOT preload code
+  bool    _not_entrant;           // AOT code is invalidated - it should not be used any more
   bool    _verified;              // VerifyAOTCode
   uint8_t _has_clinit_barriers:1, // Generated code has class init checks (only in for_preload code)
           _has_oop_maps:1,
           _has_vectors:1,         // nmethod uses Vector API
           _loaded:1,              // Code was loaded for use
-          _load_fail:1;           // Failed to load due to some klass state
+          _load_fail:1;           // Failed to load while restoring or validating the entry
   // Note: Both _loaded and _load_fail are written only by a compiler thread which owns
   // this AOTCodeEntry.  The other bitfields are constants (set at AOT dump).  Still,
   // consider refactoring this loose cluster of booleans.
@@ -261,7 +261,7 @@ class AOTCodeAddressHashTable : public HashTable<
 //    for these guys, like the stubs have.
 //
 //  - The stubs are well-known runtime support subroutines used by compiled code.
-//    They are keyed by an enum EntryId, and populated by publish_stub_entries. They are
+//    They are keyed by an enum EntryId, and populated by publish_stub_addresses. They are
 //    not C addresses but rather pointers to JVM-assembled code.  Some stubs are
 //    found in the AOT cache, but they are always OK to regenerate.  Some stubs are
 //    optional, in which case their array slots could be empty (null), and then you
@@ -455,6 +455,7 @@ public:
   do_var(bool,  UseDilithiumIntrinsics) \
   do_var(bool,  UseGHASHIntrinsics) \
   do_var(bool,  UseIntPoly25519Intrinsics) \
+  do_var(bool,  UseIntPolyP384Intrinsics) \
   do_var(bool,  UseKyberIntrinsics) \
   do_var(bool,  UseMD5Intrinsics) \
   do_var(bool,  UsePoly1305Intrinsics) \
@@ -578,16 +579,17 @@ public:
 #define AOTCODECACHE_DECLARE_FUN(type, name, func) type _saved_ ## name;
 
 enum class DataKind: int {
-  No_Data   = -1,
-  Null      = 0,
-  Klass     = 1,
-  Method    = 2,
-  String    = 3,
-  MH_Oop    = 4,
-  Primitive = 5, // primitive Class object
-  SysLoader = 6, // java_system_loader
-  PlaLoader = 7, // java_platform_loader
-  MethodCnts= 8
+  No_Data    = -1,
+  Null       = 0,
+  Klass      = 1,
+  ArrayKlass = 2,
+  Method     = 3,
+  String     = 4,
+  MH_Oop     = 5,
+  Primitive  = 6, // primitive Class object
+  SysLoader  = 7, // java_system_loader
+  PlaLoader  = 8, // java_platform_loader
+  MethodCnts = 9
 };
 
 struct AOTCodeEntryStats;
@@ -611,10 +613,10 @@ struct AOTCodeEntryStats;
 // Some immutable, position-independent parts of the nmethod are kept in the ac region.
 // These parts do not need to be copied.  They include scopes, dependencies, PC tables.
 //
-// The CDS function FileMapHeader::validate validates the AOTCache as a whole.
+// General compatibility of the enclosing AOT archive is validated separately.
 // After the AOTCodeCache is mapped, additional code-specific validation is done:
-//  - the cpu_features array is checked against the JVM's VM_Version
-//  - the Header::config checks code-sensitive flags (AOTCodeCache::Config::verify)
+//  - Header::verify() checks the structural integrity of the AOT code cache
+//  - Header::verify_config() checks CPU features and code-sensitive flags
 //  - each entry lookup/load also checks flags (verify_c2_state, is_compilation_valid)
 //
 // Compiled code in the JVM depends on several environmental assumptions.
@@ -714,14 +716,19 @@ protected:
   // Header of the "ac" region within the AOT cache.
   class Header : public CHeapObj<mtCode> {
   private:
-    // Here should be version and other verification fields
     enum {
-      AOT_CODE_VERSION = 3   // Bump this number in releases where Header layout changes
+      // Bump this number in JDK releases where AOT code layout
+      // had major changes.
+      // No need to update the version for minor layout changes.
+      // FileMapInfo::init_from_file() uses jvm_ident to reject
+      // AOT cache generated by different VM build.
+      AOT_CODE_VERSION = 3
     };
     uint   _version;         // AOT code version (should match when reading code cache)
     uint   _cache_size;      // cache size in bytes
     uint   _preload_entries_count; // entries for pre-loading code
     uint   _preload_entries_offset;
+    uint   _preload_table_offset;  // offset of table for looking up an preload entry
     uint   _entries_count;   // number of recorded entries
     uint   _entries_offset;  // offset of AOTCodeEntry array describing entries
     uint   _search_table_offset; // offset of table for looking up an AOTCodeEntry
@@ -744,6 +751,7 @@ protected:
   public:
     void init(uint cache_size,
               uint preload_entries_count, uint preload_entries_offset,
+              uint preload_table_offset,
               uint entries_count,         uint entries_offset,
               uint search_table_offset,
               uint strings_count,         uint strings_offset,
@@ -755,6 +763,7 @@ protected:
       _cache_size             = cache_size;
       _preload_entries_count  = preload_entries_count;
       _preload_entries_offset = preload_entries_offset;
+      _preload_table_offset   = preload_table_offset;
       _entries_count          = entries_count;
       _entries_offset         = entries_offset;
       _search_table_offset    = search_table_offset;
@@ -774,6 +783,7 @@ protected:
     uint cache_size()     const { return _cache_size; }
     uint preload_entries_count()  const { return _preload_entries_count; }
     uint preload_entries_offset() const { return _preload_entries_offset; }
+    uint preload_table_offset()   const { return _preload_table_offset; }
     uint entries_count()  const { return _entries_count; }
     uint entries_offset() const { return _entries_offset; }
     uint strings_count()  const { return _strings_count; }
@@ -849,6 +859,9 @@ private:
   // @(preload_entries[0]._offset):  nmethod preimage for preload entry #0
   // @(preload_entries[1]._offset):  nmethod preimage for preload entry #1
   // ...
+  //
+  // @preload_table_offset: uint[preload_entries_count] index, sorted by id.
+  // The id matches AOTCodeEntry::_id. The index point into the preload entries array.
   //
   // @entries_offset: AOTCodeEntry[entries_count] other code (A1/A2/A4/stub/adapter)
   // Main (non-preload) code array, presented in dump order (arbitrary).
@@ -957,6 +970,7 @@ public:
   bool verify_nmethod_entry(AOTCodeEntry* entry, uint id, uint low_bound, uint high_bound);
   AOTCodeEntry* find_entry(AOTCodeEntry::Kind kind, uint id, uint comp_level = 0);
   AOTCodeEntry* search_entry(AOTCodeEntry::Kind kind, uint id, uint comp_level);
+  AOTCodeEntry* find_preload_entry(uint method_id);
   void invalidate_entry(AOTCodeEntry* entry);
 
   static uint get_jvmti_state();
@@ -966,6 +980,7 @@ public:
   void log_stats_on_exit(AOTCodeEntryStats& stats);
 
   bool write_klass(Klass* klass);
+  bool write_array_klass(ArrayKlass* klass);
   bool write_method(Method* method);
   bool write_fingerprint(Method* method);
 
@@ -1129,7 +1144,9 @@ private:
   bool read_kind(DataKind* kind) {
     return read_int(reinterpret_cast<int*>(kind));
   }
-
+  bool is_valid_count(int count) {
+    return count >= 0 && static_cast<uint>(count) <= (_read_limit - _read_position) / sizeof(uint);
+  }
 
   uint _compile_id;
   uint _comp_level;
@@ -1183,7 +1200,8 @@ private:
   const char* _failure;  // Failed to lookup for info (skip only this code load)
   void set_lookup_failed(const char* failure) { _failure = failure; }
 
-  Klass* read_klass(JavaThread* thread);
+  Klass* read_klass();
+  Klass* read_array_klass(JavaThread* thread);
   Method* read_method();
   bool verify_fingerprint(Method* method);
 

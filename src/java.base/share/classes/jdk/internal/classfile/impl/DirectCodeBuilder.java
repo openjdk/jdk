@@ -89,12 +89,13 @@ public final class DirectCodeBuilder
                                                  SplitConstantPool constantPool,
                                                  ClassFileImpl context,
                                                  CodeModel original) {
-        DirectCodeBuilder cb;
+        DirectCodeBuilder cb = null;
         try {
             handler.accept(cb = new DirectCodeBuilder(methodInfo, constantPool, context, original, false));
             cb.buildContent();
         } catch (LabelOverflowException loe) {
             if (context.fixShortJumps()) {
+                if (cb != null) cb.resetBufferedLabelsBCI();
                 handler.accept(cb = new DirectCodeBuilder(methodInfo, constantPool, context, original, true));
                 cb.buildContent();
             }
@@ -842,6 +843,15 @@ public final class DirectCodeBuilder
         }
         else {
             throw new IllegalStateException(String.format("Unexpected label context %s in =%s", context, this));
+        }
+    }
+
+    private void resetBufferedLabelsBCI() {
+        for (int i = 0; i < deferredLabelsCount; i++) {
+            LabelImpl lab = (LabelImpl)deferredLabels[i].label;
+            if (lab.labelContext() instanceof BufferedCodeBuilder) {
+                lab.setBCI(-1);
+            }
         }
     }
 

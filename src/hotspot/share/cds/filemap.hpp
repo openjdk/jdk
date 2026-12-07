@@ -298,7 +298,7 @@ public:
     _mapped_base_address = nullptr;
   }
 
-  bool validate();
+  bool validate_settings();
   int compute_crc();
 
   FileMapRegion* region_at(int i) {
@@ -360,7 +360,7 @@ public:
   void   set_header_crc(int crc)     { header()->set_crc(crc); }
   int    region_crc(int i)     const { return region_at(i)->crc(); }
   void   populate_header(size_t core_region_alignment);
-  bool   validate_header();
+  bool   validate_aot_cache_settings();
   void   invalidate();
   int    crc()                 const { return header()->crc(); }
   int    version()             const { return header()->version(); }
@@ -504,7 +504,7 @@ public:
 
   void print(outputStream* st) const;
 
-  const char* vm_version() {
+  const char* jvm_ident() {
     return header()->jvm_ident();
   }
   bool  can_use_heap_region();
