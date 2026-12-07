@@ -52,9 +52,6 @@ value class FieldWatchpointsTarg {
         Value(int v) {
             this.v = v;
         }
-        public int getValue() {
-            return v;
-        }
     }
 
     static Value staticField = new Value(1);
@@ -81,22 +78,6 @@ public class FieldWatchpointsTest extends TestScaffold {
 
     public static void main(String[] args)      throws Exception {
         new FieldWatchpointsTest(args).startTests();
-    }
-
-    boolean equals(ObjectReference obj1, ObjectReference obj2) throws Exception {
-        return obj1.equals(obj2);
-    }
-
-    void assertEqual(ObjectReference obj1, ObjectReference obj2) throws Exception {
-        if (!equals(obj1, obj2)) {
-            throw new RuntimeException("Values are not equal: " + obj1 + " and " + obj2);
-        }
-    }
-
-    void assertNotEqual(ObjectReference obj1, ObjectReference obj2) throws Exception {
-        if (equals(obj1, obj2)) {
-            throw new RuntimeException("Values are equal: " + obj1 + " and " + obj2);
-        }
     }
 
     public void fieldAccessed(AccessWatchpointEvent event) {
