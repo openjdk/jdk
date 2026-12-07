@@ -40,8 +40,12 @@ import java.net.SocketOptions;
 import java.net.StandardSocketOptions;
 
 import java.net.PlatformSocketImpl;  // test helper
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -111,6 +115,29 @@ public class BadUsages {
             impl.create(true);
             var remote = new InetSocketAddress("blah-blah.blah-blah", 80);
             assertThrows(IOException.class, () -> impl.connect(remote, 0));
+        }
+    }
+
+    static List<Arguments> socketCreateParams() {
+        return List.of(
+                Arguments.of(true, false),
+                Arguments.of(true, true),
+                Arguments.of(false, false),
+                Arguments.of(false, true)
+        );
+    }
+
+    /**
+     * Verify that the platform SocketImpl ignores the boolean param
+     * passed to its create() method.
+     */
+    @ParameterizedTest
+    @MethodSource("socketCreateParams")
+    public void testCreate(final boolean server, final boolean stream) throws IOException {
+        try (var impl = new PlatformSocketImpl(server)) {
+            // stream param is expected to be ignored by the implementation.
+            // a normal completion from the create() call is a sign that it is ignored.
+            impl.create(stream);
         }
     }
 
