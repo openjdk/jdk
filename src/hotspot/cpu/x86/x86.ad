@@ -23511,14 +23511,14 @@ instruct vcount_trailing_zeros_popcnt_evex(vec dst, vec src, vec xtmp) %{
   ins_encode %{
     int vlen_enc = vector_length_encoding(this, $src);
     BasicType bt = Matcher::vector_element_basic_type(this, $src);
-    // ctz(x) = popcnt((x - 1) & ~x). See "Hacker's Delight" by Henry Warren.
+    // ctz(x) = popcnt(~(x | -x)). See "Hacker's Delight" by Henry Warren.
     // Targets with AVX512_VPOPCNTDQ or AVX512_BITALG have a direct vpopcnt.
-    // xtmp = -1
-    __ vallones($xtmp$$XMMRegister, vlen_enc);
-    // xtmp = xtmp + src
-    __ vpadd(bt, $xtmp$$XMMRegister, $xtmp$$XMMRegister, $src$$XMMRegister, vlen_enc);
-    // xtmp = xtmp & ~src
-    __ vpandn($xtmp$$XMMRegister, $src$$XMMRegister, $xtmp$$XMMRegister, vlen_enc);
+    // xtmp = 0
+    __ vpxor($xtmp$$XMMRegister, $xtmp$$XMMRegister, $xtmp$$XMMRegister, vlen_enc);
+    // xtmp = xtmp - src
+    __ vpsub(bt, $xtmp$$XMMRegister, $xtmp$$XMMRegister, $src$$XMMRegister, vlen_enc);
+    // xtmp = ~(xtmp | src)
+    __ vpternlogd($xtmp$$XMMRegister, 0x05, $xtmp$$XMMRegister, $src$$XMMRegister, vlen_enc);
     // dst = popcount(xtmp)
     __ vector_popcount_integral_evex(bt, $dst$$XMMRegister, $xtmp$$XMMRegister, k0, true, vlen_enc);
   %}
