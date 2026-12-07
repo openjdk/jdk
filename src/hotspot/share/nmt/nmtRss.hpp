@@ -31,11 +31,12 @@
 
 class NMTRssSnapshot {
   size_t _rss_by_tag[mt_number_of_tags];
-  size_t _total_rss;
+  size_t _total_process_rss;
+  size_t _total_tracked_rss;
   bool _is_valid;
 
 public:
-  NMTRssSnapshot() : _rss_by_tag{}, _total_rss(0), _is_valid(false) {}
+  NMTRssSnapshot() : _rss_by_tag{}, _total_process_rss(0), _total_tracked_rss(0), _is_valid(false) {}
   // Gathers instantaneous RSS data.
   LINUX_ONLY(void collect();)
   NOT_LINUX(void collect() { })
@@ -44,6 +45,7 @@ public:
   bool is_valid() const { return _is_valid; }
 
   size_t rss(MemTag mem_tag) const { return _rss_by_tag[NMTUtil::tag_to_index(mem_tag)]; }
-  size_t total_rss() const { return _total_rss; }
+  size_t total_process_rss() const { return _total_process_rss; }
+  size_t total_tracked_rss() const { return _total_tracked_rss; }
 };
 #endif //SHARE_NMT_NMTRSS_HPP

@@ -49,7 +49,7 @@ void NMTRssSnapshot::collect() {
       continue;
     }
     // Count RSS for all VMAs not just ones NMT is tracking.
-    _total_rss += info.rss;
+    _total_process_rss += info.rss;
 
     size_t vma_size = pointer_delta(info.to, info.from, 1);
 
@@ -60,7 +60,9 @@ void NMTRssSnapshot::collect() {
       // nmt_region_size is already clamped to the VMA size.
       // Avoid overflow
       double contribution_ratio = (double) nmt_region_size / (double)vma_size;
-      _rss_by_tag[NMTUtil::tag_to_index(tag)] += (size_t)(info.rss * contribution_ratio);
+      size_t contribution_amount = (size_t)(info.rss * contribution_ratio);
+      _rss_by_tag[NMTUtil::tag_to_index(tag)] += contribution_amount;
+      _total_tracked_rss += contribution_amount;
     });
   }
   ::fclose(f);

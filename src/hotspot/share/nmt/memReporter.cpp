@@ -180,8 +180,10 @@ void MemSummaryReporter::report() {
     print_total(total_mmap_reserved_bytes, total_mmap_committed_bytes);
     if (_rss_snapshot.is_valid()) {
       out->cr();
-      out->print("process-wide RSS:   ");
-      out->print("%zu%s", amount_in_current_scale(_rss_snapshot.total_rss()), current_scale());
+      out->print("rss:    ");
+      out->print("tracked=%zu%s, process=%zu%s",
+                 amount_in_current_scale(_rss_snapshot.total_tracked_rss() + total_malloced_bytes), current_scale(),
+                 amount_in_current_scale(_rss_snapshot.total_process_rss()), current_scale());
     }
   )
   out->cr();
