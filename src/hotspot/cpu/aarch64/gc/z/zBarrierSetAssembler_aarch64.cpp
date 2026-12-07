@@ -1366,7 +1366,7 @@ void ZBarrierSetAssembler::try_peek_weak_handle_in_nmethod(MacroAssembler* masm,
 
 void ZBarrierSetAssembler::check_oop(MacroAssembler* masm, Register obj, Register tmp1, Register tmp2, Label& error) {
   assert_different_registers(obj, tmp1, tmp2);
-  // C1 calls verfy_oop in the middle of barriers, before they have been uncolored
+  // C1 calls verify_oop in the middle of barriers, before they have been uncolored
   // and after being colored. Therefore, we must deal with colored oops as well.
   Label done;
   Label check_oop;
