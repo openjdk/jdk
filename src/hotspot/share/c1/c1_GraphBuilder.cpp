@@ -4010,7 +4010,7 @@ void GraphBuilder::build_graph_for_intrinsic(ciMethod* callee, bool ignore_retur
   case vmIntrinsics::_putCharStringU         : append_char_access(callee, true); return;
   case vmIntrinsics::_clone                  : append_alloc_array_copy(callee); return;
   case vmIntrinsics::_newNullableAtomicArray : append_new_nullable_array(callee,false); return;
-  case vmIntrinsics::_newReferenceArray: append_new_nullable_array(callee, true); return;
+  case vmIntrinsics::_newReferenceArray      : append_new_nullable_array(callee, true); return;
   default:
     break;
   }
