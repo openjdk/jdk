@@ -29,33 +29,39 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.HexFormat;
 
+import jdk.test.whitebox.WhiteBox;
+import jdk.test.lib.Utils;
+import jtreg.SkippedException;
+
 /*
  * @test
  * @bug 8394869
  * @summary fuzz test each ML-KEM intrinsic against its java equivalent
+ * @key randomness
+ * @modules java.base/com.sun.crypto.provider:+open
  * @requires os.simpleArch == "x64" & vm.cpu.features ~= ".*avx2.*"
  * @library /test/lib
- * @key randomness
- * @modules java.base/com.sun.crypto.provider:+open
- * @run main/othervm -XX:UseAVX=2 ML_KEM_Intrinsic_Test
+ * @build jdk.test.whitebox.WhiteBox
+ * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
+ * @run main/othervm -XX:UseAVX=2 -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI -Xbootclasspath/a:. ML_KEM_Intrinsic_Test
  */
 /*
  * @test
  * @bug 8394869
  * @summary fuzz test each ML-KEM intrinsic against its java equivalent
- * @library /test/lib
  * @key randomness
  * @modules java.base/com.sun.crypto.provider:+open
- * @run main ML_KEM_Intrinsic_Test
+ * @library /test/lib
+ * @build jdk.test.whitebox.WhiteBox
+ * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
+ * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI -Xbootclasspath/a:. ML_KEM_Intrinsic_Test
  */
 
-// To run manually:
-// java --add-opens java.base/com.sun.crypto.provider=ALL-UNNAMED
-//  --add-exports java.base/com.sun.crypto.provider=ALL-UNNAMED
-//  -XX:+UnlockDiagnosticVMOptions -XX:+UseKyberIntrinsics
-//  test/jdk/sun/security/provider/pqc/ML_KEM_Intrinsic_Test.java
-
 public class ML_KEM_Intrinsic_Test {
+    private static final WhiteBox WHITE_BOX = WhiteBox.getWhiteBox();
+    // from CompilerWhiteBoxTest.COMP_LEVEL_FULL_OPTIMIZATION
+    private static final int COMP_LEVEL_FULL_OPTIMIZATION = 4;
+
     public static void main(String[] args) throws Throwable {
         MethodHandles.Lookup lookup = MethodHandles.lookup();
         Class<?> kClazz = com.sun.crypto.provider.ML_KEM.class;
@@ -64,6 +70,10 @@ public class ML_KEM_Intrinsic_Test {
                 short[].class, short[].class);
         m.setAccessible(true);
         MethodHandle ntt = lookup.unreflect(m);
+
+        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
+            throw new SkippedException(m + " intrinsic is not available");
+        }
 
         m = kClazz.getDeclaredMethod("implKyberNttJava",
                 short[].class);
@@ -75,6 +85,10 @@ public class ML_KEM_Intrinsic_Test {
         m.setAccessible(true);
         MethodHandle inverseNtt = lookup.unreflect(m);
 
+        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
+            throw new SkippedException(m + " intrinsic is not available");
+        }
+
         m = kClazz.getDeclaredMethod("implKyberInverseNttJava",
                 short[].class);
         m.setAccessible(true);
@@ -84,6 +98,10 @@ public class ML_KEM_Intrinsic_Test {
                 short[].class, short[].class, short[].class, short[].class);
         m.setAccessible(true);
         MethodHandle mult = lookup.unreflect(m);
+
+        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
+            throw new SkippedException(m + " intrinsic is not available");
+        }
 
         m = kClazz.getDeclaredMethod("implKyberNttMultJava",
                 short[].class, short[].class, short[].class);
@@ -95,6 +113,10 @@ public class ML_KEM_Intrinsic_Test {
         m.setAccessible(true);
         MethodHandle addPoly2 = lookup.unreflect(m);
 
+        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
+            throw new SkippedException(m + " intrinsic is not available");
+        }
+
         m = kClazz.getDeclaredMethod("implKyberAddPolyJava",
                 short[].class, short[].class, short[].class);
         m.setAccessible(true);
@@ -104,6 +126,10 @@ public class ML_KEM_Intrinsic_Test {
                 short[].class, short[].class, short[].class, short[].class);
         m.setAccessible(true);
         MethodHandle addPoly3 = lookup.unreflect(m);
+
+        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
+            throw new SkippedException(m + " intrinsic is not available");
+        }
 
         m = kClazz.getDeclaredMethod("implKyberAddPolyJava",
                 short[].class, short[].class, short[].class, short[].class);
@@ -115,6 +141,10 @@ public class ML_KEM_Intrinsic_Test {
         m.setAccessible(true);
         MethodHandle twelve2Sixteen = lookup.unreflect(m);
 
+        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
+            throw new SkippedException(m + " intrinsic is not available");
+        }
+
         m = kClazz.getDeclaredMethod("implKyber12To16Java",
                 byte[].class, int.class, short[].class, int.class);
         m.setAccessible(true);
@@ -124,6 +154,10 @@ public class ML_KEM_Intrinsic_Test {
                 short[].class);
         m.setAccessible(true);
         MethodHandle barrettReduce = lookup.unreflect(m);
+
+        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
+            throw new SkippedException(m + " intrinsic is not available");
+        }
 
         m = kClazz.getDeclaredMethod("implKyberBarrettReduceJava",
                 short[].class);
@@ -142,12 +176,13 @@ public class ML_KEM_Intrinsic_Test {
         f.setAccessible(true);
         short[] montZetasForVectorNttMultArr = (short[]) f.get(null);
 
-        Random rnd = new Random();
+        Random rnd = Utils.getRandomInstance();
         long seed = rnd.nextLong();
         // Hint: if a test fails, it prints the seed, so you can hardcode
         // it here to reproduce the failure
         rnd.setSeed(seed);
-        //Note: it might be useful to increase this number during development of new intrinsics
+        // Note: it might be useful to increase this number during development of
+        // new intrinsics
         final int repeat = 100_000;
         short[] out1 = new short[ML_KEM_N];
         short[] out2 = new short[ML_KEM_N];
