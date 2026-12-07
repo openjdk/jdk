@@ -2345,16 +2345,10 @@ void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr 
     case lir_xadd:
       {
         assert(type == T_INT || type == T_LONG, "unexpected fetch-add type");
-        RegisterOrConstant inc;
+        Register inc = as_reg(data);
         Register tmp = as_reg(tmp_op);
         Register dst = as_reg(dest);
-        assert_different_registers(dst, addr.base(), tmp, t0, t1,
-                                   data->is_constant() ? noreg : as_reg(data));
-        if (data->is_constant()) {
-          inc = RegisterOrConstant(as_long(data));
-        } else {
-          inc = RegisterOrConstant(as_reg(data));
-        }
+        assert_different_registers(dst, addr.base(), tmp, t0, t1, inc);
         __ la(tmp, addr);
         if (type == T_INT) {
           __ atomic_addalw(dst, inc, tmp);

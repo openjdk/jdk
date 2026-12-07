@@ -6919,7 +6919,8 @@ instruct get_and_addLiAcq(indirect mem, iRegLNoSp newval, immL_simm12 incr)
   format %{ "get_and_addL_acq $newval, [$mem], $incr\t#@get_and_addLiAcq" %}
 
   ins_encode %{
-    __ atomic_addal($newval$$Register, $incr$$constant, as_Register($mem$$base));
+    __ mv(t0, $incr$$constant);
+    __ atomic_addal($newval$$Register, t0, as_Register($mem$$base));
   %}
 
   ins_pipe(pipe_serial);
@@ -6936,7 +6937,8 @@ instruct get_and_addLi_no_resAcq(indirect mem, Universe dummy, immL_simm12 incr)
   format %{ "get_and_addL_acq [$mem], $incr\t#@get_and_addLi_no_resAcq" %}
 
   ins_encode %{
-    __ atomic_addal(noreg, $incr$$constant, as_Register($mem$$base));
+    __ mv(t0, $incr$$constant);
+    __ atomic_addal(noreg, t0, as_Register($mem$$base));
   %}
 
   ins_pipe(pipe_serial);
@@ -6987,7 +6989,8 @@ instruct get_and_addIiAcq(indirect mem, iRegINoSp newval, immI_simm12 incr)
   format %{ "get_and_addI_acq $newval, [$mem], $incr\t#@get_and_addIiAcq" %}
 
   ins_encode %{
-    __ atomic_addalw($newval$$Register, $incr$$constant, as_Register($mem$$base));
+    __ mv(t0, $incr$$constant);
+    __ atomic_addalw($newval$$Register, t0, as_Register($mem$$base));
   %}
 
   ins_pipe(pipe_serial);
@@ -7004,7 +7007,8 @@ instruct get_and_addIi_no_resAcq(indirect mem, Universe dummy, immI_simm12 incr)
   format %{ "get_and_addI_acq [$mem], $incr\t#@get_and_addIi_no_resAcq" %}
 
   ins_encode %{
-    __ atomic_addalw(noreg, $incr$$constant, as_Register($mem$$base));
+    __ mv(t0, $incr$$constant);
+    __ atomic_addalw(noreg, t0, as_Register($mem$$base));
   %}
 
   ins_pipe(pipe_serial);
