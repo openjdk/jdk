@@ -45,7 +45,7 @@ void ShenandoahUncommitThread::run_service() {
   // 10 uncommit epochs.
   double min_sleep = double(ShenandoahUncommitDuration) / 10000;
 
-  double next_uncommit_time = DBL_MAX;
+  double next_uncommit_time = min_sleep;
 
   while (true) {
     bool prompt_request;
