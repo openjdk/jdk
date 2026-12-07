@@ -58,6 +58,7 @@ import java.lang.management.ManagementFactory;
 public class TestMetaspaceAlignment extends ClassLoader {
     public static void main(String[] args) throws Exception {
         var loader = new TestMetaspaceAlignment();
+        // Define enough classes to force expansion of the metaspace, so we hit the high-watermark check.
         for (int i = 0; i < 35000; i++) {
             var buffer = new ByteArrayOutputStream();
             var out = new DataOutputStream(buffer);
