@@ -44,7 +44,7 @@ class MirandaMethodRef {
   u2 _method_id;
  public:
   MirandaMethodRef(Method* m)
-    : _holder(m->method_holder()), _method_id(m->method_idnum()) { }
+    : _holder(m->method_holder()), _method_id(m->orig_method_idnum()) { }
 
   MirandaMethodRef() : _holder(nullptr), _method_id(0) { }
 
