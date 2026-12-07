@@ -4903,16 +4903,10 @@ void MacroAssembler::weak_cmpxchg(Register addr, Register expected,
   bind(done);
 }
 
-#define ATOMIC_OP(NAME, AOP, ACQUIRE, RELEASE)                                              \
-void MacroAssembler::atomic_##NAME(Register prev, RegisterOrConstant incr, Register addr) { \
-  prev = prev->is_valid() ? prev : zr;                                                      \
-  if (incr.is_register()) {                                                                 \
-    AOP(prev, addr, incr.as_register(), (Assembler::Aqrl)(ACQUIRE | RELEASE));              \
-  } else {                                                                                  \
-    mv(t0, incr.as_constant());                                                             \
-    AOP(prev, addr, t0, (Assembler::Aqrl)(ACQUIRE | RELEASE));                              \
-  }                                                                                         \
-  return;                                                                                   \
+#define ATOMIC_OP(NAME, AOP, ACQUIRE, RELEASE)                                    \
+void MacroAssembler::atomic_##NAME(Register prev, Register incr, Register addr) { \
+  prev = prev->is_valid() ? prev : zr;                                            \
+  AOP(prev, addr, incr, (Assembler::Aqrl)(ACQUIRE | RELEASE));                    \
 }
 
 ATOMIC_OP(add, amoadd_d, Assembler::relaxed, Assembler::relaxed)
