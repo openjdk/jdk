@@ -339,13 +339,18 @@ public:
          Input                  // Input values are [1..len)
   };
 
-  PhiNode( Node *r, const Type *t, const TypePtr* at = nullptr,
-           const int imid = -1,
-           const int iid = TypeOopPtr::InstanceTop,
-           const int iidx = Compile::AliasIdxTop,
-           const int ioffs = Type::OffsetTop,
-           const BasicType ibt = T_ILLEGAL )
-    : TypeNode(t,r->req()),
+  PhiNode(Node* r, const Type* t, const TypePtr* at = nullptr)
+    : PhiNode(r, t, at,
+              -1,                         // imid
+              TypeOopPtr::InstanceTop,    // iid
+              Compile::AliasIdxTop,       // iidx
+              Type::OffsetTop,            // ioffs
+              T_ILLEGAL)                  // ibt
+  {}
+
+  PhiNode(Node* r, const Type* t, const TypePtr* at,
+          const int imid, const int iid, const int iidx, const int ioffs, const BasicType ibt)
+    : TypeNode(t, r->req()),
       _adr_type(at),
       _inst_mem_id(imid),
       _inst_id(iid),
@@ -358,6 +363,7 @@ public:
     init_req(0, r);
     verify_adr_type();
   }
+
   // create a new phi with in edges matching r and set (initially) to x
   static PhiNode* make( Node* r, Node* x );
   // extra type arguments override the new phi's bottom_type and adr_type

@@ -2016,7 +2016,7 @@ Node* LoadNode::split_through_phi(PhaseGVN* phase, bool ignore_missing_instance_
     return nullptr;
   }
 
-  Node* phi = nullptr;
+  PhiNode* phi = nullptr;
   const Type* this_type = this->bottom_type();
   if (t_oop != nullptr && (t_oop->is_known_instance_field() || load_boxed_values)) {
     int this_index = C->get_alias_index(t_oop);
@@ -2025,7 +2025,8 @@ Node* LoadNode::split_through_phi(PhaseGVN* phase, bool ignore_missing_instance_
     phi = new PhiNode(region, this_type, nullptr, mem->_idx,
                       this_iid, this_index, this_offset, value_basic_type());
   } else if (ignore_missing_instance_id) {
-    phi = new PhiNode(region, this_type, nullptr, mem->_idx);
+    phi = new PhiNode(region, this_type, nullptr);
+    phi->set_inst_mem_id(mem->_idx);
   } else {
     return nullptr;
   }
