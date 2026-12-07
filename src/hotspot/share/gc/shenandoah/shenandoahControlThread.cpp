@@ -103,9 +103,6 @@ void ShenandoahControlThread::run_service() {
 
       heap->global_generation()->ref_processor()->set_soft_reference_policy(clear_soft_references);
 
-      // Cannot uncommit bitmap slices during concurrent reset
-      ShenandoahNoUncommitMark forbid_region_uncommit(heap);
-
       // GC is starting, bump the internal ID
       update_gc_id();
 
@@ -179,11 +176,6 @@ void ShenandoahControlThread::run_service() {
 
     // Check if we have seen a soft max heap change.
     heap->check_soft_max_changed();
-
-    // Check if explicit GC is requested, uncommit promptly.
-    if (ShenandoahUncommit && ShenandoahCollectorPolicy::is_explicit_gc(cause)) {
-      heap->request_prompt_uncommit();
-    }
 
     // Wait before performing the next action. If allocation happened during this wait,
     // we exit sooner, to let heuristics re-evaluate new conditions. If we are at idle,

@@ -525,8 +525,6 @@ public:
   void notify_gc_no_progress();
   size_t get_gc_no_progress_count() const;
 
-  void request_prompt_uncommit();
-
 private:
   ShenandoahGeneration*  _global_generation;
 
@@ -579,7 +577,7 @@ public:
   }
 
   void on_cycle_start(GCCause::Cause cause, ShenandoahGeneration* generation);
-  void on_cycle_end(ShenandoahGeneration* generation);
+  void on_cycle_end(GCCause::Cause cause, ShenandoahGeneration* generation);
 
   ShenandoahVerifier*        verifier();
 
@@ -795,16 +793,6 @@ public:
   bool is_bitmap_region_special() { return _bitmap_region_special; }
   bool is_bitmap_slice_committed(ShenandoahHeapRegion* r, bool skip_self = false);
 
-  // During concurrent reset, the control thread will zero out the mark bitmaps for committed regions.
-  // This cannot happen when the uncommit thread is simultaneously trying to uncommit regions and their bitmaps.
-  // To prevent these threads from working at the same time, we provide these methods for the control thread to
-  // prevent the uncommit thread from working while a collection cycle is in progress.
-
-  // Forbid uncommits (will stop and wait if regions are being uncommitted)
-  void forbid_uncommit();
-
-  // Allow the uncommit thread to process regions
-  void allow_uncommit();
 #ifdef ASSERT
   bool is_uncommit_in_progress();
 #endif

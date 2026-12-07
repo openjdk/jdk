@@ -65,14 +65,11 @@ public:
   // Periodically check for regions to uncommit
   void run_service() override;
 
-  // Request this thread to handle uncommits promptly.
-  void request_prompt_uncommit();
-
   // Wait for uncommit operations to stop, returns immediately if uncommit thread is idle
-  void forbid_uncommit();
+  void gc_cycle_start();
 
   // Allows uncommit operations to happen, does not block
-  void allow_uncommit();
+  void gc_cycle_end(bool prompt);
 
   // True if uncommit is in progress
   bool is_uncommit_in_progress() const {

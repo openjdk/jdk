@@ -41,9 +41,11 @@ ShenandoahUncommitThread::ShenandoahUncommitThread(ShenandoahHeap* heap)
 void ShenandoahUncommitThread::run_service() {
   assert(ShenandoahUncommit, "Thread should only run when uncommit is enabled");
 
-  // poll_interval avoids constantly polling regions for shrinking.
-  // Polling at 1/10-th of delay balances the cost of polling vs missing the target uncommit delay by a lot.
-  const int64_t poll_interval_ms = MAX2<int64_t>(100, ShenandoahUncommitDelay / 10);
+  // Sleep at about 1/10-th of uncommit duration, which would roughly give
+  // 10 uncommit epochs.
+  double min_sleep = double(ShenandoahUncommitDuration) / 10000;
+
+  double next_uncommit_time = DBL_MAX;
 
   while (true) {
     bool prompt_request;
@@ -55,7 +57,11 @@ void ShenandoahUncommitThread::run_service() {
         break;
       }
 
-      locker.wait(poll_interval_ms);
+      // Figure out the next sleep target. Bracket it in sensible range.
+      double poll_interval = next_uncommit_time - os::elapsedTime();
+      poll_interval = MAX2<double>(poll_interval, min_sleep);
+      poll_interval = MIN2<double>(poll_interval, 5*60);
+      locker.wait((int64_t)(poll_interval * 1000));
 
       if (should_terminate() || _abort.is_set()) {
         // Wake up for terminating, exit.
@@ -80,7 +86,8 @@ void ShenandoahUncommitThread::run_service() {
     size_t plan_deferred = 0;
     size_t plan_uncommit = 0;
 
-    // Categorise the regions and figure out if we have any work.
+    // Categorise the regions, figure out whether we have work, and when is the next time to wake up.
+    next_uncommit_time = DBL_MAX;
     for (size_t i = 0; i < _heap->num_regions(); i++) {
       ShenandoahHeapRegion* r = _heap->get_region(i);
       if (r->is_empty_committed()) {
@@ -92,6 +99,7 @@ void ShenandoahUncommitThread::run_service() {
         } else if (uncommit_time == DBL_MAX) {
           plan_deferred++;
         }
+        next_uncommit_time = MIN2(next_uncommit_time, uncommit_time);
       }
     }
 
@@ -122,6 +130,7 @@ void ShenandoahUncommitThread::run_service() {
           r->set_uncommit_time(deferred_base_time + plan_deferred * deferred_per_region_delay);
           plan_deferred = (plan_deferred > 0) ? plan_deferred - 1 : 0;
         }
+        next_uncommit_time = MIN2(next_uncommit_time, r->uncommit_time());
       }
     }
 
@@ -235,7 +244,7 @@ void ShenandoahUncommitThread::stop_service() {
   locker.notify_all();
 }
 
-void ShenandoahUncommitThread::forbid_uncommit() {
+void ShenandoahUncommitThread::gc_cycle_start() {
   MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
   _uncommit_allowed.unset();
   locker.notify_all();
@@ -244,15 +253,11 @@ void ShenandoahUncommitThread::forbid_uncommit() {
   }
 }
 
-void ShenandoahUncommitThread::allow_uncommit() {
+void ShenandoahUncommitThread::gc_cycle_end(bool prompt) {
   MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
   _uncommit_allowed.set();
-  locker.notify_all();
-}
-
-void ShenandoahUncommitThread::request_prompt_uncommit() {
-  MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
-  if (_prompt_request.try_set()) {
-    locker.notify_all();
+  if (prompt) {
+    _prompt_request.try_set();
   }
+  locker.notify_all();
 }

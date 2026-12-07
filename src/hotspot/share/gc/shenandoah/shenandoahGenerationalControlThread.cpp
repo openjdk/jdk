@@ -256,9 +256,6 @@ void ShenandoahGenerationalControlThread::run_gc_cycle(const ShenandoahGCRequest
   _heap->free_set()->log_status_under_lock();
 
   {
-    // Cannot uncommit bitmap slices during concurrent reset
-    ShenandoahNoUncommitMark forbid_region_uncommit(_heap);
-
     // When a whitebox full GC is requested, set the age census to always tenure
     // so that all young objects are promoted to old. This ensures that tests
     // using WB.fullGC() to promote objects to old gen will not loop forever.
@@ -323,11 +320,6 @@ void ShenandoahGenerationalControlThread::run_gc_cycle(const ShenandoahGCRequest
 
   // Check if we have seen a soft max heap change.
   _heap->check_soft_max_changed();
-
-  // Check if explicit GC is requested, uncommit promptly.
-  if (ShenandoahUncommit && ShenandoahCollectorPolicy::is_explicit_gc(request.cause)) {
-    _heap->request_prompt_uncommit();
-  }
 
   log_debug(gc, thread)("Completed GC (%s): %s, %s, cancelled: %s",
     gc_mode_name(gc_mode()), GCCause::to_string(request.cause), request.generation->name(), BOOL_TO_STR(_heap->cancelled_gc()));
