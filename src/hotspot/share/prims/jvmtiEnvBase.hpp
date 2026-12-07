@@ -402,8 +402,6 @@ class JvmtiEnvBase : public CHeapObj<mtServiceability> {
   static jint get_frame_count(javaVFrame* jvf);
   jvmtiError get_frame_count(JavaThread* java_thread, jint *count_ptr);
   jvmtiError get_frame_count(oop frame_oop, jint *count_ptr);
-  jvmtiError get_frame_location(javaVFrame* jvf, jint depth,
-                                jmethodID* method_ptr, jlocation* location_ptr);
   jvmtiError get_frame_location(JavaThread* java_thread, jint depth,
                                 jmethodID* method_ptr, jlocation* location_ptr);
   jvmtiError get_frame_location(oop vthread_oop, jint depth,
@@ -412,7 +410,7 @@ class JvmtiEnvBase : public CHeapObj<mtServiceability> {
   jvmtiError clear_all_frame_pops(JvmtiThreadState* state);
   jvmtiError get_object_monitor_usage(JavaThread* calling_thread,
                                       jobject object, jvmtiMonitorUsage* info_ptr);
-  jvmtiError get_stack_trace(javaVFrame* jvf,
+  jvmtiError get_stack_trace(oop vthread_oop,
                              jint stack_depth, jint max_count,
                              jvmtiFrameInfo* frame_buffer, jint* count_ptr);
   jvmtiError get_stack_trace(JavaThread* java_thread,
