@@ -42,8 +42,8 @@ void ShenandoahUncommitThread::run_service() {
   assert(ShenandoahUncommit, "Thread should only run when uncommit is enabled");
 
   // Sleep at about 1/10-th of uncommit duration, which would roughly give
-  // 10 uncommit epochs.
-  double min_sleep = double(ShenandoahUncommitDuration) / 10000;
+  // 10 uncommit epochs. Make sure to sleep for at least 100 ms.
+  double min_sleep = MAX2<double>(0.1, double(ShenandoahUncommitDuration) / 10000);
 
   double next_uncommit_time = min_sleep;
 
