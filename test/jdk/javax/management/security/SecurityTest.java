@@ -124,12 +124,16 @@ public class SecurityTest {
 
         private java.security.cert.Certificate cert;    // Not actively used.
         private java.security.cert.Certificate backRef;
+        private String[] a;
 
         public MySslRMIClientSocketFactory() throws Exception {
             super();
             cert = createCert();
             backRef = cert; // Provide serialization reference which causes null serialInfo in filter
             System.out.println("MySslRMIClientSocketFactory created with cert = " + cert.getClass());
+            a = new String[2];
+            a[0] = "string";
+            a[1] = a[0];
         }
 
         public java.security.cert.Certificate createCert() throws Exception {
