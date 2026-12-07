@@ -23,6 +23,7 @@
 
 #include "gc/shared/tlab_globals.hpp"
 #include "gc/z/zAddress.inline.hpp"
+#include "gc/z/zLock.inline.hpp"
 #include "gc/z/zStackWatermark.hpp"
 #include "gc/z/zThreadLocalAllocBuffer.hpp"
 #include "gc/z/zValue.inline.hpp"
@@ -31,11 +32,13 @@
 #include "runtime/stackWatermarkSet.inline.hpp"
 
 ZPerWorker<ThreadLocalAllocStats>* ZThreadLocalAllocBuffer::_stats[2] = {};
+ZLock* ZThreadLocalAllocBuffer::_publish_lock = nullptr;
 
 void ZThreadLocalAllocBuffer::initialize() {
   if (UseTLAB) {
     assert(_stats[(int)ZGenerationId::young] == nullptr, "Already initialized");
     assert(_stats[(int)ZGenerationId::old] == nullptr, "Already initialized");
+    _publish_lock = new ZLock();
     _stats[(int)ZGenerationId::young] = new ZPerWorker<ThreadLocalAllocStats>();
     _stats[(int)ZGenerationId::old] = new ZPerWorker<ThreadLocalAllocStats>();
     reset_statistics(ZGenerationId::young);
@@ -61,6 +64,7 @@ void ZThreadLocalAllocBuffer::publish_statistics(ZGenerationId id) {
       total.update(*stats);
     }
 
+    ZLocker<ZLock> locker(_publish_lock);
     total.publish();
   }
 }

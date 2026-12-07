@@ -30,10 +30,12 @@
 #include "memory/allStatic.hpp"
 
 class JavaThread;
+class ZLock;
 
 class ZThreadLocalAllocBuffer : public AllStatic {
 private:
   static ZPerWorker<ThreadLocalAllocStats>* _stats[2];
+  static ZLock* _publish_lock;
 
 public:
   static void initialize();
