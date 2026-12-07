@@ -45,7 +45,7 @@ template <typename Function>
 inline void ParMarkBitMap::marked_object_iterate(Function function, HeapWord* start, HeapWord* end) {
   assert(heap_start() <= start && heap_end() >= end,
          "Given region from " PTR_FORMAT " to " PTR_FORMAT " not contained in heap area",
-         p2i(mr.start()), p2i(mr.end()));
+         p2i(start), p2i(end));
 
   BitMap::idx_t const end_offset = addr_to_bit(end);
   BitMap::idx_t offset = _beg_bits.find_first_set_bit(addr_to_bit(start), end_offset);
