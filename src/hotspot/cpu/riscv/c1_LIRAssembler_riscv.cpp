@@ -2340,13 +2340,11 @@ void LIR_Assembler::peephole(LIR_List *lir) {}
 void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr dest, LIR_Opr tmp_op) {
   Address addr = as_Address(src->as_address_ptr());
   BasicType type = src->type();
-  bool is_oop = is_reference_type(type);
-
-  get_op(type);
 
   switch (code) {
     case lir_xadd:
       {
+        assert(type == T_INT || type == T_LONG, "unexpected fetch-add type");
         RegisterOrConstant inc;
         Register tmp = as_reg(tmp_op);
         Register dst = as_reg(dest);
@@ -2358,24 +2356,35 @@ void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr 
           inc = RegisterOrConstant(as_reg(data));
         }
         __ la(tmp, addr);
-        (_masm->*add)(dst, inc, tmp);
+        if (type == T_INT) {
+          __ atomic_addalw(dst, inc, tmp);
+        } else {
+          __ atomic_addal(dst, inc, tmp);
+        }
         break;
       }
     case lir_xchg:
       {
+        bool is_oop = is_reference_type(type);
+        assert(type == T_INT || type == T_LONG || is_oop, "unexpected exchange type");
+        bool compressed = is_oop && UseCompressedOops;
         Register tmp = tmp_op->as_register();
         Register obj = as_reg(data);
         Register dst = as_reg(dest);
         assert_different_registers(obj, addr.base(), tmp, t0, t1);
         assert_different_registers(dst, addr.base(), tmp, t0, t1);
-        if (is_oop && UseCompressedOops) {
+        if (compressed) {
           __ encode_heap_oop(t0, obj);
           obj = t0;
         }
         __ la(tmp, addr);
-        (_masm->*xchg)(dst, obj, tmp);
-        if (is_oop && UseCompressedOops) {
+        if (compressed) {
+          __ atomic_xchgalwu(dst, obj, tmp);
           __ decode_heap_oop(dst);
+        } else if (type == T_INT) {
+          __ atomic_xchgalw(dst, obj, tmp);
+        } else {
+          __ atomic_xchgal(dst, obj, tmp);
         }
       }
       break;
@@ -2464,31 +2473,6 @@ void LIR_Assembler::check_exact_klass(Register tmp, ciKlass* exact_klass) {
   __ beq(tmp, t0, ok);
   __ stop("exact klass and actual klass differ");
   __ bind(ok);
-}
-
-void LIR_Assembler::get_op(BasicType type) {
-  switch (type) {
-    case T_INT:
-      xchg = &MacroAssembler::atomic_xchgalw;
-      add = &MacroAssembler::atomic_addalw;
-      break;
-    case T_LONG:
-      xchg = &MacroAssembler::atomic_xchgal;
-      add = &MacroAssembler::atomic_addal;
-      break;
-    case T_OBJECT:
-    case T_ARRAY:
-      if (UseCompressedOops) {
-        xchg = &MacroAssembler::atomic_xchgalwu;
-        add = &MacroAssembler::atomic_addalw;
-      } else {
-        xchg = &MacroAssembler::atomic_xchgal;
-        add = &MacroAssembler::atomic_addal;
-      }
-      break;
-    default:
-      ShouldNotReachHere();
-  }
 }
 
 // emit_opTypeCheck sub functions
