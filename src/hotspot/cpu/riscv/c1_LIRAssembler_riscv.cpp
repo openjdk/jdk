@@ -108,22 +108,6 @@ void LIR_Assembler::push(LIR_Opr opr) { Unimplemented(); }
 
 void LIR_Assembler::pop(LIR_Opr opr) { Unimplemented(); }
 
-static jlong as_long(LIR_Opr data) {
-  jlong result;
-  switch (data->type()) {
-    case T_INT:
-      result = (data->as_jint());
-      break;
-    case T_LONG:
-      result = (data->as_jlong());
-      break;
-    default:
-      ShouldNotReachHere();
-      result = 0;  // unreachable
-  }
-  return result;
-}
-
 Address LIR_Assembler::as_Address(LIR_Address* addr, Register tmp) {
   if (addr->base()->is_illegal()) {
     assert(addr->index()->is_illegal(), "must be illegal too");
