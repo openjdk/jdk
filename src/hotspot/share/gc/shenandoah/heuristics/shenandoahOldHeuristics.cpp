@@ -226,7 +226,6 @@ bool ShenandoahOldHeuristics::add_old_regions_to_cset(ShenandoahCollectionSet* c
   if (unprocessed_old_collection_candidates() == 0) {
     return false;
   }
-  _first_pinned_candidate = NOT_FOUND;
 
   // The number of old-gen regions that were selected as candidates for collection at the end of the most recent old-gen
   // concurrent marking phase and have not yet been collected is represented by unprocessed_old_collection_candidates().
@@ -392,10 +391,9 @@ bool ShenandoahOldHeuristics::top_off_collection_set(ShenandoahCollectionSet* co
       _unspent_unfragmented_old_budget += supplement_without_waste;
       _old_generation->augment_evacuation_reserve(budget_supplement);
       young_generation->set_evacuation_reserve(max_young_cset - budget_supplement);
-      assert(young_generation->get_evacuation_reserve() >=
-             collection_set->get_live_bytes_in_untenurable_regions() * ShenandoahEvacWaste,
+      assert(young_generation->get_evacuation_reserve() >= consumed_from_young_cset,
              "adjusted evac reserve (%zu) must be large enough for planned evacuation (%zu)",
-             young_generation->get_evacuation_reserve(), collection_set->get_live_bytes_in_untenurable_regions());
+             young_generation->get_evacuation_reserve(), consumed_from_young_cset);
       return add_old_regions_to_cset(collection_set);
     } else {
       add_regions_to_old = 0;
@@ -848,34 +846,16 @@ void ShenandoahOldHeuristics::adjust_old_garbage_threshold() {
   }
 }
 
-void ShenandoahOldHeuristics::record_success_concurrent() {
+void ShenandoahOldHeuristics::record_concurrent_completion() {
   // Forget any triggers that occurred while OLD GC was ongoing.  If we really need to start another, it will retrigger.
   clear_triggers();
-  this->ShenandoahHeuristics::record_success_concurrent();
+  this->ShenandoahHeuristics::record_concurrent_completion();
 }
 
-void ShenandoahOldHeuristics::record_degenerated(bool is_generational_global) {
+void ShenandoahOldHeuristics::record_full_gc(GCCause::Cause cause) {
   // Forget any triggers that occurred while OLD GC was ongoing.  If we really need to start another, it will retrigger.
   clear_triggers();
-  this->ShenandoahHeuristics::record_degenerated(is_generational_global);
-}
-
-void ShenandoahOldHeuristics::record_success_full() {
-  // Forget any triggers that occurred while OLD GC was ongoing.  If we really need to start another, it will retrigger.
-  clear_triggers();
-  this->ShenandoahHeuristics::record_success_full();
-}
-
-const char* ShenandoahOldHeuristics::name() {
-  return "Old";
-}
-
-bool ShenandoahOldHeuristics::is_diagnostic() {
-  return false;
-}
-
-bool ShenandoahOldHeuristics::is_experimental() {
-  return true;
+  this->ShenandoahHeuristics::record_full_gc(cause);
 }
 
 void ShenandoahOldHeuristics::choose_collection_set_from_regiondata(ShenandoahCollectionSet* set,

@@ -91,18 +91,7 @@ AOTCodeEntry* find_aot_code_entry(const methodHandle& method, int comp_level,
           compile_reason == CompileTask::Reason_Tiered  ||
           compile_reason == CompileTask::Reason_MustBeCompiled);
   if (AOTCodeCache::is_using_code()) {
-    AOTCodeEntry* aot_code_entry = AOTCodeCache::find_code_entry(method, comp_level);
-    // There is harmless concurrency here when reading fields in the AOTCodeEntry.
-    // The _loaded field is monotonic, going true in ciEnv::register_aot_method under
-    // MethodCompileQueue_lock.  We might race with other threads which quickly queue
-    // and then load the method, and harmlessly conclude that this code entry is
-    // still loadable.  Even if we manage to queue a second load concurrently,
-    // CompileBroker::compile_method_base checks, under the MCQ lock, with
-    // compilation_is_in_queue and compilation_is_complete, to avoid duplicate work.
-    if (aot_code_entry != nullptr && !aot_code_entry->is_loaded() &&
-        !aot_code_entry->not_entrant() && !aot_code_entry->is_verified()) {
-      return aot_code_entry;
-    }
+    return AOTCodeCache::find_code_entry(method, comp_level);
   }
   return nullptr;
 }
@@ -117,9 +106,16 @@ void CompilationPolicy::maybe_compile_early(const methodHandle& m, MethodTrainin
   // Consider replacing conservatively compiled AOT Preload code with faster AOT code or normal JITed code
   nmethod* nm = m->code();
   bool recompile = (nm != nullptr) && nm->aot_preloaded();
+  // Method::set_code() publishes Method::_code before updating highest_comp_level.
+  // As a result, highest_comp_level() can temporarily be lower than nm->comp_level().
   CompLevel cur_level = static_cast<CompLevel>(m->highest_comp_level());
+  if (nm != nullptr) {
+    cur_level = MAX2(cur_level, static_cast<CompLevel>(nm->comp_level()));
+  }
   CompLevel next_level = trained_transition(m, cur_level, mtd, THREAD);
-  if ((next_level != cur_level || recompile) && can_be_compiled(m, next_level) && !CompileBroker::compilation_is_in_queue(m)) {
+  if ((next_level != cur_level || recompile) &&
+      is_compile(next_level) && can_be_compiled(m, next_level) &&
+      !CompileBroker::compilation_is_in_queue(m)) {
     // We are here because some of CTD have all init dependencies satisfied.
     CompileTrainingData* ctd = mtd->compile_data_for_aot_code(next_level);
     if (ctd == nullptr || (ctd->init_deps_left_acquire() > 0)) {
@@ -227,7 +223,7 @@ void CompilationPolicy::replay_training_at_init_impl(InstanceKlass* klass, JavaT
 void CompilationPolicy::replay_training_at_init(InstanceKlass* klass, JavaThread* current) {
   assert(klass->is_initialized(), "");
   if (TrainingData::have_data() && klass->in_aot_cache() &&
-      !CDSConfig::is_dumping_final_static_archive()) { // No need during assembly phase
+      !CDSConfig::is_dumping_aot_cache()) { // No need during assembly phase
     _training_replay_queue.push(klass, TrainingReplayQueue_lock, current);
   }
 }
@@ -1582,9 +1578,16 @@ void CompilationPolicy::method_back_branch_event(const methodHandle& mh, const m
   if (is_compilation_enabled()) {
     CompLevel next_osr_level = loop_event(imh, level, THREAD);
     CompLevel max_osr_level = (CompLevel)imh->highest_osr_comp_level();
-    // At the very least compile the OSR version
+
+    // Try to compile the OSR version, so that it can be switched at this back branch.
+    // If OSR compilation is not possible, compile normal version instead, and hope
+    // the back branch bearing method would be re-entered soon.
     if (!CompileBroker::compilation_is_in_queue(imh) && (next_osr_level != level)) {
-      compile(imh, bci, next_osr_level, CHECK);
+      if (can_be_osr_compiled(imh, CompLevel_any)) {
+        compile(imh, bci, next_osr_level, CHECK);
+      } else if (comp_level(imh()) < next_osr_level) {
+        compile(imh, InvocationEntryBci, next_osr_level, CHECK);
+      }
     }
 
     // Use loop event as an opportunity to also check if there's been
