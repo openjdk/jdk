@@ -271,12 +271,12 @@ public class RandomAccessFile implements DataOutput, DataInput, Closeable {
     }
 
     /**
-     * {@return a string identifying this {@code RandomAccessFile}}
+     * {@return a string identifying this {@code RandomAccessFile}, for debugging}
      */
     @Override
     public String toString() {
-        return File.fileName(path)
-                + "@" + Integer.toHexString(System.identityHashCode(this));
+        return "[name=" + new File(path).getName()
+                + "]@" + Integer.toHexString(System.identityHashCode(this));
     }
 
     /**

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1994, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1994, 2025, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -463,16 +463,6 @@ public class File
      *          is empty
      */
     public String getName() {
-        return fileName(path, prefixLength);
-    }
-
-    // Shares getName() logic with file streams and RandomAccessFile, which
-    // already store a normalized path.
-    static String fileName(String path) {
-        return fileName(path, FS.prefixLength(path));
-    }
-
-    private static String fileName(String path, int prefixLength) {
         int index = path.lastIndexOf(separatorChar);
         if (index < prefixLength) return path.substring(prefixLength);
         return path.substring(index + 1);
