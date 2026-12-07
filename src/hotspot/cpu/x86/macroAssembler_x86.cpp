@@ -24,6 +24,7 @@
 
 #include "asm/assembler.hpp"
 #include "asm/assembler.inline.hpp"
+#include "ci/ciEnv.hpp"
 #include "ci/ciValueKlass.hpp"
 #include "code/aotCodeCache.hpp"
 #include "code/compiledIC.hpp"
@@ -265,6 +266,26 @@ void MacroAssembler::lea(Register dst, AddressLiteral src) {
 void MacroAssembler::lea(Address dst, AddressLiteral adr, Register rscratch) {
   lea(rscratch, adr);
   movptr(dst, rscratch);
+}
+
+void MacroAssembler::leal(Register dst, Address src) {
+  if ((src.base() != noreg) && (src.index() == noreg) &&
+      (src.disp() == 0) && (src.reloc() == relocInfo::none)) {
+    // base-only lea, use move (other simple cases not seen).
+    movl(dst, src.base());
+  } else {
+    Assembler::leal(dst, src);
+  }
+}
+
+void MacroAssembler::leaq(Register dst, Address src) {
+  if ((src.base() != noreg) && (src.index() == noreg) &&
+      (src.disp() == 0) && (src.reloc() == relocInfo::none)) {
+    // base-only lea, use move (other simple cases not seen).
+    movq(dst, src.base());
+  } else {
+    Assembler::leaq(dst, src);
+  }
 }
 
 void MacroAssembler::leave() {
@@ -771,6 +792,21 @@ void MacroAssembler::align64() {
 
 void MacroAssembler::align32() {
   align(32, (uint)(uintptr_t)pc());
+}
+
+void MacroAssembler::emit_data512(jlong data1, jlong data2, jlong data3, jlong data4,
+                                  jlong data5, jlong data6, jlong data7, jlong data8,
+                                  relocInfo::relocType rtype, int format) {
+  assert((p2u(pc()) & 0x3f) == 0, "not 64-byte aligned: " INTPTR_FORMAT, p2i(pc()));
+
+  emit_data64(data1, rtype, format);
+  emit_data64(data2, rtype, format);
+  emit_data64(data3, rtype, format);
+  emit_data64(data4, rtype, format);
+  emit_data64(data5, rtype, format);
+  emit_data64(data6, rtype, format);
+  emit_data64(data7, rtype, format);
+  emit_data64(data8, rtype, format);
 }
 
 void MacroAssembler::align(uint modulus) {
@@ -4894,13 +4930,10 @@ void MacroAssembler::_verify_oop(Register reg, const char* s, const char* file, 
     ResourceMark rm;
     stringStream ss;
     ss.print("verify_oop: %s: %s (%s:%d)", reg->name(), s, file, line);
-#if INCLUDE_CDS
     if (AOTCodeCache::is_on_for_dump() && !code_section()->scratch_emit()) {
       // this will duplicate string to preserve it
       b = AOTCodeCache::add_C_string(ss.as_string());
-    } else
-#endif
-    {
+    } else {
       b = code_string(ss.as_string());
     }
   }
@@ -5167,13 +5200,10 @@ void MacroAssembler::_verify_oop_addr(Address addr, const char* s, const char* f
     ResourceMark rm;
     stringStream ss;
     ss.print("verify_oop_addr: %s (%s:%d)", s, file, line);
-#if INCLUDE_CDS
     if (AOTCodeCache::is_on_for_dump() && !code_section()->scratch_emit()) {
       // this will duplicate string to preserve it
       b = AOTCodeCache::add_C_string(ss.as_string());
-    } else
-#endif
-    {
+    } else {
       b = code_string(ss.as_string());
     }
   }
@@ -6013,6 +6043,7 @@ void MacroAssembler::reinit_heapbase() {
 
 int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_interpreter) {
   assert(ValueTypeReturnedAsFields, "Value types should never be returned as fields");
+  assert(vk == nullptr || !from_interpreter, "Interpreter passes only nullptr for vk");
   // A value type might be returned. If fields are in registers we
   // need to allocate a value type instance and initialize it with
   // the value of the fields.
@@ -6030,14 +6061,7 @@ int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_i
   mov(rscratch1, rax); // save rax for slow_case since *_allocate may corrupt it when allocation failed
   if (vk != nullptr) {
     // Called from C1, where the return type is statically known.
-#if INCLUDE_CDS
-    if (AOTCodeCache::is_on_for_dump()) {
-      mov_metadata(rbx, vk->constant_encoding());
-    } else
-#endif
-    {
-      movptr(rbx, (intptr_t)vk->get_ValueKlass());
-    }
+    mov_metadata(rbx, vk->get_ValueKlass()); // get_ValueKlass asserts that vk is ValueKlass
     jint lh = vk->layout_helper();
     assert(lh != Klass::_lh_neutral_value, "value class in return type must have been resolved");
     if (UseTLAB && !Klass::layout_helper_needs_slow_path(lh)) {
@@ -6079,8 +6103,7 @@ int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_i
     }
     // 3. Initialize its fields with a value class specific handler
     if (vk != nullptr) {
-#if INCLUDE_CDS
-      if (AOTCodeCache::is_on_for_dump()) {
+      if (ciEnv::current()->is_aot_compile()) {
         // in AOT compiled code call the pack handler indirectly via
         // the klass. The handler's blob does not currently get saved
         // to the archive. So, a direct call to the handler address
@@ -6090,9 +6113,7 @@ int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_i
         movptr(rbx, Address(rbx, ValueKlass::adr_members_offset()));
         movptr(rbx, Address(rbx, ValueKlass::pack_handler_offset()));
         call(rbx);
-      } else
-#endif
-      {
+      } else {
         call(RuntimeAddress(vk->pack_handler())); // no need for call info as this will not safepoint.
       }
     } else {
@@ -10767,7 +10788,7 @@ void MacroAssembler::restore_legacy_gprs() {
 void MacroAssembler::load_aotrc_address(Register reg, address a) {
 #if INCLUDE_CDS
   assert(AOTRuntimeConstants::contains(a), "address out of range for data area");
-  if (AOTCodeCache::is_on_for_dump()) {
+  if (ciEnv::current()->is_aot_compile()) {
     // all aotrc field addresses should be registered in the AOTCodeCache address table
     lea(reg, ExternalAddress(a));
   } else {

@@ -48,10 +48,11 @@ AC_DEFUN([FLAGS_SETUP_LDFLAGS_HELPER],
   if test "x$TOOLCHAIN_TYPE" = xgcc; then
     # Add -z,defs, to forbid undefined symbols in object files.
     # add -z,relro (mark relocations read only) for all libs
+    # add -z,text to forbid dynamic relocations in read-only sections
     # add -z,now ("full relro" - more of the Global Offset Table GOT is marked read only)
     # add --no-as-needed to disable default --as-needed link flag on some GCC toolchains
     # add --icf=all (Identical Code Folding — merges identical functions)
-    BASIC_LDFLAGS="-Wl,-z,defs -Wl,-z,relro -Wl,-z,now -Wl,--no-as-needed -Wl,--exclude-libs,ALL"
+    BASIC_LDFLAGS="-Wl,-z,defs -Wl,-z,relro -Wl,-z,text -Wl,-z,now -Wl,--no-as-needed -Wl,--exclude-libs,ALL"
 
     BASIC_LDFLAGS_JVM_ONLY=""
     # Linux : remove unused code+data in link step

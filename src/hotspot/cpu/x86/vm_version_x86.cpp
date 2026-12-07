@@ -1260,12 +1260,7 @@ void VM_Version::intel_config() {
         FLAG_SET_DEFAULT(MaxLoopPad, 11);
       }
       if (FLAG_IS_DEFAULT(UseFPUForSpilling) && supports_sse4_2()) {
-        // Spilling to FPU registers not beneficial on Haswell and beyond
-        if (UseAVX > 1) {
-          FLAG_SET_DEFAULT(UseFPUForSpilling, false);
-        } else {
-          FLAG_SET_DEFAULT(UseFPUForSpilling, true);
-        }
+        FLAG_SET_DEFAULT(UseFPUForSpilling, true);
       }
 #endif // COMPILER2
       if (is_intel_modern_cpu()) { // Newest Intel cpus
@@ -1431,15 +1426,15 @@ void VM_Version::configure_intrinsics() {
       }
       FLAG_SET_DEFAULT(UseAESCTRIntrinsics, false);
     } else {
-      if (supports_sse4_1()) {
+      if (supports_sse4_2()) {
         if (FLAG_IS_DEFAULT(UseAESCTRIntrinsics)) {
           FLAG_SET_DEFAULT(UseAESCTRIntrinsics, true);
         }
       } else {
          // The AES-CTR intrinsic stubs require AES instruction support (of course)
-         // but also require sse4.1 mode or higher for instructions it use.
+         // but also require sse4.2 mode or higher for instructions it use.
         if (UseAESCTRIntrinsics && !FLAG_IS_DEFAULT(UseAESCTRIntrinsics)) {
-           warning("X86 AES-CTR intrinsics require SSE4.1 instructions or higher. Intrinsics will be disabled.");
+           warning("X86 AES-CTR intrinsics require SSE4.2 instructions or higher. Intrinsics will be disabled.");
          }
          FLAG_SET_DEFAULT(UseAESCTRIntrinsics, false);
       }
@@ -1820,7 +1815,6 @@ void VM_Version::get_processor_features() {
     clear_feature(CPU_AVX512VL);
     clear_feature(CPU_AVX512_VPOPCNTDQ);
     clear_feature(CPU_AVX512_VPCLMULQDQ);
-    clear_feature(CPU_AVX512_VAES);
     clear_feature(CPU_AVX512_VNNI);
     clear_feature(CPU_AVX512_VBMI);
     clear_feature(CPU_AVX512_VBMI2);
@@ -1835,6 +1829,7 @@ void VM_Version::get_processor_features() {
   if (UseAVX < 2) {
     clear_feature(CPU_AVX2);
     clear_feature(CPU_AVX_IFMA);
+    clear_feature(CPU_VAES);
   }
 
   if (UseAVX < 1) {
@@ -1856,7 +1851,7 @@ void VM_Version::get_processor_features() {
     clear_feature(CPU_APX_F);
     clear_feature(CPU_AVX512DQ);
     clear_feature(CPU_AVX512_VNNI);
-    clear_feature(CPU_AVX512_VAES);
+    clear_feature(CPU_VAES);
     clear_feature(CPU_AVX512_VPOPCNTDQ);
     clear_feature(CPU_AVX512_VPCLMULQDQ);
     clear_feature(CPU_AVX512_VBMI);
@@ -3003,6 +2998,8 @@ VM_Version::VM_Features VM_Version::CpuidInfo::feature_flags() const {
     }
     if (sef_cpuid7_ecx.bits.gfni != 0)
         vm_features.set_feature(CPU_GFNI);
+    if (sef_cpuid7_ecx.bits.vaes != 0)
+        vm_features.set_feature(CPU_VAES);
     if (sef_cpuid7_ebx.bits.avx512f != 0 &&
         xem_xcr0_eax.bits.opmask != 0 &&
         xem_xcr0_eax.bits.zmm512 != 0 &&
@@ -3026,8 +3023,6 @@ VM_Version::VM_Features VM_Version::CpuidInfo::feature_flags() const {
         vm_features.set_feature(CPU_AVX512_VPOPCNTDQ);
       if (sef_cpuid7_ecx.bits.avx512_vpclmulqdq != 0)
         vm_features.set_feature(CPU_AVX512_VPCLMULQDQ);
-      if (sef_cpuid7_ecx.bits.vaes != 0)
-        vm_features.set_feature(CPU_AVX512_VAES);
       if (sef_cpuid7_ecx.bits.avx512_vnni != 0)
         vm_features.set_feature(CPU_AVX512_VNNI);
       if (sef_cpuid7_ecx.bits.avx512_bitalg != 0)
@@ -3054,7 +3049,7 @@ VM_Version::VM_Features VM_Version::CpuidInfo::feature_flags() const {
         vm_features.set_feature(CPU_AVX512VL);
         vm_features.set_feature(CPU_AVX512_VPOPCNTDQ);
         vm_features.set_feature(CPU_AVX512_VPCLMULQDQ);
-        vm_features.set_feature(CPU_AVX512_VAES);
+        vm_features.set_feature(CPU_VAES);
         vm_features.set_feature(CPU_AVX512_VNNI);
         vm_features.set_feature(CPU_AVX512_BITALG);
         vm_features.set_feature(CPU_AVX512_VBMI);
@@ -3382,12 +3377,14 @@ int VM_Version::cpu_features_size() {
 }
 
 void VM_Version::store_cpu_features(void* buf) {
+  assert(_vm_version_initialized, "should have initialized VM_Version");
   assert(is_aligned(buf, cpu_features_alignment()), "sanity check");
   VM_Features copy = _features.aot_code_cache_features();
   memcpy(buf, &copy, sizeof(VM_Features));
 }
 
 bool VM_Version::verify_aot_code_cache_features(void* features_buffer) {
+  assert(_vm_version_initialized, "should have initialized VM_Version");
   assert(is_aligned(features_buffer, cpu_features_alignment()), "sanity check");
   VM_Features* features_to_test = (VM_Features*)features_buffer;
   VM_Features rt_features = _features.aot_code_cache_features();
@@ -3395,6 +3392,7 @@ bool VM_Version::verify_aot_code_cache_features(void* features_buffer) {
 }
 
 void VM_Version::get_cpu_features_disabled_by_aot_cache(void* buf) {
+  assert(_vm_version_initialized, "should have initialized VM_Version");
   assert(is_aligned(buf, cpu_features_alignment()), "sanity check");
   memcpy(buf, &_cpu_features_disabled_by_aot_cache, sizeof(VM_Features));
 }

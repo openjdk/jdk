@@ -233,6 +233,11 @@ class MacroAssembler: public Assembler {
   void align(uint modulus);
   void align(uint modulus, uint target);
 
+  // Emits a 64-byte constant; the current pc must be 64-byte aligned.
+  void emit_data512(jlong data1, jlong data2, jlong data3, jlong data4,
+                    jlong data5, jlong data6, jlong data7, jlong data8,
+                    relocInfo::relocType rtype, int format = 0);
+
   void post_call_nop();
 
   // Stack frame creation/removal
@@ -889,10 +894,11 @@ public:
   void atomic_incptr(Address counter_addr) { atomic_incq(counter_addr); }
 
   using Assembler::lea;
+  void lea(Register dst, Address src) { leaq(dst, src); }
   void lea(Register dst, AddressLiteral adr);
   void lea(Address  dst, AddressLiteral adr, Register rscratch);
-
-  void leal32(Register dst, Address src) { leal(dst, src); }
+  void leaq(Register dst, Address src);
+  void leal(Register dst, Address src);
 
   // Import other testl() methods from the parent class or else
   // they will be hidden by the following overriding declaration.
