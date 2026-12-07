@@ -189,11 +189,10 @@ static OSStatus completeCertChain(
         newAnchors = CFArrayCreateMutableCopy(NULL,
                                               CFArrayGetCount(currAnchors) + 1,
                                               currAnchors);
+        CFRelease(currAnchors);
         if (newAnchors == NULL) {
-            CFRelease(currAnchors);
             goto errOut;
         }
-        CFRelease(currAnchors);
         CFArrayAppendValue(newAnchors, trustedAnchor);
         ortn = SecTrustSetAnchorCertificates(secTrust, newAnchors);
         CFRelease(newAnchors);
