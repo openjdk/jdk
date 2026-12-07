@@ -25,7 +25,6 @@
 #include "classfile/classLoaderData.hpp"
 #include "classfile/classLoaderDataGraph.hpp"
 #include "gc/g1/g1FullGCMarker.inline.hpp"
-#include "gc/shared/partialArraySplitter.inline.hpp"
 #include "gc/shared/partialArrayState.hpp"
 #include "gc/shared/referenceProcessor.hpp"
 #include "gc/shared/taskTerminator.hpp"
@@ -50,36 +49,6 @@ G1FullGCMarker::G1FullGCMarker(G1FullCollector* collector,
 
 G1FullGCMarker::~G1FullGCMarker() {
   assert(is_task_queue_empty(), "Must be empty at this point");
-}
-
-void G1FullGCMarker::process_partial_array(PartialArrayState* state, bool stolen) {
-  PartialArraySplitter::Claim claim =
-    _partial_array_splitter.claim(state, task_queue(), stolen);
-  process_array_chunk(claim._array, claim._start, claim._end);
-}
-
-static uintx calc_array_stride(uint array_len, uint num_threads) {
-  precond(num_threads > 0);
-
-  const size_t stride = (array_len + num_threads - 1) / num_threads;
-  return clamp(stride, ArrayMarkingMinStride, ObjArrayMarkingStride);
-}
-
-void G1FullGCMarker::start_partial_array_processing(objArrayOop obj) {
-  precond(obj->is_array_with_oops());
-  mark_closure()->do_klass(obj->klass());
-
-  // Don't push empty arrays to avoid unnecessary work.
-  const int array_length = obj->length();
-
-  if (array_length == 0) {
-    return;
-  }
-
-  const uintx stride = calc_array_stride(array_length, _collector->workers());
-  PartialArraySplitter::Claim chunk = _partial_array_splitter.start(task_queue(), obj, array_length, stride);
-
-  process_array_chunk(chunk._array, chunk._start, chunk._end);
 }
 
 void G1FullGCMarker::complete_marking(G1ScannerTasksQueueSet* task_queues,

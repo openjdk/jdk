@@ -37,6 +37,7 @@
 #include "gc/g1/g1RegionMarkStatsCache.hpp"
 #include "gc/g1/g1StringDedup.hpp"
 #include "gc/shared/continuationGCSupport.inline.hpp"
+#include "gc/shared/partialArraySplitter.inline.hpp"
 #include "gc/shared/preservedMarks.inline.hpp"
 #include "gc/shared/stringdedup/stringDedup.hpp"
 #include "oops/access.inline.hpp"
@@ -87,6 +88,34 @@ inline void G1FullGCMarker::process_array_chunk(objArrayOop obj, size_t start, s
   obj->oop_iterate_elements_range(mark_closure(),
                                   checked_cast<int>(start),
                                   checked_cast<int>(end));
+}
+
+inline void G1FullGCMarker::start_partial_array_processing(objArrayOop obj) {
+  precond(obj->is_array_with_oops());
+  mark_closure()->do_klass(obj->klass());
+
+  // Don't push empty arrays to avoid unnecessary work.
+  const int array_length = obj->length();
+
+  if (array_length == 0) {
+    return;
+  }
+
+  const uint num_threads = _collector->workers();
+  precond(num_threads > 0);
+
+  const uintx elements_per_worker = (array_length + num_threads - 1) / num_threads;
+  const uintx stride = clamp(elements_per_worker, ArrayMarkingMinStride, ObjArrayMarkingStride);
+
+  PartialArraySplitter::Claim chunk = _partial_array_splitter.start(task_queue(), obj, array_length, stride);
+
+  process_array_chunk(chunk._array, chunk._start, chunk._end);
+}
+
+inline void G1FullGCMarker::process_partial_array(PartialArrayState* state, bool stolen) {
+  PartialArraySplitter::Claim claim =
+    _partial_array_splitter.claim(state, task_queue(), stolen);
+  process_array_chunk(claim._array, claim._start, claim._end);
 }
 
 inline void G1FullGCMarker::dispatch_task(const ScannerTask& task, bool stolen) {
