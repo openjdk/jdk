@@ -60,7 +60,7 @@ public:
 
   // Apply the function to the addresses that correspond to marked bits in the bitmap.
   template <typename Function>
-  void iterate(Function function, MemRegion mr);
+  void marked_object_iterate(Function function, HeapWord* start, HeapWord* end);
 
   void print_on(outputStream* st) const {
     st->print_cr("Marking Bits: (ParMarkBitMap*) " PTR_FORMAT, p2i(this));

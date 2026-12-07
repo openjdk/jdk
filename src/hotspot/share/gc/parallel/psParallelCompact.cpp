@@ -1398,7 +1398,7 @@ void PSParallelCompact::forward_to_new_addr() {
                                       HeapWord* end,
                                       HeapWord* destination) {
       HeapWord* new_addr = destination;
-      _mark_bitmap.iterate([&](HeapWord* cur_addr, size_t obj_size) {
+      _mark_bitmap.marked_object_iterate([&](HeapWord* cur_addr, size_t obj_size) {
         assert(mark_bitmap()->is_marked(cur_addr), "inv");
         assert(new_addr <= cur_addr, "must forward to lower addr");
         oop obj = cast_to_oop(cur_addr);
@@ -1411,7 +1411,7 @@ void PSParallelCompact::forward_to_new_addr() {
           FullGCForwarding::forward_to(obj, cast_to_oop(new_addr));
         }
         new_addr += obj_size;
-      }, MemRegion { start, end });
+      }, start, end);
     }
 
     void work(uint worker_id) override {

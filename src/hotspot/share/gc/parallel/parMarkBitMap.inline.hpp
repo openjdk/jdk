@@ -42,23 +42,21 @@ inline void ParMarkBitMap::clear_range(HeapWord* beg, HeapWord* end) {
 }
 
 template <typename Function>
-inline void ParMarkBitMap::iterate(Function function, MemRegion mr) {
-  assert(!mr.is_empty(), "Does not support empty memregion to iterate over");
-  assert(heap_start() <= mr.start() && heap_end() >= mr.end(),
-         "Given MemRegion from " PTR_FORMAT " to " PTR_FORMAT " not contained in heap area",
+inline void ParMarkBitMap::marked_object_iterate(Function function, HeapWord* start, HeapWord* end) {
+  assert(heap_start() <= start && heap_end() >= end,
+         "Given region from " PTR_FORMAT " to " PTR_FORMAT " not contained in heap area",
          p2i(mr.start()), p2i(mr.end()));
 
-  BitMap::idx_t const end_offset = addr_to_bit(mr.end());
-  BitMap::idx_t const aligned_end_offset = align_range_end(end_offset);
-  BitMap::idx_t offset = _beg_bits.find_first_set_bit_aligned_right(addr_to_bit(mr.start()), aligned_end_offset);
+  BitMap::idx_t const end_offset = addr_to_bit(end);
+  BitMap::idx_t offset = _beg_bits.find_first_set_bit(addr_to_bit(start), end_offset);
 
   while (offset < end_offset) {
     HeapWord* const addr = bit_to_addr(offset);
     size_t const obj_size = cast_to_oop(addr)->size();
     function(addr, obj_size);
     offset += words_to_bits(obj_size);
-    offset = MIN2(offset, aligned_end_offset); // Clamp - object might extend beyond region.
-    offset = _beg_bits.find_first_set_bit_aligned_right(offset, aligned_end_offset);
+    offset = MIN2(offset, end_offset); // Clamp - object might extend beyond region.
+    offset = _beg_bits.find_first_set_bit(offset, end_offset);
   }
 }
 
