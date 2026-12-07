@@ -25,29 +25,22 @@ import java.util.List;
 
 /*
  * @test
- * @bug 8384096
- * @summary Check that source types with nested wildcards don't introduce spurious cast failures
- * @compile -Werror -Xlint:unchecked NestedWildcardBounds.java
+ * @bug 8399776
+ * @summary type containment test fails after upward projection
+ * @compile ContainmentTest.java
  */
-class NestedWildcardBounds {
-    static class Parent<A> {}
-    static class Child<X> extends Parent<List<X>> {}
+class ContainmentTest {
+    class Box<T extends Number> {
+        List<Box<T>> boxes;
+    }
 
-    class Test {
-        Child<String> upper(Parent<? extends List<String>> p) {
-            return (Child<String>) p;
-        }
+    List<? extends Box<? extends Number>> testExt(Box<?> box) {
+        var boxes = box.boxes; // infers List<? extends Box<? extends Number>>
+        return boxes;
+    }
 
-        Child<String> lower(Parent<? super List<String>> p) {
-            return (Child<String>) p;
-        }
-
-        boolean upperPattern(Parent<? extends List<String>> p) {
-            return p instanceof Child<String> c;
-        }
-
-        boolean lowerPattern(Parent<? super List<String>> p) {
-            return p instanceof Child<String> c;
-        }
+    List<? extends Box<? super Number>> testSup(Box<? super Number> box) {
+        var boxes = box.boxes; // infers List<? extends Box<? super Number>>
+        return boxes;
     }
 }
