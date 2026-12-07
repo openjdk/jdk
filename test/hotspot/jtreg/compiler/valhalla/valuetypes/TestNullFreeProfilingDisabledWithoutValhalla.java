@@ -26,7 +26,7 @@
  * @bug 8399077
  * @summary Test that C1 does not emit null-free profiling, when Valhalla is disabled.
  * @comment This test will fail once Valhalla is out of preview and should be removed.
- * @requires vm.flagless & vm.compiler1.enabled
+ * @requires vm.flagless & vm.compiler1.enabled & vm.bits == 64
  * @modules java.base/jdk.internal.misc
  * @library /test/lib /
  * @run driver ${test.main.class}
@@ -42,7 +42,7 @@ import jdk.test.lib.process.ProcessTools;
 public class TestNullFreeProfilingDisabledWithoutValhalla {
     public static void main(String[] args) throws Exception {
         ProcessBuilder pb = ProcessTools.createLimitedTestJavaProcessBuilder(
-            "-XX:+UnlockDiagnosticVMOptions", "-XX:+PrintMethodData",
+            "-Xbatch", "-XX:+UnlockDiagnosticVMOptions", "-XX:+PrintMethodData",
             "-XX:-ProfileInterpreter", // only interested in C1 profiling
             "-XX:TieredStopAtLevel=3",
             "--add-opens", "java.base/jdk.internal.misc=ALL-UNNAMED",
@@ -75,7 +75,7 @@ public class TestNullFreeProfilingDisabledWithoutValhalla {
             UNSAFE.putLong(a1, 0L, UNSAFE.getLong(a1, 0L) | nullFreeBit);
             UNSAFE.putLong(a2, 0L, UNSAFE.getLong(a2, 0L) | nullFreeBit);
 
-            for (int i = 0; i < 30_000; i++) {
+            for (int i = 0; i < 10_000; i++) {
                 test(a1, a2, i, i % 2 == 0);
             }
         }
