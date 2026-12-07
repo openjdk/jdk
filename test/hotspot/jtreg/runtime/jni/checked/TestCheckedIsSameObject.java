@@ -75,12 +75,12 @@ public class TestCheckedIsSameObject {
 
     // Verify weak ref is cleared if it is compared to null during marking.
     private static void check() {
+        remember();
         try {
+            gcUntilOld(testObject);
+            // Block concurrent cycle until we're ready.
+            WB.concurrentGCAcquireControl();
             try {
-                remember();
-                gcUntilOld(testObject);
-                // Block concurrent cycle until we're ready.
-                WB.concurrentGCAcquireControl();
                 testObject = null; // Discard strong ref
                 // Run through most of marking
                 WB.concurrentGCRunTo(WB.BEFORE_MARKING_COMPLETED);
@@ -93,10 +93,10 @@ public class TestCheckedIsSameObject {
                     throw new RuntimeException("IsSameObject kept the referent alive");
                 }
             } finally {
-                forget();
+                WB.concurrentGCReleaseControl();
             }
         } finally {
-            WB.concurrentGCReleaseControl();
+            forget();
         }
     }
 
