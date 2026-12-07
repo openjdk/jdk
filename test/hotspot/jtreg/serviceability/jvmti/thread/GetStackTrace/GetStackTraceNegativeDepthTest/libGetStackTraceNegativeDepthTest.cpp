@@ -22,7 +22,6 @@
  */
 
 #include <stdio.h>
-#include <string.h>
 #include "jvmti.h"
 #include "jvmti_common.hpp"
 
@@ -38,13 +37,6 @@ Agent_OnLoad(JavaVM* jvm, char* options, void* reserved) {
     LOG("Wrong result of a valid call to GetEnv!\n");
     return JNI_ERR;
   }
-  jvmtiCapabilities caps;
-  memset(&caps, 0, sizeof(caps));
-  caps.can_support_virtual_threads = 1;
-  if (jvmti->AddCapabilities(&caps) != JVMTI_ERROR_NONE) {
-    LOG("AddCapabilities failed\n");
-    return JNI_ERR;
-  }
   return JNI_OK;
 }
 
@@ -52,18 +44,19 @@ JNIEXPORT jobjectArray JNICALL
 Java_GetStackTraceNegativeDepthTest_stackTrace(JNIEnv* jni, jclass cls, jthread thread,
                                                jint start_depth, jint max_count) {
   jvmtiFrameInfo frames[MAX_FRAMES];
-  jint count = 0;
-  last_error = jvmti->GetStackTrace(thread, start_depth, max_count < MAX_FRAMES ? max_count : MAX_FRAMES,
-                                    frames, &count);
+  const jint limit = max_count < MAX_FRAMES ? max_count : MAX_FRAMES;
+  jint count = -1;
+  last_error = jvmti->GetStackTrace(thread, start_depth, limit, frames, &count);
   if (last_error != JVMTI_ERROR_NONE) {
     return nullptr;
+  }
+  if (count < 0 || count > limit) {
+    fatal(jni, "GetStackTrace returned a frame count outside the requested range");
   }
   jobjectArray result = jni->NewObjectArray(count, jni->FindClass("java/lang/String"), nullptr);
   for (jint i = 0; i < count; i++) {
     char* cname = get_method_class_name(jvmti, jni, frames[i].method);
-    char* mname = nullptr;
-    check_jvmti_status(jni, jvmti->GetMethodName(frames[i].method, &mname, nullptr, nullptr),
-                       "GetMethodName failed");
+    char* mname = get_method_name(jvmti, jni, frames[i].method);
     char name[1024];
     snprintf(name, sizeof(name), "%s.%s@%ld", cname, mname, (long)frames[i].location);
     jni->SetObjectArrayElement(result, i, jni->NewStringUTF(name));

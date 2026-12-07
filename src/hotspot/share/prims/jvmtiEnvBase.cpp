@@ -1172,18 +1172,14 @@ JvmtiEnvBase::get_stack_trace(javaVFrame *jvf,
   HandleMark hm(current_thread);
 
   if (start_depth < 0) {
-    if (max_count == 0) {
-      if (get_frame_count(jvf) + start_depth < 0) {
-        return JVMTI_ERROR_ILLEGAL_ARGUMENT;
-      }
-      *count_ptr = 0;
-      return JVMTI_ERROR_NONE;
-    }
-
-    // Keep the last -start_depth frames in a ring that grows as frames are seen.
     // Reading a saved frame's method and BCI is safe, but calling java_sender()
     // after the walk could use a shared RegisterMap handle whose chunk has changed.
     const jlong tail_length = -static_cast<jlong>(start_depth);
+
+    // Fill the ring with tail_length frames, then overwrite entries in circular
+    // order. oldest is the index of the oldest entry in the ring (the youngest
+    // retained stack frame). It is both the next entry to overwrite and, once
+    // the walk ends, the first frame to return.
     GrowableArray<javaVFrame*> frames;
     int oldest = 0;
     for (; jvf != nullptr; jvf = jvf->java_sender()) {

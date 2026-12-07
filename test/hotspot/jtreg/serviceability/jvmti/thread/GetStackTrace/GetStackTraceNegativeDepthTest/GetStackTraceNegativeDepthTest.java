@@ -119,8 +119,9 @@ public class GetStackTraceNegativeDepthTest {
             .uncaughtExceptionHandler((thread, exception) -> failure[0] = exception)
             .start(() -> recurse(DEPTH, () -> {
                 park(1);
-                // The first chunk is only partially thawed. Recurse further than the
-                // free space in that chunk so the second park needs a new one.
+                // Older frames are still frozen in the first chunk. Recurse
+                // deeply enough that the second park must allocate a new chunk
+                // while those older frames remain frozen.
                 recurse(EXTRA_DEPTH, () -> {
                     park(2);
                     checkChunkCount(Thread.currentThread(), 1);
@@ -146,7 +147,8 @@ public class GetStackTraceNegativeDepthTest {
         }
     }
 
-    // Every negative start_depth must give the bottom frames of the full trace.
+    // Compare selected negative depths against the full trace, including
+    // truncated results and a zero frame count.
     static void check(String what, Thread thread) {
         String[] full = stackTrace(thread, 0, 1024);
         if (full == null || full.length < DEPTH || full.length == 1024) {
@@ -154,6 +156,7 @@ public class GetStackTraceNegativeDepthTest {
                                        + (full == null ? "error " + lastError() : full.length));
         }
         int n = full.length;
+        // Check shallow, middle, and full-stack suffixes.
         for (int k : new int[] { 1, 3, n / 2, n - 1, n }) {
             for (int maxCount : new int[] { 1024, 2, 0 }) {
                 String[] tail = stackTrace(thread, -k, maxCount);
@@ -170,6 +173,7 @@ public class GetStackTraceNegativeDepthTest {
                 }
             }
         }
+        // Out-of-range depths must fail even when no frames are requested.
         for (int startDepth : new int[] { -(n + 1), Integer.MIN_VALUE }) {
             for (int maxCount : new int[] { 1024, 0 }) {
                 if (stackTrace(thread, startDepth, maxCount) != null || lastError() != JVMTI_ERROR_ILLEGAL_ARGUMENT) {
