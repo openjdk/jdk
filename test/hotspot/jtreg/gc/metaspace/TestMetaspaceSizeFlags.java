@@ -34,8 +34,6 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @bug 8024650 8395825
  * @summary Test that metaspace size flags can be set correctly
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.management
  * @run driver gc.metaspace.TestMetaspaceSizeFlags
  */
 public class TestMetaspaceSizeFlags {

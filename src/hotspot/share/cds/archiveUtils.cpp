@@ -130,9 +130,9 @@ void ArchivePtrMarker::mark_pointer(address* ptr_loc) {
   if (ptr_base() <= ptr_loc && ptr_loc < ptr_end()) {
     address value = *ptr_loc;
     if (value != nullptr) {
-      // We don't want any pointer that points to very bottom of the AOT metaspace, otherwise
-      // when AOTMetaspace::default_base_address()==0, we can't distinguish between a pointer
-      // to nothing (null) vs a pointer to an objects that happens to be at the very bottom
+      // We don't want any pointer that points to the very bottom of the AOT metaspace, otherwise
+      // when the requested address of the static archive is 0, we can't distinguish between a pointer
+      // to nothing (null) vs a pointer to an object that happens to be at the very bottom
       // of the AOT metaspace.
       //
       // This should never happen because the protection zone prevents any valid objects from
