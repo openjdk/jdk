@@ -311,6 +311,8 @@ public:
   static const size_t MIN_REGION_SIZE = 256*K;
   static const size_t MAX_REGION_SIZE = 32*M;
 
+  static constexpr double UNCOMMIT_TIME_BLANK = DBL_MAX;
+
   // Return adjusted max heap size
   static size_t setup_sizes(size_t max_heap_size);
 
