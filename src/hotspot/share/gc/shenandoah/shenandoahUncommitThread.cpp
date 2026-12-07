@@ -146,7 +146,7 @@ void ShenandoahUncommitThread::uncommit() {
   double start = os::elapsedTime();
 
   // Uncommit from the end, allowing the allocation path that takes the regions from
-  // the beginning flip the regions back to use. We are not in a hurry to uncommit,
+  // the beginning to flip the regions back to use. We are not in a hurry to uncommit,
   // otherwise we will just trip through uncommit-commit wastefully.
   size_t uncommitted_count = 0;
   for (size_t i = _heap->num_regions(); i > 0; i--) {
