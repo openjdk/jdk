@@ -214,22 +214,22 @@ final class Http3PushPromiseStream<T> extends Http3Stream<T> {
     // The Http3StreamResponseSubscriber is registered with the HttpClient
     // to ensure that it gets completed if the SelectorManager aborts due
     // to unexpected exceptions.
-    private void registerResponseSubscriber(Http3PushStreamResponseSubscriber<?> subscriber) {
+    private void registerResponseSubscriber(Http3PushStreamResponseSubscriber subscriber) {
         if (client().registerSubscriber(subscriber)) {
             debug.log("Reference response body for h3 stream: " + streamId());
             client().h3StreamReference();
         }
     }
 
-    private void unregisterResponseSubscriber(Http3PushStreamResponseSubscriber<?> subscriber) {
+    private void unregisterResponseSubscriber(Http3PushStreamResponseSubscriber subscriber) {
         if (client().unregisterSubscriber(subscriber)) {
             debug.log("Unreference response body for h3 stream: " + streamId());
             client().h3StreamUnreference();
         }
     }
 
-    final class Http3PushStreamResponseSubscriber<U> extends HttpBodySubscriberWrapper<U> {
-        Http3PushStreamResponseSubscriber(BodySubscriber<U> subscriber) {
+    final class Http3PushStreamResponseSubscriber extends HttpBodySubscriberWrapper<T> {
+        Http3PushStreamResponseSubscriber(BodySubscriber<T> subscriber) {
             super(subscriber);
         }
 
@@ -244,10 +244,10 @@ final class Http3PushPromiseStream<T> extends Http3Stream<T> {
         }
     }
 
-    Http3PushStreamResponseSubscriber<T> createResponseSubscriber(BodyHandler<T> handler,
+    Http3PushStreamResponseSubscriber createResponseSubscriber(BodyHandler<T> handler,
                                                               ResponseInfo response) {
         debug.log("Creating body subscriber");
-        return new Http3PushStreamResponseSubscriber<>(handler.apply(response));
+        return new Http3PushStreamResponseSubscriber(handler.apply(response));
     }
 
     @Override
@@ -449,7 +449,7 @@ final class Http3PushPromiseStream<T> extends Http3Stream<T> {
         try {
             Log.logTrace("Reading body on stream {0}", streamId());
             debug.log("Getting BodySubscriber for: " + response);
-            Http3PushStreamResponseSubscriber<T> bodySubscriber =
+            Http3PushStreamResponseSubscriber bodySubscriber =
                     createResponseSubscriber(handler, new ResponseInfoImpl(response));
             CompletableFuture<T> cf = receiveResponseBody(bodySubscriber, executor);
 
@@ -488,10 +488,7 @@ final class Http3PushPromiseStream<T> extends Http3Stream<T> {
 
         BodySubscriber<T> subscriber = responseSubscriber;
         if (subscriber == null) subscriber = pendingResponseSubscriber;
-        if (subscriber instanceof Http3PushPromiseStream<?>.Http3PushStreamResponseSubscriber<?>) {
-            @SuppressWarnings("unchecked")
-            Http3PushStreamResponseSubscriber<?> h3srs =
-                    (Http3PushStreamResponseSubscriber<?>) subscriber;
+        if (subscriber instanceof Http3PushStreamResponseSubscriber h3srs) {
             // ensure subscriber is unregistered
             h3srs.complete(errorRef.get());
         }
