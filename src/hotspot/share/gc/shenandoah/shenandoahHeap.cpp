@@ -370,6 +370,7 @@ jint ShenandoahHeap::initialize() {
     os::commit_memory_or_exit(region_storage.base(), region_storage_size, region_page_size, false,
                               "Cannot commit region memory");
   }
+  _region_storage_base = region_storage.base();
 
   // Try to fit the collection set bitmap at lower addresses. This optimizes code generation for cset checks.
   // Go up until a sensible limit (subject to encoding constraints) and try to reserve the space there.
@@ -558,6 +559,7 @@ ShenandoahHeap::ShenandoahHeap() :
   _heap_region_special(false),
   _num_regions(0),
   _regions(nullptr),
+  _region_storage_base(nullptr),
   _affiliations(nullptr),
   _biased_affiliations(nullptr),
   _gc_state_changed(false),
