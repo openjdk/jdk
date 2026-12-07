@@ -101,7 +101,7 @@ void ShenandoahUncommitThread::run_service() {
     }
 
     // Stamp new uncommit targets, if needed.
-    // Prefer to uncommit regions from the back, since allocation likely allocates from the forward.
+    // Prefer to uncommit regions from the back, since allocation likely allocates from the front.
     // Balance the uncommits to avoid large uncommit/commit spikes.
     const double deferred_base_time = now + double(ShenandoahUncommitDelay) / 1000;
     const double prompt_per_region_delay   = double(ShenandoahUncommitDuration) / 1000 / (plan_prompt == 0 ? 1 : plan_prompt);
