@@ -453,7 +453,7 @@ static auto whole_shuffle(KRegister mergeMask1, KRegister mergeMask2,
 static void sub_add(const XMMRegister subResult[], const XMMRegister addResult[],
                     const XMMRegister input1[], const XMMRegister input2[],
                     int vector_len, MacroAssembler *_masm) {
-  int regCnt = 4;
+  const int regCnt = 4;
   for (int i = 0; i < regCnt; i++) {
     __ vpsubw(subResult[i], input1[i], input2[i], vector_len);
   }
@@ -473,41 +473,44 @@ static void store4regs(Register address, int offset, int sourceRegs[],
 
 static void loadXmms(const XMMRegister destinationRegs[], Register source, int offset,
                      int vector_len, MacroAssembler *_masm, int memStep = -1) {
+  const int regCnt = 4;
   if (memStep == -1) {
     memStep = vector_len == Assembler::AVX_512bit ? 64 : 32;
   }
 
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < regCnt; i++) {
     __ vmovdqu(destinationRegs[i], Address(source, offset + i * memStep), vector_len);
   }
 }
 
 static void storeXmms(Register destination, int offset, const XMMRegister xmmRegs[],
                       int vector_len, MacroAssembler *_masm, int memStep = -1) {
+  const int regCnt = 4;
   if (memStep == -1) {
     memStep = vector_len == Assembler::AVX_512bit ? 64 : 32;
   }
 
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < regCnt; i++) {
     __ vmovdqu(Address(destination, offset + i * memStep), xmmRegs[i], vector_len);
   }
 }
 
 static void barrettReduce(const XMMRegister output[], const XMMRegister scratch[],
      const XMMRegister barretMultiplier, const XMMRegister kyber_q, int vector_len, MacroAssembler *_masm) {
-  for (int i = 0; i < 4; i++) {
+  const int regCnt = 4;
+  for (int i = 0; i < regCnt; i++) {
     __ vpmulhw(scratch[i], output[i], barretMultiplier, vector_len);
   }
 
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < regCnt; i++) {
     __ vpsraw(scratch[i], scratch[i], 10, vector_len);
   }
 
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < regCnt; i++) {
     __ vpmullw(scratch[i], scratch[i], kyber_q, vector_len);
   }
 
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < regCnt; i++) {
     __ vpsubw(output[i], output[i], scratch[i], vector_len);
   }
 }
@@ -941,9 +944,9 @@ address generate_kyberNttMult_avx(StubGenerator *stubgen, int vector_len,
   const Register nttb = c_rarg2;
   const Register zetas = c_rarg3; // Unused: have own Zetas preshuffled for shuffle(16)
   const Register scratch = r10;
-  int memStep = vector_len == Assembler::AVX_512bit ? 64 : 32;
-  int regCnt = vector_len == Assembler::AVX_512bit ? 4 : 2;
-  int itrCnt = vector_len == Assembler::AVX_512bit ? 1 : 4;
+  const int memStep = vector_len == Assembler::AVX_512bit ? 64 : 32;
+  const int regCnt = vector_len == Assembler::AVX_512bit ? 4 : 2;
+  const int itrCnt = vector_len == Assembler::AVX_512bit ? 1 : 4;
 
   const XMMRegister A[] = {xmm0, xmm8, xmm1, xmm9, xmm16, xmm24, xmm17, xmm25};
   const XMMRegister A0[] = {xmm0, xmm1, xmm16, xmm17};
@@ -1228,12 +1231,12 @@ address generate_kyber12To16_avx(StubGenerator *stubgen, int vector_len,
     const XMMRegister varShift = xmm1;
     XMMRegister P[8];
 
-    int regCnt = 8;
-    int memStepBig = 32;
-    int memStepSmall = 24;
+    const int regCnt = 8;
+    const int memStepBig = 32;
+    const int memStepSmall = 24;
 
     XMMRegister _next = xmm2;
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < regCnt; i++) {
       P[i] = _next;
       _next = _next->successor();
     }

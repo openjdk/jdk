@@ -31,6 +31,8 @@ import java.util.HexFormat;
 
 /*
  * @test
+ * @bug 8394869
+ * @summary fuzz test each ML-KEM intrinsic against its java equivalent
  * @requires os.simpleArch == "x64" & vm.cpu.features ~= ".*avx2.*"
  * @library /test/lib
  * @key randomness
@@ -39,6 +41,8 @@ import java.util.HexFormat;
  */
 /*
  * @test
+ * @bug 8394869
+ * @summary fuzz test each ML-KEM intrinsic against its java equivalent
  * @library /test/lib
  * @key randomness
  * @modules java.base/com.sun.crypto.provider:+open
@@ -171,9 +175,8 @@ public class ML_KEM_Intrinsic_Test {
     }
 
     public static void testNtt(short[] coeffs1, short[] coeffs2,
-        MethodHandle ntt, MethodHandle nttJava, short[] zetas, Random rnd,
-        long seed, int i) throws Throwable {
-
+            MethodHandle ntt, MethodHandle nttJava, short[] zetas, Random rnd,
+            long seed, int i) throws Throwable {
         // implKyberNtt mutates its argument in place, so give each version
         // an independent copy of the same random input.
         for (int j = 0; j < ML_KEM_N; j++) {
@@ -202,9 +205,8 @@ public class ML_KEM_Intrinsic_Test {
     }
 
     public static void testInverseNtt(short[] coeffs1, short[] coeffs2,
-        MethodHandle inverseNtt, MethodHandle inverseNttJava, short[] zetas,
-        Random rnd, long seed, int i) throws Throwable {
-
+            MethodHandle inverseNtt, MethodHandle inverseNttJava, short[] zetas,
+            Random rnd, long seed, int i) throws Throwable {
         for (int j = 0; j < ML_KEM_N; j++) {
             coeffs1[j] = coeffs2[j] = (short) (rnd.nextInt(2 * ML_KEM_Q) - ML_KEM_Q);
         }
@@ -231,9 +233,8 @@ public class ML_KEM_Intrinsic_Test {
     }
 
     public static void testMult(short[] prod1, short[] prod2, short[] ntta,
-        short[] nttb, MethodHandle mult, MethodHandle multJava, short[] zetas,
-        Random rnd, long seed, int i) throws Throwable {
-
+            short[] nttb, MethodHandle mult, MethodHandle multJava,
+            short[] zetas, Random rnd, long seed, int i) throws Throwable {
         for (int j = 0; j < ML_KEM_N; j++) {
             ntta[j] = (short) rnd.nextInt(ML_KEM_Q);
             nttb[j] = (short) rnd.nextInt(ML_KEM_Q);
@@ -263,9 +264,8 @@ public class ML_KEM_Intrinsic_Test {
     }
 
     public static void testAddPoly2(short[] sum1, short[] sum2, short[] a,
-        short[] b, MethodHandle addPoly, MethodHandle addPolyJava, Random rnd,
-        long seed, int i) throws Throwable {
-
+            short[] b, MethodHandle addPoly, MethodHandle addPolyJava,
+            Random rnd, long seed, int i) throws Throwable {
         for (int j = 0; j < ML_KEM_N; j++) {
             sum1[j] = sum2[j] = (short) (rnd.nextInt(2 * ML_KEM_Q) - ML_KEM_Q);
             a[j] = (short) (rnd.nextInt(2 * ML_KEM_Q) - ML_KEM_Q);
@@ -284,9 +284,8 @@ public class ML_KEM_Intrinsic_Test {
     }
 
     public static void testAddPoly3(short[] sum1, short[] sum2, short[] a,
-        short[] b, short[] c, MethodHandle addPoly, MethodHandle addPolyJava,
-        Random rnd, long seed, int i) throws Throwable {
-
+            short[] b, short[] c, MethodHandle addPoly, MethodHandle addPolyJava,
+            Random rnd, long seed, int i) throws Throwable {
         for (int j = 0; j < ML_KEM_N; j++) {
             a[j] = (short) (rnd.nextInt(2 * ML_KEM_Q) - ML_KEM_Q);
             b[j] = (short) (rnd.nextInt(2 * ML_KEM_Q) - ML_KEM_Q);
@@ -307,9 +306,8 @@ public class ML_KEM_Intrinsic_Test {
     }
 
     public static void testBarrettReduce(short[] coeffs1, short[] coeffs2,
-        MethodHandle barrettReduce, MethodHandle barrettReduceJava, Random rnd,
-        long seed, int i) throws Throwable {
-
+            MethodHandle barrettReduce, MethodHandle barrettReduceJava,
+            Random rnd, long seed, int i) throws Throwable {
         // implKyberBarrettReduce mutates its argument in place, so give each
         // version an independent copy of the same random input. The intrinsic
         // matches the Java version over the whole short range, so this fuzzes
@@ -329,10 +327,9 @@ public class ML_KEM_Intrinsic_Test {
     }
 
     public static void test12To16(byte[] condensed, short[] parsed1,
-        short[] parsed2, MethodHandle twelve2Sixteen,
-        MethodHandle twelve2SixteenJava, Random rnd, long seed, int i)
-        throws Throwable {
-
+            short[] parsed2, MethodHandle twelve2Sixteen,
+            MethodHandle twelve2SixteenJava, Random rnd, long seed, int i)
+            throws Throwable {
         int index = rnd.nextInt(condensed.length - 3 * ML_KEM_N / 2 + 1);
         for (int j = 0; j < condensed.length; j++) {
             condensed[j] = (byte) rnd.nextInt();
