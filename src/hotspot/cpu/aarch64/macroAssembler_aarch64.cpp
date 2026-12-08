@@ -8238,6 +8238,3 @@ void MacroAssembler::maybe_return_value_as_fields() {
 
   bind(skip);
 }
-
-
-
