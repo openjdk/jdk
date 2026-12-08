@@ -142,10 +142,10 @@ define_pd_global(bool, ValueTypeReturnedAsFields, true);
           "Use fast-string operation for zeroing: rep stosb")               \
                                                                             \
   product(uint, ArrayCopyNonTemporalThreshold, 0, DIAGNOSTIC,               \
-          "Array copy size threshold (in bytes) to use non-temporal "       \
-          "stores. Copies >= this threshold use streaming (non-temporal) "  \
-          "stores to avoid write-allocate reads. Default 0 auto-detects "   \
-          "from CPUID L3 cache size. Explicitly set to 0 to disable.")      \
+          "AVX2 array copy size threshold (in bytes) for non-temporal "     \
+          "stores. Default uses local L3: 3/8 on Hygon, 1/4 on Intel, "     \
+          "3/4 on AMD, full size otherwise. Explicit 0 or failed L3 "       \
+          "detection disables this path.")                                  \
                                                                             \
   /* assembler */                                                           \
   product(bool, UseCountLeadingZerosInstruction, false,                     \
