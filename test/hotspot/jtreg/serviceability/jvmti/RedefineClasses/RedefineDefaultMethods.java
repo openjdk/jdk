@@ -27,10 +27,8 @@
  * @summary Redefine default interface methods during class loading
  * @requires vm.jvmti
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- * @modules java.compiler
+ * @modules jdk.compiler
  *          java.instrument
- *          jdk.jartool/sun.tools.jar
  * @run main RedefineClassHelper
  * @run main/othervm -javaagent:redefineagent.jar RedefineDefaultMethods
  */
@@ -97,6 +95,9 @@ public class RedefineDefaultMethods {
         }
         System.out.println("Test completed with " + loadCount.get() + " loads, and " +
                            redefineCount + " redefinitions");
+        if (loadCount.get() == 0 || redefineCount == 0) {
+            throw new RuntimeException("Test did not make progress");
+        }
     }
 
     private static class LoaderThread extends Thread {
