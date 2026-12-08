@@ -79,7 +79,7 @@ public class InvalidZip64ClassLoadingTest {
         }
     }
 
-    private static byte[] validClass = ClassFile.of().build(
+    private static byte[] validClassBytes = ClassFile.of().build(
             ClassDesc.of("ValidClass"),
             cb -> {});
 
@@ -98,17 +98,17 @@ public class InvalidZip64ClassLoadingTest {
         String fsType = Files.getFileStore(Path.of(".").toAbsolutePath())
                 .type()
                 .toLowerCase(Locale.ROOT);
-        assumeTrue(Set.of("ext4", "apfs", "ntfs").contains(fsType),
+        assumeTrue(Set.of("xfs", "ext4", "apfs", "ntfs").contains(fsType),
                 () -> "Unsupported file system for this test: " + fsType);
 
         Files.deleteIfExists(ZIP_PATH);
 
         var entries = new ArrayList<Entry>();
-        entries.add(new Entry("ValidClass", validClass.length, validClass.length));
+        entries.add(new Entry("ValidClass", validClassBytes.length, validClassBytes.length));
         entries.addAll(INVALID_ENTRIES);
         long[] localOffsets = new long[entries.size()];
         CRC32 crc = new CRC32();
-        crc.update(validClass);
+        crc.update(validClassBytes);
         int validClassCrc = (int) crc.getValue();
 
         try (FileChannel f = FileChannel.open(ZIP_PATH, CREATE_NEW, WRITE, SPARSE)) {
@@ -141,7 +141,7 @@ public class InvalidZip64ClassLoadingTest {
 
                 if (i == 0) {
                     // valid class. copy the class data
-                    writeFully(f, ByteBuffer.allocate(validClass.length).put(validClass));
+                    writeFully(f, ByteBuffer.allocate(validClassBytes.length).put(validClassBytes));
                 } else {
                     // Leave the entry data as a sparse region.
                     f.position(f.position() + entry.dataSize());
