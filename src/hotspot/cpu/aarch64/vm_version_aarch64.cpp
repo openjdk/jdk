@@ -62,6 +62,8 @@ bool VM_Version::_ic_ivau_trapped;
 const char* VM_Version::_features_names[] = { CPU_FEATURE_FLAGS(DECLARE_CPU_FEATURE_NAME)};
 #undef DECLARE_CPU_FEATURE_NAME
 
+static bool _vm_version_initialized = false;
+
 static SpinWait get_spin_wait_desc() {
   SpinWait spin_wait(OnSpinWaitInst, OnSpinWaitInstCount, OnSpinWaitDelay);
   if (spin_wait.inst() == SpinWait::SB && !VM_Version::supports_sb()) {
@@ -105,6 +107,20 @@ static bool has_neoverse_n1_errata_1542419() {
            (major_rev_num == 3 && minor_rev_num == 1) ||
            (major_rev_num == 4 && minor_rev_num == 0)));
 }
+
+static void install_atomic_entry_points() {
+  if (! UseLSE) {
+    return;
+  }
+
+#if defined (LINUX) && !defined (__ARM_FEATURE_ATOMICS)
+  ptrdiff_t count = aarch64_atomic_ops_end - aarch64_atomic_ops;
+  for (ptrdiff_t i = 0; i < count; i++) {
+    AtomicAccess::store(&aarch64_atomic_ops[i], lse_aarch64_atomic_ops[i]);
+  }
+#endif
+}
+
 
 void VM_Version::apply_aot_cache_cpu_features() {
   uint64_t* archived_cpu_features = (uint64_t*)get_aot_cache_cpu_features();
@@ -345,6 +361,10 @@ void VM_Version::initialize() {
   CHECK_CPU_FEATURE(UseCRC32, CRC32, supports_crc32(), "CRC32" MULTI_INST_WARNING_MSG);
   CHECK_CPU_FEATURE(UseLSE, LSE, supports_lse(), "LSE" MULTI_INST_WARNING_MSG);
   CHECK_CPU_FEATURE(UseAES, AES, supports_aes(), "AES" MULTI_INST_WARNING_MSG);
+
+  // Once we know if UseLSE is enabled, immediately install the LSE
+  // entries.
+  install_atomic_entry_points();
 
   if (_cpu == CPU_ARM &&
       model_is_in({ CPU_MODEL_ARM_NEOVERSE_V1, CPU_MODEL_ARM_NEOVERSE_V2,
@@ -705,6 +725,10 @@ void VM_Version::initialize() {
     FLAG_SET_DEFAULT(UseIntPoly25519Intrinsics, true);
   }
 
+  if (FLAG_IS_DEFAULT(UseIntPolyP384Intrinsics)) {
+    FLAG_SET_DEFAULT(UseIntPolyP384Intrinsics, true);
+  }
+
   if (FLAG_IS_DEFAULT(UseVectorizedHashCodeIntrinsic)) {
     FLAG_SET_DEFAULT(UseVectorizedHashCodeIntrinsic, true);
   }
@@ -788,6 +812,7 @@ void VM_Version::initialize() {
 
   _cpu_info_string = ss.as_string(true);
   _features_string = _cpu_info_string + features_offset;
+  _vm_version_initialized = true;
 }
 
 void VM_Version::insert_features_names(uint64_t features, stringStream& ss) {
@@ -834,16 +859,19 @@ int VM_Version::cpu_features_size() {
 }
 
 void VM_Version::store_cpu_features(void* buf) {
+  assert(_vm_version_initialized, "should have initialized VM_Version");
   assert(is_aligned(buf, cpu_features_alignment()), "sanity check");
   *(uint64_t*)buf = _features;
 }
 
 void VM_Version::get_cpu_features_disabled_by_aot_cache(void* buf) {
+  assert(_vm_version_initialized, "should have initialized VM_Version");
   assert(is_aligned(buf, cpu_features_alignment()), "sanity check");
   *(uint64_t*)buf = _cpu_features_disabled_by_aot_cache;
 }
 
 bool VM_Version::verify_aot_code_cache_features(void* features_buffer) {
+  assert(_vm_version_initialized, "should have initialized VM_Version");
   assert(is_aligned(features_buffer, cpu_features_alignment()), "sanity check");
   uint64_t features_to_test = *(uint64_t*)features_buffer;
   return (_features == features_to_test);

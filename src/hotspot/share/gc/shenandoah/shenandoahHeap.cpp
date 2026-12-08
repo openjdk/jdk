@@ -146,8 +146,8 @@ public:
   virtual void work(uint worker_id) {
     ShenandoahHeapRegion* r = _regions.next();
     while (r != nullptr) {
-      size_t start = r->index()       * ShenandoahHeapRegion::region_size_bytes() / MarkBitMap::heap_map_factor();
-      size_t end   = (r->index() + 1) * ShenandoahHeapRegion::region_size_bytes() / MarkBitMap::heap_map_factor();
+      size_t start = r->index()       * ShenandoahHeapRegion::region_size_bytes() / ShenandoahMarkBitMap::heap_map_factor();
+      size_t end   = (r->index() + 1) * ShenandoahHeapRegion::region_size_bytes() / ShenandoahMarkBitMap::heap_map_factor();
       assert (end <= _bitmap_size, "end is sane: %zu < %zu", end, _bitmap_size);
 
       if (r->is_committed()) {
@@ -353,8 +353,10 @@ jint ShenandoahHeap::initialize() {
   //
   // Create regions and region sets
   //
-  size_t region_align = align_up(sizeof(ShenandoahHeapRegion), SHENANDOAH_CACHE_LINE_SIZE);
-  size_t region_storage_size_orig = region_align * _num_regions;
+  size_t region_granule = align_up(sizeof(ShenandoahHeapRegion), SHENANDOAH_CACHE_LINE_SIZE);
+  assert(region_granule == 2 * SHENANDOAH_CACHE_LINE_SIZE,
+         "Performance: should take exactly two cache lines: %zu", region_granule);
+  size_t region_storage_size_orig = region_granule * _num_regions;
   size_t region_storage_size = align_up(region_storage_size_orig,
                                         MAX2(region_page_size, os::vm_allocation_granularity()));
 
@@ -415,7 +417,7 @@ jint ShenandoahHeap::initialize() {
     for (size_t i = 0; i < _num_regions; i++) {
       HeapWord* start = (HeapWord*)sh_rs.base() + ShenandoahHeapRegion::region_size_words() * i;
       bool is_committed = i < num_committed_regions;
-      void* loc = region_storage.base() + i * region_align;
+      void* loc = region_storage.base() + i * region_granule;
 
       ShenandoahHeapRegion* r = new (loc) ShenandoahHeapRegion(start, i, is_committed);
       assert(is_aligned(r, SHENANDOAH_CACHE_LINE_SIZE), "Sanity");
@@ -1008,6 +1010,14 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
             req.type_string(), requested, actual);
   }
 
+  if (result == nullptr && req.is_mutator_alloc() && !is_vm_created()) {
+    if (SafepointSynchronize::is_at_safepoint()) {
+      oom_at_safepoint_during_initialization();
+    } else {
+      safepoint_and_oom_during_initialization();
+    }
+  }
+
   return result;
 }
 
@@ -1358,7 +1368,7 @@ oop ShenandoahHeap::try_evacuate_object(oop p, Thread* thread, ShenandoahHeapReg
   size_t size = ShenandoahForwarding::size(p);
 
 #ifdef ASSERT
-  if (ShenandoahOOMDuringEvacALot &&
+  if (ShenandoahOOMDuringEvacALot && is_vm_created() &&
       (os::random() & 1) == 0) { // Simulate OOM every ~2nd slow-path call
     copy = nullptr;
   } else {
@@ -2670,7 +2680,7 @@ void ShenandoahHeap::safepoint_synchronize_end() {
 }
 
 void ShenandoahHeap::try_inject_alloc_failure() {
-  if (ShenandoahAllocFailureALot && !cancelled_gc() && ((os::random() % 1000) > 950)) {
+  if (ShenandoahAllocFailureALot && is_vm_created() && !cancelled_gc() && ((os::random() % 1000) > 950)) {
     _inject_alloc_failure.set();
   }
 }

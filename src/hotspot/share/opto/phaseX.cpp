@@ -419,8 +419,7 @@ PhaseRemoveUseless::PhaseRemoveUseless(PhaseGVN* gvn, Unique_Node_List<Node>& wo
 // numbering ("C->node_hash()", referenced by PhaseValue::_table) is not updated because
 // computing the hash values is not based on node IDs.
 PhaseRenumberLive::PhaseRenumberLive(PhaseGVN* gvn,
-                                     Unique_Node_List<Node>& worklist,
-                                     PhaseNumber phase_num) :
+                                     Unique_Node_List<Node>& worklist) :
   PhaseRemoveUseless(gvn, worklist, Remove_Useless_And_Renumber_Live),
   _new_type_array(C->comp_arena()),
   _old2new_map(C->unique(), C->unique(), -1),
@@ -1057,7 +1056,7 @@ bool PhaseIterGVN::can_kill(Node* n) const {
   if (n->outcnt() == 0) {
     return true;
   }
-  if (n->is_Phi() && n->as_Phi()->is_dead_phi()) {
+  if (n->is_Phi() && n->as_Phi()->is_dead_memory_phi()) {
     return true;
   }
   return false;
@@ -2066,6 +2065,25 @@ void PhaseIterGVN::make_dependent_paths_dead_if_top(Node* dead_node, const Type*
     if (n->is_CFG()) {
       Node* control_input = n->in(0);
       if (control_input != nullptr && !control_input->is_top()) {
+        // If the dead node is the safepoint of an outer strip mined loop, it causes the outer strip mined loop's
+        // backedge to be removed while the inner loop remains marked as strip mined. The safepoint captures the state
+        // at the end of a single java loop from which the inner and outer loops were created. If the safepoint is dead,
+        // the tail of the java loop is unreachable and so are the tails of both the inner and outer loops: it's safe to
+        // remove the backedge of the inner loop as well.
+        // Do this before the control input of the safepoint is made top so it's feasible to find the inner loop and
+        // verify that the safepoint indeed belongs to the outer strip mined loop for that inner loop.
+        if (n->is_SafePoint()) {
+          if (n->in(0) != nullptr && n->in(0)->in(0) != nullptr && n->in(0)->in(0)->is_CountedLoopEnd()) {
+            CountedLoopEndNode* cle = n->in(0)->in(0)->as_CountedLoopEnd();
+            CountedLoopNode* cl = cle->loopnode();
+            if (cl != nullptr && cl->is_strip_mined()) {
+              SafePointNode* sfpt = cl->outer_safepoint();
+              if (sfpt == n) {
+                replace_input_of(cle, 1, intcon(0));
+              }
+            }
+          }
+        }
         // record it in dead path to later insert a Halt node, if it doesn't die in the meantime
         dead_path()->add_req(control_input);
         _worklist.push(dead_path());
@@ -2274,7 +2292,7 @@ void PhaseIterGVN::remove_globally_dead_node(Node* dead, NodeOrigin origin) {
             _worklist.push(in);
           }
           if (ReduceFieldZeroing && dead->is_Load() && i == MemNode::Memory &&
-              in->is_Proj() && in->in(0) != nullptr && in->in(0)->is_Initialize()) {
+              in->is_Proj() && Node::is<InitializeNode>(in->in(0))) {
             // A Load that directly follows an InitializeNode is
             // going away. The Stores that follow are candidates
             // again to be captured by the InitializeNode.
@@ -2537,10 +2555,10 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
             Node* castii = in1->fast_out(j);
             if (castii->is_CastII() && castii->as_CastII()->carry_dependency()) {
               // Find If.
-              if (castii->in(0) != nullptr && castii->in(0)->in(0) != nullptr && castii->in(0)->in(0)->is_If()) {
+              if (castii->in(0) != nullptr && Node::is<IfNode>(castii->in(0)->in(0))) {
                 Node* ifnode = castii->in(0)->in(0);
                 // Check that if connects to the cmp
-                if (ifnode->in(1) != nullptr && ifnode->in(1)->is_Bool() && ifnode->in(1)->in(1) == cmp) {
+                if (Node::is<BoolNode>(ifnode->in(1)) && ifnode->in(1)->in(1) == cmp) {
                   worklist.push(castii);
                 }
               }
@@ -2592,17 +2610,32 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
       return u->Opcode() == Op_AndI || u->Opcode() == Op_AndL;
     });
   }
-  // OrI/LNode::Ideal converts shift/or patterns into rotates, which
-  // needs to trigger when x and y common.
-  // e.g. (x << 14) | (y >>> 18)
+  // OrI/LNode::Ideal and AddNode::IdealIL convert shift/or and shift/add
+  // patterns into rotates, which needs to trigger when x and y common.
+  // e.g. (x << 14) | (y >>> 18), (x >>> 16) + (y << 16)
   if (use_op == Op_LShiftI || use_op == Op_URShiftI) {
     add_users_to_worklist_if(worklist, use, [](Node* u) {
-      return u->Opcode() == Op_OrI;
+      return u->Opcode() == Op_OrI || u->Opcode() == Op_AddI;
     });
   } else if (use_op == Op_LShiftL || use_op == Op_URShiftL) {
     add_users_to_worklist_if(worklist, use, [](Node* u) {
-      return u->Opcode() == Op_OrL;
+      return u->Opcode() == Op_OrL || u->Opcode() == Op_AddL;
     });
+  }
+  // rotate_shift also matches a variable shift count of the form
+  // ({0|32|64} - s), so a changed SubI input can enable a rotate two hops up.
+  // pattern: n -> use=SubI -> shift (count input) -> or
+  if (use_op == Op_SubI) {
+    for (DUIterator_Fast imax, i = use->fast_outs(imax); i < imax; i++) {
+      Node* shift = use->fast_out(i);
+      const int shift_op = shift->Opcode();
+      if ((shift_op == Op_LShiftI || shift_op == Op_URShiftI ||
+           shift_op == Op_LShiftL || shift_op == Op_URShiftL) && shift->in(2) == use) {
+        add_users_to_worklist_if(worklist, shift, [](Node* u) {
+          return u->Opcode() == Op_OrI || u->Opcode() == Op_OrL;
+        });
+      }
+    }
   }
   // If changed LShift inputs, check CompressBits and ExpandBits users for
   // compress(x, 1 << n), compress(x, -1 << n),
@@ -2839,7 +2872,7 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
   // notification like above.
   if (use_op == Op_AddI) {
     for (DUIterator_Fast imax, i = use->fast_outs(imax); i < imax; i++) {
-      if (Node* u2 = use->fast_out(i); u2 != nullptr && u2->is_MinMax()) {
+      if (Node* u2 = use->fast_out(i); Node::is<MinMaxNode>(u2)) {
         add_users_to_worklist_if(worklist, u2, [](Node* u1) {
           return u1->is_MinMax();
         });
@@ -2915,8 +2948,8 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
     Node* c = use;
     do {
       c = c->unique_ctrl_out_or_null();
-    } while (c != nullptr && c->is_Region());
-    if (c != nullptr && c->is_CallStaticJava() && c->as_CallStaticJava()->uncommon_trap_request() != 0) {
+    } while (Node::is<RegionNode>(c));
+    if (auto call = Node::isa<CallStaticJavaNode>(c); call != nullptr && call->uncommon_trap_request() != 0) {
       worklist.push(c);
     }
   }
@@ -2996,10 +3029,7 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
       // set_req_X() after clearing one input leaves the shared input with a
       // single user and has_special_unique_user() is true. 'u' is still being
       // disconnected, so a required input may already be null.
-      Node* in1 = u->in(1);
-      Node* in2 = u->in(2);
-      return (in1 != nullptr && in1->Opcode() == Op_Replicate) ||
-             (in2 != nullptr && in2->Opcode() == Op_Replicate);
+      return Node::is_exact<Op_Replicate>(u->in(1)) || Node::is_exact<Op_Replicate>(u->in(2));
     });
   }
 
@@ -3137,6 +3167,12 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
       }
     };
     use->visit_uses(push_phi_to_worklist, is_boundary);
+  }
+  // DecodeN of a Phi of EncodePs is transformed into a Phi of the EncodePs' inputs
+  if (use->is_Phi()) {
+    add_users_to_worklist_if(worklist, use, [](Node* u) {
+      return u->is_DecodeN();
+    });
   }
 }
 
@@ -3580,10 +3616,7 @@ Node *PhaseCCP::transform( Node *n ) {
   if (KillPathsReachableByDeadDataNode) {
     for (uint i = 0; i < _maybe_top_type_or_div_mod_nodes.size(); ++i) {
       Node* data_node = _maybe_top_type_or_div_mod_nodes.at(i);
-      if (type(data_node) == Type::TOP) {
-        ResourceMark rm;
-        data_node->make_paths_from_here_dead(this, nullptr, "ccp");
-      }
+      make_dependent_paths_dead_if_top(data_node, type(data_node));
     }
   } else {
     assert(_maybe_top_type_or_div_mod_nodes.size() == 0, "we don't need type nodes");
