@@ -4903,32 +4903,23 @@ void MacroAssembler::weak_cmpxchg(Register addr, Register expected,
   bind(done);
 }
 
-#define ATOMIC_OP(NAME, AOP, ACQUIRE, RELEASE)                                    \
-void MacroAssembler::atomic_##NAME(Register prev, Register incr, Register addr) { \
+#define ATOMIC_AMO(NAME, AOP, ACQUIRE, RELEASE)                                   \
+void MacroAssembler::atomic_##NAME(Register prev, Register val, Register addr) {  \
   prev = prev->is_valid() ? prev : zr;                                            \
-  AOP(prev, addr, incr, (Assembler::Aqrl)(ACQUIRE | RELEASE));                    \
+  AOP(prev, addr, val, (Assembler::Aqrl)(ACQUIRE | RELEASE));                     \
 }
 
-ATOMIC_OP(add, amoadd_d, Assembler::relaxed, Assembler::relaxed)
-ATOMIC_OP(addw, amoadd_w, Assembler::relaxed, Assembler::relaxed)
-ATOMIC_OP(addal, amoadd_d, Assembler::aq, Assembler::rl)
-ATOMIC_OP(addalw, amoadd_w, Assembler::aq, Assembler::rl)
+ATOMIC_AMO(add, amoadd_d, Assembler::relaxed, Assembler::relaxed)
+ATOMIC_AMO(addw, amoadd_w, Assembler::relaxed, Assembler::relaxed)
+ATOMIC_AMO(addal, amoadd_d, Assembler::aq, Assembler::rl)
+ATOMIC_AMO(addalw, amoadd_w, Assembler::aq, Assembler::rl)
 
-#undef ATOMIC_OP
+ATOMIC_AMO(xchg, amoswap_d, Assembler::relaxed, Assembler::relaxed)
+ATOMIC_AMO(xchgw, amoswap_w, Assembler::relaxed, Assembler::relaxed)
+ATOMIC_AMO(xchgal, amoswap_d, Assembler::aq, Assembler::rl)
+ATOMIC_AMO(xchgalw, amoswap_w, Assembler::aq, Assembler::rl)
 
-#define ATOMIC_XCHG(OP, AOP, ACQUIRE, RELEASE)                                       \
-void MacroAssembler::atomic_##OP(Register prev, Register newv, Register addr) {      \
-  prev = prev->is_valid() ? prev : zr;                                               \
-  AOP(prev, addr, newv, (Assembler::Aqrl)(ACQUIRE | RELEASE));                       \
-  return;                                                                            \
-}
-
-ATOMIC_XCHG(xchg, amoswap_d, Assembler::relaxed, Assembler::relaxed)
-ATOMIC_XCHG(xchgw, amoswap_w, Assembler::relaxed, Assembler::relaxed)
-ATOMIC_XCHG(xchgal, amoswap_d, Assembler::aq, Assembler::rl)
-ATOMIC_XCHG(xchgalw, amoswap_w, Assembler::aq, Assembler::rl)
-
-#undef ATOMIC_XCHG
+#undef ATOMIC_AMO
 
 #define ATOMIC_XCHGU(OP1, OP2)                                                       \
 void MacroAssembler::atomic_##OP1(Register prev, Register newv, Register addr) {     \
