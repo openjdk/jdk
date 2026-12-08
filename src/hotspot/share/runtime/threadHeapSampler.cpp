@@ -329,7 +329,7 @@ static void verify_or_generate_log_table() {
   } else {
     // sanity check log_table - disabled when generating
     for (int i = 0; i < FastLogCount; i++) {
-    assert(abs(log_table_value(i) - log_table[i]) < 0.0001,
+    assert(fabsd(log_table_value(i) - log_table[i]) < 0.0001,
       "log_table deviates too much at index: %d %.15f %.15f",
       i, log_table_value(i), log_table[i]);
     }
