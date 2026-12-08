@@ -993,6 +993,25 @@ The following commands are available:
     -   *string value*: (Optional) The value that you want to set (STRING, no
         default value)
 
+`VM.show_settings` \[*arguments*\]
+:   Prints the current VM configuration and settings.
+
+    Impact: Low
+
+    *arguments*:
+
+    -   *section*: (Optional) The category of settings to print. (STRING, all)
+
+        -   `all`: All supported settings in verbose detail.
+        -   `locale`: Locale settings.
+        -   `properties`: System properties.
+        -   `security` or `security:all`: All security settings.
+        -   `security:properties`: Security properties.
+        -   `security:providers`: Currently registered security providers.
+        -   `security:tls`: TLS settings.
+        -   `system`: Host or container configuration (Linux only).
+        -   `vm`: JVM settings.
+
 `VM.stringtable` \[*options*\]
 :   Dump string table.
 
