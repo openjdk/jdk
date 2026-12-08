@@ -207,6 +207,7 @@ setModuleData:
     if (C_GetFunctionList != NULL) {
         rv = (C_GetFunctionList)(&(moduleData->ckFunctionListPtr));
         if (ckAssertReturnValueOK(env, rv) != CK_ASSERT_OK) {
+            dlclose(hModule);
             free(moduleData);
             moduleData = NULL;
             goto cleanup;
@@ -216,6 +217,7 @@ setModuleData:
     } else {
         // should never happen
         p11ThrowIOException(env, "ERROR: No function list ptr found");
+        dlclose(hModule);
         free(moduleData);
         moduleData = NULL;
         goto cleanup;
