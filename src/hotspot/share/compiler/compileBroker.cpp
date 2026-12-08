@@ -1152,10 +1152,7 @@ void CompileBroker::compile_method_base(const methodHandle& method,
   guarantee(!method->is_abstract(), "cannot compile abstract methods");
   precond(method->method_holder()->is_instance_klass());
   precond(compile_reason != CompileTask::Reason_AOTPreload || aot_code_entry != nullptr);
-  // A non-static method of an interface can be called before the interface is initialized.
-  // It can be compiled then, but regular AOT code can not be used for it.
   assert(!method->method_holder()->is_not_initialized()   ||
-         (method->method_holder()->is_interface() && !method->is_static() && aot_code_entry == nullptr) ||
          compile_reason == CompileTask::Reason_AOTPreload    ||
          CompileTask::reason_is_aot_compile(compile_reason), "method holder must be initialized");
   assert(!method->is_method_handle_intrinsic(), "do not enqueue these guys");
@@ -1389,10 +1386,7 @@ nmethod* CompileBroker::compile_method(const methodHandle& method, int osr_bci,
   assert(method->method_holder()->is_instance_klass(), "not an instance method");
   assert(osr_bci == InvocationEntryBci || (0 <= osr_bci && osr_bci < method->code_size()), "bci out of range");
   assert(!method->is_abstract() && (osr_bci == InvocationEntryBci || !method->is_native()), "cannot compile abstract/native methods");
-  // A non-static method of an interface can be called before the interface is initialized.
-  // It can be compiled then, but regular AOT code can not be used for it.
   assert(!method->method_holder()->is_not_initialized()   ||
-         (method->method_holder()->is_interface() && !method->is_static() && aot_code_entry == nullptr) ||
          compile_reason == CompileTask::Reason_AOTPreload    ||
          CompileTask::reason_is_aot_compile(compile_reason), "method holder must be initialized");
   // return quickly if possible

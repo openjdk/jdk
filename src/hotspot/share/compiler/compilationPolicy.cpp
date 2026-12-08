@@ -957,6 +957,14 @@ void CompilationPolicy::compile(const methodHandle& mh, int bci, CompLevel level
     return;
   }
 
+  if (mh->method_holder()->is_not_initialized()) {
+    // 'is_not_initialized' means not only '!is_initialized', but also that
+    // initialization has not been started yet ('!being_initialized')
+    // Do not compile methods in uninitialized classes.
+    // A non-static method of an interface can be called before the interface is initialized.
+    return;
+  }
+
   // Check if the method can be compiled. Additional logic for TieredCompilation:
   // If it cannot be compiled with C1, continue profiling in the interpreter
   // and then compile with C2 (the transition function will request that,
@@ -992,9 +1000,7 @@ void CompilationPolicy::compile(const methodHandle& mh, int bci, CompLevel level
     update_rate(nanos_to_millis(os::javaTimeNanos()), mh);
     CompileTask::CompileReason reason = CompileTask::Reason_Tiered;
     // Check AOT code too
-    // Do not use AOT code for methods in uninitialized classes.
-    if (TrainingData::have_data() && (bci == InvocationEntryBci) &&
-        !mh->method_holder()->is_not_initialized()) {
+    if (TrainingData::have_data() && (bci == InvocationEntryBci)) {
       MethodTrainingData* mtd = MethodTrainingData::find_fast(mh);
       if (mtd != nullptr) {
         CompileTrainingData* ctd = mtd->compile_data_for_aot_code(level);

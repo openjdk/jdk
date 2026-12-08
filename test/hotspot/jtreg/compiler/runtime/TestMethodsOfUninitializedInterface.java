@@ -24,12 +24,8 @@
 /*
  * @test
  * @bug 8397700
- * @summary Methods of an interface can be called often enough to get compiled
- *          before the interface is initialized.
- * @requires vm.flagless
- * @requires vm.compiler1.enabled | vm.compiler2.enabled
- * @library /test/lib
- * @run driver compiler.runtime.TestMethodsOfUninitializedInterface
+ * @summary Methods of an interface can get hot before the interface is initialized.
+ * @run main/othervm -Xbatch compiler.runtime.TestMethodsOfUninitializedInterface
  */
 
 package compiler.runtime;
@@ -40,9 +36,6 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandles;
 import java.util.function.IntSupplier;
 
-import jdk.test.lib.process.OutputAnalyzer;
-import jdk.test.lib.process.ProcessTools;
-
 import static java.lang.constant.ConstantDescs.CD_Object;
 import static java.lang.constant.ConstantDescs.CD_int;
 import static java.lang.constant.ConstantDescs.INIT_NAME;
@@ -50,7 +43,7 @@ import static java.lang.constant.ConstantDescs.MTD_void;
 
 public class TestMethodsOfUninitializedInterface {
     static final int ITERATIONS = 20_000;
-    static final String PARENT_DONE = "Parent initializer done";
+    static final int LOOP_ITERATIONS = 200_000;
 
     static boolean initialized;
 
@@ -65,6 +58,14 @@ public class TestMethodsOfUninitializedInterface {
         default int next(int i) {
             return i + 1;
         }
+
+        default int count(int n) {
+            int count = 0;
+            for (int i = 0; i < n; i++) {
+                count++;
+            }
+            return count;
+        }
     }
 
     // The initializer of Parent runs before WithDefault is initialized.
@@ -72,10 +73,12 @@ public class TestMethodsOfUninitializedInterface {
         static {
             Child child = new Child();
             callNext(child);
+            if (child.count(LOOP_ITERATIONS) != LOOP_ITERATIONS) {
+                throw new RuntimeException("Wrong count");
+            }
             if (initialized) {
                 throw new RuntimeException("WithDefault is initialized");
             }
-            System.out.println(PARENT_DONE);
         }
     }
 
@@ -142,7 +145,7 @@ public class TestMethodsOfUninitializedInterface {
         return (IntSupplier) callerClass.getDeclaredConstructor().newInstance();
     }
 
-    static void runTest() throws Exception {
+    public static void main(String[] args) throws Exception {
         Child child = new Child();
         if (!initialized) {
             throw new RuntimeException("WithDefault is not initialized");
@@ -160,26 +163,5 @@ public class TestMethodsOfUninitializedInterface {
                 }
             }
         }
-    }
-
-    public static void main(String[] args) throws Exception {
-        if (args.length > 0) {
-            runTest();
-            return;
-        }
-        String name = TestMethodsOfUninitializedInterface.class.getName();
-        OutputAnalyzer output = ProcessTools.executeTestJava(
-                "-Xbatch", "-XX:+PrintCompilation",
-                "-XX:CompileCommand=dontinline,*WithDefault::next",
-                "-XX:CompileCommand=dontinline,*Both::get",
-                name, "run");
-        output.shouldHaveExitValue(0);
-        // next() has to be compiled before WithDefault is initialized.
-        String stdout = output.getStdout();
-        int nextCompiled = stdout.indexOf(name + "$WithDefault::next");
-        if (nextCompiled < 0 || nextCompiled > stdout.indexOf(PARENT_DONE)) {
-            throw new RuntimeException("next() is not compiled in time");
-        }
-        output.shouldContain(name + "Both::get");
     }
 }
