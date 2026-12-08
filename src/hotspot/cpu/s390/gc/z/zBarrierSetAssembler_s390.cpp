@@ -415,7 +415,7 @@ const Register _load_bad_mask = Z_R5, _store_bad_mask = Z_R6, _store_good_mask =
 const VectorRegister _vec_load_bad = Z_V5, _vec_store_bad = Z_V6, _vec_store_good = Z_V7;
 
 void ZBarrierSetAssembler::copy_load_at(MacroAssembler* masm, Register zpointer, Address src) {
-  Label load_done;
+  NearLabel load_done;
 
   // Load oop at address
   __ z_lg(zpointer, src);
@@ -446,12 +446,12 @@ void ZBarrierSetAssembler::copy_load_at(MacroAssembler* masm, Register zpointer,
 void ZBarrierSetAssembler::copy_store_at(MacroAssembler* masm, Register zpointer, Address dst,
                                          bool dest_uninitialized) {
   if (!dest_uninitialized) {
-    Label store, store_bad;
+    NearLabel store, store_bad;
     __ z_lg(Z_R0_scratch, dst);
     __ z_ngrk(Z_R0_scratch, Z_R0_scratch, _store_bad_mask);
     __ branch_optimized(Assembler::bcondZero, store);
 
-    store_barrier_buffer_add(masm, dst, Z_tmp_1, Z_tmp_2, store_bad);
+    store_barrier_buffer_add(masm, dst, Z_tmp_1, Z_tmp_2, false /* is_nokeepalive */, store_bad);
     __ branch_optimized(Assembler::bcondAlways, store);
 
     __ bind(store_bad);
@@ -480,7 +480,7 @@ void ZBarrierSetAssembler::copy_store_at(MacroAssembler* masm, Register zpointer
 void ZBarrierSetAssembler::copy_load_at(MacroAssembler* masm, VectorRegister Vdata, Register zpointer,
                                         Register src) {
   VectorRegister Vscratch = Z_V1;
-  Label done;
+  NearLabel done;
 
   __ z_vl(Vdata, Address(src));
   __ z_vn(Vscratch, Vdata, _vec_load_bad);
@@ -501,7 +501,7 @@ void ZBarrierSetAssembler::copy_load_at(MacroAssembler* masm, VectorRegister Vda
 void ZBarrierSetAssembler::copy_store_at(MacroAssembler* masm, VectorRegister Vdata, Register zpointer,
                                          Register dst, bool dest_uninitialized) {
   VectorRegister Vscratch = Z_V1;
-  Label fallback, done;
+  NearLabel fallback, done;
 
   if (!dest_uninitialized) {
     __ z_vl(Vscratch, Address(dst));
@@ -518,10 +518,12 @@ void ZBarrierSetAssembler::copy_store_at(MacroAssembler* masm, VectorRegister Vd
 
   // Loads upper 64 bits of Vdata into zpointer
   // We need to save Vdata here
-  __ z_vlgvg(zpointer, Vdata, 0, Z_R1);
+  __ z_lghi(Z_R9, 0);
+  __ z_vlgvg(zpointer, Vdata, 0, Z_R9);
   copy_store_at(masm, zpointer, Address(dst, 0), dest_uninitialized);
   // Loads lower 64 bits of Vdata into zpointer
-  __ z_vlgvg(zpointer, Vdata, 1, Z_R1);
+  __ z_lghi(Z_R9, 0);
+  __ z_vlgvg(zpointer, Vdata, 1, Z_R9);
   copy_store_at(masm, zpointer, Address(dst, 8), dest_uninitialized);
 
   __ bind(done);
@@ -535,10 +537,9 @@ void ZBarrierSetAssembler::generate_disjoint_oop_copy(MacroAssembler* masm, bool
   const Register zpointer = Z_R1;
   const VectorRegister Vdata = Z_V16;
 
-  Label done;
+  NearLabel done, tail, loop;
   __ compare64_and_branch(Z_ARG3, 0x0, Assembler::bcondEqual, done);
 
-  Label tail, loop;
   __ compare64_and_branch(Z_ARG3, 0x2, Assembler::bcondLow, tail);
 
   __ bind(loop);
@@ -554,14 +555,12 @@ void ZBarrierSetAssembler::generate_disjoint_oop_copy(MacroAssembler* masm, bool
   // scalar copy
   copy_load_at(masm, zpointer, Address(Z_ARG1));
   copy_store_at(masm, zpointer, Address(Z_ARG2), dest_uninitialized);
-  __ add2reg(Z_ARG1, 8);
-  __ add2reg(Z_ARG2, 8);
-  __ add2reg(Z_ARG3, -1);
 
   __ bind(done);
 
   __ restore_return_pc();
   __ z_lmg(Z_R5, Z_R11, 16, Z_SP);
+  __ z_vl(Z_V16, Address(Z_SP, 72));
   __ pop_frame();
 
   __ clear_reg(Z_RET, true, false);
@@ -572,17 +571,15 @@ void ZBarrierSetAssembler::generate_conjoint_oop_copy(MacroAssembler* masm, bool
   const Register zpointer = Z_R1;
   const VectorRegister Vdata = Z_V16;
 
-  Label done;
+  NearLabel done, tail, loop;
   __ z_slag(Z_R0, Z_ARG3, 3);
   __ branch_optimized(Assembler::bcondZero, done);
   // Point behind last elements and copy backwards.
   __ z_agr(Z_ARG1, Z_R0);
   __ z_agr(Z_ARG2, Z_R0);
 
-  Label tail;
   __ compare64_and_branch(Z_ARG3, 0x2, Assembler::bcondLow, tail);
 
-  Label loop;
   __ bind(loop);
   __ add2reg(Z_ARG1, -16);
   __ add2reg(Z_ARG2, -16);
@@ -603,6 +600,7 @@ void ZBarrierSetAssembler::generate_conjoint_oop_copy(MacroAssembler* masm, bool
 
   __ restore_return_pc();
   __ z_lmg(Z_R5, Z_R11, 16, Z_SP);
+  __ z_vl(Z_V16, Address(Z_SP, 72));
   __ pop_frame();
 
   __ clear_reg(Z_RET, true, false);
@@ -624,10 +622,11 @@ void ZBarrierSetAssembler::arraycopy_prologue(MacroAssembler* masm,
 
   __ block_comment("arraycopy_prologue (zgc) {");
 
-  int nbytes_save = 9 * BytesPerWord;                 // SP, PC, R5, R6, R7, R10, R11
+  int nbytes_save = 11 * BytesPerWord;                  // SP, PC, R5, R6, R7, R10, R11, V16
   __ push_frame(nbytes_save);
   __ save_return_pc();
   __ z_stmg(Z_R5, Z_R11, 16, Z_SP);
+  __ z_vst(Z_V16, Address(Z_SP, 72));
 
   load_copy_masks(masm, _load_bad_mask, _store_bad_mask, _store_good_mask, dest_uninitialized);
 
