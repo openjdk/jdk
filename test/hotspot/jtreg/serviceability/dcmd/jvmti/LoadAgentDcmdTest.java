@@ -126,12 +126,12 @@ public class LoadAgentDcmdTest {
 
             // Test 1: Native agent, no arguments
             output = executor.execute("JVMTI.agent_load " +
-                                          libpath + " agent.jar");
+                                          "\"" + libpath + "\" agent.jar");
             checkWarningsOnly(output);
 
             // Test 2: Native agent, with arguments
             output = executor.execute("JVMTI.agent_load " +
-                                          libpath + " \"agent.jar=foo=bar\"");
+                                          "\"" + libpath + "\" \"agent.jar=foo=bar\"");
             checkWarningsOnly(output);
 
             // Test 3: Java agent, no arguments
