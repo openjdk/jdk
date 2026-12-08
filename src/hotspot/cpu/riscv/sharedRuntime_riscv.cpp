@@ -583,8 +583,8 @@ void SharedRuntime::gen_i2c_adapter(MacroAssembler *masm,
       // Convert stack slot to an SP offset (+ wordSize to account for return address )
       int st_off = regs[i].first()->reg2stack() * VMRegImpl::stack_slot_size;
       if (!r_2->is_valid()) {
-        __ lw(t1, Address(esp, ld_off));
-        __ sd(t1, Address(sp, st_off));
+        __ lw(t0, Address(esp, ld_off));
+        __ sd(t0, Address(sp, st_off), /*temp register*/t1);
       } else {
         //
         // We are using two optoregs. This can be either T_OBJECT,
@@ -598,9 +598,9 @@ void SharedRuntime::gen_i2c_adapter(MacroAssembler *masm,
 
         // ld_off is MSW so get LSW
         const int offset = (bt == T_LONG || bt == T_DOUBLE) ? next_off : ld_off;
-        __ ld(t1, Address(esp, offset));
+        __ ld(t0, Address(esp, offset));
         // st_off is LSW (i.e. reg.first())
-        __ sd(t1, Address(sp, st_off));
+        __ sd(t0, Address(sp, st_off), /*temp register*/t1);
       }
     } else if (r_1->is_Register()) {  // Register argument
       Register r = r_1->as_Register();

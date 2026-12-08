@@ -566,11 +566,11 @@ class StubGenerator: public StubCodeGenerator {
     __ j(exit);
 
     __ BIND(is_float);
-    __ fsw(j_farg0, Address(j_rarg2, 0));
+    __ fsw(j_farg0, Address(j_rarg2, 0), t0);
     __ j(exit);
 
     __ BIND(is_double);
-    __ fsd(j_farg0, Address(j_rarg2, 0));
+    __ fsd(j_farg0, Address(j_rarg2, 0), t0);
     __ j(exit);
 
     // record the stub entry and end plus the auxiliary entry
