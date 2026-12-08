@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2005, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2005, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -24,7 +24,7 @@
 /*
  * @test
  * @library /test/lib
- * @bug 6251120 8231950 8242151
+ * @bug 6251120 8231950 8242151 8399394
  * @summary Testing keytool
  *
  * Run through autotest.sh and manualtest.sh
@@ -1604,6 +1604,9 @@ public class KeyToolTest {
         testOK("", pre+"oid1 -ext 1.2.3:critical=0102");
         testOK("", pre+"oid2 -ext 1.2.3");
         testOK("", pre+"oid12 -ext 1.2.3 -ext 1.2.4=01:02:03");
+
+        // 8399394: X509CertImpl::getExtendedKeyUsageExtension casts
+        testOK("", pre+"oid123 -ext 2.5.29.37:critical=3000");
 
         ks = loadStore("x.jks", "changeit", "JKS");
         class CheckOid {
