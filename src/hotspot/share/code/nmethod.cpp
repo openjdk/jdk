@@ -1226,7 +1226,7 @@ nmethod* nmethod::new_nmethod(nmethod* archived_nm,
 #endif // INCLUDE_CDS
 
 // Fill in default values for various fields
-void nmethod::init_defaults(CodeBuffer *code_buffer, const CodeOffsets* offsets) {
+void nmethod::init_defaults(CodeBuffer* code_buffer, const CodeOffsets* offsets) {
   assert(frame_complete_offset() == offsets->value(CodeOffsets::Frame_Complete), "offset truncated?");
 
   // avoid uninitialized fields, even for short time periods
