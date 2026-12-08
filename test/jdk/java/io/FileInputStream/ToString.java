@@ -56,12 +56,10 @@ public class ToString {
     }
 
     private static void checkDescriptor(Object object) {
-        String prefix = object.getClass().getName() + "@";
-        String actual = object.toString();
-        if (!actual.startsWith(prefix)) {
-            throw new RuntimeException("Expected prefix: " + prefix
-                    + ", actual: " + actual);
-        }
+        // Descriptor streams retain Object.toString(), which calls
+        // overridden hashCode().
+        check(object, object.getClass().getName()
+                + "@" + Integer.toHexString(object.hashCode()));
     }
 
     public static void main(String[] args) throws Exception {
@@ -85,6 +83,8 @@ public class ToString {
             check(file);
         }
 
+        // Check that file-backed toString() uses the identity hash,
+        // even when hashCode() is overridden.
         try (var stream = new TestFileInputStream(FILE.toFile())) {
             check(stream);
         }
@@ -114,6 +114,11 @@ public class ToString {
         TestFileInputStream(FileDescriptor descriptor) {
             super(descriptor);
         }
+
+        @Override
+        public int hashCode() {
+            return 0;
+        }
     }
 
     private static class TestFileOutputStream extends FileOutputStream {
@@ -124,11 +129,21 @@ public class ToString {
         TestFileOutputStream(FileDescriptor descriptor) {
             super(descriptor);
         }
+
+        @Override
+        public int hashCode() {
+            return 0;
+        }
     }
 
     private static class TestRandomAccessFile extends RandomAccessFile {
         TestRandomAccessFile(File file, String mode) throws FileNotFoundException {
             super(file, mode);
+        }
+
+        @Override
+        public int hashCode() {
+            return 0;
         }
     }
 
