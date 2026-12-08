@@ -989,18 +989,19 @@ public:
 
 void G1YoungCollector::process_discovered_references(G1ParScanThreadStateSet* per_thread_states) {
   Ticks start = Ticks::now();
+  {
+    GCTraceTime(Debug, gc, phases) debug("Reference Processing", gc_timer_stw());
+    ReferenceProcessor* rp = ref_processor_stw();
+    assert(rp->discovery_enabled(), "should have been enabled");
 
-  ReferenceProcessor* rp = ref_processor_stw();
-  assert(rp->discovery_enabled(), "should have been enabled");
+    G1STWRefProcProxyTask task(rp->max_num_queues(), *_g1h, *per_thread_states, *task_queues());
+    ReferenceProcessorPhaseTimes& pt = *phase_times()->ref_phase_times();
+    ReferenceProcessorStats stats = rp->process_discovered_references(task, _g1h->workers(), pt);
 
-  G1STWRefProcProxyTask task(rp->max_num_queues(), *_g1h, *per_thread_states, *task_queues());
-  ReferenceProcessorPhaseTimes& pt = *phase_times()->ref_phase_times();
-  ReferenceProcessorStats stats = rp->process_discovered_references(task, _g1h->workers(), pt);
+    gc_tracer_stw()->report_gc_reference_stats(stats);
 
-  gc_tracer_stw()->report_gc_reference_stats(stats);
-
-  _g1h->make_pending_list_reachable();
-
+    _g1h->make_pending_list_reachable();
+  }
   phase_times()->record_ref_proc_time((Ticks::now() - start).seconds() * MILLIUNITS);
 }
 
