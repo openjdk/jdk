@@ -65,7 +65,7 @@ import jdk.test.lib.jfr.EventNames;
 
 /**
  * @test
- * @bug 8352696
+ * @bug 8352696 8399378
  * @requires vm.flagless & vm.hasJFR & vm.debug
  * @library /test/lib /test/jdk
  * @run main/othervm -Xbatch jdk.jfr.jvm.TestJvmCommitIntrinsicAndEA
