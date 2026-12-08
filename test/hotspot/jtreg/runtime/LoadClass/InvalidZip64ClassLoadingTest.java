@@ -27,21 +27,30 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.lang.classfile.ClassFile;
+import java.lang.constant.ClassDesc;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.zip.CRC32;
 
 import static java.nio.file.StandardOpenOption.*;
 import static java.util.zip.ZipEntry.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /*
  * @test
  * @bug 8399275
  * @summary Checks whether an oversized ZIP64 entry (over 2**32) or
  *      a negative declared size entry is excluded on loading it as a class
+ * @requires vm.flagless
  * @library /test/lib
  * @run junit InvalidZip64ClassLoadingTest
  */
@@ -70,22 +79,41 @@ public class InvalidZip64ClassLoadingTest {
         }
     }
 
-    private static final Entry[] INVALID_ENTRIES = {
-        new Entry("NegativeSizeZip64", -1L, 64),
-        new Entry("OversizedZip64", OVERSIZED_SIZE, OVERSIZED_SIZE),
-    };
+    private static byte[] validClass = ClassFile.of().build(
+            ClassDesc.of("ValidClass"),
+            cb -> {});
 
+    private static final List<Entry> INVALID_ENTRIES = List.of(
+        new Entry("NegativeSizeZip64", -1L, 64),
+        new Entry("OversizedZip64", OVERSIZED_SIZE, OVERSIZED_SIZE)
+    );
+
+    // Creates a ZIP archive containing a valid class entry and two entries
+    // with invalid sizes: one exceeds INT_MAX, and the other is negative
+    // when interpreted as a signed 64-bit integer.
     @BeforeAll
     static void createInvalidZip() throws IOException {
-        // Creates a ZIP archive containing two entries with invalid sizes:
-        // one exceeds INT_MAX, and the other is negative when interpreted
-        // as a signed 64-bit integer.
+        // Run only on file systems known to support sparse files
+        // to avoid allocating over 4 GiB of disk space.
+        String fsType = Files.getFileStore(Path.of(".").toAbsolutePath())
+                .type()
+                .toLowerCase(Locale.ROOT);
+        assumeTrue(Set.of("ext4", "apfs", "ntfs").contains(fsType),
+                () -> "Unsupported file system for this test: " + fsType);
+
         Files.deleteIfExists(ZIP_PATH);
-        long[] localOffsets = new long[INVALID_ENTRIES.length];
+
+        var entries = new ArrayList<Entry>();
+        entries.add(new Entry("ValidClass", validClass.length, validClass.length));
+        entries.addAll(INVALID_ENTRIES);
+        long[] localOffsets = new long[entries.size()];
+        CRC32 crc = new CRC32();
+        crc.update(validClass);
+        int validClassCrc = (int) crc.getValue();
 
         try (FileChannel f = FileChannel.open(ZIP_PATH, CREATE_NEW, WRITE, SPARSE)) {
-            for (int i = 0; i < INVALID_ENTRIES.length; i++) {
-                Entry entry = INVALID_ENTRIES[i];
+            for (int i = 0; i < entries.size(); i++) {
+                Entry entry = entries.get(i);
                 byte[] name = entry.nameBytes();
                 localOffsets[i] = f.position();
 
@@ -99,27 +127,32 @@ public class InvalidZip64ClassLoadingTest {
                 locHdr.putShort((short) STORED);
                 locHdr.putShort((short) 0);             // modification time
                 locHdr.putShort((short) 0);             // modification date
-                locHdr.putInt(0);                       // CRC-32
-                locHdr.putInt((int) ZIP64_MAGICVAL);     // compressed size
-                locHdr.putInt((int) ZIP64_MAGICVAL);     // uncompressed size
+                locHdr.putInt(i == 0 ? validClassCrc : 0); // CRC-32
+                locHdr.putInt((int) ZIP64_MAGICVAL);    // compressed size
+                locHdr.putInt((int) ZIP64_MAGICVAL);    // uncompressed size
                 locHdr.putShort((short) name.length);
                 locHdr.putShort((short) ZIP64_EXTRA_SIZE);
                 locHdr.put(name);
                 locHdr.putShort((short) EXTID_ZIP64);
                 locHdr.putShort((short) ZIP64_EXTRA_DATA_SIZE);
-                locHdr.putLong(entry.declaredSize());             // uncompressed size
-                locHdr.putLong(entry.declaredSize());             // compressed size
+                locHdr.putLong(entry.declaredSize());   // uncompressed size
+                locHdr.putLong(entry.declaredSize());   // compressed size
                 writeFully(f, locHdr);
 
-                // Leave the entry data as a sparse region.
-                f.position(f.position() + entry.dataSize());
+                if (i == 0) {
+                    // valid class. copy the class data
+                    writeFully(f, ByteBuffer.allocate(validClass.length).put(validClass));
+                } else {
+                    // Leave the entry data as a sparse region.
+                    f.position(f.position() + entry.dataSize());
+                }
             }
 
             long centralOffset = f.position();
 
             // Central directory
-            for (int i = 0; i < INVALID_ENTRIES.length; i++) {
-                Entry entry = INVALID_ENTRIES[i];
+            for (int i = 0; i < entries.size(); i++) {
+                Entry entry = entries.get(i);
                 byte[] name = entry.nameBytes();
 
                 ByteBuffer cenHDR = ByteBuffer
@@ -133,21 +166,21 @@ public class InvalidZip64ClassLoadingTest {
                 cenHDR.putShort((short) STORED);
                 cenHDR.putShort((short) 0);           // modification time
                 cenHDR.putShort((short) 0);           // modification date
-                cenHDR.putInt(0);                     // CRC-32
-                cenHDR.putInt((int) ZIP64_MAGICVAL);   // compressed size
-                cenHDR.putInt((int) ZIP64_MAGICVAL);   // uncompressed size
+                cenHDR.putInt(i == 0 ? validClassCrc : 0); // CRC-32
+                cenHDR.putInt((int) ZIP64_MAGICVAL);  // compressed size
+                cenHDR.putInt((int) ZIP64_MAGICVAL);  // uncompressed size
                 cenHDR.putShort((short) name.length);
                 cenHDR.putShort((short) ZIP64_EXTRA_SIZE);
                 cenHDR.putShort((short) 0);           // comment length
                 cenHDR.putShort((short) 0);           // starting disk
                 cenHDR.putShort((short) 0);           // internal attributes
-                cenHDR.putInt(0);                     // external attributes
+                cenHDR.putInt(0);               // external attributes
                 cenHDR.putInt(Math.toIntExact(localOffsets[i])); // local header offset
                 cenHDR.put(name);
                 cenHDR.putShort((short) EXTID_ZIP64);
                 cenHDR.putShort((short) ZIP64_EXTRA_DATA_SIZE);
-                cenHDR.putLong(entry.declaredSize());           // uncompressed size
-                cenHDR.putLong(entry.declaredSize());           // compressed size
+                cenHDR.putLong(entry.declaredSize()); // uncompressed size
+                cenHDR.putLong(entry.declaredSize()); // compressed size
                 writeFully(f, cenHDR);
             }
 
@@ -163,28 +196,28 @@ public class InvalidZip64ClassLoadingTest {
             end.putLong(ZIP64_ENDHDR - Integer.BYTES - Long.BYTES);
             end.putShort(ZIP64_VERSION);           // version made by
             end.putShort(ZIP64_VERSION);           // version needed
-            end.putInt(0);                         // disk number
-            end.putInt(0);                         // central directory disk
-            end.putLong(INVALID_ENTRIES.length);                        // entries on this disk
-            end.putLong(INVALID_ENTRIES.length);                        // total entries
+            end.putInt(0);                  // disk number
+            end.putInt(0);                  // central directory disk
+            end.putLong(entries.size());          // entries on this disk
+            end.putLong(entries.size());          // total entries
             end.putLong(centralSize);
             end.putLong(centralOffset);
 
             // ZIP64 end of central directory locator.
             end.putInt((int) ZIP64_LOCSIG);
-            end.putInt(0);                         // ZIP64 end record disk
+            end.putInt(0);                  // ZIP64 end record disk
             end.putLong(zip64EndOffset);
-            end.putInt(1);                         // total disks
+            end.putInt(1);                  // total disks
 
             // End of central directory.
             end.putInt((int) ENDSIG);
-            end.putShort((short) 0);               // disk number
-            end.putShort((short) 0);               // central directory disk
+            end.putShort((short) 0);              // disk number
+            end.putShort((short) 0);              // central directory disk
             end.putShort((short) ZIP64_MAGICCOUNT);
             end.putShort((short) ZIP64_MAGICCOUNT);
-            end.putInt((int) ZIP64_MAGICVAL);       // central directory size
-            end.putInt((int) ZIP64_MAGICVAL);       // central directory offset
-            end.putShort((short) 0);               // comment length
+            end.putInt((int) ZIP64_MAGICVAL);     // central directory size
+            end.putInt((int) ZIP64_MAGICVAL);     // central directory offset
+            end.putShort((short) 0);              // comment length
             writeFully(f, end);
         }
     }
@@ -221,8 +254,12 @@ public class InvalidZip64ClassLoadingTest {
         }
     }
 
-    // Attempts to load both invalid entries in the child VM.
+    // Attempts to load the valid class and both invalid entries in the child VM.
     public static void main(String[] args) throws Exception {
+        // Confirms the archive is accessible to the bootstrap class loader.
+        Class.forName("ValidClass", true, null);
+
+        // Check if invalid classes are rejected
         for (Entry entry : INVALID_ENTRIES) {
             try {
                 Class.forName(entry.className(), true, null);
