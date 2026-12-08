@@ -163,14 +163,28 @@ void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
   _records[index].timestamp = timestamp;
   stringStream st(_records[index].data.buffer(),
                   _records[index].data.size());
+  char trailer[256];
+  jio_snprintf(trailer, sizeof(trailer),
+               "> (" PTR_FORMAT ") \n"
+               "thrown [%s, line %d]",
+               p2i(h_exception()), file, line);
   st.print("Exception <");
   h_exception->print_value_on(&st);
   if (message != nullptr) {
+    static const char separator[] = ": ";
+    static const char ellipsis[] = "...";
     size_t len = message_length_limit > 0 ? strnlen(message, message_length_limit) : strlen(message);
-    st.print_raw(": ");
-    st.write(message, len);
+    size_t remaining = (size_t)_records[index].data.size() - 1 - st.size();
+    size_t reserved = strlen(separator) + strlen(trailer);
+    size_t available = remaining > reserved ? remaining - reserved : 0;
+    st.print_raw(separator);
+    if (len > available) {
+      size_t kept = available > strlen(ellipsis) ? available - strlen(ellipsis) : 0;
+      st.write(message, kept);
+      st.print_raw(ellipsis);
+    } else {
+      st.write(message, len);
+    }
   }
-  st.print("> (" PTR_FORMAT ") \n"
-           "thrown [%s, line %d]",
-           p2i(h_exception()), file, line);
+  st.print_raw(trailer);
 }

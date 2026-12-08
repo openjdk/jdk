@@ -25,7 +25,8 @@
  * @test
  * @bug 8397264
  * @summary Recording an exception with a very long message in the exceptions
- *          event log must not print output truncation warnings
+ *          event log must not print output truncation warnings, and the
+ *          record must mark the truncation and keep its trailer
  * @requires vm.debug
  * @library /test/lib
  * @run driver LongExceptionEventLogTest
@@ -38,6 +39,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 
+import jdk.test.lib.dcmd.PidJcmdExecutor;
 import jdk.test.lib.process.ProcessTools;
 
 public class LongExceptionEventLogTest {
@@ -45,13 +47,18 @@ public class LongExceptionEventLogTest {
     public static void main(String[] args) throws Throwable {
         if (args.length > 0) {
             lookupMissingMethod();
+            new PidJcmdExecutor().execute("VM.events log=exc");
             return;
         }
-        ProcessTools.executeTestJava(LongExceptionEventLogTest.class.getName(), "child")
+        ProcessTools.executeTestJava("-XX:+UnlockDiagnosticVMOptions",
+                                     "-XX:LogEventsBufferEntries=1000",
+                                     "-Dtest.jdk=" + System.getProperty("test.jdk"),
+                                     LongExceptionEventLogTest.class.getName(), "child")
                 .outputTo(System.out)
                 .errorTo(System.out)
                 .shouldHaveExitValue(0)
-                .shouldNotContain("output truncated");
+                .shouldNotContain("output truncated")
+                .shouldMatch("C\\.\\.\\.> \\(0x[0-9a-f]+\\) \\s*thrown \\[");
     }
 
     private static void lookupMissingMethod() throws Throwable {
