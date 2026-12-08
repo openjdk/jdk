@@ -664,11 +664,14 @@ size_t JfrCheckpointManager::flush_type_set() {
     assert(_global_mspace->free_list_is_empty(), "invariant");
     assert(_global_mspace->live_list_is_nonempty(), "invariant");
     process_live_list(mwo, _global_mspace); // current epoch list
-    // Do virtual thread local list last. Careful, the vtlco destructor writes to chunk.
-    VirtualThreadLocalCheckpointOperation vtlco(chunkwriter());
-    VirtualThreadLocalWriteOperation vtlwo(vtlco);
-    _virtual_thread_local_mspace->iterate(vtlwo); // current epoch list
   }
+  // Carriers retain their virtual thread checkpoint buffers, so committing a
+  // checkpoint to one of these buffers does not signal _new_checkpoint.
+  // Therefore, the virtual thread local list must be processed here,
+  // outside of the _new_checkpoint signal check.
+  VirtualThreadLocalCheckpointOperation vtlco(chunkwriter());
+  VirtualThreadLocalWriteOperation vtlwo(vtlco);
+  _virtual_thread_local_mspace->iterate(vtlwo); // current epoch list
   return elements;
 }
 
