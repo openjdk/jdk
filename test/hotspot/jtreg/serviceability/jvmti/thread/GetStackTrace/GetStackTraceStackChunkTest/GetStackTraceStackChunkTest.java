@@ -160,14 +160,15 @@ public class GetStackTraceStackChunkTest {
             throw new RuntimeException(when + ": GetFrameCount " + count + " != GetStackTrace depth " + trace.length);
         }
 
-        // Choosing half the depth makes the negative-depth walk resume from
-        // the midpoint checkpoint. After the yield it is still in the chunk.
+        // Request a suffix that starts in the recursion, where frames are
+        // still in the stack chunk after the continuation resumes.
         int tailLength = trace.length / 2;
-        if (tailLength == 0 || !RECURSE_FRAME.equals(trace[tailLength])) {
-            throw new RuntimeException(when + ": expected a recurse frame at the midpoint");
+        int start = trace.length - tailLength;
+        if (tailLength == 0 || !RECURSE_FRAME.equals(trace[start])) {
+            throw new RuntimeException(when + ": expected the suffix to start at a recurse frame");
         }
         checkSameFrames(when + ": GetStackTrace with start_depth " + -tailLength,
-                        Arrays.copyOfRange(trace, trace.length - tailLength, trace.length),
+                        Arrays.copyOfRange(trace, start, trace.length),
                         stackTrace(thread, -tailLength));
 
         for (int depth = thread == null ? 1 : 0; depth < trace.length; depth++) {
