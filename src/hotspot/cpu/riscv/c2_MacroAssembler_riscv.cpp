@@ -3088,18 +3088,11 @@ void C2_MacroAssembler::encode_iso_array_v(Register src, Register dst, Register 
 
   BLOCK_COMMENT("encode_iso_array_v {");
   mv(result, 0);
-  // The comparison threshold is loop-invariant; keep it in a register so
-  // neither loop re-materializes it (the fail-index temp is clobbered by
-  // vfirst.m on every iteration and cannot hold it).
+  // Keep the comparison threshold in a register for both loops.
   mv(tmp1, ascii ? 0x7f : 0xff);
 
-  // Main loop: process two VLMAX-sized blocks per iteration with a single
-  // e16->e8 vtype round-trip. The per-block SEW change (e16 compare source,
-  // e8 narrowed destination) is architecturally required, but by pairing two
-  // blocks per vtype toggle the dynamic vsetvli count halves (2 instead of 4
-  // per 2*VLMAX chars). VLMAX(e16,m2) == VLMAX(e8,m1) == VLEN/8 ==
-  // MaxVectorSize, so the whole pair geometry is an emit-time constant:
-  // no runtime vsetvli/slli is needed to dispatch small inputs to the tail.
+  // Process two VLMAX blocks per iteration and switch from e16 to e8 once.
+  // VLMAX(e16,m2) == VLMAX(e8,m1), so both blocks use the same element count.
   const int pair_chars  = 2 * MaxVectorSize;      // chars handled per pair iteration
   const int block_bytes = 2 * MaxVectorSize;      // one block: VLMAX e16 chars
   const int pair_bytes  = 2 * block_bytes;
@@ -3108,10 +3101,7 @@ void C2_MacroAssembler::encode_iso_array_v(Register src, Register dst, Register 
   bltu(len, tmp3, tail_entry);                    // small input: straight to tail
 
   bind(pair_loop);
-  // Fast path: no mask operations. A single vfirst probes both blocks via
-  // the OR-merged mask (vmor); the branch happens before any store so the
-  // no-overwrite contract holds. On failure the cold path re-derives the
-  // failing block and builds prefix masks there.
+  // Probe both blocks before storing; masked prefix stores are used only on failure.
   vsetvli(t0, x0, Assembler::e16, Assembler::m2, Assembler::ma, Assembler::ta);
   vle16_v(v2, src);
   if (is_simm12(block_bytes)) {
@@ -3124,10 +3114,9 @@ void C2_MacroAssembler::encode_iso_array_v(Register src, Register dst, Register 
   vmsgtu_vx(v1, v2, tmp1);
   vmsgtu_vx(v6, v4, tmp1);
   vmor_mm(v7, v1, v6);                            // OR: fires if EITHER block has a bad char
-  vfirst_m(tmp2, v7);                             // tmp2 free: block pointer consumed
+  vfirst_m(tmp2, v7);
   bgez(tmp2, fail_pair);
 
-  // rd=x0, rs1=x0: keep vl, change vtype only (SEW/LMUL ratio unchanged).
   vsetvli(t0, x0, Assembler::e8, Assembler::m1, Assembler::ma, Assembler::ta);
   vncvt_x_x_w(v1, v2);                            // unmasked narrow, block 1
   vncvt_x_x_w(v6, v4);                            // unmasked narrow, block 2
@@ -3147,7 +3136,6 @@ void C2_MacroAssembler::encode_iso_array_v(Register src, Register dst, Register 
   bltu(len, tmp3, tail_entry);
   j(pair_loop);
 
-  // Cold path: block data (v2/v4) and comparison masks (v1/v6) are intact.
   bind(fail_pair);
   vsetvli(t0, x0, Assembler::e8, Assembler::m1, Assembler::ma, Assembler::ta);
   vfirst_m(tmp2, v1);                             // block 1 fail index, or -1
@@ -3175,18 +3163,15 @@ void C2_MacroAssembler::encode_iso_array_v(Register src, Register dst, Register 
   beqz(len, done);
 
   bind(tail_loop);
-  // ta/ma: tail and inactive elements are never needed.
+  // Handle the remaining block with the prefix-store semantics.
   vsetvli(t0, len, Assembler::e16, Assembler::m2, Assembler::ma, Assembler::ta);
   vle16_v(v2, src);
 
   vmsgtu_vx(v1, v2, tmp1);
   vfirst_m(tmp3, v1);
 
-  // rd=x0, rs1=x0: keep vl, change vtype only (SEW/LMUL ratio unchanged).
   vsetvli(zr, zr, Assembler::e8, Assembler::m1, Assembler::ma, Assembler::ta);
 
-  // Unmasked narrow before the branch: no memory side effects, and it
-  // covers the vector->scalar latency of vfirst_m.
   vncvt_x_x_w(v4, v2);
 
   bgez(tmp3, tail_fail);
@@ -3198,7 +3183,6 @@ void C2_MacroAssembler::encode_iso_array_v(Register src, Register dst, Register 
   bnez(len, tail_loop);
   j(done);
 
-  // Cold path: prefix mask + masked store only when a bad char exists.
   bind(tail_fail);
   vmsbf_m(v0, v1);
   vse8_v(v4, dst, Assembler::v0_t);
