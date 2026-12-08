@@ -44,6 +44,7 @@ import com.sun.net.httpserver.HttpExchange;
 
 import jdk.test.lib.SecurityTools;
 import jdk.test.lib.process.OutputAnalyzer;
+import jdk.test.lib.security.DerUtils;
 import jdk.test.lib.security.KeyStoreUtils;
 import jdk.test.lib.security.timestamp.*;
 import jdk.test.lib.util.JarUtils;
@@ -52,6 +53,8 @@ import sun.security.pkcs.PKCS7;
 import sun.security.pkcs.PKCS9Attribute;
 import sun.security.pkcs.SignerInfo;
 import sun.security.timestamp.TimestampToken;
+import sun.security.util.DerOutputStream;
+import sun.security.util.DerValue;
 
 /*
  * @test
@@ -460,9 +463,7 @@ public class TimestampCheck {
                 // When .SF or .RSA is missing or invalid
                 checkMissingOrInvalidFiles("normal.jar");
 
-                if (Files.exists(Paths.get("ts2.cert"))) {
-                    checkInvalidTsaCertKeyUsage();
-                }
+                checkInvalidTsaCertKeyUsage();
             } else {                        // Run as a standalone server
                 System.out.println("TSA started at " + host
                         + ". Press Enter to quit server");
@@ -581,12 +582,9 @@ public class TimestampCheck {
         // Hack: Rewrite the TSA cert inside normal.jar into ts2.jar.
 
         // Both the cert and the serial number must be rewritten.
-        byte[] tsCert = Files.readAllBytes(Paths.get("ts.cert"));
         byte[] ts2Cert = Files.readAllBytes(Paths.get("ts2.cert"));
-        byte[] tsSerial = getCert(tsCert)
-                .getSerialNumber().toByteArray();
-        byte[] ts2Serial = getCert(ts2Cert)
-                .getSerialNumber().toByteArray();
+        BigInteger ts2Serial = getCert(ts2Cert)
+                .getSerialNumber();
 
         byte[] oldBlock;
         try (JarFile normal = new JarFile("normal.jar")) {
@@ -594,10 +592,12 @@ public class TimestampCheck {
                     normal.getJarEntry("META-INF/SIGNER.RSA")).readAllBytes();
         }
 
+        byte[] newBlock = DerUtils.edit(DerUtils.edit(oldBlock,
+                "104060101030", new DerValue(ts2Cert)),
+                "10406010104011", new DerOutputStream().putInteger(ts2Serial));
+
         JarUtils.updateJar("normal.jar", "ts2.jar",
-                Map.of("META-INF/SIGNER.RSA",
-                        updateBytes(updateBytes(oldBlock, tsCert, ts2Cert),
-                                tsSerial, ts2Serial)));
+                Map.of("META-INF/SIGNER.RSA", newBlock));
 
         verify("ts2.jar", "-verbose", "-certs")
                 .shouldHaveExitValue(64)
@@ -610,21 +610,6 @@ public class TimestampCheck {
         return (X509Certificate)
                 CertificateFactory.getInstance("X.509")
                         .generateCertificate(new ByteArrayInputStream(data));
-    }
-
-    private static byte[] updateBytes(byte[] old, byte[] from, byte[] to) {
-        int pos = 0;
-        while (true) {
-            if (pos + from.length > old.length) {
-                return null;
-            }
-            if (Arrays.equals(Arrays.copyOfRange(old, pos, pos+from.length), from)) {
-                byte[] result = old.clone();
-                System.arraycopy(to, 0, result, pos, from.length);
-                return result;
-            }
-            pos++;
-        }
     }
 
     private static void checkMissingOrInvalidFiles(String s)
@@ -887,22 +872,8 @@ public class TimestampCheck {
         gencert("tslong", "-ext eku:critical=ts -validity 367");
 
 
-        for (int i = 0; i < 5; i++) {
-            // Issue another cert for "ts" with a different EKU.
-            // Length might be different because serial number is
-            // random. Try several times until a cert with the same
-            // length is generated so we can substitute ts.cert
-            // embedded in the PKCS7 block with ts2.cert.
-            // If cannot create one, related test will be ignored.
-            keytool("-gencert -alias ca -infile ts.req -outfile ts2.cert " +
-                    "-ext eku:critical=1.3.6.1.5.5.7.3.9");
-            if (Files.size(Paths.get("ts.cert")) != Files.size(Paths.get("ts2.cert"))) {
-                Files.delete(Paths.get("ts2.cert"));
-                System.out.println("Warning: cannot create same length");
-            } else {
-                break;
-            }
-        }
+        keytool("-gencert -alias ca -infile ts.req -outfile ts2.cert " +
+                "-ext eku:critical=1.3.6.1.5.5.7.3.9");
 
         gencert("tsold", "-ext eku:critical=ts -startdate -40d -validity 500");
         gencert("tsbefore2019", "-ext eku:critical=ts -startdate 2018/01/01 -validity 5000");
