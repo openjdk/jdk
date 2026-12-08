@@ -912,6 +912,89 @@ void LIR_Assembler::emit_op3(LIR_Op3* op) {
 // Consider using cmov (Zicond)
 void LIR_Assembler::cmove(LIR_Condition condition, LIR_Opr opr1, LIR_Opr opr2, LIR_Opr result, BasicType type,
                           LIR_Opr cmp_opr1, LIR_Opr cmp_opr2) {
+  if (result->is_cpu_register() && cmp_opr1->is_cpu_register()) {
+    jlong true_value = -1;
+    jlong false_value = -1;
+    if (opr1->is_constant() && opr2->is_constant() &&
+        opr1->type() == result->type() && opr2->type() == result->type()) {
+      if (result->type() == T_INT) {
+        true_value = opr1->as_jint();
+        false_value = opr2->as_jint();
+      } else if (result->type() == T_LONG) {
+        true_value = opr1->as_jlong();
+        false_value = opr2->as_jlong();
+      }
+    }
+    bool is_boolean = (true_value == 0 && false_value == 1) ||
+                      (true_value == 1 && false_value == 0);
+    if (is_boolean) {
+      Register left = as_reg(cmp_opr1);
+      Register right;
+      if (cmp_opr2->is_cpu_register()) {
+        right = as_reg(cmp_opr2);
+      } else if (is_null_or_zero_constant(cmp_opr2->type(), cmp_opr2)) {
+        right = zr;
+      } else {
+        LIR_Opr tmp = cmp_opr2->type() == T_LONG ? FrameMap::t0_long_opr : FrameMap::t0_opr;
+        const2reg(cmp_opr2, tmp, lir_patch_none, nullptr);
+        right = t0;
+      }
+
+      Register dst = as_reg(result);
+      switch (condition) {
+        case lir_cond_equal:
+          if (right != zr) {
+            __ xorr(dst, left, right);
+          }
+          if (true_value == 1) {
+            __ seqz(dst, right == zr ? left : dst);
+          } else {
+            __ snez(dst, right == zr ? left : dst);
+          }
+          break;
+        case lir_cond_notEqual:
+          if (right != zr) {
+            __ xorr(dst, left, right);
+          }
+          if (true_value == 1) {
+            __ snez(dst, right == zr ? left : dst);
+          } else {
+            __ seqz(dst, right == zr ? left : dst);
+          }
+          break;
+        case lir_cond_less:
+          __ slt(dst, left, right);
+          if (true_value == 0) {
+            __ xori(dst, dst, 1);
+          }
+          break;
+        case lir_cond_lessEqual:
+          __ slt(dst, right, left);
+          if (true_value == 1) {
+            __ xori(dst, dst, 1);
+          }
+          break;
+        case lir_cond_greaterEqual:
+          __ slt(dst, left, right);
+          if (true_value == 1) {
+            __ xori(dst, dst, 1);
+          }
+          break;
+        case lir_cond_greater:
+          __ slt(dst, right, left);
+          if (true_value == 0) {
+            __ xori(dst, dst, 1);
+          }
+          break;
+        case lir_cond_belowEqual:
+        case lir_cond_aboveEqual:
+        default:
+          ShouldNotReachHere();
+      }
+      return;
+    }
+  }
+
   Label label;
 
   emit_branch(condition, cmp_opr1, cmp_opr2, label, /* is_far */ false,
@@ -2267,13 +2350,12 @@ void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr 
         RegisterOrConstant inc;
         Register tmp = as_reg(tmp_op);
         Register dst = as_reg(dest);
+        assert_different_registers(dst, addr.base(), tmp, t0, t1,
+                                   data->is_constant() ? noreg : as_reg(data));
         if (data->is_constant()) {
           inc = RegisterOrConstant(as_long(data));
-          assert_different_registers(dst, addr.base(), tmp);
-          assert_different_registers(tmp, t0);
         } else {
           inc = RegisterOrConstant(as_reg(data));
-          assert_different_registers(inc.as_register(), dst, addr.base(), tmp);
         }
         __ la(tmp, addr);
         (_masm->*add)(dst, inc, tmp);
@@ -2284,12 +2366,12 @@ void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr 
         Register tmp = tmp_op->as_register();
         Register obj = as_reg(data);
         Register dst = as_reg(dest);
+        assert_different_registers(obj, addr.base(), tmp, t0, t1);
+        assert_different_registers(dst, addr.base(), tmp, t0, t1);
         if (is_oop && UseCompressedOops) {
           __ encode_heap_oop(t0, obj);
           obj = t0;
         }
-        assert_different_registers(obj, addr.base(), tmp);
-        assert_different_registers(dst, addr.base(), tmp);
         __ la(tmp, addr);
         (_masm->*xchg)(dst, obj, tmp);
         if (is_oop && UseCompressedOops) {
@@ -2300,7 +2382,6 @@ void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr 
     default:
       ShouldNotReachHere();
   }
-  __ membar(MacroAssembler::AnyAny);
 }
 
 int LIR_Assembler::array_element_size(BasicType type) const {

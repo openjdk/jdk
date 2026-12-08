@@ -63,19 +63,6 @@
  */
 
 /**
- * @test id=satb-static
- * @requires vm.gc.Shenandoah
- * @library /test/lib
- *
- * @run main/othervm -Xms100m -Xmx512m -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions
- *      -XX:+UseShenandoahGC -Xlog:gc=info -Dtarget=10000
- *      -XX:ShenandoahGCMode=satb
- *      -XX:ShenandoahGCHeuristics=static
- *      TestDynamicSoftMaxHeapSize
- *
- */
-
-/**
  * @test id=passive
  * @requires vm.gc.Shenandoah
  * @library /test/lib

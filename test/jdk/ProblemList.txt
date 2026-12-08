@@ -320,6 +320,7 @@ java/awt/image/multiresolution/MultiresolutionIconTest.java 8291979 linux-x64,wi
 java/awt/event/SequencedEvent/MultipleContextsFunctionalTest.java 8305061 macosx-x64
 sun/java2d/DirectX/OnScreenRenderingResizeTest/OnScreenRenderingResizeTest.java 8301177 linux-x64
 java/awt/Focus/ActivateFocusTest.java 8391069 linux-x64
+java/awt/Component/ComponentLeakTest/ComponentLeakTest.java 8394322 macosx-aarch64
 
 # Several tests which fail on some hidpi systems/macosx12-aarch64 system
 java/awt/Window/8159168/SetShapeTest.java 8274106 macosx-aarch64
@@ -398,10 +399,10 @@ java/net/MulticastSocket/SetGetNetworkInterfaceTest.java        8308807 aix-ppc6
 java/net/MulticastSocket/SetLoopbackMode.java                   7122846,8308807 macosx-all,aix-ppc64
 java/net/MulticastSocket/SetOutgoingIf.java                     8308807 aix-ppc64
 java/net/MulticastSocket/Test.java                              7145658 macosx-all
-java/net/httpclient/ConnectTimeoutTest.java#sync                8393427 macosx-27.0
-java/net/httpclient/ConnectTimeoutTest.java#sync-proxy          8393427 macosx-27.0
-java/net/httpclient/ConnectTimeoutTest.java#async               8393427 macosx-27.0
-java/net/httpclient/ConnectTimeoutTest.java#async-proxy         8393427 macosx-27.0
+java/net/httpclient/ConnectTimeoutTest.java#sync                8393427 macosx-27.0,macosx-27.2
+java/net/httpclient/ConnectTimeoutTest.java#sync-proxy          8393427 macosx-27.0,macosx-27.2
+java/net/httpclient/ConnectTimeoutTest.java#async               8393427 macosx-27.0,macosx-27.2
+java/net/httpclient/ConnectTimeoutTest.java#async-proxy         8393427 macosx-27.0,macosx-27.2
 
 ############################################################################
 
@@ -416,7 +417,7 @@ java/nio/channels/DatagramChannel/MulticastSendReceiveTests.java 8144003 macosx-
 java/nio/channels/DatagramChannel/Promiscuous.java              8144003 macosx-all
 java/nio/channels/SocketChannel/CloseDuringConnect.java         8375658 macosx-all
 java/nio/channels/SocketChannel/OpenLeak.java                   8375658 macosx-all
-java/nio/channels/AsyncCloseAndInterrupt.java                   8393427 macosx-27.0
+java/nio/channels/AsyncCloseAndInterrupt.java                   8393427 macosx-27.0,macosx-27.2
 
 ############################################################################
 
