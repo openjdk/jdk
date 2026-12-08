@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -583,8 +583,7 @@ public class TimestampCheck {
 
         // Both the cert and the serial number must be rewritten.
         byte[] ts2Cert = Files.readAllBytes(Paths.get("ts2.cert"));
-        BigInteger ts2Serial = getCert(ts2Cert)
-                .getSerialNumber();
+        BigInteger ts2Serial = getCert(ts2Cert).getSerialNumber();
 
         byte[] oldBlock;
         try (JarFile normal = new JarFile("normal.jar")) {
@@ -593,7 +592,10 @@ public class TimestampCheck {
         }
 
         byte[] newBlock = DerUtils.edit(DerUtils.edit(oldBlock,
+                // SignedData (10), 1st JAR SignerInfo (40), 1st unsignedAttr (60),
+                // SignatureTimestampToken (10), SignedData (10), 1st certificate (30).
                 "104060101030", new DerValue(ts2Cert)),
+                // ... 1st TSA SignerInfo (40), IssuerAndSerialNumber (1), SerialNumber (1)
                 "10406010104011", new DerOutputStream().putInteger(ts2Serial));
 
         JarUtils.updateJar("normal.jar", "ts2.jar",
