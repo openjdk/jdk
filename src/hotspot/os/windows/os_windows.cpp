@@ -2723,7 +2723,8 @@ static void report_fatal_stack_overflow(JavaThread* thread,
 
 static LONG handle_stack_overflow_in_yellow_zone(JavaThread* thread,
                                                  struct _EXCEPTION_POINTERS* exceptionInfo,
-                                                 address pc) {
+                                                 address pc,
+                                                 DWORD exception_code) {
   StackOverflow* overflow_state = thread->stack_overflow_state();
 
   // A disabled yellow or reserved zone means a previous stack overflow is still
@@ -2736,6 +2737,9 @@ static LONG handle_stack_overflow_in_yellow_zone(JavaThread* thread,
   }
 
   overflow_state->disable_stack_yellow_reserved_zone();
+  log_debug(os, thread)("Recoverable %s in yellow zone",
+                        exception_code == EXCEPTION_STACK_OVERFLOW ?
+                            "stack overflow" : "access violation");
   JavaThreadState state = thread->thread_state();
 
   if (state == _thread_in_Java) {
@@ -2812,7 +2816,8 @@ LONG WINAPI topLevelExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo) {
                                     "Unable to restore the fixed Windows red stack zone");
       }
 
-      return handle_stack_overflow_in_yellow_zone(thread, exceptionInfo, pc);
+      return handle_stack_overflow_in_yellow_zone(thread, exceptionInfo, pc,
+                                                  exception_code);
     } else if (exception_code == EXCEPTION_ACCESS_VIOLATION) {
       StackOverflow* overflow_state = thread->stack_overflow_state();
       address addr = (address)exception_record->ExceptionInformation[1];
@@ -2823,7 +2828,8 @@ LONG WINAPI topLevelExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo) {
       }
 
       if (overflow_state->in_stack_yellow_reserved_zone(addr)) {
-        return handle_stack_overflow_in_yellow_zone(thread, exceptionInfo, pc);
+        return handle_stack_overflow_in_yellow_zone(thread, exceptionInfo, pc,
+                                                    exception_code);
       }
 
       PNT_TIB tib = (PNT_TIB)NtCurrentTeb();

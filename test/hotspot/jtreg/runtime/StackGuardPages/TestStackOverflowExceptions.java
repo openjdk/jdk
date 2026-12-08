@@ -28,7 +28,7 @@
  * @requires os.family == "windows" | os.family == "linux" | os.family == "mac"
  * @requires vm.flavor != "zero"
  * @library /test/lib
- * @run main/native ${test.main.class} fatal
+ * @run main/native ${test.main.class} test-fatal
  */
 
 /*
@@ -38,7 +38,7 @@
  * @requires os.family == "windows" | os.family == "linux" | os.family == "mac"
  * @requires vm.flagless
  * @library /test/lib
- * @run main/othervm -Xint ${test.main.class} recoverable-java
+ * @run main/othervm -Xint ${test.main.class} test-recoverable-java
  */
 
 /*
@@ -49,7 +49,7 @@
  * @requires vm.flagless
  * @requires vm.compiler1.enabled
  * @library /test/lib
- * @run main/othervm -Xcomp -XX:TieredStopAtLevel=1 ${test.main.class} recoverable-java
+ * @run main/othervm -Xcomp -XX:TieredStopAtLevel=1 ${test.main.class} test-recoverable-java
  */
 
 /*
@@ -60,7 +60,7 @@
  * @requires vm.flagless
  * @requires vm.compiler2.enabled
  * @library /test/lib
- * @run main/othervm -Xcomp -XX:-TieredCompilation ${test.main.class} recoverable-java
+ * @run main/othervm -Xcomp -XX:-TieredCompilation ${test.main.class} test-recoverable-java
  */
 
 /*
@@ -74,9 +74,8 @@
  * @library /test/lib
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
- * @run main/othervm/native -Xbootclasspath/a:.
- *      -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI
- *      -Xint ${test.main.class} recoverable-native
+ * @run main/othervm/native -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions
+ *      -XX:+WhiteBoxAPI -Xint ${test.main.class} test-recoverable-native
  */
 
 /*
@@ -90,9 +89,9 @@
  * @library /test/lib
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
- * @run main/othervm/native -Xbootclasspath/a:.
- *      -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI
- *      -Xcomp -XX:TieredStopAtLevel=1 ${test.main.class} recoverable-native
+ * @run main/othervm/native -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions
+ *      -XX:+WhiteBoxAPI -Xcomp -XX:TieredStopAtLevel=1 ${test.main.class}
+ *      test-recoverable-native
  */
 
 /*
@@ -106,11 +105,12 @@
  * @library /test/lib
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
- * @run main/othervm/native -Xbootclasspath/a:.
- *      -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI
- *      -Xcomp -XX:-TieredCompilation ${test.main.class} recoverable-native
+ * @run main/othervm/native -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions
+ *      -XX:+WhiteBoxAPI -Xcomp -XX:-TieredCompilation ${test.main.class}
+ *      test-recoverable-native
  */
 
+import jdk.test.lib.Platform;
 import jdk.test.lib.Utils;
 import jdk.test.lib.process.OutputAnalyzer;
 import jdk.test.lib.process.ProcessTools;
@@ -122,10 +122,12 @@ public class TestStackOverflowExceptions {
 
     public static void main(String[] args) throws Exception {
         switch (args[0]) {
-            case "fatal" -> testFatalOverflow();
-            case "native" -> testNativeOverflow();
-            case "recoverable-java" -> testRecoverableJavaOverflow();
-            case "recoverable-native" -> testRecoverableNativeYellow();
+            case "run-fatal" -> runFatalOverflow();
+            case "test-fatal" -> testFatalOverflow();
+            case "run-recoverable-java" -> runRecoverableJavaOverflow();
+            case "test-recoverable-java" -> testRecoverableJavaOverflow();
+            case "run-recoverable-native" -> runRecoverableNativeOverflow();
+            case "test-recoverable-native" -> testRecoverableNativeOverflow();
             default -> throw new IllegalArgumentException(args[0]);
         }
     }
@@ -138,12 +140,12 @@ public class TestStackOverflowExceptions {
                 "-XX:-CreateCoredumpOnCrash",
                 "-Djava.library.path=" + Utils.TEST_NATIVE_PATH,
                 TestStackOverflowExceptions.class.getName(),
-                "native");
+                "run-fatal");
         output.shouldNotHaveExitValue(0);
         output.shouldContain("An irrecoverable stack overflow has occurred.");
     }
 
-    private static void testNativeOverflow() {
+    private static void runFatalOverflow() {
         System.loadLibrary("TestStackOverflowExceptions");
 
         // Bang a single address in the Red zone, which should terminate the JVM.
@@ -154,7 +156,25 @@ public class TestStackOverflowExceptions {
         throw new RuntimeException(msg);
     }
 
-    private static void testRecoverableJavaOverflow() {
+    private static void testRecoverableJavaOverflow() throws Exception {
+        if (Platform.isWindows()) {
+            // On Windows, we want to read the logs to check whether we ran into
+            // both the stack overflow exception and the access violation
+            // exception, so we spawn a new JVM execution.
+            OutputAnalyzer output = ProcessTools.executeTestJava(
+                    "-Xlog:async:off",
+                    "-Xlog:os+thread=debug",
+                    TestStackOverflowExceptions.class.getName(),
+                    "run-recoverable-java");
+            output.shouldHaveExitValue(0);
+            output.shouldContain("Recoverable stack overflow in yellow zone");
+            output.shouldContain("Recoverable access violation in yellow zone");
+        } else {
+            runRecoverableJavaOverflow();
+        }
+    }
+
+    private static void runRecoverableJavaOverflow() {
         triggerRecoverableJavaOverflow();
 
         // On Windows, the first stack overflow is handled using
@@ -165,7 +185,26 @@ public class TestStackOverflowExceptions {
         triggerRecoverableJavaOverflow();
     }
 
-    private static void testRecoverableNativeYellow() {
+    private static void testRecoverableNativeOverflow() throws Exception {
+        if (Platform.isWindows()) {
+            OutputAnalyzer output = ProcessTools.executeTestJava(
+                    "-Xlog:async:off",
+                    "-Xlog:os+thread=debug",
+                    "-XX:+UnlockDiagnosticVMOptions",
+                    "-XX:+WhiteBoxAPI",
+                    "-Xbootclasspath/a:.",
+                    "-Djava.library.path=" + Utils.TEST_NATIVE_PATH,
+                    TestStackOverflowExceptions.class.getName(),
+                    "run-recoverable-native");
+            output.shouldHaveExitValue(0);
+            output.shouldContain("Recoverable stack overflow in yellow zone");
+            output.shouldContain("Recoverable access violation in yellow zone");
+        } else {
+            runRecoverableNativeOverflow();
+        }
+    }
+
+    private static void runRecoverableNativeOverflow() {
         System.loadLibrary("TestStackOverflowExceptions");
 
         WhiteBox whiteBox = WhiteBox.getWhiteBox();
