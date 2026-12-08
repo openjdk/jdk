@@ -2735,10 +2735,7 @@ static LONG handle_stack_overflow_in_yellow_zone(JavaThread* thread,
                                 "A nested stack overflow error has occurred.");
   }
 
-  if (!overflow_state->disable_stack_yellow_reserved_zone()) {
-    report_fatal_stack_overflow(thread, exceptionInfo, pc,
-                                "Unable to unguard stack yellow zone.");
-  }
+  overflow_state->disable_stack_yellow_reserved_zone();
   JavaThreadState state = thread->thread_state();
 
   if (state == _thread_in_Java) {

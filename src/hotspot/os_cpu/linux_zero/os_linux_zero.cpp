@@ -223,9 +223,7 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
         StackOverflow* overflow_state = thread->stack_overflow_state();
         // stack overflow
         if (overflow_state->in_stack_yellow_reserved_zone(addr)) {
-          if (!overflow_state->disable_stack_yellow_reserved_zone()) {
-            return false;
-          }
+          overflow_state->disable_stack_yellow_reserved_zone();
           ShouldNotCallThis();
         }
         else if (overflow_state->in_stack_red_zone(addr)) {

@@ -309,9 +309,7 @@ bool PosixSignals::pd_hotspot_signal_handler(int sig, siginfo_t* info,
         // stack overflow
         StackOverflow* overflow_state = thread->stack_overflow_state();
         if (overflow_state->in_stack_yellow_reserved_zone(addr)) {
-          if (!overflow_state->disable_stack_yellow_reserved_zone()) {
-            return false;
-          }
+          overflow_state->disable_stack_yellow_reserved_zone();
           if (thread->thread_state() == _thread_in_Java) {
             // Throw a stack overflow exception.  Guard pages will be re-enabled
             // while unwinding the stack.
