@@ -1294,17 +1294,46 @@ static jint stream_frame_count(const JvmtiStackSource& source) {
 static jvmtiError stream_stack_trace(const JvmtiStackSource& source,
                                      jint start_depth, jint max_count,
                                      jvmtiFrameInfo* frame_buffer, jint* count_ptr) {
+  JvmtiFrameStream vfs(source);
   if (start_depth < 0) {
-    // We are referencing the starting depth based on the oldest
-    // part of the stack, so we need the stack depth first.
-    jint depth = stream_frame_count(source);
-    if (-start_depth > depth) {
-      // The -start_depth is greater than the stack depth.
+    const jlong tail_length = -static_cast<jlong>(start_depth);
+    struct FrameInfo {
+      Method* method;
+      jlocation location;
+    };
+
+    // Keep the last tail_length frames in a ring. Save only the values that
+    // JVMTI reports, so the walk never needs to revisit a stack chunk.
+    GrowableArray<FrameInfo> frames;
+    int oldest = 0;
+    for (; !vfs.at_end(); vfs.next()) {
+      FrameInfo info = { vfs.method(), vfs.location() };
+      if (frames.length() < tail_length) {
+        frames.append(info);
+      } else {
+        frames.at_put(oldest, info);
+        if (++oldest == frames.length()) {
+          oldest = 0;
+        }
+      }
+    }
+    if (frames.length() < tail_length) {
       return JVMTI_ERROR_ILLEGAL_ARGUMENT;
     }
-    start_depth += depth;
+
+    const jint count = MIN2(max_count, frames.length());
+    for (jint i = 0; i < count; i++) {
+      const FrameInfo& info = frames.at(oldest);
+      frame_buffer[i].method = info.method->jmethod_id();
+      frame_buffer[i].location = info.location;
+      if (++oldest == frames.length()) {
+        oldest = 0;
+      }
+    }
+    *count_ptr = count;
+    return JVMTI_ERROR_NONE;
   }
-  JvmtiFrameStream vfs(source);
+
   for (jint j = 0; j < start_depth && !vfs.at_end(); j++) {
     vfs.next();
   }
