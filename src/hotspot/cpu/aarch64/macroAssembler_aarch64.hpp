@@ -1964,7 +1964,7 @@ public:
 
   void maybe_return_value_as_fields();
   protected:
-  void build_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc, bool reset_orig_pc);
+  void build_c1_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc, bool reset_orig_pc);
 };
 
 #ifdef ASSERT

@@ -516,6 +516,7 @@ ValueKlass* SignatureStream::as_value_klass(InstanceKlass* holder) {
   }
 }
 
+// Conservatively returns true if a value klass or unloaded (we can't tell if it's a value klass)
 bool SignatureStream::maybe_value_klass(InstanceKlass* holder) {
   assert(ValueTypePassFieldsAsArgs || ValueTypeReturnedAsFields, "Not needed");
   if (!is_reference()) {

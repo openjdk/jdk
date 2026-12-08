@@ -2576,7 +2576,7 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
   __ movl(Address(rcx, JNIHandleBlock::top_offset()), NULL_WORD);
 
   if (ValueTypeReturnedAsFields) {
-    ValueKlass* vk = method->returns_value_type();
+    ValueKlass* vk = method->returned_value_klass();
     if (vk != nullptr && vk->can_be_returned_as_fields()) {
       address unpack_handler = vk->unpack_handler();
       assert(unpack_handler != nullptr, "must be");
@@ -2724,6 +2724,7 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
   // and continue
   __ jmp(reguard_done);
 
+  // Value buffering can cause an OOME. Forward the exception.
   if (method()->has_scalarized_args() && ValueTypePassFieldsAsArgs) {
     offsets.set_value(CodeOffsets::Exceptions, __ offset());
     __ leave();
@@ -2750,7 +2751,7 @@ void SharedRuntime::emit_std_entries(MacroAssembler* masm, const methodHandle& m
     assert(ValueTypePassFieldsAsArgs, "must be");
     CompiledEntrySignature ces(method());
     ces.compute_calling_conventions(false);
-    CodeOffsets::Entries ro_entry_type = ces.c1_native_value_ro_entry_type();
+    CodeOffsets::Entries ro_entry_type = ces.c1_and_native_value_ro_entry_type();
 
     __ align(CodeEntryAlignment);
     // UEP: check icache and fall-through

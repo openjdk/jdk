@@ -1044,14 +1044,14 @@ static int required_mutable_data_size(CodeBuffer* code_buffer) {
          align_up(code_buffer->total_metadata_size(), oopSize);
 }
 
-nmethod* nmethod::new_native_nmethod(const methodHandle& method,
-  int compile_id,
-  CodeBuffer *code_buffer,
-  const CodeOffsets& offsets,
-  int frame_size,
-  ByteSize basic_lock_owner_sp_offset,
-  ByteSize basic_lock_sp_offset,
-  OopMapSet* oop_maps) {
+nmethod* nmethod::new_native_nmethod(const methodHandle &method,
+                                     int compile_id,
+                                     CodeBuffer* code_buffer,
+                                     const CodeOffsets &offsets,
+                                     int frame_size,
+                                     ByteSize basic_lock_owner_sp_offset,
+                                     ByteSize basic_lock_sp_offset,
+                                     OopMapSet* oop_maps) {
   code_buffer->finalize_oop_references(method);
   // create nmethod
   nmethod* nm = nullptr;

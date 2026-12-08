@@ -8127,7 +8127,7 @@ void MacroAssembler::try_to_replace_prev_vector_copy_with_movprfx(FloatRegister 
                              NativeInstruction::encode_sve_movprfx(rd, rn));
 }
 
-void MacroAssembler::build_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc, bool reset_orig_pc) {
+void MacroAssembler::build_c1_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc, bool reset_orig_pc) {
   MacroAssembler::build_frame(frame_size_in_bytes);
 
   if (reset_orig_pc && sp_offset_for_orig_pc >= 0) {
@@ -8160,9 +8160,10 @@ int MacroAssembler::scalarized_entry(const CompiledEntrySignature* ces, int fram
   // Create a temp frame so we can call into the runtime. It must be properly set up to accommodate GC.
   if (for_native_wrapper) {
     enter();
+    // -2 below because enter already pushed fp + lr
     sub(sp, sp, frame_size_in_bytes - 2*wordSize);
   } else {
-    build_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, true);
+    build_c1_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, true);
   }
 
   // The runtime call might safepoint, make sure nmethod entry barrier is executed
@@ -8202,7 +8203,7 @@ int MacroAssembler::scalarized_entry(const CompiledEntrySignature* ces, int fram
     enter();
     sub(sp, sp, frame_size_in_bytes - 2*wordSize);
   } else {
-    build_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, false);
+    build_c1_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, false);
   }
 
   b(verified_value_entry_label);

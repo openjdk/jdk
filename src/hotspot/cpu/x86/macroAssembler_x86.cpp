@@ -10815,7 +10815,7 @@ int MacroAssembler::scalarized_entry(const CompiledEntrySignature* ces, int fram
     enter();
     subptr(rsp, frame_size_in_bytes - 2*wordSize);
   } else {
-    build_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, true);
+    build_c1_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, true);
   }
 
   // The runtime call might safepoint, make sure nmethod entry barrier is executed
@@ -10852,14 +10852,14 @@ int MacroAssembler::scalarized_entry(const CompiledEntrySignature* ces, int fram
     enter();
     subptr(rsp, frame_size_in_bytes - 2*wordSize);
   } else {
-    build_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, false);
+    build_c1_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, false);
   }
 
   jmp(verified_value_entry_label);
   return rt_call_offset;
 }
 
-void MacroAssembler::build_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc, bool reset_orig_pc) {
+void MacroAssembler::build_c1_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc, bool reset_orig_pc) {
   push(rbp);
 
   if (PreserveFramePointer) {

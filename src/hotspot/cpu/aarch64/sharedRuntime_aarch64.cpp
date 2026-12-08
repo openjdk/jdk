@@ -2100,7 +2100,7 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
   __ str(zr, Address(r2, JNIHandleBlock::top_offset()));
 
   if (ValueTypeReturnedAsFields) {
-    ValueKlass* vk = method->returns_value_type();
+    ValueKlass* vk = method->returned_value_klass();
     if (vk != nullptr && vk->can_be_returned_as_fields()) {
       address unpack_handler = vk->unpack_handler();
       assert(unpack_handler != nullptr, "must be");
@@ -2327,7 +2327,7 @@ void SharedRuntime::emit_std_entries(MacroAssembler* masm, const methodHandle& m
     assert(ValueTypePassFieldsAsArgs, "must be");
     CompiledEntrySignature ces(method());
     ces.compute_calling_conventions(false);
-    CodeOffsets::Entries ro_entry_type = ces.c1_native_value_ro_entry_type();
+    CodeOffsets::Entries ro_entry_type = ces.c1_and_native_value_ro_entry_type();
 
     __ align(CodeEntryAlignment);
     // UEP: check icache and fall-through
@@ -2342,6 +2342,9 @@ void SharedRuntime::emit_std_entries(MacroAssembler* masm, const methodHandle& m
     // VIEP_RO: pack all value parameters, except the receiver
     if (ro_entry_type == CodeOffsets::Verified_Value_Entry_RO) {
       offsets.set_value(CodeOffsets::Verified_Value_Entry_RO, __ offset());
+      // Entry point emitted in generate_native_wrapper() right after this call starts with a nop (see comment there).
+      // Add one here as well because the runtime logic for nmethod barriers expect all barriers in a nmethod to be at
+      // an identical offset of their entry point.
       __ nop();
       assert(!(VM_Version::supports_fast_class_init_checks() && method->needs_clinit_barrier()), "");
       int offset = __ scalarized_entry(&ces, stack_size, stack_size, -1, verified_value_entry, true, true);
@@ -2351,6 +2354,8 @@ void SharedRuntime::emit_std_entries(MacroAssembler* masm, const methodHandle& m
     // VEP: pack all value parameters
     __ align(CodeEntryAlignment);
     offsets.set_value(CodeOffsets::Verified_Entry, __ offset());
+    // Same as above: all nmethod barriers need to be an identical offset from their entry point. If one has a nop, they
+    // all need one.
     __ nop();
     if (method->needs_clinit_barrier()) {
       assert(VM_Version::supports_fast_class_init_checks(), "sanity");

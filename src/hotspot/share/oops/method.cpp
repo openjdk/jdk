@@ -761,7 +761,7 @@ int Method::extra_stack_words() {
 // ValueKlass the method is declared to return. This must not
 // safepoint as it is called with references live on the stack at
 // locations the GC is unaware of.
-ValueKlass* Method::returns_value_type() const {
+ValueKlass* Method::returned_value_klass() const {
   assert(ValueTypeReturnedAsFields, "Value types should never be returned as fields");
   NoSafepointVerifier nsv;
   SignatureStream ss(signature());
@@ -925,7 +925,7 @@ bool Method::is_getter() const {
     default:
       return false;
   }
-  if (ValueTypeReturnedAsFields && returns_value_type() != nullptr) {
+  if (ValueTypeReturnedAsFields && returned_value_klass() != nullptr) {
     // Don't treat this as (trivial) getter method because the
     // value type could be returned in a scalarized form.
     return false;
