@@ -43,12 +43,17 @@
 #include "runtime/nonJavaThread.hpp"
 #include "runtime/orderAccess.hpp"
 #include "runtime/osThread.hpp"
+#include "runtime/revivalDiagnostic.hpp"
 #include "runtime/safepoint.hpp"
 #include "runtime/safepointMechanism.inline.hpp"
 #include "runtime/thread.inline.hpp"
 #include "runtime/threadSMR.inline.hpp"
+#include "services/diagnosticArgument.hpp"
+#include "services/diagnosticFramework.hpp"
 #include "utilities/macros.hpp"
+#include "utilities/ostream.hpp"
 #include "utilities/spinYield.hpp"
+#include "utilities/vmError.hpp"
 #if INCLUDE_JFR
 #include "jfr/jfr.hpp"
 #endif
@@ -179,6 +184,11 @@ void Thread::clear_thread_current() {
   assert(Thread::current() == ThreadLocalStorage::thread(), "TLS mismatch!");
   _thr_current = nullptr;
   ThreadLocalStorage::set_thread(nullptr);
+}
+
+void Thread::revive_thread_current() {
+  _thr_current = this;
+  ThreadLocalStorage::set_thread(this);
 }
 
 void Thread::record_stack_base_and_size() {
@@ -476,7 +486,7 @@ void Thread::print_on(outputStream* st, bool print_extended_info) const {
     }
 
     st->print("cpu=%.2fms ",
-              (double)os::thread_cpu_time(const_cast<Thread*>(this), true) / 1000000.0
+              RevivalDiagnostic::is_revived() ? 0 : (double)os::thread_cpu_time(const_cast<Thread*>(this), true) / 1000000.0
               );
     st->print("elapsed=%.2fs ",
               (double)_statistical_info.getElapsedTime() / 1000.0
@@ -564,3 +574,4 @@ bool Thread::set_as_starting_thread(JavaThread* jt) {
   DEBUG_ONLY(_starting_thread = jt;)
   return os::create_main_thread(jt);
 }
+

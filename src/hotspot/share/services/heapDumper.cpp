@@ -57,6 +57,7 @@
 #include "runtime/javaThread.inline.hpp"
 #include "runtime/jniHandles.hpp"
 #include "runtime/os.hpp"
+#include "runtime/revivalDiagnostic.hpp"
 #include "runtime/threads.hpp"
 #include "runtime/threadSMR.hpp"
 #include "runtime/timerTrace.hpp"
@@ -2627,7 +2628,8 @@ WorkerThreads* VM_HeapDumper::prepare_parallel_dump() {
   uint num_active_workers = 0;
   WorkerThreads* workers = nullptr;
 
-  if (Universe::heap()->supports_parallel_object_iteration() && _num_dumper_threads > 1) {
+  if (Universe::heap()->supports_parallel_object_iteration() && _num_dumper_threads > 1
+      && !RevivalDiagnostic::is_revived()) {
     num_active_workers = DiagnosticWorkers::try_and_set_active_workers(_num_dumper_threads);
   }
 

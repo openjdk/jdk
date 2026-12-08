@@ -60,7 +60,7 @@ class ThreadClosure;
 class ThreadsList;
 class ThreadsSMRSupport;
 class VMErrorCallback;
-
+class DiagnosticThread;
 
 DEBUG_ONLY(class ResourceMark;)
 
@@ -274,6 +274,8 @@ class Thread: public ThreadShadow {
   // Manage Thread::current()
   void initialize_thread_current();
   static void clear_thread_current(); // TLS cleanup needed before threads terminate
+
+  void revive_thread_current();
 
  protected:
   // To be implemented by children.
