@@ -343,12 +343,18 @@ oop ShenandoahGenerationalHeap::try_evacuate_object(oop p, Thread* thread, Shena
   Copy::aligned_disjoint_words(cast_from_oop<HeapWord*>(p), copy, size);
   oop copy_val = cast_to_oop(copy);
 
-  if (!ShenandoahForwarding::is_forwarded(copy_val)) {
-    // Relativize stack chunks before publishing the copy. After the forwarding CAS,
-    // mutators can see the copy and thaw it via the fast path if flags == 0. We must
-    // relativize derived pointers and set gc_mode before that happens. Skip if the
-    // copy's mark word is already a forwarding pointer (another thread won the race
-    // and overwrote the original's header before we copied it).
+  // Relativize stack chunks before publishing the copy. After the forwarding CAS,
+  // mutators can see the copy and thaw it via the fast path if flags == 0. We must
+  // relativize derived pointers and set gc_mode before that happens. Skip if the
+  // original is already forwarded (another thread won the race before or
+  // during the copy). The copied mark may be torn, so load the original's
+  // mark atomically.
+  markWord mark = p->mark();
+  if (!mark.is_forwarded()) {
+    if (copy_val->mark() != mark) {
+      copy_val->set_mark(mark);
+    }
+
     ContinuationGCSupport::relativize_stack_chunk(copy_val);
 
     // Update the age of the evacuated object
