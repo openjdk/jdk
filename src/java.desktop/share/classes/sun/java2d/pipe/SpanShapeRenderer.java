@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1998, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1998, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -50,15 +50,18 @@ public abstract class SpanShapeRenderer implements ShapeDrawPipe {
             comppipe = pipe;
         }
 
+        @Override
         public Object startSequence(SunGraphics2D sg, Shape s,
                                     Rectangle devR, int[] bbox) {
             return comppipe.startSequence(sg, s, devR, bbox);
         }
 
+        @Override
         public void renderBox(Object ctx, int x, int y, int w, int h) {
             comppipe.renderPathTile(ctx, null, 0, w, x, y, w, h);
         }
 
+        @Override
         public void endSequence(Object ctx) {
             comppipe.endSequence(ctx);
         }
@@ -67,21 +70,25 @@ public abstract class SpanShapeRenderer implements ShapeDrawPipe {
     public static class Simple extends SpanShapeRenderer
         implements  LoopBasedPipe
     {
+        @Override
         public Object startSequence(SunGraphics2D sg, Shape s,
                                     Rectangle devR, int[] bbox) {
             return sg;
         }
 
+        @Override
         public void renderBox(Object ctx, int x, int y, int w, int h) {
             SunGraphics2D sg2d = (SunGraphics2D) ctx;
             SurfaceData sd = sg2d.getSurfaceData();
             sg2d.loops.fillRectLoop.FillRect(sg2d, sd, x, y, w, h);
         }
 
+        @Override
         public void endSequence(Object ctx) {
         }
     }
 
+    @Override
     public void draw(SunGraphics2D sg, Shape s) {
         if (sg.stroke instanceof BasicStroke) {
             ShapeSpanIterator sr = LoopPipe.getStrokeSpans(sg, s);
@@ -99,6 +106,7 @@ public abstract class SpanShapeRenderer implements ShapeDrawPipe {
         (AffineTransform.TYPE_GENERAL_TRANSFORM |
          AffineTransform.TYPE_GENERAL_ROTATION);
 
+    @Override
     public void fill(SunGraphics2D sg, Shape s) {
         if (s instanceof Rectangle2D &&
             (sg.transform.getType() & NON_RECTILINEAR_TRANSFORM_MASK) == 0)

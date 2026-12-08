@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2007, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2007, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -432,6 +432,7 @@ public abstract class RenderingEngine {
             name = target.getClass().getName();
         }
 
+        @Override
         public Shape createStrokedShape(Shape src,
                                         float width,
                                         int caps,
@@ -453,6 +454,7 @@ public abstract class RenderingEngine {
                                              dashes, dashphase);
         }
 
+        @Override
         public void strokeTo(Shape src,
                              AffineTransform at,
                              BasicStroke bs,
@@ -472,6 +474,7 @@ public abstract class RenderingEngine {
             target.strokeTo(src, at, bs, thin, normalize, antialias, consumer);
         }
 
+        @Override
         public void strokeTo(Shape src,
                              AffineTransform at,
                              Region clip,
@@ -494,11 +497,13 @@ public abstract class RenderingEngine {
         }
 
 
+        @Override
         public float getMinimumAAPenSize() {
             System.out.println(name+".getMinimumAAPenSize()");
             return target.getMinimumAAPenSize();
         }
 
+        @Override
         public AATileGenerator getAATileGenerator(Shape s,
                                                   AffineTransform at,
                                                   Region clip,
@@ -518,6 +523,7 @@ public abstract class RenderingEngine {
                                              bs, thin, normalize,
                                              bbox);
         }
+        @Override
         public AATileGenerator getAATileGenerator(double x, double y,
                                                   double dx1, double dy1,
                                                   double dx2, double dy2,

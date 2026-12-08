@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -63,6 +63,7 @@ public class OutlineTextRenderer implements TextPipe {
     // drawn via this pipe.
     public static final int THRESHHOLD = 100;
 
+    @Override
     public void drawChars(SunGraphics2D g2d,
                           char[] data, int offset, int length,
                           int x, int y) {
@@ -71,6 +72,7 @@ public class OutlineTextRenderer implements TextPipe {
         drawString(g2d, s, x, y);
     }
 
+    @Override
     public void drawString(SunGraphics2D g2d, String str, double x, double y) {
 
         if (str.length() == 0) {
@@ -103,6 +105,7 @@ public class OutlineTextRenderer implements TextPipe {
         }
     }
 
+    @Override
     public void drawGlyphVector(SunGraphics2D g2d, GlyphVector gv,
                                 float x, float y) {
 

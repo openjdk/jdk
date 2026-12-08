@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2005, 2013, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2005, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -83,6 +83,7 @@ public abstract class BufferedRenderPipe
     protected abstract void validateContext(SunGraphics2D sg2d);
     protected abstract void validateContextAA(SunGraphics2D sg2d);
 
+    @Override
     public void drawLine(SunGraphics2D sg2d,
                          int x1, int y1, int x2, int y2)
     {
@@ -102,6 +103,7 @@ public abstract class BufferedRenderPipe
         }
     }
 
+    @Override
     public void drawRect(SunGraphics2D sg2d,
                          int x, int y, int width, int height)
     {
@@ -119,6 +121,7 @@ public abstract class BufferedRenderPipe
         }
     }
 
+    @Override
     public void fillRect(SunGraphics2D sg2d,
                          int x, int y, int width, int height)
     {
@@ -136,6 +139,7 @@ public abstract class BufferedRenderPipe
         }
     }
 
+    @Override
     public void drawRoundRect(SunGraphics2D sg2d,
                               int x, int y, int width, int height,
                               int arcWidth, int arcHeight)
@@ -144,6 +148,7 @@ public abstract class BufferedRenderPipe
                                               arcWidth, arcHeight));
     }
 
+    @Override
     public void fillRoundRect(SunGraphics2D sg2d,
                               int x, int y, int width, int height,
                               int arcWidth, int arcHeight)
@@ -152,18 +157,21 @@ public abstract class BufferedRenderPipe
                                               arcWidth, arcHeight));
     }
 
+    @Override
     public void drawOval(SunGraphics2D sg2d,
                          int x, int y, int width, int height)
     {
         draw(sg2d, new Ellipse2D.Float(x, y, width, height));
     }
 
+    @Override
     public void fillOval(SunGraphics2D sg2d,
                          int x, int y, int width, int height)
     {
         fill(sg2d, new Ellipse2D.Float(x, y, width, height));
     }
 
+    @Override
     public void drawArc(SunGraphics2D sg2d,
                         int x, int y, int width, int height,
                         int startAngle, int arcAngle)
@@ -173,6 +181,7 @@ public abstract class BufferedRenderPipe
                                    Arc2D.OPEN));
     }
 
+    @Override
     public void fillArc(SunGraphics2D sg2d,
                         int x, int y, int width, int height,
                         int startAngle, int arcAngle)
@@ -227,6 +236,7 @@ public abstract class BufferedRenderPipe
                 // queue is too small to accommodate all points; perform the
                 // operation directly on the queue flushing thread
                 rq.flushAndInvokeNow(new Runnable() {
+                    @Override
                     public void run() {
                         drawPoly(xPoints, yPoints,
                                  nPoints, isClosed,
@@ -243,6 +253,7 @@ public abstract class BufferedRenderPipe
                                      int nPoints, boolean isClosed,
                                      int transX, int transY);
 
+    @Override
     public void drawPolyline(SunGraphics2D sg2d,
                              int[] xPoints, int[] yPoints,
                              int nPoints)
@@ -250,6 +261,7 @@ public abstract class BufferedRenderPipe
         drawPoly(sg2d, xPoints, yPoints, nPoints, false);
     }
 
+    @Override
     public void drawPolygon(SunGraphics2D sg2d,
                             int[] xPoints, int[] yPoints,
                             int nPoints)
@@ -257,6 +269,7 @@ public abstract class BufferedRenderPipe
         drawPoly(sg2d, xPoints, yPoints, nPoints, true);
     }
 
+    @Override
     public void fillPolygon(SunGraphics2D sg2d,
                             int[] xPoints, int[] yPoints,
                             int nPoints)
@@ -288,6 +301,7 @@ public abstract class BufferedRenderPipe
          * drawPath() support...
          */
 
+        @Override
         public void drawLine(int x1, int y1, int x2, int y2) {
             // assert rq.lock.isHeldByCurrentThread();
             rq.ensureCapacity(20);
@@ -298,6 +312,7 @@ public abstract class BufferedRenderPipe
             buf.putInt(y2);
         }
 
+        @Override
         public void drawPixel(int x, int y) {
             // assert rq.lock.isHeldByCurrentThread();
             rq.ensureCapacity(12);
@@ -335,6 +350,7 @@ public abstract class BufferedRenderPipe
             resetFillPath();
         }
 
+        @Override
         public void drawScanline(int x1, int x2, int y) {
             if (remainingScanlines == 0) {
                 updateScanlineCount();
@@ -407,6 +423,7 @@ public abstract class BufferedRenderPipe
         }
     }
 
+    @Override
     public void fillParallelogram(SunGraphics2D sg2d,
                                   double ux1, double uy1,
                                   double ux2, double uy2,
@@ -430,6 +447,7 @@ public abstract class BufferedRenderPipe
         }
     }
 
+    @Override
     public void drawParallelogram(SunGraphics2D sg2d,
                                   double ux1, double uy1,
                                   double ux2, double uy2,
@@ -457,6 +475,7 @@ public abstract class BufferedRenderPipe
     }
 
     private class AAParallelogramPipe implements ParallelogramPipe {
+        @Override
         public void fillParallelogram(SunGraphics2D sg2d,
                                       double ux1, double uy1,
                                       double ux2, double uy2,
@@ -480,6 +499,7 @@ public abstract class BufferedRenderPipe
             }
         }
 
+        @Override
         public void drawParallelogram(SunGraphics2D sg2d,
                                       double ux1, double uy1,
                                       double ux2, double uy2,
@@ -507,6 +527,7 @@ public abstract class BufferedRenderPipe
         }
     }
 
+    @Override
     public void draw(SunGraphics2D sg2d, Shape s) {
         if (sg2d.strokeState == SunGraphics2D.STROKE_THIN) {
             if (s instanceof Polygon) {
@@ -544,6 +565,7 @@ public abstract class BufferedRenderPipe
         }
     }
 
+    @Override
     public void fill(SunGraphics2D sg2d, Shape s) {
         int transx, transy;
 
