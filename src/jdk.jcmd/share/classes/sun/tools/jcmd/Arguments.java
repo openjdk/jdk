@@ -171,15 +171,15 @@ class Arguments {
         System.out.println("   or: jcmd [ -c ] [ -L LIB_PATH ] [ -R CACHE_PATH] <corefile> <command... | -f file>");
         System.out.println("   or: jcmd -l                                                    ");
         System.out.println("   or: jcmd -h                                                    ");
-        System.out.println("                                                                  ");
+        System.out.println();
         System.out.println("  command must be a valid jcmd command for the selected jvm.      ");
         System.out.println("  Use the command \"help\" to see which commands are available.   ");
         System.out.println("  If the pid is 0, commands will be sent to all Java processes.   ");
         System.out.println("  The main class argument will be used to match (either partially ");
         System.out.println("  or fully) the class used to start Java.                         ");
-        System.out.println("                                                                  ");
+        System.out.println();
         System.out.println("  If no options are given, lists Java processes (same as -l).     ");
-        System.out.println("                                                                  ");
+        System.out.println();
         System.out.println(
 """
   Using a core file (Linux) or MiniDump (Windows) for post-mortem analysis:
@@ -187,7 +187,7 @@ class Arguments {
     -L  LIB_PATH must be given if the core file originates from another system, or the
             JDK at the path in the core has changed.
             LIB_PATH must name a directory containing a copy of the same JDK that the corefile originated from.
-            When analyzing a corefile a corefile.revival cache directory is created.
+            When analyzing a corefile a 'corefile.jcmd' cache directory is created.
             -L is not required once the cache is created.
 
     -R  CACHE_PATH should be specified when the core file is in a read-only location, to give a path

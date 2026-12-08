@@ -23,7 +23,7 @@
  */
 
 #ifndef SHARE_RUNTIME_REVIVALDIAGNOSTIC_HPP
-#define SHARE_RUNTIME_REVIVALDIAGNOSTIC_HPP 
+#define SHARE_RUNTIME_REVIVALDIAGNOSTIC_HPP
 
 #include "runtime/thread.hpp"
 #include "runtime/javaThread.hpp"
@@ -87,4 +87,4 @@ class RevivalDiagnostic {
 // Plain C entry point.
 extern "C" void* process_revival();
 
-#endif  // SHARE_RUNTIME_REVIVALDIAGNOSTIC_HPP 
+#endif  // SHARE_RUNTIME_REVIVALDIAGNOSTIC_HPP
