@@ -1077,12 +1077,12 @@ address Assembler::locate_operand(address inst, WhichOperand which) {
       case VEX_OPCODE_0F:
         switch (0xFF & *ip) {
         case 0x70: // pshufd r, r/a, #8
-        case 0x71: // ps[rl|ra|ll]w r, #8
-        case 0x72: // ps[rl|ra|ll]d r, #8
-        case 0x73: // ps[rl|ra|ll]q r, #8
+        case 0x71: // ps[rl|ra|ll]w r, r, #8
+        case 0x72: // ps[rl|ra|ll]d r, r, #8
+        case 0x73: // ps[rl|ll]q ps[rl|ll]dq r, r, #8
         case 0xC2: // cmp[ps|pd|ss|sd] r, r, r/a, #8
         case 0xC4: // pinsrw r, r, r/a, #8
-        case 0xC5: // pextrw r/a, r, #8
+        case 0xC5: // pextrw r, r, #8
         case 0xC6: // shufp[s|d] r, r, r/a, #8
           tail_size = 1;  // the imm8
           break;
@@ -1131,6 +1131,7 @@ address Assembler::locate_operand(address inst, WhichOperand which) {
       // no instructions with immediates
       break;
     case VEX_OPCODE_0F_3A:
+      // opcode 0x22 pinsr[d|q], opcode 0x1F vpcmp[d|q], opcode 0x3F vpcmp[b|w]
       tail_size = 1;  // all instructions have an imm8
       break;
     case VEX_OPCODE_0F_3C: // APX map 4: promoted legacy instructions
