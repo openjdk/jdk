@@ -226,7 +226,6 @@ bool ShenandoahOldHeuristics::add_old_regions_to_cset(ShenandoahCollectionSet* c
   if (unprocessed_old_collection_candidates() == 0) {
     return false;
   }
-  _first_pinned_candidate = NOT_FOUND;
 
   // The number of old-gen regions that were selected as candidates for collection at the end of the most recent old-gen
   // concurrent marking phase and have not yet been collected is represented by unprocessed_old_collection_candidates().
@@ -392,10 +391,9 @@ bool ShenandoahOldHeuristics::top_off_collection_set(ShenandoahCollectionSet* co
       _unspent_unfragmented_old_budget += supplement_without_waste;
       _old_generation->augment_evacuation_reserve(budget_supplement);
       young_generation->set_evacuation_reserve(max_young_cset - budget_supplement);
-      assert(young_generation->get_evacuation_reserve() >=
-             collection_set->get_live_bytes_in_untenurable_regions() * ShenandoahEvacWaste,
+      assert(young_generation->get_evacuation_reserve() >= consumed_from_young_cset,
              "adjusted evac reserve (%zu) must be large enough for planned evacuation (%zu)",
-             young_generation->get_evacuation_reserve(), collection_set->get_live_bytes_in_untenurable_regions());
+             young_generation->get_evacuation_reserve(), consumed_from_young_cset);
       return add_old_regions_to_cset(collection_set);
     } else {
       add_regions_to_old = 0;

@@ -910,9 +910,8 @@ bool check_config(T saved, T current, const char* name) {
 }
 
 bool AOTCodeCache::Config::verify() const {
-  // Tests for config options which might affect validity of adapters,
-  // stubs or nmethods. Currently we take a pessemistic stand and
-  // drop the whole cache if any of these are changed.
+  // Check configuration options that may affect the validity of adapters,
+  // stubs, or nmethods. For now, any mismatch invalidates the entire cache.
 
 #define AOTCODECACHE_CHECK_VAR(type, name) \
   if (!check_config(_saved_ ## name, name, #name)) { return false; }
@@ -2428,6 +2427,10 @@ CodeBlob* AOTCodeReader::compile_code_blob(const char* name, AOTCodeEntry::Kind 
     if (!read_int(&_cached_stub_data_count)) {
       return nullptr;
     }
+    if (!is_valid_count(_cached_stub_data_count)) {
+      set_lookup_failed("Damaged AOT blob: invalid stub data count");
+      return nullptr;
+    }
     uint stub_data_size = (uint)_cached_stub_data_count * sizeof(uint);
     if (!get_set_read_position((address*)&_cached_stub_data, stub_data_size)) {
       return nullptr;
@@ -2436,6 +2439,10 @@ CodeBlob* AOTCodeReader::compile_code_blob(const char* name, AOTCodeEntry::Kind 
 
   if (load_relocations) {
     if (!read_int(&_id_for_reloc_count)) {
+      return nullptr;
+    }
+    if (!is_valid_count(_id_for_reloc_count)) {
+      set_lookup_failed("Damaged AOT blob: invalid reloc count");
       return nullptr;
     }
     uint id_for_reloc_size = (uint)_id_for_reloc_count * sizeof(uint);
@@ -3128,6 +3135,11 @@ bool AOTCodeReader::compile_nmethod(ciEnv* env, ciMethod* target, AbstractCompil
   if (!read_int(&_id_for_reloc_count)) {
     return false;
   }
+  if (!is_valid_count(_id_for_reloc_count)) {
+    set_lookup_failed("Damaged AOT nmethod: invalid reloc count");
+    return false;
+  }
+
   uint id_for_reloc_size = (uint)_id_for_reloc_count * sizeof(uint);
   if (!get_set_read_position((address*)&_id_for_reloc, id_for_reloc_size)) {
     return false;
@@ -3320,9 +3332,6 @@ void AOTCodeCache::preload_aot_code(TRAPS) {
 // relocInfo.cpp.  Perhaps relocInfo.cpp should "know more about" the external
 // address IDs and oop indexes?  Perhaps we want a protocol for relocs
 // named [un]pack_aot_data?
-// [[PR 30778 COMMENT: to fit the writer/reader pattern better, here is a proposed
-// rename write_id_for_relocations/restore_relocations -> [write/read]_relocations.
-// It is a pure name change, but we can save for after the PR if desired.]]
 bool AOTCodeCache::write_relocations(CodeBlob& code_blob, RelocIterator& iter,
                                      bool assert_for_unknown_external_address,
                                      GrowableArray<Handle>* oop_list,
@@ -3722,7 +3731,9 @@ Metadata* AOTCodeReader::read_metadata(JavaThread* thread) {
   } else if (kind == DataKind::No_Data) {
     m = (Metadata*)Universe::non_oop_word();
   } else if (kind == DataKind::Klass) {
-    m = (Metadata*)read_klass(thread);
+    m = (Metadata*)read_klass();
+  } else if (kind == DataKind::ArrayKlass) {
+    m = (Metadata*)read_array_klass(thread);
   } else if (kind == DataKind::Method) {
     m = (Metadata*)read_method();
   } else if (kind == DataKind::MethodCnts) {
@@ -3838,21 +3849,24 @@ Method* AOTCodeReader::read_method() {
     return nullptr;
   }
   Klass* k = m->method_holder();
+  if (!AOTMetaspace::in_aot_cache((address)k) || !Klass::is_valid_aot_klass(k)) {
+    set_lookup_failed("Method holder is not AOT klass");
+    log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for '%s': holder " INTPTR_FORMAT " is not AOT klass",
+              compile_id(), comp_level(), m->name_and_sig_as_C_string(), p2i((address)k));
+    return nullptr;
+  }
   if (!k->is_instance_klass()) {
     set_lookup_failed("Method holder is not instance klass");
     log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for '%s': holder %s is not instance klass",
               compile_id(), comp_level(), m->name_and_sig_as_C_string(), k->external_name());
     return nullptr;
-  } else if (!AOTMetaspace::in_aot_cache((address)k)) {
-    set_lookup_failed("Method holder is not in AOT cache");
-    log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for '%s': holder %s is not in AOT cache",
-              compile_id(), comp_level(), m->name_and_sig_as_C_string(), k->external_name());
-    return nullptr;
-  } else if (!InstanceKlass::cast(k)->is_loaded() || !InstanceKlass::cast(k)->is_linked()) {
+  }
+  InstanceKlass* ik = InstanceKlass::cast(k);
+  if (!ik->is_loaded() || !ik->is_linked()) {
     set_lookup_failed("Method holder is not loaded or not linked");
     log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for '%s': holder %s is not %s",
               compile_id(), comp_level(), m->name_and_sig_as_C_string(), k->external_name(),
-              (!InstanceKlass::cast(k)->is_loaded() ? "loaded" : "linked"));
+              (!ik->is_loaded() ? "loaded" : "linked"));
     return nullptr;
   }
   log_debug(aot, codecache, metadata)("%d (A%d): Found method '%s' in AOT cache",
@@ -3861,69 +3875,123 @@ Method* AOTCodeReader::read_method() {
 }
 
 bool AOTCodeCache::write_klass(Klass* klass) {
-  uint array_dim = 0;
-  uint array_desc = ArrayProperties::Invalid().value();
-  bool can_write = true;
-  if (klass->is_objArray_klass()) {
-    // We must check klass and its bottom_klass.
-    can_write = AOTCacheAccess::can_generate_aot_code(klass);
-    ObjArrayKlass* oak = ObjArrayKlass::cast(klass);
-    array_dim = oak->dimension();
-    // Preserve property of object array
-    if (klass->is_flatArray_klass()) {
-      array_desc = ArrayDescription::flat(oak->properties(), FlatArrayKlass::cast(klass)->layout_kind()).value();
-    } else if (klass->is_refArray_klass()) {
-      array_desc = ArrayDescription::reference(oak->properties()).value();
-    }
-    klass = oak->bottom_klass(); // overwrites klass
-  }
-  uint init_state = 0;
-  if (klass->is_instance_klass()) {
-    // A few classes are initialized in the assembly phase before code generation.
-    // When run in production, the code will assume they are initialized, again.
-    InstanceKlass* ik = InstanceKlass::cast(klass);
-    init_state = (ik->is_initialized() ? 1 : 0);
-    can_write &= AOTCacheAccess::can_generate_aot_code_for(ik);
-  } else {
-    assert(klass->is_typeArray_klass(), "must be");
-    can_write &= AOTCacheAccess::can_generate_aot_code(klass);
+  if (klass->is_array_klass()) {
+    return write_array_klass(ArrayKlass::cast(klass));
   }
   ResourceMark rm;
-  uint state = (array_dim << 1) | (init_state & 1);
-  if (can_write) {
+  InstanceKlass* ik = InstanceKlass::cast(klass);
+  if (AOTCacheAccess::can_generate_aot_code_for(ik)) {
     DataKind kind = DataKind::Klass;
     if (!write_kind(kind)) {
-      return false;
-    }
-    // Record state of instance klass initialization and array dimensions.
-    if (!write_int(state)) {
-      return false;
-    }
-    // Record array's properties
-    if (!write_int(array_desc)) {
       return false;
     }
     narrowPtr klass_narrow_ptr = AOTCacheAccess::to_narrow_ptr(klass);
     if (!write_int((int)checked_cast<u4>(klass_narrow_ptr))) {
       return false;
     }
-    log_debug(aot, codecache, metadata)("%d (A%d): Registered klass: %s%s%s @ 0x%08x",
+    log_debug(aot, codecache, metadata)("%d (A%d): Registered klass: %s%s @ 0x%08x",
               compile_id(), comp_level(), klass->external_name(),
-              (!klass->is_instance_klass() ? "" : (init_state == 1 ? " (initialized)" : " (not-initialized)")),
-              (array_dim > 0 ? " (object array)" : ""), cast_to_u4(klass_narrow_ptr));
+              (ik->is_initialized() ? " (initialized)" : " (not-initialized)"),
+              cast_to_u4(klass_narrow_ptr));
     return true;
   }
-  log_debug(aot, codecache, metadata)("%d (A%d): Klass is not registered: %s%s%s",
+  log_debug(aot, codecache, metadata)("%d (A%d): Klass is not registered: %s%s",
             compile_id(), comp_level(), klass->external_name(),
-            (!klass->is_instance_klass() ? "" : (init_state == 1 ? " (initialized)" : " (not-initialized)")),
-            (array_dim > 0 ? " (object array)" : ""));
+            (ik->is_initialized() ? " (initialized)" : " (not-initialized)"));
   set_lookup_failed();
   return false;
 }
 
-Klass* AOTCodeReader::read_klass(JavaThread* thread) {
-  uint state;
-  if (!read_int((int*)&state)) {
+Klass* AOTCodeReader::read_klass() {
+  narrowPtr klass_narrow_ptr;
+  if (!read_int((int*)&klass_narrow_ptr)) {
+    return nullptr;
+  }
+  Klass* k = AOTCacheAccess::narrow_ptr_to_klass(klass_narrow_ptr);
+  if (k == nullptr || !AOTMetaspace::in_aot_cache((address)k) || !k->is_klass()) {
+    // Something changed in CDS
+    set_lookup_failed("Klass is not in AOT cache");
+    log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed klass: " INTPTR_FORMAT " is not in AOT cache",
+              compile_id(), comp_level(), p2i((address)k));
+    return nullptr;
+  }
+  ResourceMark rm;
+  if (!k->is_instance_klass()) {
+    set_lookup_failed("Klass is not instance klass");
+    log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for klass %s: not instance klass",
+              compile_id(), comp_level(), k->external_name());
+    return nullptr;
+  }
+  if (!InstanceKlass::cast(k)->is_loaded()) {
+    set_lookup_failed("Klass is not loaded");
+    log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for klass %s: not loaded",
+              compile_id(), comp_level(), k->external_name());
+    return nullptr;
+  }
+  log_debug(aot, codecache, metadata)("%d (A%d): Found klass %s",
+              compile_id(), comp_level(), k->external_name());
+  return k;
+}
+
+bool AOTCodeCache::write_array_klass(ArrayKlass* klass) {
+  uint array_dim = klass->dimension();
+  uint array_desc = ArrayProperties::Invalid().value();
+  Klass* bottom = klass;
+  if (klass->is_objArray_klass()) {
+    // We must check klass and its bottom_klass.
+    ObjArrayKlass* oak = ObjArrayKlass::cast(klass);
+    bottom = oak->bottom_klass();
+    // Preserve property of object array
+    if (klass->is_flatArray_klass()) {
+      array_desc = ArrayDescription::flat(oak->properties(), FlatArrayKlass::cast(klass)->layout_kind()).value();
+    } else if (klass->is_refArray_klass()) {
+      array_desc = ArrayDescription::reference(oak->properties()).value();
+    }
+  }
+  bool can_write = AOTCacheAccess::can_generate_aot_code(klass);
+  if (bottom->is_instance_klass()) {
+    InstanceKlass* ik = InstanceKlass::cast(bottom);
+    can_write &= AOTCacheAccess::can_generate_aot_code_for(ik);
+  } else {
+    assert(bottom->is_typeArray_klass(), "must be");
+    can_write &= AOTCacheAccess::can_generate_aot_code(bottom);
+  }
+  ResourceMark rm;
+  if (can_write) {
+    DataKind kind = DataKind::ArrayKlass;
+    if (!write_kind(kind)) {
+      return false;
+    }
+    // Record array dimensions.
+    if (!write_int(array_dim)) {
+      return false;
+    }
+    // Record array's properties
+    if (!write_int(array_desc)) {
+      return false;
+    }
+    narrowPtr klass_narrow_ptr = AOTCacheAccess::to_narrow_ptr(bottom);
+    if (!write_int((int)checked_cast<u4>(klass_narrow_ptr))) {
+      return false;
+    }
+    log_debug(aot, codecache, metadata)("%d (A%d): Registered klass: %s%s (array) @ 0x%08x",
+              compile_id(), comp_level(), klass->external_name(),
+              (!bottom->is_instance_klass() ? "" : (InstanceKlass::cast(bottom)->is_initialized() ?
+                                                    " (initialized)" : " (not-initialized)")),
+              cast_to_u4(klass_narrow_ptr));
+    return true;
+  }
+  log_debug(aot, codecache, metadata)("%d (A%d): Klass is not registered: %s%s (array)",
+            compile_id(), comp_level(), klass->external_name(),
+            (!bottom->is_instance_klass() ? "" : (InstanceKlass::cast(bottom)->is_initialized() ?
+                                                  " (initialized)" : " (not-initialized)")));
+  set_lookup_failed();
+  return false;
+}
+
+Klass* AOTCodeReader::read_array_klass(JavaThread* thread) {
+  uint array_dim;
+  if (!read_int((int*)&array_dim)) {
     return nullptr;
   }
   uint array_desc;
@@ -3934,17 +4002,14 @@ Klass* AOTCodeReader::read_klass(JavaThread* thread) {
   if (!read_int((int*)&klass_narrow_ptr)) {
     return nullptr;
   }
-  uint init_state = (state  & 1);
-  uint array_dim  = (state >> 1);
   Klass* k = AOTCacheAccess::narrow_ptr_to_klass(klass_narrow_ptr);
-  if (k == nullptr || !AOTMetaspace::in_aot_cache((address)k)) {
+  if (k == nullptr || !AOTMetaspace::in_aot_cache((address)k) || !k->is_klass()) {
     // Something changed in CDS
     set_lookup_failed("Klass is not in AOT cache");
     log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed klass: " INTPTR_FORMAT " is not in AOT cache",
               compile_id(), comp_level(), p2i((address)k));
     return nullptr;
   }
-  assert(k->is_klass(), "sanity");
   ResourceMark rm;
   if (k->is_instance_klass() && !InstanceKlass::cast(k)->is_loaded()) {
     set_lookup_failed("Klass is not loaded");
@@ -3952,48 +4017,38 @@ Klass* AOTCodeReader::read_klass(JavaThread* thread) {
               compile_id(), comp_level(), k->external_name());
     return nullptr;
   }
-  // If the klass was seen to be initialized during AOT cache assembly,
-  // it must also be initialized here, in the production run, when this nmethod loads.
-  // Exception:  "preload" code (AP4) can handle uninitialized classes.
-  // There is no exception for A1, A2 code or A4 code.
-  //
-  // Note: This init-state check is of minor importance compared to the clinit deps
-  // list/counter on this nmethod's CompileTrainingData, which has already determined
-  // the nmethod's readiness to load.  (For many more details, see comments near
-  // CompileTrainingData::_init_deps_left.)  This check is superficially similar,
-  // but it checks a relatively small number of classes, which may or may not be
-  // necessary to the nmethod's compiled code.  Think of it as an extra sanity check.
-  // But it is an approximate check, and may fail spuriously, discarding good AOT code.
-  // After JDK-8380476 FIXME:  Maybe get rid of this approximate check; replace with
-  // a more accurate and efficient check based on dependencies.hpp (new DepType).
-  // (Also, the metadata for arrays should have its own DataKind::ArrayKlass.)
-  if (k->is_instance_klass() && !InstanceKlass::cast(k)->is_initialized() && (init_state == 1) && !_entry->for_preload()) {
-    set_lookup_failed("Klass is not initialized");
-    log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for klass %s: not initialized",
+  if (!k->is_instance_klass() && !k->is_typeArray_klass()) {
+    set_lookup_failed("Klass is not instance or array");
+    log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for klass %s: not instance or array",
               compile_id(), comp_level(), k->external_name());
     return nullptr;
   }
-  if (array_dim > 0) {
-    assert(k->is_instance_klass() || k->is_typeArray_klass(), "sanity check");
-    Klass* ak = k->array_klass_or_null(array_dim);
-    if (ak != nullptr && array_desc != ArrayProperties::Invalid().value()) {
-      ArrayDescription adesc = ArrayDescription::from_value(array_desc);
-      ak = ObjArrayKlass::cast(ak)->klass_from_description(adesc, thread);
-    }
-    if (ak == nullptr) {
-      set_lookup_failed("Lookup failed for array klass");
-      log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for %d-dimensions array klass %s",
+  if (array_dim < 1 || array_dim > 255) {
+    set_lookup_failed("Lookup failed for array klass");
+    log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for array klass %s: wrong dimension %u",
+              compile_id(), comp_level(), k->external_name(), array_dim);
+    return nullptr;
+  }
+  Klass* ak = k->array_klass_or_null(array_dim);
+  if (ak != nullptr && array_desc != ArrayProperties::Invalid().value()) {
+    if (!ak->is_objArray_klass()) {
+      set_lookup_failed("Lookup failed for object array klass");
+      log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for %d-dimensions array klass %s: not object array",
                 compile_id(), comp_level(), array_dim, k->external_name());
       return nullptr;
     }
-    log_debug(aot, codecache, metadata)("%d (A%d): Found %d-dimensions array klass %s",
-              compile_id(), comp_level(), array_dim, k->external_name());
-    return ak;
-  } else {
-    log_debug(aot, codecache, metadata)("%d (A%d): Found klass %s",
-              compile_id(), comp_level(), k->external_name());
-    return k;
+    ArrayDescription adesc = ArrayDescription::from_value(array_desc);
+    ak = ObjArrayKlass::cast(ak)->klass_from_description(adesc, thread);
   }
+  if (ak == nullptr) {
+    set_lookup_failed("Lookup failed for array klass");
+    log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for %d-dimensions array klass %s",
+              compile_id(), comp_level(), array_dim, k->external_name());
+    return nullptr;
+  }
+  log_debug(aot, codecache, metadata)("%d (A%d): Found %d-dimensions array klass %s",
+            compile_id(), comp_level(), array_dim, k->external_name());
+  return ak;
 }
 
 bool AOTCodeCache::write_oop(jobject& jo) {
@@ -4111,8 +4166,9 @@ oop AOTCodeReader::read_oop(JavaThread* thread) {
     return nullptr;
   } else if (kind == DataKind::No_Data) {
     return cast_to_oop(Universe::non_oop_word());
-  } else if (kind == DataKind::Klass) {
-    Klass* k = read_klass(thread);
+  } else if (kind == DataKind::Klass || kind == DataKind::ArrayKlass) {
+    Klass* k = (kind == DataKind::Klass) ? read_klass() :
+                                           read_array_klass(thread);
     if (k == nullptr) {
       return nullptr;
     }
@@ -4126,6 +4182,10 @@ oop AOTCodeReader::read_oop(JavaThread* thread) {
   } else if (kind == DataKind::Primitive) {
     BasicType bt;
     if (!read_int((int*)&bt)) {
+      return nullptr;
+    }
+    if (!is_java_primitive(bt) && bt != T_VOID) {
+      set_lookup_failed("Lookup failed for primitive type: invalid BasicType");
       return nullptr;
     }
     obj = java_lang_Class::primitive_mirror(bt);
@@ -4565,7 +4625,7 @@ void AOTCodeReader::restore_dbg_strings(DbgStrings& dbg_strings) {
   {                                                              \
     hash_address((address) addr, _extrs_base + _extrs_length);   \
     _extrs_addr[_extrs_length++] = (address) (addr);             \
-    assert(_extrs_length <= _extrs_max, "increase size");        \
+    assert(_extrs_length < _extrs_max, "increase size");        \
   }
 
 // insert into to the address hash table the index of an external
