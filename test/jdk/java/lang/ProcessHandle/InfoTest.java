@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 
@@ -281,18 +282,12 @@ public class InfoTest {
 
                 if (info.command().isPresent()) {
                     String command = info.command().get();
-                    String expected = "sleep";
-                    if (Platform.isWindows()) {
-                        expected = "sleep.exe";
-                    } else if (Files.isSymbolicLink(Paths.get("/bin/sleep"))) {
-                        // Busybox sleep is a symbolic link to /bin/busybox.
-                        // Rust coreutils sleep is a symbolic link to coreutils
-                        // The busbox/coreutils executables are seen as ProcessHandle.Info command.
-                        Path executable = Files.readSymbolicLink(Paths.get("/bin/sleep"));
-                        expected = executable.getFileName().toString();
-                    }
-                    Assertions.assertTrue(command.endsWith(expected), "Command: expected: \'" +
-                            expected + "\', actual: " + command);
+                    // 'sleep' may be a multicall binary (busybox, coreutils) reached via a
+                    // symlink or a "#!" shebang wrapper; Info reports that real executable.
+                    String name = new File(command).getName();
+                    Assertions.assertTrue(
+                            Set.of("sleep", "sleep.exe", "busybox", "coreutils", "toybox").contains(name),
+                            "Command: expected 'sleep' or a multicall binary, actual: " + command);
 
                     // Verify the command exists and is executable
                     File exe = new File(command);
@@ -302,7 +297,7 @@ public class InfoTest {
                 if (info.arguments().isPresent()) {
                     String[] args = info.arguments().get();
                     if (args.length > 0) {
-                        Assertions.assertEquals(String.valueOf(sleepTime), args[0]);
+                        Assertions.assertEquals(String.valueOf(sleepTime), args[args.length - 1]);
                     }
                 }
                 p.destroy();
