@@ -42,11 +42,8 @@ import org.testng.annotations.Test;
  * @bug 8147388
  * @requires !jdk.static
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.instrument
+ * @modules java.instrument
  *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @build SimpleJvmtiAgent
  * @run driver jdk.test.lib.helpers.ClassFileInstaller SimpleJvmtiAgent
  * @run testng/othervm -XX:+EnableDynamicAgentLoading LoadAgentDcmdTest

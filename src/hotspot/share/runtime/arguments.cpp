@@ -22,6 +22,7 @@
  *
  */
 
+#include "cds/aotClassLocation.hpp"
 #include "cds/aotLogging.hpp"
 #include "cds/cds_globals.hpp"
 #include "cds/cdsConfig.hpp"
@@ -66,6 +67,7 @@
 #include "utilities/align.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/defaultStream.hpp"
+#include "utilities/growableArray.hpp"
 #include "utilities/macros.hpp"
 #include "utilities/parseInteger.hpp"
 #include "utilities/powerOfTwo.hpp"
@@ -88,7 +90,7 @@ char** Arguments::_jvm_args_array               = nullptr;
 int    Arguments::_num_jvm_args                 = 0;
 unsigned int Arguments::_addmods_count          = 0;
 char*  Arguments::_java_command                 = nullptr;
-SystemProperty* Arguments::_system_properties   = nullptr;
+GrowableArrayCHeap<SystemProperty*, mtArguments>* Arguments::_system_properties   = nullptr;
 size_t Arguments::_conservative_max_heap_alignment = 0;
 Arguments::Mode Arguments::_mode                = _mixed;
 const char*  Arguments::_java_vendor_url_bug    = nullptr;
@@ -218,7 +220,6 @@ SystemProperty::SystemProperty(const char* key, const char* value, bool writeabl
     _key = AllocateHeap(strlen(key)+1, mtArguments);
     strcpy(_key, key);
   }
-  _next = nullptr;
   _internal = internal;
   _writeable = writeable;
 }
@@ -387,17 +388,18 @@ void Arguments::process_sun_java_launcher_properties(JavaVMInitArgs* args) {
 
 // Initialize system properties key and value.
 void Arguments::init_system_properties() {
+  _system_properties = new GrowableArrayCHeap<SystemProperty*, mtArguments>();
 
   // Set up _boot_class_path which is not a property but
   // relies heavily on argument processing and the jdk.boot.class.path.append
   // property. It is used to store the underlying boot class path.
   _boot_class_path = new PathString(nullptr);
 
-  PropertyList_add(&_system_properties, new SystemProperty("java.vm.specification.name",
+  PropertyList_add(new SystemProperty("java.vm.specification.name",
                                                            "Java Virtual Machine Specification",  false));
-  PropertyList_add(&_system_properties, new SystemProperty("java.vm.version", VM_Version::vm_release(),  false));
-  PropertyList_add(&_system_properties, new SystemProperty("java.vm.name", VM_Version::vm_name(),  false));
-  PropertyList_add(&_system_properties, new SystemProperty("jdk.debug", VM_Version::jdk_debug_level(),  false));
+  PropertyList_add(new SystemProperty("java.vm.version", VM_Version::vm_release(),  false));
+  PropertyList_add(new SystemProperty("java.vm.name", VM_Version::vm_name(),  false));
+  PropertyList_add(new SystemProperty("jdk.debug", VM_Version::jdk_debug_level(),  false));
 
   // Initialize the vm.info now, but it will need updating after argument parsing.
   const char* vm_info_str = VM_Version::vm_info_string();
@@ -418,12 +420,12 @@ void Arguments::init_system_properties() {
   _jdk_boot_class_path_append = new SystemProperty("jdk.boot.class.path.append", nullptr, false, true);
 
   // Add to System Property list.
-  PropertyList_add(&_system_properties, _sun_boot_library_path);
-  PropertyList_add(&_system_properties, _java_library_path);
-  PropertyList_add(&_system_properties, _java_home);
-  PropertyList_add(&_system_properties, _java_class_path);
-  PropertyList_add(&_system_properties, _jdk_boot_class_path_append);
-  PropertyList_add(&_system_properties, _vm_info);
+  PropertyList_add(_sun_boot_library_path);
+  PropertyList_add(_java_library_path);
+  PropertyList_add(_java_home);
+  PropertyList_add(_java_class_path);
+  PropertyList_add(_jdk_boot_class_path_append);
+  PropertyList_add(_vm_info);
 
   // Set OS specific system properties values
   os::init_system_properties_values();
@@ -438,12 +440,9 @@ void Arguments::init_version_specific_system_properties() {
 
   jio_snprintf(buffer, bufsz, UINT32_FORMAT, spec_version);
 
-  PropertyList_add(&_system_properties,
-      new SystemProperty("java.vm.specification.vendor",  spec_vendor, false));
-  PropertyList_add(&_system_properties,
-      new SystemProperty("java.vm.specification.version", buffer, false));
-  PropertyList_add(&_system_properties,
-      new SystemProperty("java.vm.vendor", VM_Version::vm_vendor(),  false));
+  PropertyList_add(new SystemProperty("java.vm.specification.vendor",  spec_vendor, false));
+  PropertyList_add(new SystemProperty("java.vm.specification.version", buffer, false));
+  PropertyList_add(new SystemProperty("java.vm.vendor", VM_Version::vm_vendor(),  false));
 }
 
 /*
@@ -536,16 +535,12 @@ static SpecialFlag const special_jvm_flags[] = {
   // -------------- Obsolete Flags - sorted by expired_in --------------
 
   { "MetaspaceReclaimPolicy",       JDK_Version::undefined(), JDK_Version::jdk(21), JDK_Version::undefined() },
-  { "ShenandoahDegeneratedGC",      JDK_Version::undefined(), JDK_Version::jdk(28), JDK_Version::jdk(29) },
 #if defined(AARCH64)
   { "NearCpool",                    JDK_Version::undefined(), JDK_Version::jdk(25), JDK_Version::undefined() },
 #endif
 #ifdef _LP64
   { "UseCompressedClassPointers",   JDK_Version::jdk(25),  JDK_Version::jdk(27), JDK_Version::undefined() },
 #endif
-  { "AlwaysCompileLoopMethods",     JDK_Version::jdk(27),  JDK_Version::jdk(28), JDK_Version::jdk(29) },
-  { "OptoBundling",                 JDK_Version::undefined(), JDK_Version::jdk(28), JDK_Version::jdk(29) },
-  { "InitiatingHeapOccupancyPercent", JDK_Version::jdk(27),  JDK_Version::jdk(28), JDK_Version::jdk(29) },
 
 #ifdef ASSERT
   { "DummyObsoleteTestFlag",        JDK_Version::undefined(), JDK_Version::jdk(18), JDK_Version::undefined() },
@@ -1260,7 +1255,7 @@ bool Arguments::process_settings_file(const char* file_name, bool should_exist, 
 // Parsing of properties (-D)
 
 const char* Arguments::get_property(const char* key) {
-  return PropertyList_get_value(system_properties(), key);
+  return PropertyList_get_value(key);
 }
 
 bool Arguments::add_property(const char* prop, PropertyWriteable writeable, PropertyInternal internal) {
@@ -1298,7 +1293,7 @@ bool Arguments::add_property(const char* prop, PropertyWriteable writeable, Prop
     }
   } else if (strcmp(key, "sun.boot.library.path") == 0) {
     // append is true, writable is true, internal is false
-    PropertyList_unique_add(&_system_properties, key, value, AppendProperty,
+    PropertyList_unique_add(key, value, AppendProperty,
                             WriteableProperty, ExternalProperty);
   } else {
     if (strcmp(key, "sun.java.command") == 0) {
@@ -1323,7 +1318,7 @@ bool Arguments::add_property(const char* prop, PropertyWriteable writeable, Prop
     }
 
     // Create new property and add at the end of the list
-    PropertyList_unique_add(&_system_properties, key, value, AddProperty, writeable, internal);
+    PropertyList_unique_add(key, value, AddProperty, writeable, internal);
   }
 
   if (key != prop) {
@@ -1347,7 +1342,7 @@ void Arguments::set_mode_flags(Mode mode) {
   // Ensure Agent_OnLoad has the correct initial values.
   // This may not be the final mode; mode may change later in onload phase.
   const char* vm_info_str = VM_Version::vm_info_string();
-  PropertyList_unique_add(&_system_properties, "java.vm.info",
+  PropertyList_unique_add("java.vm.info",
                           vm_info_str, AddProperty, UnwriteableProperty, ExternalProperty);
   FREE_C_HEAP_ARRAY(vm_info_str);
 
@@ -1983,7 +1978,7 @@ jint Arguments::parse_each_vm_init_arg(const JavaVMInitArgs* args, JVMFlagOrigin
       }
     } else if (match_option(option, "--illegal-final-field-mutation=", &tail)) {
       if (strcmp(tail, "allow") == 0 || strcmp(tail, "warn") == 0 || strcmp(tail, "debug") == 0 || strcmp(tail, "deny") == 0) {
-        PropertyList_unique_add(&_system_properties, "jdk.module.illegal.final.field.mutation", tail,
+        PropertyList_unique_add("jdk.module.illegal.final.field.mutation", tail,
                                 AddProperty, WriteableProperty, InternalProperty);
       } else {
         jio_fprintf(defaultStream::error_stream(),
@@ -1992,7 +1987,7 @@ jint Arguments::parse_each_vm_init_arg(const JavaVMInitArgs* args, JVMFlagOrigin
       }
     } else if (match_option(option, "--sun-misc-unsafe-memory-access=", &tail)) {
       if (strcmp(tail, "allow") == 0 || strcmp(tail, "warn") == 0 || strcmp(tail, "debug") == 0 || strcmp(tail, "deny") == 0) {
-        PropertyList_unique_add(&_system_properties, "sun.misc.unsafe.memory.access", tail,
+        PropertyList_unique_add("sun.misc.unsafe.memory.access", tail,
                                 AddProperty, WriteableProperty, InternalProperty);
       } else {
         jio_fprintf(defaultStream::error_stream(),
@@ -3436,6 +3431,8 @@ jint Arguments::parse(const JavaVMInitArgs* initial_cmd_args) {
     Arguments::print_on(&st);
   }
 
+  AOTClassLocationConfig::init_boot_classpath();
+
   return JNI_OK;
 }
 
@@ -3662,43 +3659,35 @@ jint Arguments::adjust_after_os() {
   return JNI_OK;
 }
 
-int Arguments::PropertyList_count(SystemProperty* pl) {
-  int count = 0;
-  while(pl != nullptr) {
-    count++;
-    pl = pl->next();
-  }
-  return count;
+int Arguments::PropertyList_count() {
+  return _system_properties->length();
 }
 
 // Return the number of readable properties.
-int Arguments::PropertyList_readable_count(SystemProperty* pl) {
+int Arguments::PropertyList_readable_count() {
   int count = 0;
-  while(pl != nullptr) {
-    if (pl->readable()) {
+  for (SystemProperty* prop : *Arguments::system_properties()) {
+    if (prop->readable()) {
       count++;
     }
-    pl = pl->next();
   }
   return count;
 }
 
-const char* Arguments::PropertyList_get_value(SystemProperty *pl, const char* key) {
+const char* Arguments::PropertyList_get_value(const char* key) {
   assert(key != nullptr, "just checking");
-  SystemProperty* prop;
-  for (prop = pl; prop != nullptr; prop = prop->next()) {
+  for (SystemProperty* prop : *Arguments::system_properties()) {
     if (strcmp(key, prop->key()) == 0) return prop->value();
   }
   return nullptr;
 }
 
 // Return the value of the requested property provided that it is a readable property.
-const char* Arguments::PropertyList_get_readable_value(SystemProperty *pl, const char* key) {
+const char* Arguments::PropertyList_get_readable_value(const char* key) {
   assert(key != nullptr, "just checking");
-  SystemProperty* prop;
   // Return the property value if the keys match and the property is not internal or
   // it's the special internal property "jdk.boot.class.path.append".
-  for (prop = pl; prop != nullptr; prop = prop->next()) {
+  for (SystemProperty* prop : *Arguments::system_properties()) {
     if (strcmp(key, prop->key()) == 0) {
       if (!prop->internal()) {
         return prop->value();
@@ -3713,42 +3702,23 @@ const char* Arguments::PropertyList_get_readable_value(SystemProperty *pl, const
   return nullptr;
 }
 
-void Arguments::PropertyList_add(SystemProperty** plist, SystemProperty *new_p) {
-  SystemProperty* p = *plist;
-  if (p == nullptr) {
-    *plist = new_p;
-  } else {
-    while (p->next() != nullptr) {
-      p = p->next();
-    }
-    p->set_next(new_p);
-  }
+void Arguments::PropertyList_add(SystemProperty *new_p) {
+  _system_properties->append(new_p);
 }
 
-void Arguments::PropertyList_add(SystemProperty** plist, const char* k, const char* v,
+void Arguments::PropertyList_add(const char* k, const char* v,
                                  bool writeable, bool internal) {
-  if (plist == nullptr)
-    return;
-
   SystemProperty* new_p = new SystemProperty(k, v, writeable, internal);
-  PropertyList_add(plist, new_p);
-}
-
-void Arguments::PropertyList_add(SystemProperty *element) {
-  PropertyList_add(&_system_properties, element);
+  PropertyList_add(new_p);
 }
 
 // This add maintains unique property key in the list.
-void Arguments::PropertyList_unique_add(SystemProperty** plist, const char* k, const char* v,
+void Arguments::PropertyList_unique_add(const char* k, const char* v,
                                         PropertyAppendable append, PropertyWriteable writeable,
                                         PropertyInternal internal) {
-  if (plist == nullptr)
-    return;
-
   // If property key exists and is writeable, then update with new value.
   // Trying to update a non-writeable property is silently ignored.
-  SystemProperty* prop;
-  for (prop = *plist; prop != nullptr; prop = prop->next()) {
+  for (SystemProperty* prop : *Arguments::system_properties()) {
     if (strcmp(k, prop->key()) == 0) {
       if (append == AppendProperty) {
         prop->append_writeable_value(v);
@@ -3759,7 +3729,7 @@ void Arguments::PropertyList_unique_add(SystemProperty** plist, const char* k, c
     }
   }
 
-  PropertyList_add(plist, k, v, writeable == WriteableProperty, internal == InternalProperty);
+  PropertyList_add(k, v, writeable == WriteableProperty, internal == InternalProperty);
 }
 
 // Copies src into buf, replacing "%%" with "%" and "%p" with pid

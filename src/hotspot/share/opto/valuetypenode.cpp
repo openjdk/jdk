@@ -33,6 +33,7 @@
 #include "opto/cfgnode.hpp"
 #include "opto/compile.hpp"
 #include "opto/convertnode.hpp"
+#include "opto/escape.hpp"
 #include "opto/graphKit.hpp"
 #include "opto/memnode.hpp"
 #include "opto/movenode.hpp"
@@ -527,7 +528,7 @@ static ValueTypeNode* do_flat_array_access(const FlatArrayAccessContext& ctx, bo
     ctx._kit->inc_sp(ctx._stack_adj);
     ctx._kit->uncommon_trap(Deoptimization::Reason_unloaded,
                             Deoptimization::Action_reinterpret,
-                            array_klass, "Flat array class meta-data unavailable");
+                            array_klass, "Flat array class meta-data unavailable", false, /*keep_exact_action=*/false);
     return nullptr;
   }
   ValueTypeNode* res = nullptr;
@@ -1376,7 +1377,27 @@ ValueTypeNode* ValueTypeNode::allocate_fields(GraphKit* kit) {
 }
 
 // Replace a buffer allocation by a dominating allocation
-static void replace_allocation(PhaseIterGVN* igvn, Node* res, Node* dom) {
+static bool replace_allocation(PhaseIterGVN* igvn, AllocateNode* alloc_res, Node* dom) {
+
+  Node* res = alloc_res->result_cast();
+  assert(res != nullptr && res->is_CheckCastPP(), "allocation must have a unique CheckCastPP");
+
+  // Replace the buffer allocation only if the dominating allocation's escape
+  // state is known (alloc_dom != nullptr) and equal to or worse than the
+  // replaced allocation's. Otherwise, the replacement worsens the escape state
+  // of the dominating allocation (due to its now extended lifetime), breaks
+  // escape state monotonicity (see AllocateNode::set_escape_state), and could
+  // subsequently invalidate earlier optimizations that depend on the dominating
+  // allocation's more permissive previous escape state. We always permit
+  // replacement, even with unknown escape state of the dominating allocation,
+  // if the buffer allocation is NoEscape (impossible for any dominating
+  // allocation to have a better escape state).
+  AllocateNode* alloc_dom = AllocateNode::Ideal_allocation(dom);
+  if (!alloc_res->is_non_escaping() &&
+      (alloc_dom == nullptr || alloc_res->escape_state() > alloc_dom->escape_state())) {
+    return false;
+  }
+
   // Remove initializing stores and GC barriers
   for (DUIterator_Fast imax, i = res->fast_outs(imax); i < imax; i++) {
     Node* use = res->fast_out(i);
@@ -1401,6 +1422,7 @@ static void replace_allocation(PhaseIterGVN* igvn, Node* res, Node* dom) {
     }
   }
   igvn->replace_node(res, dom);
+  return true;
 }
 
 Node* ValueTypeNode::Ideal(PhaseGVN* phase, bool can_reshape) {
@@ -1445,12 +1467,11 @@ Node* ValueTypeNode::Ideal(PhaseGVN* phase, bool can_reshape) {
       // but later decide to inline the call after the callee code also triggered allocation.
       for (DUIterator_Fast imax, i = fast_outs(imax); i < imax; i++) {
         AllocateNode* alloc = fast_out(i)->isa_Allocate();
-        if (alloc != nullptr && alloc->in(AllocateNode::ValueType) == this && !alloc->_is_scalar_replaceable) {
+        if (alloc != nullptr && alloc->in(AllocateNode::ValueType) == this && !alloc->is_scalar_replaceable()) {
           // Found a re-allocation
           Node* res = alloc->result_cast();
-          if (is<CheckCastPPNode>(res)) {
+          if (is<CheckCastPPNode>(res) && replace_allocation(igvn, alloc, oop)) {
             // Replace allocation by oop and unlink AllocateNode
-            replace_allocation(igvn, res, oop);
             igvn->replace_input_of(alloc, AllocateNode::ValueType, igvn->C->top());
             --i; --imax;
           }
@@ -1940,15 +1961,18 @@ void ValueTypeNode::initialize_fields(GraphKit* kit, MultiNode* multi, uint& bas
   }
 }
 
-// Search for multiple allocations of this value type and try to replace them by dominating allocations.
-// Equivalent ValueTypeNodes are merged by GVN, so we just need to search for AllocateNode users to find redundant allocations.
+// Search for multiple allocations of this value type and try to replace them by
+// dominating allocations. Equivalent ValueTypeNodes are merged by GVN, so we
+// just need to search for AllocateNode users to find redundant allocations.
+// Note that allocation escape state matters. We cannot replace an allocation if
+// the dominating allocation has a better escape state.
 void ValueTypeNode::remove_redundant_allocations(PhaseIdealLoop* phase) const {
   PhaseIterGVN* igvn = &phase->igvn();
   // Search for allocations of this value type. Ignore scalar replaceable ones, they
   // will be removed anyway and changing the memory chain will confuse other optimizations.
   for (DUIterator_Fast imax, i = fast_outs(imax); i < imax; i++) {
     AllocateNode* alloc = fast_out(i)->isa_Allocate();
-    if (alloc != nullptr && alloc->in(AllocateNode::ValueType) == this && !alloc->_is_scalar_replaceable) {
+    if (alloc != nullptr && alloc->in(AllocateNode::ValueType) == this && !alloc->is_scalar_replaceable()) {
       Node* res = alloc->result_cast();
       if (!is<CheckCastPPNode>(res)) {
         break; // No unique CheckCastPP
@@ -1957,7 +1981,7 @@ void ValueTypeNode::remove_redundant_allocations(PhaseIdealLoop* phase) const {
       Node* res_dom = res;
       for (DUIterator_Fast jmax, j = fast_outs(jmax); j < jmax; j++) {
         AllocateNode* alloc_other = fast_out(j)->isa_Allocate();
-        if (alloc_other != nullptr && alloc_other->in(AllocateNode::ValueType) == this && !alloc_other->_is_scalar_replaceable) {
+        if (alloc_other != nullptr && alloc_other->in(AllocateNode::ValueType) == this && !alloc_other->is_scalar_replaceable()) {
           Node* res_other = alloc_other->result_cast();
           if (is<CheckCastPPNode>(res_other) && res_other != res_dom &&
               phase->is_dominator(res_other->in(0), res_dom->in(0))) {
@@ -1965,9 +1989,8 @@ void ValueTypeNode::remove_redundant_allocations(PhaseIdealLoop* phase) const {
           }
         }
       }
-      if (res_dom != res) {
+      if (res_dom != res && replace_allocation(igvn, alloc, res_dom)) {
         // Replace allocation by dominating one.
-        replace_allocation(igvn, res, res_dom);
         // The result of the dominated allocation is now unused and will be removed
         // later in PhaseMacroExpand::eliminate_allocate_node to not confuse loop opts.
         igvn->_worklist.push(alloc);
@@ -2170,10 +2193,40 @@ void LoadFlatNode::expand_atomic(PhaseIterGVN& igvn) const {
   Node* base = this->base();
   Node* ptr = this->ptr();
 
+  int oop_off_1 = -1;
+  int oop_off_2 = -1;
+  collect_oop_offsets(_vk, oop_off_1, oop_off_2);
+
+  assert((oop_off_1 == -1 && oop_off_2 == -1) ||  // No oops
+         (oop_off_1 == 0  && oop_off_2 == -1) ||  // One oop at either offset
+         (oop_off_1 == 4  && oop_off_2 == -1) ||
+         (oop_off_1 == 0  && oop_off_2 == 4)  ||  // Two oops at either offsets
+         (oop_off_1 == 4  && oop_off_2 == 0),
+         "invalid layout for %s: oop_off_1=%d, oop_off_2=%d",
+         _vk->name()->as_utf8(), oop_off_1, oop_off_2);
+
+  bool has_oops = (oop_off_1 != -1);
+
+  // Epsilon: does not care about oop loads.
+  // Serial/Parallel: do not care about oop loads.
+  // G1: does not care about oop loads.
+  // Shenandoah: LBE, needs special handling.
+  // Z: does not produce flat atomics on this shape.
+  assert(!has_oops || !UseZGC, "ZGC does not have loads with embedded oops");
+  bool needs_embedded_oop_handling = has_oops && UseShenandoahGC;
+
   BasicType payload_bt = _vk->atomic_size_to_basic_type(_null_free);
+  assert(!needs_embedded_oop_handling || payload_bt == T_LONG, "Unexpected payload type");
+
   kit.insert_mem_bar(Op_MemBarCPUOrder);
-  Node* payload = kit.access_load_at(base, ptr, TypeRawPtr::BOTTOM, Type::get_const_basic_type(payload_bt), payload_bt,
-                                     _decorators | C2_MISMATCHED | C2_CONTROL_DEPENDENT_LOAD | C2_UNKNOWN_CONTROL_LOAD, kit.control());
+  Node* load = kit.access_load_at(base, ptr, TypeRawPtr::BOTTOM, Type::get_const_basic_type(payload_bt), payload_bt,
+                                  _decorators | C2_MISMATCHED | C2_CONTROL_DEPENDENT_LOAD | C2_UNKNOWN_CONTROL_LOAD | (needs_embedded_oop_handling ? C2_EMBEDDED_OOPS : 0),
+                                  kit.control());
+  if (needs_embedded_oop_handling) {
+    assert(load->Opcode() == Op_LoadLWithNarrowOops, "must have embedded oops");
+    Node* oop_offset_node = (oop_off_2 == -1) ? igvn.intcon(oop_off_1) : igvn.intcon(-1);
+    load->add_req(oop_offset_node);
+  }
   kit.insert_mem_bar(Op_MemBarCPUOrder);
 
   Node* old_ctrl = proj_out_or_null(TypeFunc::Control);
@@ -2186,7 +2239,29 @@ void LoadFlatNode::expand_atomic(PhaseIterGVN& igvn) const {
     igvn.replace_node(old_mem, new_mem);
   }
 
-  expand_projs_atomic(igvn, kit.control(), payload);
+  expand_projs_atomic(igvn, kit.control(), load);
+}
+
+void LoadFlatNode::collect_oop_offsets(ciValueKlass* vk, int& oop_off_1, int& oop_off_2) {
+  oop_off_1 = -1;
+  oop_off_2 = -1;
+
+  // Iterate over the fields and find oops
+  for (int i = 0; i < vk->nof_nonstatic_fields(); i++) {
+    ciField* field = vk->nonstatic_field_at(i);
+    int field_offset_in_payload = field->offset_in_bytes() - vk->payload_offset();
+    if (!field->type()->is_primitive_type()) {
+      // Narrow oop field
+      assert(UseCompressedOops, "Naturally atomic");
+      assert(field_offset_in_payload == 0 || field_offset_in_payload == 4, "Unexpected oop offset. field_offset_in_payload=%d", field_offset_in_payload);
+      if (oop_off_1 == -1) {
+        oop_off_1 = field_offset_in_payload;
+      } else {
+        assert(oop_off_2 == -1, "already set");
+        oop_off_2 = field_offset_in_payload;
+      }
+    }
+  }
 }
 
 void LoadFlatNode::collect_field_types(ciValueKlass* vk, const Type** field_types, int idx, int limit, bool null_free, bool trust_null_free_oop) {
@@ -2387,38 +2462,42 @@ void StoreFlatNode::expand_atomic(PhaseIterGVN& igvn) const {
   Node* payload = convert_to_payload(igvn, kit.control(), value, _null_free, oop_off_1, oop_1, oop_off_2, oop_2);
 
   ciValueKlass* vk = igvn.type(value)->value_klass();
-  // convert_to_payload should give us the offsets of up to 2 oops of vk in oop_off_1 and oop_off_2. The following holds:
-  // - they must be valid offsets for oops (0 or 4) or -1 (no oop)
-  // - if there is at least one oop, oop_off_1 != oop_off_2, i.e. oop_off_1 == oop_off_2 only if they are both -1, i.e. offsets are distincts
-  // - in case there is only one oop, its offset is stored in oop_off_1, and oop_off_2 == -1
-  // - oop_off_{i} == -1 <=> oop_{i} == nullptr;
-  assert(oop_off_1 == -1 || oop_off_1 == 0 || oop_off_1 == 4, "invalid layout for %s, first oop at offset %d", vk->name()->as_utf8(), oop_off_1);
-  assert(oop_off_2 == -1 || oop_off_2 == 0 || oop_off_2 == 4, "invalid layout for %s, second oop at offset %d", vk->name()->as_utf8(), oop_off_2);
-  assert(oop_off_1 != oop_off_2 || oop_off_1 == -1, "we should have: oop_off_1 == oop_off_2 => oop_off_1 == -1. But oop_off_1=oop_off_2=%d", oop_off_1);
-  assert(oop_off_1 != -1 || oop_off_2 == -1, "we should have: oop_off_1 == -1 => oop_off_2 == -1. But oop_off_1=%d, oop_off_2=%d", oop_off_1, oop_off_2);
+
+  assert((oop_off_1 == -1 && oop_off_2 == -1) ||  // No oops
+         (oop_off_1 == 0  && oop_off_2 == -1) ||  // One oop at either offset
+         (oop_off_1 == 4  && oop_off_2 == -1) ||
+         (oop_off_1 == 0  && oop_off_2 == 4)  ||  // Two oops at either offsets
+         (oop_off_1 == 4  && oop_off_2 == 0),
+         "invalid layout for %s: oop_off_1=%d, oop_off_2=%d",
+         vk->name()->as_utf8(), oop_off_1, oop_off_2);
+
   assert((oop_off_1 == -1) == oop_1->is_top(), "oop_off_1 == -1 iff. oop_1 is top, but oop_off_1=%d, is oop_1 top=%d", oop_off_1, oop_1->is_top());
   assert((oop_off_2 == -1) == oop_2->is_top(), "oop_off_2 == -1 iff. oop_2 is top, but oop_off_2=%d, is oop_2 top=%d", oop_off_2, oop_2->is_top());
-  BasicType payload_bt = vk->atomic_size_to_basic_type(_null_free);
-  kit.insert_mem_bar(Op_MemBarCPUOrder);
-  if (!UseG1GC || oop_off_1 == -1) {
-    // No oop fields or no late barrier expansion. Emit an atomic store of the payload and add GC barriers if needed.
-    assert(oop_off_2 == -1 || !UseG1GC, "sanity");
-    // ZGC does not support compressed oops, so only one oop can be in the payload which is written by a "normal" oop store.
-    assert((oop_off_1 == -1 && oop_off_2 == -1) || !UseZGC, "ZGC does not support embedded oops in flat fields");
-    kit.access_store_at(base, ptr, TypeRawPtr::BOTTOM, payload, Type::get_const_basic_type(payload_bt), payload_bt, _decorators | C2_MISMATCHED, true, value);
-  } else {
-    // Contains oops and requires late barrier expansion. Emit a special store node that allows to emit GC barriers in the backend.
-    assert(UseG1GC, "Unexpected GC");
-    assert(payload_bt == T_LONG, "Unexpected payload type");
-    Node* store_special = kit.access_store_at(base, ptr, TypeRawPtr::BOTTOM, payload, TypeLong::LONG, T_LONG, _decorators | C2_MISMATCHED | C2_SPECIAL_ACCESS, true, value);
-    assert(store_special->Opcode() == Op_StoreLSpecial, "must be special");
 
-    // If one oop, set the offset (if no offset is set, two oops are assumed by the backend)
-    Node* oop_offset = (oop_off_2 == -1) ? igvn.intcon(oop_off_1) : igvn.C->top();
-    store_special->add_req(oop_offset);
-    assert(!oop_1->is_top(), "if no oop, the store shouldn't be special");
-    store_special->add_req(oop_1);
-    store_special->add_req(oop_2);
+  bool has_oops = (oop_off_1 != -1);
+
+  // Epsilon: does not care about oop stores.
+  // Serial/Parallel: handle it separately.
+  // G1: LBE, needs special handling.
+  // Shenandoah: LBE, needs special handling.
+  // Z: does not produce flat atomics on this shape.
+  assert(!has_oops || !UseZGC, "ZGC does not have stores with embedded oops");
+  bool needs_embedded_oop_handling = has_oops && (UseG1GC || UseShenandoahGC);
+
+  BasicType payload_bt = vk->atomic_size_to_basic_type(_null_free);
+  assert(!needs_embedded_oop_handling || payload_bt == T_LONG, "Unexpected payload type");
+
+  kit.insert_mem_bar(Op_MemBarCPUOrder);
+  Node* store = kit.access_store_at(base, ptr, TypeRawPtr::BOTTOM, payload, Type::get_const_basic_type(payload_bt), payload_bt,
+                                    _decorators | C2_MISMATCHED | (needs_embedded_oop_handling ? C2_EMBEDDED_OOPS : 0),
+                                    true, value);
+  if (needs_embedded_oop_handling) {
+    assert(store->Opcode() == Op_StoreLWithNarrowOops, "must have embedded oops");
+    assert(!oop_1->is_top(), "if no oop, the store shouldn't need embedded oop handling");
+    Node* oop_offset_node = (oop_off_2 == -1) ? igvn.intcon(oop_off_1) : igvn.C->top();
+    store->add_req(oop_offset_node);
+    store->add_req(oop_1);
+    store->add_req(oop_2);
   }
   kit.insert_mem_bar(Op_MemBarCPUOrder);
 
