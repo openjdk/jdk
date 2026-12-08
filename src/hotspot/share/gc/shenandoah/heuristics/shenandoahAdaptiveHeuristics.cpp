@@ -24,19 +24,20 @@
  *
  */
 
-#include "gc/shared/gc_globals.hpp"
 #include "gc/shenandoah/heuristics/shenandoahAdaptiveHeuristics.hpp"
 #include "gc/shenandoah/heuristics/shenandoahHeuristics.hpp"
 #include "gc/shenandoah/heuristics/shenandoahSpaceInfo.hpp"
 #include "gc/shenandoah/shenandoahAllocRate.inline.hpp"
 #include "gc/shenandoah/shenandoahCollectionSet.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
-#include "gc/shenandoah/shenandoahHeapRegion.inline.hpp"
 #include "gc/shenandoah/shenandoahUtils.hpp"
+#include "gc/shenandoah/shenandoahYoungGeneration.hpp"
 #include "logging/log.hpp"
-#include "utilities/debug.hpp"
+#include "logging/logTag.hpp"
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/quickSort.hpp"
+
+#include <cmath>
 
 #define PROPERFMT_F         "%.1f %s"
 #define PROPERFMT_F_ARGS(s) byte_size_in_proper_unit(s), proper_unit_for_byte_size(s)
@@ -63,6 +64,10 @@ ShenandoahAdaptiveHeuristics::ShenandoahAdaptiveHeuristics(ShenandoahSpaceInfo* 
   _last_trigger(OTHER),
   _available(Moving_Average_Samples),
   _headroom_adjustment(0) {
+  if (ShenandoahHeuristicsFlag::value() == ShenandoahHeuristicsFlag::Heuristic::PASSIVE && !UnlockDiagnosticVMOptions) {
+    vm_exit_during_initialization(err_msg(
+      "Heuristics \"Passive\" is diagnostic, and must be enabled via -XX:+UnlockDiagnosticVMOptions."));
+  }
 }
 
 void ShenandoahAdaptiveHeuristics::initialize() {
@@ -208,6 +213,7 @@ void ShenandoahAdaptiveHeuristics::record_concurrent_completion() {
 bool ShenandoahAdaptiveHeuristics::should_start_gc() {
   const size_t capacity = ShenandoahHeap::heap()->soft_max_capacity();
   const size_t available = _space_info->soft_mutator_available();
+  const size_t used = _space_info->used();
 
   log_debug(gc, ergo)("should_start_gc calculation: available: " PROPERFMT ", soft_max_capacity: "  PROPERFMT,
                       PROPERFMTARGS(available), PROPERFMTARGS(capacity));
@@ -218,6 +224,10 @@ bool ShenandoahAdaptiveHeuristics::should_start_gc() {
   }
 
   _last_trigger = OTHER;
+
+  if (trigger_allocation_threshold(used, capacity)) {
+    return true;
+  }
 
   if (trigger_min_free_threshold(available, capacity)) {
     return true;
@@ -243,17 +253,6 @@ bool ShenandoahAdaptiveHeuristics::should_start_gc() {
   }
 
   return ShenandoahHeuristics::should_start_gc();
-}
-
-bool ShenandoahAdaptiveHeuristics::trigger_min_free_threshold(size_t available, size_t capacity) {
-  const size_t min_threshold = min_free_threshold(capacity);
-  if (available < min_threshold) {
-    log_trigger("Occupancy. " PROPERFMT " free, below " PROPERFMT " threshold",
-                PROPERFMTARGS(available), PROPERFMTARGS(min_threshold));
-    accept_trigger_with_type(OTHER);
-    return true;
-  }
-  return false;
 }
 
 bool ShenandoahAdaptiveHeuristics::trigger_learning(size_t available, size_t capacity) {
@@ -420,7 +419,7 @@ void ShenandoahAdaptiveHeuristics::adjust_margin_of_error(double amount) {
   log_debug(gc, ergo)("Margin of error now %.2f", _margin_of_error_sd);
 }
 
-size_t ShenandoahAdaptiveHeuristics::min_free_threshold(size_t capacity) const {
+size_t ShenandoahAdaptiveHeuristics::min_free_threshold(size_t capacity) {
   return capacity / 100 * ShenandoahMinFreeThreshold;
 }
 

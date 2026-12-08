@@ -24,20 +24,16 @@
  *
  */
 
-#include "gc/shared/gc_globals.hpp"
+
 #include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahHeapRegion.inline.hpp"
 #include "gc/shenandoah/shenandoahHeapRegionCounters.hpp"
-#include "logging/log.hpp"
+#include "gc/shenandoah/shenandoahHeapRegionSet.hpp"
 #include "logging/logStream.hpp"
 #include "memory/resourceArea.hpp"
-#include "runtime/globals.hpp"
-#include "runtime/os.hpp"
 #include "runtime/perfData.inline.hpp"
-#include "runtime/perfDataTypes.hpp"
-#include "utilities/debug.hpp"
-#include "utilities/exceptions.hpp"
+#include "utilities/defaultStream.hpp"
 
 ShenandoahHeapRegionCounters::ShenandoahHeapRegionCounters() :
   _last_sample_millis(0)

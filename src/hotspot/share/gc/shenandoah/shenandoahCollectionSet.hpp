@@ -32,10 +32,7 @@
 #include "memory/allocation.hpp"
 #include "memory/reservedSpace.hpp"
 #include "memory/virtualspace.hpp"
-#include "nmt/memTag.hpp"
-#include "oops/oopsHierarchy.hpp"
 #include "runtime/atomic.hpp"
-#include "utilities/globalDefinitions.hpp"
 
 class ShenandoahCollectionSet : public CHeapObj<mtGC> {
   friend class ShenandoahHeap;

@@ -25,19 +25,7 @@
 #ifndef SHARE_GC_SHENANDOAH_C2_SHENANDOAHBARRIERSETC2_HPP
 #define SHARE_GC_SHENANDOAH_C2_SHENANDOAHBARRIERSETC2_HPP
 
-#include "asm/assembler.hpp"
-#include "asm/register.hpp"
 #include "gc/shared/c2/barrierSetC2.hpp"
-#include "utilities/debug.hpp"
-
-class Arena;
-class ArrayCopyNode;
-class GraphKit;
-template <typename> class GrowableArray;
-class outputStream;
-class PhaseIterGVN;
-class PhaseMacroExpand;
-class TypeOopPtr;
 
 static const uint8_t ShenandoahBitStrong    = 1 << 0; // Barrier: LRB, strong
 static const uint8_t ShenandoahBitWeak      = 1 << 1; // Barrier: LRB, weak
@@ -111,6 +99,7 @@ class ShenandoahBarrierSetC2 : public BarrierSetC2 {
   static bool is_Load(int opcode);
   static bool is_Store(int opcode);
   static bool is_LoadStore(int opcode);
+  static bool is_Special(int opcode);
 
 protected:
   virtual Node* load_at_resolved(C2Access& access, const Type* val_type) const;
@@ -199,10 +188,10 @@ class ShenandoahBarrierStubC2 : public BarrierStubC2 {
   address keepalive_runtime_entry_addr();
   address lrb_runtime_entry_addr();
 
-  static ShenandoahBarrierStubC2* create(const MachNode* node, Register obj, Address addr, Register tmp1, Register tmp2, bool narrow, bool do_load);
+  static ShenandoahBarrierStubC2* create(const MachNode* node, Register obj, Address addr, Register tmp1, Register tmp2, bool narrow, bool do_load, Register preserve1);
   void post_init();
 
-  ShenandoahBarrierStubC2(const MachNode* node, Register obj, Address addr, Register tmp1, Register tmp2, bool narrow, bool do_load) :
+  ShenandoahBarrierStubC2(const MachNode* node, Register obj, Address addr, Register tmp1, Register tmp2, bool narrow, bool do_load, Register preserve1) :
     BarrierStubC2(node),
     _obj(obj),
     _addr(addr),
@@ -220,6 +209,9 @@ class ShenandoahBarrierStubC2 : public BarrierStubC2 {
     } else {
       assert(_tmp1 == _tmp2, "should both be noreg");
       assert_different_registers(_obj, _addr.base(), _addr.index());
+    }
+    if (preserve1 != noreg) {
+      preserve(preserve1);
     }
     post_init();
   }
@@ -245,7 +237,7 @@ public:
     return needs_load_ref_barrier(node) || needs_keep_alive_barrier(node);
   }
 
-  static void       load_post(MacroAssembler* masm, const MachNode* node, Register obj, Address addr,  Register tmp1, Register tmp2, bool narrow);
+  static void       load_post(MacroAssembler* masm, const MachNode* node, Register obj, Address addr,  Register tmp1, Register tmp2, bool narrow, Register preserve1);
   static void       store_pre(MacroAssembler* masm, const MachNode* node, Address addr, Register tmp1, Register tmp2, Register tmp3, bool narrow);
   static void      store_post(MacroAssembler* masm, const MachNode* node, Address addr, Register tmp1, Register tmp2);
   static void  load_store_pre(MacroAssembler* masm, const MachNode* node, Address addr, Register tmp1, Register tmp2, Register tmp3, bool narrow);

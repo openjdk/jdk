@@ -23,20 +23,9 @@
  *
  */
 
-#include "gc/shared/cardTable.hpp"
-#include "gc/shared/collectorCounters.hpp"
-#include "gc/shared/gcCause.hpp"
-#include "gc/shared/plab.hpp"
-#include "gc/shared/suspendibleThreadSet.hpp"
-#include "gc/shared/tlab_globals.hpp"
-#include "gc/shared/workerThread.hpp"
 #include "gc/shenandoah/shenandoahAgeCensus.hpp"
-#include "gc/shenandoah/shenandoahAllocRequest.hpp"
-#include "gc/shenandoah/shenandoahAsserts.hpp"
-#include "gc/shenandoah/shenandoahCardStats.hpp"
 #include "gc/shenandoah/shenandoahClosures.inline.hpp"
 #include "gc/shenandoah/shenandoahCollectorPolicy.hpp"
-#include "gc/shenandoah/shenandoahEvacTracker.hpp"
 #include "gc/shenandoah/shenandoahForwarding.inline.hpp"
 #include "gc/shenandoah/shenandoahFreeSet.hpp"
 #include "gc/shenandoah/shenandoahGeneration.hpp"
@@ -44,28 +33,21 @@
 #include "gc/shenandoah/shenandoahGenerationalEvacuationTask.hpp"
 #include "gc/shenandoah/shenandoahGenerationalHeap.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
-#include "gc/shenandoah/shenandoahHeapRegion.inline.hpp"
+#include "gc/shenandoah/shenandoahHeapRegion.hpp"
 #include "gc/shenandoah/shenandoahHeapRegionClosures.hpp"
 #include "gc/shenandoah/shenandoahInitLogger.hpp"
-#include "gc/shenandoah/shenandoahMarkingContext.inline.hpp"
 #include "gc/shenandoah/shenandoahMemoryPool.hpp"
 #include "gc/shenandoah/shenandoahMonitoringSupport.hpp"
 #include "gc/shenandoah/shenandoahOldGeneration.hpp"
 #include "gc/shenandoah/shenandoahPhaseTimings.hpp"
-#include "gc/shenandoah/shenandoahPLAB.hpp"
 #include "gc/shenandoah/shenandoahRegulatorThread.hpp"
 #include "gc/shenandoah/shenandoahScanRemembered.inline.hpp"
-#include "gc/shenandoah/shenandoahThreadLocalData.hpp"
 #include "gc/shenandoah/shenandoahUtils.hpp"
 #include "gc/shenandoah/shenandoahWorkerPolicy.hpp"
-#include "gc/shenandoah/shenandoahWorkGroup.hpp"
 #include "gc/shenandoah/shenandoahYoungGeneration.hpp"
 #include "logging/log.hpp"
-#include "memory/iterator.hpp"
-#include "runtime/thread.hpp"
-#include "services/memoryManager.hpp"
-#include "utilities/copy.hpp"
 #include "utilities/events.hpp"
+
 
 class ShenandoahGenerationalInitLogger : public ShenandoahInitLogger {
 public:
@@ -78,8 +60,8 @@ protected:
     ShenandoahInitLogger::print_gc_specific();
 
     ShenandoahGenerationalHeap* heap = ShenandoahGenerationalHeap::heap();
-    log_info(gc, init)("Young Heuristics: %s", heap->young_generation()->heuristics()->name());
-    log_info(gc, init)("Old Heuristics: %s", heap->old_generation()->heuristics()->name());
+    log_info(gc, init)("Young Heuristics: %s", ShenandoahGCHeuristics);
+    log_info(gc, init)("Old Heuristics: %s", ShenandoahGCHeuristics);
   }
 };
 
@@ -259,7 +241,7 @@ oop ShenandoahGenerationalHeap::try_evacuate_object(oop p, Thread* thread, Shena
   constexpr bool is_promotion = (TO_GENERATION == OLD_GENERATION) && (FROM_GENERATION == YOUNG_GENERATION);
 
 #ifdef ASSERT
-  if (ShenandoahOOMDuringEvacALot &&
+  if (ShenandoahOOMDuringEvacALot && is_vm_created() &&
       (os::random() & 1) == 0) { // Simulate OOM every ~2nd slow-path call
     copy = nullptr;
   } else {

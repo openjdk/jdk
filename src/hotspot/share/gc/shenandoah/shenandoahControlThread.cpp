@@ -23,10 +23,9 @@
  *
  */
 
-#include "gc/shared/collectorCounters.hpp"
-#include "gc/shared/gc_globals.hpp"
-#include "gc/shared/gcId.hpp"
+#include "gc/shared/allocTracer.hpp"
 #include "gc/shenandoah/heuristics/shenandoahHeuristics.hpp"
+#include "gc/shenandoah/mode/shenandoahMode.hpp"
 #include "gc/shenandoah/shenandoahCollectorPolicy.hpp"
 #include "gc/shenandoah/shenandoahConcurrentGC.hpp"
 #include "gc/shenandoah/shenandoahControlThread.hpp"
@@ -40,15 +39,20 @@
 #include "logging/log.hpp"
 #include "memory/metaspaceStats.hpp"
 #include "memory/metaspaceUtils.hpp"
-#include "runtime/mutex.hpp"
-#include "runtime/mutexLocker.hpp"
-#include "runtime/os.hpp"
-#include "utilities/debug.hpp"
-#include "utilities/globalDefinitions.hpp"
 
 ShenandoahControlThread::ShenandoahControlThread() {
   set_name("ShenControl");
   create_and_start();
+}
+
+bool ShenandoahControlThread::should_start_gc(ShenandoahHeuristics* const heuristics) {
+  if (heuristics->has_metaspace_oom()) {
+    // metaspace oom bypasses passive heuristic trigger suppression
+    return heuristics->should_start_gc();
+  }
+
+  return ShenandoahHeuristicsFlag::value() != ShenandoahHeuristicsFlag::Heuristic::PASSIVE
+      && heuristics->should_start_gc();
 }
 
 void ShenandoahControlThread::run_service() {
@@ -87,7 +91,7 @@ void ShenandoahControlThread::run_service() {
         // Unload and clean up everything
         heap->set_unload_classes(heuristics->can_unload_classes());
       }
-    } else if (heuristics->should_start_gc()) {
+    } else if (should_start_gc(heuristics)) {
       // Nobody requested a cycle, but heuristics want to run one
       mode = default_mode;
       cause = default_cause;

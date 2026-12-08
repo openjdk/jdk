@@ -31,12 +31,8 @@
 #include "gc/shenandoah/shenandoahGenerationType.hpp"
 #include "gc/shenandoah/shenandoahLock.hpp"
 #include "gc/shenandoah/shenandoahMarkingContext.hpp"
-#include "gc/shenandoah/shenandoahSharedVariables.hpp"
 #include "memory/allocation.hpp"
-#include "nmt/memTag.hpp"
-#include "oops/oopsHierarchy.hpp"
 #include "runtime/atomic.hpp"
-#include "utilities/globalDefinitions.hpp"
 
 class ShenandoahCollectionSet;
 class ShenandoahHeap;
@@ -188,11 +184,7 @@ public:
   ShenandoahObjToScanQueueSet* task_queues() const { return _task_queues; }
   virtual ShenandoahObjToScanQueueSet* old_gen_task_queues() const;
 
-  // Scan remembered set at start of concurrent young-gen marking.
-  void scan_remembered_set(bool is_concurrent);
-
   virtual bool is_concurrent_mark_in_progress() = 0;
-  void confirm_heuristics_mode();
 };
 
 #endif // SHARE_GC_SHENANDOAH_SHENANDOAHGENERATION_HPP

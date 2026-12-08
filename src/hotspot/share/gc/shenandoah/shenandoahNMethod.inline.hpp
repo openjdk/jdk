@@ -27,15 +27,9 @@
 
 #include "gc/shenandoah/shenandoahNMethod.hpp"
 
-#include "code/nmethod.hpp"
 #include "gc/shared/barrierSet.hpp"
 #include "gc/shared/barrierSetNMethod.hpp"
 #include "gc/shenandoah/shenandoahClosures.inline.hpp"
-#include "memory/iterator.hpp"
-#include "memory/universe.hpp"
-#include "oops/oopsHierarchy.hpp"
-#include "runtime/icache.hpp"
-#include "utilities/debug.hpp"
 
 nmethod* ShenandoahNMethod::nm() const {
   return _nm;
@@ -106,11 +100,6 @@ ShenandoahNMethodLock* ShenandoahNMethod::lock_for_nmethod(nmethod* nm) {
 
 ShenandoahNMethodLock* ShenandoahNMethod::ic_lock_for_nmethod(nmethod* nm) {
   return gc_data(nm)->ic_lock();
-}
-
-bool ShenandoahNMethodTable::is_full() const {
-  assert(_index <= _list->size(), "Sanity");
-  return _index == _list->size();
 }
 
 bool ShenandoahNMethodTable::iteration_in_progress() const {

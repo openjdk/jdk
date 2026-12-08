@@ -27,8 +27,7 @@
 #define SHARE_GC_SHENANDOAH_SHENANDOAHUTILS_HPP
 
 #include "gc/shared/gcCause.hpp"
-#include "gc/shared/gcId.hpp"
-#include "gc/shared/gcTraceTime.hpp"
+#include "gc/shared/gcTraceTime.inline.hpp"
 #include "gc/shared/gcVMOperations.hpp"
 #include "gc/shared/isGCActiveMark.hpp"
 #include "gc/shared/workerThread.hpp"
@@ -36,24 +35,17 @@
 #include "gc/shenandoah/shenandoahHeap.hpp"
 #include "gc/shenandoah/shenandoahPhaseTimings.hpp"
 #include "jfr/jfrEvents.hpp"
-#include "logging/log.hpp"
-#include "logging/logTag.hpp"
 #include "memory/allocation.hpp"
-#include "memory/allStatic.hpp"
 #include "runtime/safepoint.hpp"
-#include "runtime/thread.hpp"
-#include "runtime/vmOperation.hpp"
 #include "runtime/vmOperations.hpp"
 #include "runtime/vmThread.hpp"
 #include "services/memoryService.hpp"
-#include "utilities/debug.hpp"
 #include "utilities/globalDefinitions.hpp"
 
 #include <cmath>
 #include <limits>
 
 class GCTimer;
-class GCTracer;
 class ShenandoahGeneration;
 
 #define SHENANDOAH_EVENT_MESSAGE(loc, generation_type, prefix, postfix)   \

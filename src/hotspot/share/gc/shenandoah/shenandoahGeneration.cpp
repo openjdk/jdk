@@ -23,36 +23,23 @@
  *
  */
 
-#include "gc/shared/gc_globals.hpp"
-#include "gc/shared/workerThread.hpp"
 #include "gc/shenandoah/heuristics/shenandoahHeuristics.hpp"
-#include "gc/shenandoah/mode/shenandoahMode.hpp"
 #include "gc/shenandoah/shenandoahAffiliation.hpp"
 #include "gc/shenandoah/shenandoahAgeCensus.hpp"
-#include "gc/shenandoah/shenandoahAsserts.hpp"
-#include "gc/shenandoah/shenandoahCardStats.hpp"
+#include "gc/shenandoah/shenandoahCollectorPolicy.hpp"
 #include "gc/shenandoah/shenandoahFreeSet.hpp"
 #include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahGenerationalHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
-#include "gc/shenandoah/shenandoahHeapRegion.inline.hpp"
 #include "gc/shenandoah/shenandoahHeapRegionClosures.hpp"
-#include "gc/shenandoah/shenandoahMarkingContext.inline.hpp"
 #include "gc/shenandoah/shenandoahOldGeneration.hpp"
-#include "gc/shenandoah/shenandoahPhaseTimings.hpp"
 #include "gc/shenandoah/shenandoahReferenceProcessor.hpp"
 #include "gc/shenandoah/shenandoahScanRemembered.inline.hpp"
-#include "gc/shenandoah/shenandoahSimpleBitMap.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.inline.hpp"
 #include "gc/shenandoah/shenandoahUtils.hpp"
+#include "gc/shenandoah/shenandoahVerifier.hpp"
 #include "gc/shenandoah/shenandoahYoungGeneration.hpp"
-#include "logging/log.hpp"
-#include "logging/logStream.hpp"
-#include "runtime/globals.hpp"
-#include "runtime/java.hpp"
-#include "utilities/debug.hpp"
-#include "utilities/formatBuffer.hpp"
-#include "utilities/macros.hpp"
+#include "utilities/quickSort.hpp"
 
 using idx_t = ShenandoahSimpleBitMap::idx_t;
 
@@ -129,23 +116,9 @@ public:
   size_t get_total_population() const { return _total_pop; }
 };
 
-void ShenandoahGeneration::confirm_heuristics_mode() {
-  if (_heuristics->is_diagnostic() && !UnlockDiagnosticVMOptions) {
-    vm_exit_during_initialization(
-            err_msg("Heuristics \"%s\" is diagnostic, and must be enabled via -XX:+UnlockDiagnosticVMOptions.",
-                    _heuristics->name()));
-  }
-  if (_heuristics->is_experimental() && !UnlockExperimentalVMOptions) {
-    vm_exit_during_initialization(
-            err_msg("Heuristics \"%s\" is experimental, and must be enabled via -XX:+UnlockExperimentalVMOptions.",
-                    _heuristics->name()));
-  }
-}
-
 ShenandoahHeuristics* ShenandoahGeneration::initialize_heuristics(ShenandoahMode* gc_mode) {
   _heuristics = gc_mode->initialize_heuristics(this);
   _heuristics->set_guaranteed_gc_interval(ShenandoahGuaranteedGCInterval);
-  confirm_heuristics_mode();
   return _heuristics;
 }
 
@@ -370,24 +343,6 @@ void ShenandoahGeneration::post_initialize(ShenandoahHeap* heap) {
 
 ShenandoahObjToScanQueueSet* ShenandoahGeneration::old_gen_task_queues() const {
   return nullptr;
-}
-
-void ShenandoahGeneration::scan_remembered_set(bool is_concurrent) {
-  assert(is_young(), "Should only scan remembered set for young generation.");
-
-  ShenandoahGenerationalHeap* const heap = ShenandoahGenerationalHeap::heap();
-  uint nworkers = heap->workers()->active_workers();
-
-  ShenandoahReferenceProcessor* rp = ref_processor();
-  ShenandoahRegionChunkIterator work_list(heap);
-  ShenandoahScanRememberedTask task(task_queues(), rp, &work_list, is_concurrent);
-  heap->assert_gc_workers(nworkers);
-  heap->workers()->run_task(&task);
-  if (ShenandoahEnableCardStats) {
-    ShenandoahScanRemembered* scanner = heap->old_generation()->card_scan();
-    assert(scanner != nullptr, "Not generational");
-    scanner->log_card_stats(nworkers, CARD_STAT_SCAN_RS);
-  }
 }
 
 size_t ShenandoahGeneration::available() const {

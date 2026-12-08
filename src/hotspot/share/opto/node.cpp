@@ -1313,6 +1313,11 @@ bool Node::has_special_unique_user() const {
   } else if ((this->is_Load() || this->is_DecodeN() || this->is_Phi() || this->is_Con()) && n->Opcode() == Op_MemBarAcquire) {
     // Condition for removing an unused LoadNode or DecodeNNode from the MemBarAcquire precedence input
     return true;
+  } else if (n->Opcode() == Op_MemBarAcquire && !n->as_MemBar()->trailing_load_store() &&
+             n->req() > MemBarNode::Precedent && n->in(MemBarNode::Precedent) == this) {
+    // Condition for removing unused nodes from the MemBarAcquire precedence input as long as n
+    // is not a load-store barrier.
+    return true;
   } else if (this->is_Load() && n->is_Move()) {
     // Condition for MoveX2Y (LoadX mem) => LoadY mem
     return true;
@@ -1344,15 +1349,15 @@ bool Node::has_special_unique_user() const {
 }
 
 bool Node::should_process_when_disconnect_output(Node* output) const {
-  return (is_Phi() && as_Phi()->is_dead_phi()) ||
+  return (is_Phi() && as_Phi()->is_dead_memory_phi()) ||
          output->is_data_proj_of_pure_function(this);
 }
 
 //--------------------------find_exact_control---------------------------------
 // Skip Proj and CatchProj nodes chains. Check for Null and Top.
 Node* Node::find_exact_control(Node* ctrl) {
-  if (ctrl == nullptr && this->is_Region())
-    ctrl = this->as_Region()->is_copy();
+  if (auto this_as_region = isa<RegionNode>(this); ctrl == nullptr && this_as_region != nullptr)
+    ctrl = this_as_region->is_copy();
 
   if (ctrl != nullptr && ctrl->is_CatchProj()) {
     if (ctrl->as_CatchProj()->_con == CatchProjNode::fall_through_index)
@@ -1361,7 +1366,7 @@ Node* Node::find_exact_control(Node* ctrl) {
       ctrl = ctrl->in(0);
   }
 
-  if (ctrl != nullptr && ctrl->is_Proj())
+  if (is<ProjNode>(ctrl))
     ctrl = ctrl->in(0);
 
   return ctrl;
@@ -1668,13 +1673,13 @@ const TypeInteger* Node::find_integer_type(BasicType bt) const {
 // Returns the constant if it is a pointer ConstNode
 intptr_t Node::get_ptr() const {
   assert( Opcode() == Op_ConP, "" );
-  return ((ConPNode*)this)->type()->is_ptr()->get_con();
+  return ((ConPNode*)this)->type()->as_ptr()->get_con();
 }
 
 // Get a narrow oop constant from a ConNNode.
 intptr_t Node::get_narrowcon() const {
   assert( Opcode() == Op_ConN, "" );
-  return ((ConNNode*)this)->type()->is_narrowoop()->get_con();
+  return ((ConNNode*)this)->type()->as_narrowoop()->get_con();
 }
 
 // Get a long constant from a ConNode.
@@ -1708,21 +1713,21 @@ const TypePtr* Node::get_ptr_type() const {
 // Returns the constant if it is a double ConstNode
 jdouble Node::getd() const {
   assert( Opcode() == Op_ConD, "" );
-  return ((ConDNode*)this)->type()->is_double_constant()->getd();
+  return ((ConDNode*)this)->type()->as_double_constant()->getd();
 }
 
 // Get a float constant from a ConstNode.
 // Returns the constant if it is a float ConstNode
 jfloat Node::getf() const {
   assert( Opcode() == Op_ConF, "" );
-  return ((ConFNode*)this)->type()->is_float_constant()->getf();
+  return ((ConFNode*)this)->type()->as_float_constant()->getf();
 }
 
 // Get a half float constant from a ConstNode.
 // Returns the constant if it is a float ConstNode
 jshort Node::geth() const {
   assert( Opcode() == Op_ConH, "" );
-  return ((ConHNode*)this)->type()->is_half_float_constant()->geth();
+  return ((ConHNode*)this)->type()->as_half_float_constant()->geth();
 }
 
 #ifndef PRODUCT
@@ -2704,12 +2709,10 @@ void Node::dump(const char* suffix, bool mark, outputStream* st, DumpConfig* dc)
 
   const Type *t = bottom_type();
 
-  if (t != nullptr && (t->isa_instptr() || t->isa_instklassptr())) {
-    const TypeInstPtr  *toop = t->isa_instptr();
-    const TypeInstKlassPtr *tkls = t->isa_instklassptr();
-    if (toop) {
+  if (t != nullptr && (t->is_instptr() || t->is_instklassptr())) {
+    if (t->is_instptr()) {
       st->print("  Oop:");
-    } else if (tkls) {
+    } else {
       st->print("  Klass:");
     }
     t->dump_on(st);
@@ -2718,12 +2721,12 @@ void Node::dump(const char* suffix, bool mark, outputStream* st, DumpConfig* dc)
     MemNode::dump_adr_type(out_adr_type(), st);
   } else if (Verbose || WizardMode) {
     st->print("  Type:");
-    if (t) {
+    if (t != nullptr) {
       t->dump_on(st);
     } else {
       st->print("no type");
     }
-  } else if (t->isa_vect() && this->is_MachSpillCopy()) {
+  } else if (t->is_vect() && this->is_MachSpillCopy()) {
     // Dump MachSpillcopy vector type.
     t->dump_on(st);
   }
@@ -2966,7 +2969,7 @@ bool Node::is_iteratively_computed() {
   if (ideal_reg()) { // does operation have a result register?
     for (uint i = 1; i < req(); i++) {
       Node* n = in(i);
-      if (n != nullptr && n->is_Phi()) {
+      if (is<PhiNode>(n)) {
         for (uint j = 1; j < n->req(); j++) {
           if (n->in(j) == this) {
             return true;
@@ -3292,73 +3295,6 @@ const Type* TypeNode::Value(PhaseGVN* phase) const { return _type; }
 //------------------------------ideal_reg--------------------------------------
 uint TypeNode::ideal_reg() const {
   return _type->ideal_reg();
-}
-
-void Node::make_path_dead(PhaseIterGVN* igvn, PhaseIdealLoop* loop, Node* ctrl_use, uint j, const char* phase_str) {
-  Node* c = ctrl_use->in(j);
-  Node* top = igvn->C->top();
-  if (c != top) {
-    igvn->replace_input_of(ctrl_use, j, top);
-    create_halt_path(igvn, c, loop, phase_str);
-  }
-}
-
-// This Type node is dead. It could be because the type that it captures and the type of the node computed from its
-// inputs do not intersect anymore. That node has some uses along some control flow paths. Those control flow paths must
-// be unreachable as using a dead value makes no sense. For the Type node to capture a narrowed down type, some control
-// flow construct must guard the Type node (an If node usually). When the Type node becomes dead, the guard usually
-// constant folds and the control flow that leads to the Type node becomes unreachable. There are cases where that
-// doesn't happen, however. They are handled here by following uses of the Type node until a CFG or a Phi to find dead
-// paths. The dead paths are then replaced by a Halt node.
-void Node::make_paths_from_here_dead(PhaseIterGVN* igvn, PhaseIdealLoop* loop, const char* phase_str) {
-  Unique_Node_List<Node> wq;
-  wq.push(this);
-  for (uint i = 0; i < wq.size(); ++i) {
-    Node* n = wq.at(i);
-    if (n->is_CFG()) {
-      n->remove_dead_region(igvn, true);
-    }
-    for (DUIterator_Fast kmax, k = n->fast_outs(kmax); k < kmax; k++) {
-      Node* u = n->fast_out(k);
-      if (u->is_CFG()) {
-        wq.push(u);
-        assert(!u->is_Region(), "Can't reach a Region without going through a Phi");
-        make_path_dead(igvn, loop, u, 0, phase_str);
-      } else if (u->is_Phi()) {
-        Node* r = u->in(0);
-        assert(r->is_Region() || r->is_top(), "unexpected Phi's control");
-        if (r->is_Region()) {
-          for (uint j = 1; j < u->req(); ++j) {
-            if (u->in(j) == n && r->in(j) != nullptr) {
-              make_path_dead(igvn, loop, r, j, phase_str);
-            }
-          }
-        }
-      } else {
-        wq.push(u);
-      }
-    }
-  }
-}
-
-void Node::create_halt_path(PhaseIterGVN* igvn, Node* c, PhaseIdealLoop* loop, const char* phase_str) {
-  Node* frame = new ParmNode(igvn->C->start(), TypeFunc::FramePtr);
-  if (loop == nullptr) {
-    igvn->register_new_node_with_optimizer(frame);
-  } else {
-    loop->register_new_node(frame, igvn->C->start());
-  }
-
-  stringStream ss;
-  ss.print("dead path discovered by TypeNode during %s", phase_str);
-
-  Node* halt = new HaltNode(c, frame, ss.as_string(igvn->C->comp_arena()));
-  if (loop == nullptr) {
-    igvn->register_new_node_with_optimizer(halt);
-  } else {
-    loop->register_control(halt, loop->ltree_root(), c);
-  }
-  igvn->add_input_to(igvn->C->root(), halt);
 }
 
 #define INSTANTIATE_NODE_CONTAINERS(node)    \

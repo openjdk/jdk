@@ -27,12 +27,8 @@
 #define SHARE_GC_SHENANDOAH_SHENANDOAHROOTVERIFIER_HPP
 
 #include "memory/allocation.hpp"
-#include "memory/allStatic.hpp"
 #include "memory/iterator.hpp"
 #include "runtime/atomic.hpp"
-
-class ShenandoahGeneration;
-class ShenandoahHeap;
 
 class ShenandoahGCStateResetter : public StackObj {
 private:

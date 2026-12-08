@@ -25,10 +25,9 @@
 #ifndef SHARE_GC_SHENANDOAH_HEURISTICS_SHENANDOAHOLDHEURISTICS_HPP
 #define SHARE_GC_SHENANDOAH_HEURISTICS_SHENANDOAHOLDHEURISTICS_HPP
 
-#include "gc/shared/gcCause.hpp"
+
 #include "gc/shenandoah/heuristics/shenandoahHeuristics.hpp"
 #include "gc/shenandoah/shenandoahGenerationalHeap.hpp"
-#include "utilities/globalDefinitions.hpp"
 
 class ShenandoahCollectionSet;
 class ShenandoahHeapRegion;
@@ -248,12 +247,6 @@ public:
   void record_concurrent_completion() override;
 
   void record_full_gc(GCCause::Cause cause) override;
-
-  const char* name() override;
-
-  bool is_diagnostic() override;
-
-  bool is_experimental() override;
 
   // Returns the current value of a dynamically adjusted threshold percentage of garbage above which an old region is
   // deemed eligible for evacuation.

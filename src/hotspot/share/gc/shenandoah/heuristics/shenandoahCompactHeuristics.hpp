@@ -27,7 +27,6 @@
 #define SHARE_GC_SHENANDOAH_HEURISTICS_SHENANDOAHCOMPACTHEURISTICS_HPP
 
 #include "gc/shenandoah/heuristics/shenandoahHeuristics.hpp"
-#include "utilities/globalDefinitions.hpp"
 
 /*
  * This heuristic has simpler triggers than the adaptive heuristic. The
@@ -35,22 +34,16 @@
  */
 class ShenandoahCompactHeuristics : public ShenandoahHeuristics {
 public:
+  static void configure();
+
   explicit ShenandoahCompactHeuristics(ShenandoahSpaceInfo* space_info);
 
   bool should_start_gc() override;
-  const char* name() override     { return "Compact"; }
-  bool is_diagnostic() override   { return false; }
-  bool is_experimental() override { return false; }
-
-  void record_cycle_end() override;
 
 protected:
   void choose_collection_set_from_regiondata(ShenandoahCollectionSet* cset,
                                              RegionData* data, size_t size,
                                              size_t actual_free) override;
-
-private:
-  size_t _bytes_used_at_end_of_gc;
 };
 
 #endif // SHARE_GC_SHENANDOAH_HEURISTICS_SHENANDOAHCOMPACTHEURISTICS_HPP

@@ -30,12 +30,9 @@
 #include "gc/shenandoah/shenandoahNumberSeq.hpp"
 #include "jfr/jfrEvents.hpp"
 #include "memory/allocation.hpp"
-#include "nmt/memTag.hpp"
-#include "utilities/debug.hpp"
-#include "utilities/globalDefinitions.hpp"
 
-class outputStream;
 class ShenandoahCollectorPolicy;
+class outputStream;
 
 #define SHENANDOAH_WORKER_PHASE_DO(NAME_PREFIX, DESC_PREFIX, f)             \
   f(NAME_PREFIX ## Work,                 DESC_PREFIX "Work",        false)  \
@@ -64,8 +61,6 @@ class ShenandoahCollectorPolicy;
   SHENANDOAH_SIMPLE_PHASE_DEF(f, init_transfer_satb,                              "  Transfer Old From SATB")        \
   SHENANDOAH_SIMPLE_PHASE_DEF(f, init_update_region_states,                       "  Update Region States")          \
   SHENANDOAH_SIMPLE_PHASE_DEF(f, init_propagate_gc_state,                         "  Propagate GC State")            \
-  SHENANDOAH_WORKER_PHASE_DEF(f, init_scan_rset,                                  "Concurrent Scan Remembered Set",  \
-                                                                                  "  RS: ")                          \
   SHENANDOAH_WORKER_PHASE_DEF(f, conc_mark_roots,                                 "Concurrent Mark Roots",           \
                                                                                   "  CMR: ")                         \
   SHENANDOAH_WORKER_PHASE_DEF(f, conc_mark,                                       "Concurrent Marking",              \

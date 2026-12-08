@@ -128,7 +128,8 @@ FileMapInfo* AOTMetaspace::_output_mapinfo = nullptr;
 //     rw  - read-write metadata
 //     ro  - read-only metadata and read-only tables
 //     hp  - heap region
-//     bm  - bitmap for relocating the above 7 regions.
+//     ac  - aot code
+//     bm  - bitmap for relocating the above regions.
 //
 // The rw and ro regions are linearly allocated, in the order of rw->ro.
 // These regions are aligned with AOTMetaspace::core_region_alignment().
@@ -346,8 +347,28 @@ void AOTMetaspace::open_output_mapinfo() {
   _output_mapinfo->open_as_output();
 }
 
+static void get_cpu_features_name_disabled_by_aot_cache(stringStream& ss) {
+  void* buffer = os::malloc(VM_Version::cpu_features_size(), mtInternal);
+  VM_Version::get_cpu_features_disabled_by_aot_cache(buffer);
+  VM_Version::get_cpu_features_name(buffer, ss);
+  os::free(buffer);
+}
+
 // Called by universe_post_init()
 void AOTMetaspace::post_initialize(TRAPS) {
+  if (UseAOTCacheCpuFeaturesOnly) {
+    ResourceMark rm;
+    stringStream ss;
+    get_cpu_features_name_disabled_by_aot_cache(ss);
+    if (!ss.is_empty()) {
+      const char* ergo_msg = "";
+      if (FLAG_IS_ERGO(UseAOTCacheCpuFeaturesOnly)) {
+        ergo_msg = " (enabled ergonomically)";
+      }
+      log_warning(aot)("Some CPU features are turned off by UseAOTCacheCpuFeaturesOnly%s and it can impact the performance", ergo_msg);
+      log_warning(aot)("CPU features disabled are: %s", ss.as_string());
+    }
+  }
   if (CDSConfig::is_using_archive()) {
     FileMapInfo *static_mapinfo = FileMapInfo::static_input_archive();
     FileMapInfo *dynamic_mapinfo = FileMapInfo::dynamic_input_archive();
@@ -787,9 +808,11 @@ void VM_PopulateDumpSharedSpace::doit() {
   DEBUG_ONLY(AOTSystemDictionary::NoClassLoadingMark nclm);
 
   _pending_method_handle_intrinsics = new (mtClassShared) GrowableArray<Method*>(256, mtClassShared);
-  if (CDSConfig::is_dumping_method_handles()) {
-    // When dumping AOT-linked classes, some classes may have direct references to a method handle
-    // intrinsic. The easiest thing is to save all of them into the AOT cache.
+  if (CDSConfig::is_dumping_aot_configuration() || CDSConfig::is_dumping_aot_linked_classes()) {
+    // (a) Save all method handle intrinsics in the AOT config file, as we need them
+    //     for doing AOT compilation during the assembly phase.
+    // (b) When dumping AOT-linked classes, some classes may have direct references to a method handle
+    //     intrinsic. The easiest thing is to save all of them into the AOT cache.
     SystemDictionary::get_all_method_handle_intrinsics(_pending_method_handle_intrinsics);
   }
 
@@ -1202,7 +1225,7 @@ void AOTMetaspace::dump_static_archive_impl(StaticArchiveBuilder& builder, TRAPS
       // Let's run the AOT compiler.
       CDSConfig::enable_dumping_aot_code();
       log_info(aot)("Compiling AOT code with %d compiler threads", (int)CICompilerCount);
-      AOTCompileBroker::compile_aot_code(&builder, CHECK);
+      AOTCompileBroker::compile_aot_code(CHECK);
       log_info(aot)("Finished compiling AOT code");
       CDSConfig::disable_dumping_aot_code();
     }
@@ -1541,7 +1564,6 @@ void AOTMetaspace::writing_error(oop exception_oop) {
   }
 }
 
-
 void AOTMetaspace::initialize_runtime_shared_and_meta_spaces() {
   assert(CDSConfig::is_using_archive(), "Must be called when UseSharedSpaces is enabled");
   MapArchiveResult result = MAP_ARCHIVE_OTHER_FAILURE;
@@ -1555,13 +1577,24 @@ void AOTMetaspace::initialize_runtime_shared_and_meta_spaces() {
 
     aot_log_info(aot)("ArchiveRelocationMode: %d", ArchiveRelocationMode);
 
-    // First try to map at the requested address
-    result = map_archives(static_mapinfo, dynamic_mapinfo, true);
-    if (result == MAP_ARCHIVE_MMAP_FAILURE) {
-      // Mapping has failed (probably due to ASLR). Let's map at an address chosen
-      // by the OS.
-      aot_log_info(aot)("Try to map archive(s) at an alternative address");
+    if (ArchiveRelocationMode == REQUESTED_ADDR_FALLBACK_OS_ADDR) {
+      bool use_requested_addr = static_mapinfo->requested_base_address() != nullptr;
+      result = map_archives(static_mapinfo, dynamic_mapinfo, use_requested_addr);
+      if ((result == MAP_ARCHIVE_MMAP_FAILURE) && use_requested_addr) {
+        // Mapping has failed (probably due to ASLR). Let's map at an address chosen
+        // by the OS.
+        result = map_archives(static_mapinfo, dynamic_mapinfo, false);
+      }
+    } else if (ArchiveRelocationMode == OS_ADDR_ONLY) {
+      aot_log_info(aot)("ArchiveRelocationMode == 1: always map archive(s) at an alternative address");
       result = map_archives(static_mapinfo, dynamic_mapinfo, false);
+    } else if (ArchiveRelocationMode == REQUESTED_ADDR_ONLY) {
+      if (static_mapinfo->requested_base_address() != nullptr) {
+        aot_log_info(aot)("ArchiveRelocationMode == 2: never map archive(s) at an alternative address");
+        result = map_archives(static_mapinfo, dynamic_mapinfo, true);
+      } else {
+        report_loading_error("Cannot use ArchiveRelocationMode=2 when the archive was created with -XX:SharedBaseAddress=0");
+      }
     }
   }
 
@@ -1581,28 +1614,32 @@ void AOTMetaspace::initialize_runtime_shared_and_meta_spaces() {
       AutoCreateSharedArchive = false;
     }
   } else {
+    if (result == MAP_ARCHIVE_OTHER_FAILURE) {
+      AOTMetaspace::report_loading_error("Loading %s failed.", CDSConfig::type_of_archive_being_loaded());
+    }
     set_aot_metaspace_range(nullptr, nullptr, nullptr);
     if (CDSConfig::is_dumping_dynamic_archive()) {
       aot_log_warning(aot)("-XX:ArchiveClassesAtExit is unsupported when base CDS archive is not loaded. Run with -Xlog:cds for more info.");
     }
-    UseSharedSpaces = false;
+    if (PrintSharedArchiveAndExit) {
+      AOTMetaspace::unrecoverable_loading_error("Unable to use shared archive.");
+    } else if (RequireSharedSpaces) {
+      AOTMetaspace::unrecoverable_loading_error("Unable to map shared spaces");
+    } else if (CDSConfig::is_redumping_aot_configuration()) {
+      assert(AOTIgnoreIncompatibleCacheInTraining, "Or else RequireSharedSpaces would have been set");
+      log_error(aot)("-XX:AOTCache=%s is ignored because it is incompatible with the current VM settings", AOTCache);
+    } else {
+      report_loading_error("Unable to map shared spaces");
+    }
+    FLAG_SET_ERGO(AOTReplayTraining, false);
+    FLAG_SET_ERGO(AOTCompileEagerly, false);
+    AOTCodeCache::disable_caching();
     // The base archive cannot be mapped. We cannot dump the dynamic shared archive.
     AutoCreateSharedArchive = false;
     CDSConfig::disable_dumping_dynamic_archive();
-    if (PrintSharedArchiveAndExit) {
-      AOTMetaspace::unrecoverable_loading_error("Unable to use shared archive.");
-    } else {
-      if (RequireSharedSpaces) {
-        AOTMetaspace::unrecoverable_loading_error("Unable to map shared spaces");
-      } else {
-        if (CDSConfig::is_dumping_aot_configuration()) {
-          precond(AOTIgnoreIncompatibleCacheInTraining);
-          log_error(aot)("-XX:AOTCache=%s is ignored because it is incompatible with the current VM settings", AOTCache);
-        } else {
-          report_loading_error("Unable to map shared spaces");
-        }
-      }
-    }
+    // Set UseSharedSpaces at the end because some previous checks may depend on UseSharedSpaces.
+    // For example is_redumping_aot_configuration() relies on UseSharedSpaces.
+    UseSharedSpaces = false;
   }
 
   // If mapping failed and -XShare:on, the vm should exit
@@ -1636,6 +1673,16 @@ void AOTMetaspace::get_aot_code_region_size() {
       AOTCacheAccess::set_aot_code_region_size(aot_code_region->used_aligned());
     }
   }
+}
+
+char* AOTMetaspace::get_archived_cpu_features() {
+  char* cpu_features = nullptr;
+  FileMapInfo* static_mapinfo = get_static_archive();
+  if ((static_mapinfo != nullptr) &&
+      (static_mapinfo->cpu_features_size() == VM_Version::cpu_features_size())) {
+    cpu_features = (char *)static_mapinfo->archived_cpu_features();
+  }
+  return cpu_features;
 }
 
 FileMapInfo* AOTMetaspace::get_static_archive() {
@@ -1687,24 +1734,9 @@ FileMapInfo* AOTMetaspace::open_dynamic_archive() {
 //  false = map at an alternative address picked by OS.
 MapArchiveResult AOTMetaspace::map_archives(FileMapInfo* static_mapinfo, FileMapInfo* dynamic_mapinfo,
                                             bool use_requested_addr) {
-  if (use_requested_addr && static_mapinfo->requested_base_address() == nullptr) {
-    aot_log_info(aot)("Archive(s) were created with -XX:SharedBaseAddress=0. Always map at os-selected address.");
-    return MAP_ARCHIVE_MMAP_FAILURE;
+  if (!use_requested_addr) {
+    aot_log_info(aot)("Try to map archive(s) at an alternative address");
   }
-
-  PRODUCT_ONLY(if (ArchiveRelocationMode == 1 && use_requested_addr) {
-      // For product build only -- this is for benchmarking the cost of doing relocation.
-      // For debug builds, the check is done below, after reserving the space, for better test coverage
-      // (see comment below).
-      aot_log_info(aot)("ArchiveRelocationMode == 1: always map archive(s) at an alternative address");
-      return MAP_ARCHIVE_MMAP_FAILURE;
-    });
-
-  if (ArchiveRelocationMode == 2 && !use_requested_addr) {
-    aot_log_info(aot)("ArchiveRelocationMode == 2: never map archive(s) at an alternative address");
-    return MAP_ARCHIVE_MMAP_FAILURE;
-  };
-
   if (dynamic_mapinfo != nullptr) {
     // Ensure that the OS won't be able to allocate new memory spaces between the two
     // archives, or else it would mess up the simple comparison in MetaspaceObj::in_aot_cache().
@@ -1811,19 +1843,19 @@ MapArchiveResult AOTMetaspace::map_archives(FileMapInfo* static_mapinfo, FileMap
     MapArchiveResult dynamic_result = (static_result == MAP_ARCHIVE_SUCCESS) ?
                                      map_archive(dynamic_mapinfo, mapped_base_address, archive_space_rs) : MAP_ARCHIVE_OTHER_FAILURE;
 
-    DEBUG_ONLY(if (ArchiveRelocationMode == 1 && use_requested_addr) {
-      // This is for simulating mmap failures at the requested address. In
-      //  debug builds, we do it here (after all archives have possibly been
-      //  mapped), so we can thoroughly test the code for failure handling
-      //  (releasing all allocated resource, etc).
-      aot_log_info(aot)("ArchiveRelocationMode == 1: always map archive(s) at an alternative address");
+    if ((ArchiveRelocationMode == REQUESTED_ADDR_FALLBACK_OS_ADDR) &&
+        use_requested_addr && AOTStressArchiveUnmapping) {
+      // This is for simulating mmap failures at the requested address. We do it here
+      // (after all archives have possibly been mapped), so we can thoroughly test the
+      // code for failure handling (releasing all allocated resource, etc).
+      aot_log_info(aot)("Simulate mapping failure to stress test unmapping");
       if (static_result == MAP_ARCHIVE_SUCCESS) {
         static_result = MAP_ARCHIVE_MMAP_FAILURE;
       }
       if (dynamic_result == MAP_ARCHIVE_SUCCESS) {
         dynamic_result = MAP_ARCHIVE_MMAP_FAILURE;
       }
-    });
+    }
 
     if (static_result == MAP_ARCHIVE_SUCCESS) {
       if (dynamic_result == MAP_ARCHIVE_SUCCESS) {
@@ -2164,20 +2196,7 @@ MapArchiveResult AOTMetaspace::map_archive(FileMapInfo* mapinfo, char* mapped_ba
     return result;
   }
 
-  if (!mapinfo->validate_class_location()) {
-    unmap_archive(mapinfo);
-    return MAP_ARCHIVE_OTHER_FAILURE;
-  }
-
-  if (mapinfo->is_static()) {
-    // Currently, only static archive uses early serialized data.
-    char* buffer = mapinfo->early_serialized_data();
-    intptr_t* array = (intptr_t*)buffer;
-    ReadClosure rc(&array, (address)mapped_base_address);
-    early_serialize(&rc);
-  }
-
-  if (!mapinfo->validate_aot_class_linking()) {
+  if (!mapinfo->validate_aot_cache_settings()) {
     unmap_archive(mapinfo);
     return MAP_ARCHIVE_OTHER_FAILURE;
   }
@@ -2281,7 +2300,7 @@ void AOTMetaspace::initialize_shared_spaces() {
     if (AOTHeap::is_loading() && AOTHeap::is_loading_mapping_mode()) {
       tty->print_cr("Number of shared strings: %zu", StringTable::shared_entry_count());
     }
-    tty->print_cr("VM version: %s\r\n", static_mapinfo->vm_version());
+    tty->print_cr("VM version: %s\r\n", static_mapinfo->jvm_ident());
     if (_archive_loading_failed) {
       tty->print_cr("archive is invalid");
       vm_exit(1);

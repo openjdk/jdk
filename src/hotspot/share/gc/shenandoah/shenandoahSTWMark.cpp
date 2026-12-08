@@ -23,26 +23,20 @@
  *
  */
 
+
 #include "code/codeCache.hpp"
 #include "code/nmethod.hpp"
-#include "gc/shared/gc_globals.hpp"
+#include "gc/shared/taskTerminator.hpp"
 #include "gc/shared/workerThread.hpp"
 #include "gc/shenandoah/shenandoahClosures.inline.hpp"
 #include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahGenerationType.hpp"
-#include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahMark.inline.hpp"
-#include "gc/shenandoah/shenandoahPhaseTimings.hpp"
 #include "gc/shenandoah/shenandoahReferenceProcessor.hpp"
 #include "gc/shenandoah/shenandoahRootProcessor.inline.hpp"
 #include "gc/shenandoah/shenandoahSTWMark.hpp"
-#include "gc/shenandoah/shenandoahTaskqueue.hpp"
-#include "gc/shenandoah/shenandoahUtils.hpp"
 #include "gc/shenandoah/shenandoahVerifier.hpp"
-#include "runtime/thread.hpp"
 #include "runtime/threads.hpp"
-#include "utilities/debug.hpp"
-#include "utilities/macros.hpp"
 
 class ShenandoahSTWMarkTask : public WorkerTask {
 private:
@@ -100,22 +94,15 @@ void ShenandoahSTWMark::mark() {
   TASKQUEUE_STATS_ONLY(task_queues()->reset_taskqueue_stats());
 
   {
-    // Mark
-    if (_generation->is_young()) {
-      // But only scan the remembered set for young generation.
-      _generation->scan_remembered_set(false /* is_concurrent */);
-    }
-
+    assert(_generation->is_global(), "Only full gc uses STW mark, generation must be global");
     ShenandoahSTWMarkTask task(this);
     heap->workers()->run_task(&task);
 
     assert(task_queues()->is_empty(), "Should be empty");
 
-    if (!generation()->is_old()) {
-      // Lastly, ensure all the invisible roots are marked.
-      ShenandoahInvisibleRootsMarkClosure cl;
-      Threads::java_threads_do(&cl);
-    }
+    // Lastly, ensure all the invisible roots are marked.
+    ShenandoahInvisibleRootsMarkClosure cl;
+    Threads::java_threads_do(&cl);
   }
 
   _generation->set_mark_complete();
@@ -152,6 +139,19 @@ void ShenandoahSTWMark::mark_roots(uint worker_id) {
 void ShenandoahSTWMark::finish_mark(uint worker_id) {
   ShenandoahPhaseTimings::Phase phase = ShenandoahPhaseTimings::full_gc_mark;
   ShenandoahWorkerTimingsTracker timer(phase, ShenandoahPhaseTimings::Work, worker_id);
-
-  mark_loop(worker_id, &_terminator, _generation->type(), false /* not cancellable */);
+  switch (_generation->type()) {
+    case NON_GEN:
+      mark_loop<NON_GEN, /* cancellable = */ false>(worker_id, &_terminator);
+      break;
+    case GLOBAL:
+      mark_loop<GLOBAL, /* cancellable = */ false>(worker_id, &_terminator);
+      break;
+    case YOUNG:
+    case OLD:
+      // We never exclusively mark the old or young generation on a safepoint. This would be encompassed
+      // by a 'global' collection. Note that both GLOBAL and NON_GEN mark the entire heap, but
+      // the GLOBAL closure is specialized for the generational mode.
+    default:
+      ShouldNotReachHere();
+  }
 }

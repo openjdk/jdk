@@ -25,16 +25,15 @@
 #ifndef SHARE_GC_SHENANDOAH_HEURISTICS_SHENANDOAHGENERATIONALHEURISTICS_HPP
 #define SHARE_GC_SHENANDOAH_HEURISTICS_SHENANDOAHGENERATIONALHEURISTICS_HPP
 
+
 #include "gc/shenandoah/heuristics/shenandoahAdaptiveHeuristics.hpp"
 #include "gc/shenandoah/shenandoahInPlacePromoter.hpp"
-#include "utilities/globalDefinitions.hpp"
 
-class RegionData;
-class ShenandoahCollectionSet;
 class ShenandoahGeneration;
-class ShenandoahGenerationalHeap;
 class ShenandoahHeap;
-class ShenandoahHeapRegion;
+class ShenandoahCollectionSet;
+class RegionData;
+class ShenandoahGenerationalHeap;
 
 typedef struct {
   ShenandoahHeapRegion* _region;
@@ -51,7 +50,6 @@ typedef struct {
  * regions.
  */
 class ShenandoahGenerationalHeuristics : public ShenandoahAdaptiveHeuristics {
-
 public:
   explicit ShenandoahGenerationalHeuristics(ShenandoahGeneration* generation);
 

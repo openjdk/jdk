@@ -1362,6 +1362,11 @@ class ZipFileSystem extends FileSystem {
                     end.cenoff = cenoff64;
                     end.centot = centot64;
                     end.endpos = end64pos;
+
+                    if (end.cenlen < 0 || end.cenoff < 0) {
+                        zerror("invalid END header (negative central directory size or offset)");
+                    }
+
                     return end;
                 }
             }
@@ -3115,6 +3120,15 @@ class ZipFileSystem extends FileSystem {
                     elenEXTT = 9;            // only mtime in cen
                 }
             }
+
+            // CEN header size + name length + comment length + extra length
+            // should not exceed 65,535 bytes per the PKWare APP.NOTE
+            // 4.4.10, 4.4.11, & 4.4.12.
+            long headerSize = (long)CENHDR + nlen + clen + elen + elen64 + elenNTFS + elenEXTT;
+            if (headerSize > 0xFFFF ) {
+                throw new ZipException("invalid CEN header (bad header size)");
+            }
+
             writeInt(os, CENSIG);            // CEN header signature
             writeShort(os, versionMadeBy(version0)); // version made by
             writeShort(os, version0);        // version needed to extract

@@ -25,21 +25,16 @@
 #include "gc/shared/memAllocator.hpp"
 #include "gc/shenandoah/shenandoahBarrierSet.inline.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
-#include "gc/shenandoah/shenandoahHeapRegion.inline.hpp"
+#include "gc/shenandoah/shenandoahHeapRegion.hpp"
 #include "gc/shenandoah/shenandoahObjArrayAllocator.hpp"
 #include "gc/shenandoah/shenandoahThreadLocalData.hpp"
 #include "memory/universe.hpp"
 #include "oops/arrayKlass.hpp"
 #include "oops/arrayOop.hpp"
-#include "oops/typeArrayKlass.hpp"
-#include "runtime/globals.hpp"
+#include "oops/flatArrayKlass.hpp"
 #include "runtime/interfaceSupport.inline.hpp"
-#include "runtime/javaThread.hpp"
-#include "utilities/align.hpp"
 #include "utilities/copy.hpp"
-#include "utilities/debug.hpp"
 #include "utilities/globalDefinitions.hpp"
-#include "utilities/macros.hpp"
 
 ShenandoahObjArrayAllocator::ShenandoahObjArrayAllocator(
     Klass* klass, size_t word_size, int length, bool do_zero, Thread* thread)
@@ -56,7 +51,9 @@ oop ShenandoahObjArrayAllocator::initialize(HeapWord* mem) const {
 
   // Fast path: delegate to base class for small arrays or no-zero case.
   // In no-zero case(_do_zero is false), the content of the array won't be zeroed, therefore no need to fall into slow-path.
-  if (!_do_zero || _word_size <= THRESHOLD) {
+  // For flat arrays containing oops, we cannot fill the array efficiently.
+  if (!_do_zero || _word_size <= THRESHOLD ||
+      (_klass->is_flatArray_klass() && FlatArrayKlass::cast(_klass)->contains_oops())) {
     return ObjArrayAllocator::initialize(mem);
   }
 
@@ -78,8 +75,8 @@ oop ShenandoahObjArrayAllocator::initialize(HeapWord* mem) const {
   // For obj array, the header will be corrected to object array after clearing the memory.
   Klass* filling_klass = _klass;
 
-  // Flat arrays containing oops are not supported and only contain primitives
-  // from here on out.
+  assert(!_klass->is_flatArray_klass() || !FlatArrayKlass::cast(_klass)->contains_oops(),
+         "Flat arrays containing oops are not supported");
   const bool is_ref_type = (element_type != T_FLAT_ELEMENT) && is_reference_type(element_type);
 
   if (is_ref_type) {

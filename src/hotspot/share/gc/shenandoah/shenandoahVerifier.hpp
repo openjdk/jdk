@@ -27,18 +27,12 @@
 #define SHARE_GC_SHENANDOAH_SHENANDOAHVERIFIER_HPP
 
 #include "gc/shared/markBitMap.hpp"
-#include "gc/shared/verifyOption.hpp"
 #include "gc/shenandoah/shenandoahRootVerifier.hpp"
 #include "memory/allocation.hpp"
-#include "nmt/memTag.hpp"
 #include "oops/oopsHierarchy.hpp"
-#include "runtime/atomic.hpp"
-#include "utilities/globalDefinitions.hpp"
 #include "utilities/stack.hpp"
 
-class ShenandoahGeneration;
 class ShenandoahHeap;
-class ShenandoahHeapRegion;
 class ShenandoahMarkingContext;
 
 #ifdef _WINDOWS

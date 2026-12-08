@@ -28,7 +28,6 @@
 // No shenandoahPrefetch.hpp
 
 #include "memory/allStatic.hpp"
-#include "oops/oopsHierarchy.hpp"
 #include "runtime/prefetch.inline.hpp"
 
 // Utility to centralize prefetching decisions.
@@ -69,7 +68,7 @@
 class ShenandoahPrefetch : AllStatic {
 public:
   static void prefetch(oop obj) {
-    void* addr = cast_from_oop<void*>(obj);
+    void* addr = obj->base_addr();
     Prefetch::read(addr, 0);
     Prefetch::read(addr, 32);
   }

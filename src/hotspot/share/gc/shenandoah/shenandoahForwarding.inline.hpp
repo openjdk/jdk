@@ -29,7 +29,6 @@
 
 #include "gc/shenandoah/shenandoahAsserts.hpp"
 #include "oops/markWord.hpp"
-#include "oops/oop.inline.hpp"
 #include "runtime/javaThread.hpp"
 
 inline oop ShenandoahForwarding::forwardee_raw(oop obj) {

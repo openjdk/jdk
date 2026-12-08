@@ -25,23 +25,14 @@
 #ifndef SHARE_GC_SHENANDOAH_SHENANDOAHGENERATIONALHEAP_HPP
 #define SHARE_GC_SHENANDOAH_SHENANDOAHGENERATIONALHEAP_HPP
 
-#include "gc/shared/gc_globals.hpp"
-#include "gc/shenandoah/shenandoahAffiliation.hpp"
 #include "gc/shenandoah/shenandoahHeap.hpp"
 #include "memory/universe.hpp"
-#include "oops/oopsHierarchy.hpp"
 #include "utilities/checkedCast.hpp"
-#include "utilities/debug.hpp"
-#include "utilities/globalDefinitions.hpp"
-#include "utilities/growableArray.hpp"
 
-class MemoryPool;
 class PLAB;
-class ShenandoahAgeCensus;
-class ShenandoahGenerationalControlThread;
 class ShenandoahRegulatorThread;
-class Thread;
-class ThreadClosure;
+class ShenandoahGenerationalControlThread;
+class ShenandoahAgeCensus;
 
 class ShenandoahGenerationalHeap : public ShenandoahHeap {
   void stop() override;

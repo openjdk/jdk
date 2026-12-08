@@ -26,7 +26,6 @@
 #define SHARE_GC_SHENANDOAH_HEURISTICS_SHENANDOAHAGGRESSIVEHEURISTICS_HPP
 
 #include "gc/shenandoah/heuristics/shenandoahHeuristics.hpp"
-#include "utilities/globalDefinitions.hpp"
 
 /*
  * This is a diagnostic heuristic that continuously runs collections
@@ -34,6 +33,8 @@
  */
 class ShenandoahAggressiveHeuristics : public ShenandoahHeuristics {
 public:
+  static void configure();
+
   ShenandoahAggressiveHeuristics(ShenandoahSpaceInfo* space_info);
 
   void choose_collection_set_from_regiondata(ShenandoahCollectionSet* cset,
@@ -41,10 +42,6 @@ public:
                                              size_t free) override;
 
   bool should_start_gc() override;
-
-  const char* name()     override { return "Aggressive"; }
-  bool is_diagnostic()   override { return true; }
-  bool is_experimental() override { return false; }
 };
 
 #endif // SHARE_GC_SHENANDOAH_HEURISTICS_SHENANDOAHAGGRESSIVEHEURISTICS_HPP

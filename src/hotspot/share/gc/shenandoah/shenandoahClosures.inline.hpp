@@ -53,6 +53,10 @@ ShenandoahSuperClosure::ShenandoahSuperClosure() :
 ShenandoahSuperClosure::ShenandoahSuperClosure(ShenandoahReferenceProcessor* rp) :
   MetadataVisitingOopIterateClosure(rp), _heap(ShenandoahHeap::heap()) {}
 
+void ShenandoahSuperClosure::do_nmethod(nmethod* nm) {
+  nm->run_nmethod_entry_barrier();
+}
+
 //
 // ========= Marking
 //
@@ -86,50 +90,6 @@ template<class T, ShenandoahGenerationType GENERATION, bool REDIRTY>
 ALWAYSINLINE
 void ShenandoahMarkRefsSuperClosure::work(T* p) {
   ShenandoahMark::mark_through_ref<T, GENERATION, REDIRTY>(p, _queue, _old_queue, _mark_context, _weak);
-}
-
-void ShenandoahMarkRefsSuperClosure::do_nmethod(nmethod* nm) {
-  assert(!is_weak(), "Can't handle weak marking of nmethods");
-  ShenandoahSuperClosure::do_nmethod(nm);
-}
-
-template <ShenandoahGenerationType GENERATION>
-template <class T>
-ALWAYSINLINE void ShenandoahMarkRefsClosure<GENERATION>::do_oop_work(T* p) {
-  work<T, GENERATION, false>(p);
-}
-
-template <ShenandoahGenerationType GENERATION>
-ShenandoahMarkRefsClosure<GENERATION>::ShenandoahMarkRefsClosure(
-    ShenandoahObjToScanQueue* q, ShenandoahReferenceProcessor* rp,
-    ShenandoahObjToScanQueue* old_q) :
-    ShenandoahMarkRefsSuperClosure(q, rp, old_q) {}
-
-template <ShenandoahGenerationType GENERATION>
-ALWAYSINLINE void ShenandoahMarkRefsClosure<GENERATION>::do_oop(narrowOop* p) {
-  do_oop_work(p);
-}
-
-template <ShenandoahGenerationType GENERATION>
-ALWAYSINLINE void ShenandoahMarkRefsClosure<GENERATION>::do_oop(oop* p) {
-  do_oop_work(p);
-}
-
-template <class T>
-ALWAYSINLINE void ShenandoahRedirtyCardsMarkClosure::do_oop_work(T* p) {
-  work<T, YOUNG, true>(p);
-}
-
-ShenandoahRedirtyCardsMarkClosure::ShenandoahRedirtyCardsMarkClosure(
-    ShenandoahObjToScanQueue* q, ShenandoahReferenceProcessor* rp) :
-    ShenandoahMarkRefsSuperClosure(q, rp, nullptr) {}
-
-ALWAYSINLINE void ShenandoahRedirtyCardsMarkClosure::do_oop(narrowOop* p) {
-  do_oop_work(p);
-}
-
-ALWAYSINLINE void ShenandoahRedirtyCardsMarkClosure::do_oop(oop* p) {
-  do_oop_work(p);
 }
 
 ShenandoahForwardedIsAliveClosure::ShenandoahForwardedIsAliveClosure() :
@@ -174,24 +134,10 @@ void ShenandoahKeepAliveClosure::do_oop_work(T* p) {
   _bs->keepalive_barrier(ON_STRONG_OOP_REF, p, nullptr, ShenandoahBarrierSet::FILTER_MARKED);
 }
 
-void ShenandoahKeepAliveClosure::do_oop(oop* p) {
-  do_oop_work(p);
-}
-
-void ShenandoahKeepAliveClosure::do_oop(narrowOop* p) {
-  do_oop_work(p);
-}
-
 
 //
 // ========= Evacuating + Roots
 //
-
-template <bool CONCURRENT, bool STABLE_THREAD>
-ShenandoahEvacuateUpdateRootClosureBase<CONCURRENT, STABLE_THREAD>::
-ShenandoahEvacuateUpdateRootClosureBase() :
-  ShenandoahSuperClosure(),
-  _thread(STABLE_THREAD ? Thread::current() : nullptr) {}
 
 template <bool CONCURRENT, bool STABLE_THREAD>
 void ShenandoahEvacuateUpdateRootClosureBase<CONCURRENT, STABLE_THREAD>::do_oop(oop* p) {
@@ -287,14 +233,9 @@ void ShenandoahUpdateRefsClosure<CONCURRENT>::work(T* p) {
   }
 }
 
-template<bool CONCURRENT>
-void ShenandoahUpdateRefsClosure<CONCURRENT>::do_oop(narrowOop* p) {
-  work(p);
-}
-
-template<bool CONCURRENT>
-void ShenandoahUpdateRefsClosure<CONCURRENT>::do_oop(oop* p) {
-  work(p);
+inline void ShenandoahFlushSATB::do_thread(Thread* thread) {
+  // Transfer any partial buffer to the qset for completed buffer processing.
+  _satb_qset.flush_queue(ShenandoahThreadLocalData::satb_mark_queue(thread));
 }
 
 //

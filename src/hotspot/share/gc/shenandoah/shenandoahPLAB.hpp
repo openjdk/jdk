@@ -27,8 +27,6 @@
 
 #include "gc/shared/plab.hpp"
 #include "memory/allocation.hpp"
-#include "nmt/memTag.hpp"
-#include "utilities/globalDefinitions.hpp"
 
 class ShenandoahGenerationalHeap;
 

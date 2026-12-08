@@ -24,9 +24,8 @@
  *
  */
 
+
 #include "cds/aotMappedHeapWriter.hpp"
-#include "classfile/classLoaderData.hpp"
-#include "cppstdlib/new.hpp"
 #include "gc/shared/allocTracer.hpp"
 #include "gc/shared/classUnloadingContext.hpp"
 #include "gc/shared/fullGCForwarding.hpp"
@@ -39,7 +38,6 @@
 #include "gc/shared/plab.hpp"
 #include "gc/shared/tlab_globals.hpp"
 #include "gc/shared/workerUtils.hpp"
-#include "gc/shenandoah/heuristics/shenandoahHeuristics.hpp"
 #include "gc/shenandoah/heuristics/shenandoahOldHeuristics.hpp"
 #include "gc/shenandoah/heuristics/shenandoahYoungHeuristics.hpp"
 #include "gc/shenandoah/mode/shenandoahGenerationalMode.hpp"
@@ -55,7 +53,6 @@
 #include "gc/shenandoah/shenandoahCollectorPolicy.hpp"
 #include "gc/shenandoah/shenandoahConcurrentMark.hpp"
 #include "gc/shenandoah/shenandoahControlThread.hpp"
-#include "gc/shenandoah/shenandoahEvacTracker.hpp"
 #include "gc/shenandoah/shenandoahFreeSet.hpp"
 #include "gc/shenandoah/shenandoahGenerationalEvacuationTask.hpp"
 #include "gc/shenandoah/shenandoahGenerationalHeap.hpp"
@@ -65,7 +62,6 @@
 #include "gc/shenandoah/shenandoahHeapRegionClosures.hpp"
 #include "gc/shenandoah/shenandoahHeapRegionSet.hpp"
 #include "gc/shenandoah/shenandoahInitLogger.hpp"
-#include "gc/shenandoah/shenandoahMarkBitMap.hpp"
 #include "gc/shenandoah/shenandoahMarkingContext.inline.hpp"
 #include "gc/shenandoah/shenandoahMemoryPool.hpp"
 #include "gc/shenandoah/shenandoahMonitoringSupport.hpp"
@@ -75,14 +71,12 @@
 #include "gc/shenandoah/shenandoahParallelCleaning.inline.hpp"
 #include "gc/shenandoah/shenandoahPartitionAllocator.hpp"
 #include "gc/shenandoah/shenandoahPhaseTimings.hpp"
-#include "gc/shenandoah/shenandoahPLAB.hpp"
 #include "gc/shenandoah/shenandoahReferenceProcessor.hpp"
 #include "gc/shenandoah/shenandoahRootProcessor.inline.hpp"
 #include "gc/shenandoah/shenandoahScanRemembered.inline.hpp"
 #include "gc/shenandoah/shenandoahStackChunkGCData.inline.hpp"
 #include "gc/shenandoah/shenandoahStackWatermark.hpp"
 #include "gc/shenandoah/shenandoahSTWMark.hpp"
-#include "gc/shenandoah/shenandoahTrace.hpp"
 #include "gc/shenandoah/shenandoahUncommitThread.hpp"
 #include "gc/shenandoah/shenandoahUtils.hpp"
 #include "gc/shenandoah/shenandoahVerifier.hpp"
@@ -90,43 +84,28 @@
 #include "gc/shenandoah/shenandoahWorkerPolicy.hpp"
 #include "gc/shenandoah/shenandoahWorkGroup.hpp"
 #include "gc/shenandoah/shenandoahYoungGeneration.hpp"
-#include "logging/logStream.hpp"
 #include "memory/allocation.hpp"
 #include "memory/classLoaderMetaspace.hpp"
 #include "memory/memoryReserver.hpp"
-#include "memory/metaspace.hpp"
 #include "memory/metaspaceUtils.hpp"
 #include "memory/universe.hpp"
 #include "nmt/mallocTracker.hpp"
-#include "nmt/memTag.hpp"
 #include "nmt/memTracker.hpp"
-#include "oops/accessDecorators.hpp"
 #include "oops/compressedOops.inline.hpp"
 #include "prims/jvmtiTagMap.hpp"
 #include "runtime/atomic.hpp"
 #include "runtime/atomicAccess.hpp"
 #include "runtime/globals.hpp"
-#include "runtime/handshake.hpp"
 #include "runtime/interfaceSupport.inline.hpp"
 #include "runtime/java.hpp"
-#include "runtime/mutex.hpp"
-#include "runtime/mutexLocker.hpp"
 #include "runtime/orderAccess.hpp"
-#include "runtime/safepoint.hpp"
 #include "runtime/safepointMechanism.hpp"
 #include "runtime/stackWatermarkSet.hpp"
 #include "runtime/threads.hpp"
 #include "runtime/vmThread.hpp"
-#include "services/memoryManager.hpp"
-#include "services/memoryUsage.hpp"
-#include "utilities/checkedCast.hpp"
 #include "utilities/events.hpp"
-#include "utilities/exceptions.hpp"
 #include "utilities/globalDefinitions.hpp"
-#include "utilities/growableArray.hpp"
-#include "utilities/ostream.hpp"
 #include "utilities/powerOfTwo.hpp"
-
 #if INCLUDE_JFR
 #include "gc/shenandoah/shenandoahJfrSupport.hpp"
 #endif
@@ -167,8 +146,8 @@ public:
   virtual void work(uint worker_id) {
     ShenandoahHeapRegion* r = _regions.next();
     while (r != nullptr) {
-      size_t start = r->index()       * ShenandoahHeapRegion::region_size_bytes() / MarkBitMap::heap_map_factor();
-      size_t end   = (r->index() + 1) * ShenandoahHeapRegion::region_size_bytes() / MarkBitMap::heap_map_factor();
+      size_t start = r->index()       * ShenandoahHeapRegion::region_size_bytes() / ShenandoahMarkBitMap::heap_map_factor();
+      size_t end   = (r->index() + 1) * ShenandoahHeapRegion::region_size_bytes() / ShenandoahMarkBitMap::heap_map_factor();
       assert (end <= _bitmap_size, "end is sane: %zu < %zu", end, _bitmap_size);
 
       if (r->is_committed()) {
@@ -374,8 +353,10 @@ jint ShenandoahHeap::initialize() {
   //
   // Create regions and region sets
   //
-  size_t region_align = align_up(sizeof(ShenandoahHeapRegion), SHENANDOAH_CACHE_LINE_SIZE);
-  size_t region_storage_size_orig = region_align * _num_regions;
+  size_t region_granule = align_up(sizeof(ShenandoahHeapRegion), SHENANDOAH_CACHE_LINE_SIZE);
+  assert(region_granule == 2 * SHENANDOAH_CACHE_LINE_SIZE,
+         "Performance: should take exactly two cache lines: %zu", region_granule);
+  size_t region_storage_size_orig = region_granule * _num_regions;
   size_t region_storage_size = align_up(region_storage_size_orig,
                                         MAX2(region_page_size, os::vm_allocation_granularity()));
 
@@ -436,7 +417,7 @@ jint ShenandoahHeap::initialize() {
     for (size_t i = 0; i < _num_regions; i++) {
       HeapWord* start = (HeapWord*)sh_rs.base() + ShenandoahHeapRegion::region_size_words() * i;
       bool is_committed = i < num_committed_regions;
-      void* loc = region_storage.base() + i * region_align;
+      void* loc = region_storage.base() + i * region_granule;
 
       ShenandoahHeapRegion* r = new (loc) ShenandoahHeapRegion(start, i, is_committed);
       assert(is_aligned(r, SHENANDOAH_CACHE_LINE_SIZE), "Sanity");
@@ -539,30 +520,21 @@ void ShenandoahHeap::print_init_logger() const {
 }
 
 void ShenandoahHeap::initialize_mode() {
-  if (ShenandoahGCMode != nullptr) {
-    if (strcmp(ShenandoahGCMode, "satb") == 0) {
-      _gc_mode = new ShenandoahSATBMode();
-    } else if (strcmp(ShenandoahGCMode, "passive") == 0) {
-      _gc_mode = new ShenandoahPassiveMode();
-    } else if (strcmp(ShenandoahGCMode, "generational") == 0) {
+  switch (ShenandoahModeFlag::value()) {
+    case ShenandoahModeFlag::Mode::GENERATIONAL:
       _gc_mode = new ShenandoahGenerationalMode();
-    } else {
-      vm_exit_during_initialization("Unknown -XX:ShenandoahGCMode option");
-    }
-  } else {
-    vm_exit_during_initialization("Unknown -XX:ShenandoahGCMode option (null)");
+      break;
+    case ShenandoahModeFlag::Mode::SATB:
+      _gc_mode = new ShenandoahSATBMode();
+      break;
+    case ShenandoahModeFlag::Mode::PASSIVE:
+      _gc_mode = new ShenandoahPassiveMode();
+      break;
+    default:
+      ShouldNotReachHere();
   }
+
   _gc_mode->initialize_flags();
-  if (_gc_mode->is_diagnostic() && !UnlockDiagnosticVMOptions) {
-    vm_exit_during_initialization(
-            err_msg("GC mode \"%s\" is diagnostic, and must be enabled via -XX:+UnlockDiagnosticVMOptions.",
-                    _gc_mode->name()));
-  }
-  if (_gc_mode->is_experimental() && !UnlockExperimentalVMOptions) {
-    vm_exit_during_initialization(
-            err_msg("GC mode \"%s\" is experimental, and must be enabled via -XX:+UnlockExperimentalVMOptions.",
-                    _gc_mode->name()));
-  }
 }
 
 void ShenandoahHeap::initialize_heuristics() {
@@ -1038,6 +1010,14 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
             req.type_string(), requested, actual);
   }
 
+  if (result == nullptr && req.is_mutator_alloc() && !is_vm_created()) {
+    if (SafepointSynchronize::is_at_safepoint()) {
+      oom_at_safepoint_during_initialization();
+    } else {
+      safepoint_and_oom_during_initialization();
+    }
+  }
+
   return result;
 }
 
@@ -1388,7 +1368,7 @@ oop ShenandoahHeap::try_evacuate_object(oop p, Thread* thread, ShenandoahHeapReg
   size_t size = ShenandoahForwarding::size(p);
 
 #ifdef ASSERT
-  if (ShenandoahOOMDuringEvacALot &&
+  if (ShenandoahOOMDuringEvacALot && is_vm_created() &&
       (os::random() & 1) == 0) { // Simulate OOM every ~2nd slow-path call
     copy = nullptr;
   } else {
@@ -2700,7 +2680,7 @@ void ShenandoahHeap::safepoint_synchronize_end() {
 }
 
 void ShenandoahHeap::try_inject_alloc_failure() {
-  if (ShenandoahAllocFailureALot && !cancelled_gc() && ((os::random() % 1000) > 950)) {
+  if (ShenandoahAllocFailureALot && is_vm_created() && !cancelled_gc() && ((os::random() % 1000) > 950)) {
     _inject_alloc_failure.set();
   }
 }

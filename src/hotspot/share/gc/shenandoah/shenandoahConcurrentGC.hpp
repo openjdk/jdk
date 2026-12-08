@@ -33,10 +33,10 @@
 #include "gc/shenandoah/shenandoahHeap.hpp"
 
 class ShenandoahGeneration;
-class VM_ShenandoahFinalMarkStartEvac;
-class VM_ShenandoahFinalUpdateRefs;
 class VM_ShenandoahInitMark;
+class VM_ShenandoahFinalMarkStartEvac;
 class VM_ShenandoahInitUpdateRefs;
+class VM_ShenandoahFinalUpdateRefs;
 
 class ShenandoahConcurrentGC : public ShenandoahGC {
   friend class VM_ShenandoahInitMark;
@@ -86,7 +86,6 @@ protected:
   // for concurrent operation.
   void entry_reset();
   void entry_mark_roots();
-  void entry_scan_remembered_set();
   void entry_mark();
   void entry_thread_roots();
   void entry_weak_refs();

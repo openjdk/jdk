@@ -22,20 +22,15 @@
  *
  */
 
-#include "gc/shared/gc_globals.hpp"
-#include "gc/shared/gcCause.hpp"
-#include "gc/shared/suspendibleThreadSet.hpp"
 #include "gc/shenandoah/heuristics/shenandoahHeuristics.hpp"
 #include "gc/shenandoah/mode/shenandoahMode.hpp"
 #include "gc/shenandoah/shenandoahAsserts.hpp"
-#include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahGenerationalControlThread.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahOldGeneration.hpp"
 #include "gc/shenandoah/shenandoahRegulatorThread.hpp"
 #include "gc/shenandoah/shenandoahYoungGeneration.hpp"
 #include "logging/log.hpp"
-#include "runtime/os.hpp"
 
 ShenandoahRegulatorThread::ShenandoahRegulatorThread(ShenandoahGenerationalControlThread* control_thread) :
   _heap(ShenandoahHeap::heap()),
@@ -101,7 +96,8 @@ void ShenandoahRegulatorThread::regulate_young_and_global_cycles() {
       if (should_start_metaspace_gc() && request_concurrent_gc(_heap->global_generation())) {
         // Some of vmTestbase/metaspace tests depend on following line to count GC cycles
         _global_heuristics->log_trigger("%s", GCCause::to_string(GCCause::_metadata_GC_threshold));
-      } else if (_old_heuristics->should_start_gc() && request_concurrent_gc(_heap->global_generation())) {
+      } else if (ShenandoahHeuristicsFlag::value() != ShenandoahHeuristicsFlag::Heuristic::PASSIVE
+                && _old_heuristics->should_start_gc() && request_concurrent_gc(_heap->global_generation())) {
         log_debug(gc, thread)("Heuristics request for global collection accepted.");
       } else if (start_young_cycle()) {
         log_debug(gc, thread)("Heuristics request for young collection accepted.");
@@ -138,11 +134,13 @@ void ShenandoahRegulatorThread::regulator_sleep() {
 }
 
 bool ShenandoahRegulatorThread::start_old_cycle() const {
-  return _old_heuristics->should_start_gc() && request_concurrent_gc(_heap->old_generation());
+  return ShenandoahHeuristicsFlag::value() != ShenandoahHeuristicsFlag::Heuristic::PASSIVE
+      && _old_heuristics->should_start_gc() && request_concurrent_gc(_heap->old_generation());
 }
 
 bool ShenandoahRegulatorThread::start_young_cycle() const {
-  return _young_heuristics->should_start_gc() && request_concurrent_gc(_heap->young_generation());
+  return ShenandoahHeuristicsFlag::value() != ShenandoahHeuristicsFlag::Heuristic::PASSIVE
+      && _young_heuristics->should_start_gc() && request_concurrent_gc(_heap->young_generation());
 }
 
 bool ShenandoahRegulatorThread::request_concurrent_gc(ShenandoahGeneration* generation) const {

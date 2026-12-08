@@ -29,21 +29,13 @@
 
 #include "gc/shenandoah/shenandoahMark.hpp"
 
-#include "classfile/javaClasses.inline.hpp"
-#include "classfile/vmClasses.hpp"
 #include "gc/shared/continuationGCSupport.inline.hpp"
-#include "gc/shared/gc_globals.hpp"
-#include "gc/shared/satbMarkQueue.hpp"
-#include "gc/shared/stringdedup/stringDedup.hpp"
 #include "gc/shenandoah/shenandoahAgeCensus.inline.hpp"
 #include "gc/shenandoah/shenandoahAsserts.hpp"
 #include "gc/shenandoah/shenandoahBarrierSet.inline.hpp"
 #include "gc/shenandoah/shenandoahClosures.inline.hpp"
 #include "gc/shenandoah/shenandoahForwarding.inline.hpp"
-#include "gc/shenandoah/shenandoahGenerationalHeap.hpp"
-#include "gc/shenandoah/shenandoahGenerationType.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
-#include "gc/shenandoah/shenandoahHeapRegion.inline.hpp"
 #include "gc/shenandoah/shenandoahMarkingContext.inline.hpp"
 #include "gc/shenandoah/shenandoahOldGeneration.hpp"
 #include "gc/shenandoah/shenandoahPrefetch.inline.hpp"
@@ -51,16 +43,9 @@
 #include "gc/shenandoah/shenandoahTaskqueue.inline.hpp"
 #include "gc/shenandoah/shenandoahUtils.hpp"
 #include "memory/iterator.inline.hpp"
-#include "oops/access.hpp"
 #include "oops/compressedOops.inline.hpp"
-#include "oops/flatArrayKlass.inline.hpp"
-#include "oops/instanceKlass.inline.hpp"
-#include "oops/klass.hpp"
 #include "oops/oop.inline.hpp"
-#include "oops/refArrayKlass.inline.hpp"
-#include "oops/valueKlass.hpp"
 #include "utilities/devirtualizer.inline.hpp"
-#include "utilities/globalDefinitions.hpp"
 #include "utilities/powerOfTwo.hpp"
 
 template <class T, class OT, ShenandoahGenerationType GENERATION, bool STRING_DEDUP>
@@ -358,11 +343,8 @@ void ShenandoahMark::mark_through_ref(T *p, ShenandoahObjToScanQueue* q, Shenand
 
   ShenandoahGenerationalHeap* heap = ShenandoahGenerationalHeap::heap();
   oop obj = CompressedOops::decode_not_null(o);
-  shenandoah_assert_not_forwarded(p, obj);
-  shenandoah_assert_not_in_cset_except(p, obj, heap->cancelled_gc());
   if (in_generation<GENERATION>(heap, obj)) {
-    mark_ref(q, mark_context, weak, obj);
-    shenandoah_assert_marked(p, obj);
+    mark_ref(p, q, mark_context, weak, obj);
     if (REDIRTY && heap->has_affiliation(p, OLD_GENERATION)) {
       // We are redirtying the remembered set, the object iterator
       // may visit class metadata that lives outside the heap so we cannot
@@ -376,8 +358,7 @@ void ShenandoahMark::mark_through_ref(T *p, ShenandoahObjToScanQueue* q, Shenand
     }
   } else if (old_q != nullptr) {
     // Young mark, bootstrapping old_q or concurrent with old_q marking.
-    mark_ref(old_q, mark_context, weak, obj);
-    shenandoah_assert_marked(p, obj);
+    mark_ref(p, old_q, mark_context, weak, obj);
   } else if (GENERATION == OLD) {
     // Old mark, found a young pointer.
     if (heap->is_in_reserved(p)) {
@@ -401,21 +382,16 @@ void ShenandoahMark::mark_through_ref<narrowOop, NON_GEN, false>(narrowOop *p, S
 
 template<class T>
 void ShenandoahMark::mark_non_generational_ref(T* p, ShenandoahObjToScanQueue* q,
-                                                      ShenandoahMarkingContext* const mark_context, bool weak) {
+                                               ShenandoahMarkingContext* const mark_context, bool weak) {
   oop o = RawAccess<>::oop_load(p);
   if (!CompressedOops::is_null(o)) {
     oop obj = CompressedOops::decode_not_null(o);
-
-    shenandoah_assert_not_forwarded(p, obj);
-    shenandoah_assert_not_in_cset_except(p, obj, ShenandoahHeap::heap()->cancelled_gc() || ShenandoahHeap::heap()->has_self_forwarded_objects());
-
-    mark_ref(q, mark_context, weak, obj);
-
-    shenandoah_assert_marked(p, obj);
+    mark_ref(p, q, mark_context, weak, obj);
   }
 }
 
-inline void ShenandoahMark::mark_ref(ShenandoahObjToScanQueue* q,
+template<class T>
+inline void ShenandoahMark::mark_ref(T* p, ShenandoahObjToScanQueue* q,
                                      ShenandoahMarkingContext* const mark_context,
                                      bool weak, oop obj) {
   bool skip_live = false;
@@ -427,6 +403,10 @@ inline void ShenandoahMark::mark_ref(ShenandoahObjToScanQueue* q,
   }
   if (marked) {
     ShenandoahPrefetch::prefetch(obj);
+    shenandoah_assert_not_forwarded(p, obj);
+    shenandoah_assert_not_in_cset_except(p, obj, ShenandoahHeap::heap()->cancelled_gc() || ShenandoahHeap::heap()->has_self_forwarded_objects());
+    shenandoah_assert_marked(p, obj);
+
     bool pushed = q->push(ShenandoahMarkTask(obj, skip_live, weak));
     assert(pushed, "overflow queue should always succeed pushing");
   }

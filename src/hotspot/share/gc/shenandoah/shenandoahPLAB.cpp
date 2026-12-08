@@ -22,7 +22,6 @@
  *
  */
 
-#include "gc/shared/tlab_globals.hpp"
 #include "gc/shenandoah/shenandoahAllocRequest.hpp"
 #include "gc/shenandoah/shenandoahGenerationalHeap.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
@@ -30,7 +29,6 @@
 #include "gc/shenandoah/shenandoahPLAB.hpp"
 #include "logging/log.hpp"
 #include "utilities/copy.hpp"
-#include "utilities/debug.hpp"
 
 ShenandoahPLAB::ShenandoahPLAB() :
   _plab(nullptr),
@@ -186,7 +184,7 @@ void ShenandoahPLAB::retire() {
   reset_promoted();
   set_actual_size(0);
   if (not_promoted > 0) {
-    log_debug(gc, plab)("Retire PLAB, unexpend unpromoted: %zu", not_promoted * HeapWordSize);
+    log_debug(gc, plab)("Retire PLAB, unexpend unpromoted: %zu", not_promoted);
     _heap->old_generation()->unexpend_promoted(not_promoted);
   }
 

@@ -27,17 +27,15 @@
 #include "gc/shared/stringdedup/stringDedup.hpp"
 #include "gc/shenandoah/shenandoahGenerationType.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.hpp"
-#include "memory/allocation.hpp"
 #include "memory/iterator.hpp"
-#include "runtime/handshake.hpp"
 #include "runtime/javaThread.hpp"
 
 class BarrierSetNMethod;
-class SATBMarkQueueSet;
 class ShenandoahBarrierSet;
 class ShenandoahHeap;
 class ShenandoahMarkingContext;
 class ShenandoahReferenceProcessor;
+class SATBMarkQueueSet;
 
 //
 // ========= Super
@@ -50,7 +48,7 @@ protected:
 public:
   inline ShenandoahSuperClosure();
   inline ShenandoahSuperClosure(ShenandoahReferenceProcessor* rp);
-  void do_nmethod(nmethod* nm);
+  inline void do_nmethod(nmethod* nm);
 };
 
 //
@@ -90,35 +88,45 @@ public:
   inline void do_cld(ClassLoaderData* cld) override;
   inline void do_klass(Klass* k) override;
 
-  inline void do_nmethod(nmethod* nm) override;
+  void do_nmethod(nmethod* nm) override {
+    assert(!is_weak(), "Can't handle weak marking of nmethods");
+    ShenandoahSuperClosure::do_nmethod(nm);
+  }
 };
 
 template <ShenandoahGenerationType GENERATION>
 class ShenandoahMarkRefsClosure : public ShenandoahMarkRefsSuperClosure {
 private:
   template <class T>
-  ALWAYSINLINE void do_oop_work(T* p);
+  ALWAYSINLINE
+  void do_oop_work(T* p) { work<T, GENERATION, false>(p); }
 
 public:
-  ShenandoahMarkRefsClosure(ShenandoahObjToScanQueue* q,
-                            ShenandoahReferenceProcessor* rp,
-                            ShenandoahObjToScanQueue* old_q);
+  ShenandoahMarkRefsClosure(ShenandoahObjToScanQueue* q, ShenandoahReferenceProcessor* rp, ShenandoahObjToScanQueue* old_q) :
+          ShenandoahMarkRefsSuperClosure(q, rp, old_q) {};
 
-  ALWAYSINLINE void do_oop(narrowOop* p) override;
-  ALWAYSINLINE void do_oop(oop* p) override;
+  ALWAYSINLINE
+  void do_oop(narrowOop* p) override { do_oop_work(p); }
+
+  ALWAYSINLINE
+  void do_oop(oop* p) override { do_oop_work(p); }
 };
 
 class ShenandoahRedirtyCardsMarkClosure : public ShenandoahMarkRefsSuperClosure {
 private:
   template <class T>
-  ALWAYSINLINE void do_oop_work(T* p);
+  ALWAYSINLINE
+  void do_oop_work(T* p) { work<T, YOUNG, true>(p); }
 
 public:
-  inline ShenandoahRedirtyCardsMarkClosure(ShenandoahObjToScanQueue* q,
-                                           ShenandoahReferenceProcessor* rp);
+  ShenandoahRedirtyCardsMarkClosure(ShenandoahObjToScanQueue* q, ShenandoahReferenceProcessor* rp)
+    : ShenandoahMarkRefsSuperClosure(q, rp, nullptr) {}
 
-  ALWAYSINLINE void do_oop(narrowOop* p) override;
-  ALWAYSINLINE void do_oop(oop* p) override;
+  ALWAYSINLINE
+  void do_oop(narrowOop* p) override { do_oop_work(p); }
+
+  ALWAYSINLINE
+  void do_oop(oop* p) override { do_oop_work(p); }
 };
 
 class ShenandoahForwardedIsAliveClosure : public BoolObjectClosure {
@@ -153,8 +161,8 @@ private:
 
 public:
   inline ShenandoahKeepAliveClosure();
-  inline void do_oop(oop* p);
-  inline void do_oop(narrowOop* p);
+  inline void do_oop(oop* p)       { do_oop_work(p); }
+  inline void do_oop(narrowOop* p) { do_oop_work(p); }
 };
 
 
@@ -167,7 +175,9 @@ class ShenandoahEvacuateUpdateRootClosureBase : public ShenandoahSuperClosure {
 protected:
   Thread* const _thread;
 public:
-  inline ShenandoahEvacuateUpdateRootClosureBase();
+  inline ShenandoahEvacuateUpdateRootClosureBase() :
+    ShenandoahSuperClosure(),
+    _thread(STABLE_THREAD ? Thread::current() : nullptr) {}
 
   inline void do_oop(oop* p);
   inline void do_oop(narrowOop* p);
@@ -204,8 +214,8 @@ private:
   inline void work(T* p);
 
 public:
-  virtual inline void do_oop(narrowOop* p);
-  virtual inline void do_oop(oop* p);
+  virtual void do_oop(narrowOop* p) { work(p); }
+  virtual void do_oop(oop* p)       { work(p); }
 };
 
 class ShenandoahFlushSATB : public ThreadClosure {
@@ -215,7 +225,7 @@ private:
 public:
   explicit ShenandoahFlushSATB(SATBMarkQueueSet& satb_qset) : _satb_qset(satb_qset) {}
 
-  void do_thread(Thread* thread) override;
+  inline void do_thread(Thread* thread) override;
 };
 
 

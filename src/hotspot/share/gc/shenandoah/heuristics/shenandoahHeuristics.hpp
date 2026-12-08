@@ -28,17 +28,9 @@
 
 #include "gc/shared/gcCause.hpp"
 #include "gc/shenandoah/heuristics/shenandoahSpaceInfo.hpp"
-#include "gc/shenandoah/shenandoahPadding.hpp"
 #include "gc/shenandoah/shenandoahSharedVariables.hpp"
-#include "logging/log.hpp"
 #include "memory/allocation.hpp"
-#include "nmt/memTag.hpp"
-#include "runtime/atomic.hpp"
-#include "runtime/atomicAccess.hpp"
 #include "runtime/globals_extension.hpp"
-#include "utilities/debug.hpp"
-#include "utilities/globalDefinitions.hpp"
-#include "utilities/macros.hpp"
 
 #define SHENANDOAH_ERGO_DISABLE_FLAG(name)                                  \
   do {                                                                      \
@@ -67,6 +59,20 @@
 class ShenandoahCollectionSet;
 class ShenandoahHeap;
 class ShenandoahHeapRegion;
+
+class ShenandoahHeuristicsFlag : public AllStatic {
+public:
+  enum class Heuristic {
+    ADAPTIVE, PASSIVE, AGGRESSIVE, COMPACT
+  };
+
+  static void initialize();
+  static Heuristic value() {
+    return _value;
+  }
+private:
+  static Heuristic _value;
+};
 
 /*
  * Shenandoah heuristics are primarily responsible for deciding when to start
@@ -282,9 +288,6 @@ public:
 
   virtual bool can_unload_classes();
 
-  virtual const char* name() = 0;
-  virtual bool is_diagnostic() = 0;
-  virtual bool is_experimental() = 0;
   virtual void initialize();
   virtual void post_initialize();
 
@@ -293,9 +296,19 @@ public:
   // Format prefix and emit log message indicating a GC cycle hs been triggered
   void log_trigger(const char* fmt, ...) const ATTRIBUTE_PRINTF(2, 3);
 
+  // Trigger when bytes allocated since last gc cycle exceeds threshold
+  bool trigger_allocation_threshold(size_t used, size_t capacity);
+
+  // Trigger when bytes available falls below min free threshold
+  bool trigger_min_free_threshold(size_t available, size_t capacity);
+
   PenaltyData consume_penalty_data();
 
   DEBUG_ONLY(static void assert_humongous_mark_consistency(ShenandoahHeapRegion* region));
+
+private:
+  // for allocation threshold trigger
+  size_t _bytes_used_at_end_of_gc;
 };
 
 #endif // SHARE_GC_SHENANDOAH_HEURISTICS_SHENANDOAHHEURISTICS_HPP
