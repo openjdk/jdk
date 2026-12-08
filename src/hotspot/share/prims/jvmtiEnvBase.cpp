@@ -1157,36 +1157,161 @@ JvmtiEnvBase::get_locked_objects_in_frame(JavaThread* calling_thread, JavaThread
   return err;
 }
 
-static void fill_stack_trace_frame(javaVFrame* jvf, jvmtiFrameInfo* info) {
-  Method* method = jvf->method();
-  info->method = method->jmethod_id();
-  info->location = method->is_native() ? -1 : jvf->bci();
+// The Java frames JVMTI reports for a thread: those of a platform thread, of a
+// carrier thread without its mounted virtual thread's frames, or of a virtual
+// thread, mounted or not.
+class JvmtiStackSource {
+ public:
+  JavaThread* const _java_thread; // platform thread, or the thread a virtual thread is mounted on
+  const oop _vthread;             // virtual thread, or null for a platform thread
+  const bool _process_frames;
+
+  static JvmtiStackSource of_thread(JavaThread* java_thread, bool process_frames) {
+    return JvmtiStackSource(java_thread, nullptr, process_frames);
+  }
+  static JvmtiStackSource of_vthread(oop vthread) {
+    return JvmtiStackSource(JvmtiEnvBase::get_JavaThread_or_null(vthread), vthread, true);
+  }
+
+ private:
+  JvmtiStackSource(JavaThread* java_thread, oop vthread, bool process_frames)
+    : _java_thread(java_thread), _vthread(vthread), _process_frames(process_frames) {}
+};
+
+// Iterates over the Java frames of a JvmtiStackSource in the order the
+// javaVFrame walk visits them (get_cthread_last_java_vframe() or
+// get_vthread_jvf(), then java_sender()), with the same hidden frames
+// skipped. Unlike that walk it allocates nothing: a vframeStream decodes each
+// frame's method and bci in place, where the javaVFrame walk allocates a
+// javaVFrame per frame, and a ScopeDesc per compiled frame, in the resource
+// area, which grows by malloc'd chunks for deep stacks.
+class JvmtiFrameStream : public StackObj {
+  // The stream is constructed from a thread or from an unmounted virtual
+  // thread's continuation, decided in the constructor body.
+  alignas(vframeStream) char _storage[sizeof(vframeStream)];
+  vframeStream* _vfs;
+
+  void skip_hidden_frames(bool is_in_VTMS_transition);
+  void skip_yield_frames_for_unmounted_vthread(oop vthread);
+
+ public:
+  JvmtiFrameStream(const JvmtiStackSource& source);
+  ~JvmtiFrameStream() { _vfs->~vframeStream(); }
+
+  bool at_end() const       { return _vfs->at_end(); }
+  Method* method() const    { return _vfs->method(); }
+  // The JVMTI location: -1 for a native method; like compiledVFrame::bci(),
+  // method entry for the synchronization entry of a compiled frame.
+  jlocation location() const {
+    if (method()->is_native()) {
+      return -1;
+    }
+    int bci = _vfs->bci();
+    return bci == SynchronizationEntryBCI ? 0 : bci;
+  }
+  // Advances to the next Java frame like javaVFrame::java_sender(), which
+  // skips the Continuation.enterSpecial intrinsic.
+  void next();
+};
+
+JvmtiFrameStream::JvmtiFrameStream(const JvmtiStackSource& source) {
+  JavaThread* jt = source._java_thread;
+  if (source._vthread == nullptr) {
+    // As get_cthread_last_java_vframe().
+    bool cthread_with_cont = jt->has_last_Java_frame() && JvmtiEnvBase::is_cthread_with_continuation(jt);
+    // Like java_sender(), a vframeStream stops at a mounted virtual thread's continuation entry.
+    _vfs = ::new (_storage) vframeStream(jt, false /* stop_at_java_call_stub */,
+                                         source._process_frames, cthread_with_cont /* vthread_carrier */);
+    skip_hidden_frames(jt->is_in_vthread_transition());
+  } else {
+    // As get_vthread_jvf().
+    oop vthread = source._vthread;
+    assert(java_lang_VirtualThread::state(vthread) != java_lang_VirtualThread::NEW, "sanity check");
+    assert(java_lang_VirtualThread::state(vthread) != java_lang_VirtualThread::TERMINATED, "sanity check");
+    if (jt != nullptr) {
+      // Without a last Java frame the stream is empty, as get_vthread_jvf() is.
+      _vfs = ::new (_storage) vframeStream(jt, false /* stop_at_java_call_stub */, source._process_frames);
+      assert(!jt->has_last_Java_frame() || !jt->is_in_vthread_transition(), "invariant");
+      skip_hidden_frames(false);
+    } else {
+      _vfs = ::new (_storage) vframeStream(java_lang_VirtualThread::continuation(vthread));
+      skip_yield_frames_for_unmounted_vthread(vthread);
+    }
+  }
 }
 
-jvmtiError
-JvmtiEnvBase::get_stack_trace(javaVFrame *jvf,
-                              jint start_depth, jint max_count,
-                              jvmtiFrameInfo* frame_buffer, jint* count_ptr) {
-  Thread *current_thread = Thread::current();
-  ResourceMark rm(current_thread);
-  HandleMark hm(current_thread);
+void JvmtiFrameStream::next() {
+  do {
+    _vfs->next();
+  } while (!_vfs->at_end() && _vfs->method()->is_continuation_enter_intrinsic());
+}
 
+// As JvmtiEnvBase::check_and_skip_hidden_frames(bool, javaVFrame*).
+void JvmtiFrameStream::skip_hidden_frames(bool is_in_VTMS_transition) {
+  if (at_end()) {
+    return; // empty stack is possible
+  }
+  if (method()->jvmti_mount_transition()) {
+    // Skip frames annotated with @JvmtiMountTransition.
+    while (!at_end() && method()->jvmti_mount_transition()) {
+      next();
+    }
+  } else if (is_in_VTMS_transition) {
+    // Skip frames above the frame annotated with @ChangesCurrentThread.
+    while (!at_end() && !method()->changes_current_thread()) {
+      next();
+    }
+  }
+}
+
+// As JvmtiEnvBase::skip_yield_frames_for_unmounted_vthread().
+void JvmtiFrameStream::skip_yield_frames_for_unmounted_vthread(oop vthread) {
+  if (at_end()) {
+    return; // empty stack is possible
+  }
+  if (java_lang_VirtualThread::is_preempted(vthread)) {
+    // Top method should not be from Continuation class.
+    assert(method()->method_holder() != vmClasses::Continuation_klass(), "");
+    return;
+  }
+  assert(method()->jvmti_hide_events(), "sanity check");
+  assert(method()->method_holder() == vmClasses::Continuation_klass(), "expected Continuation class");
+  next(); // skip yield0 frame
+
+  assert(!at_end() && method()->jvmti_hide_events(), "sanity check");
+  assert(method()->method_holder() == vmClasses::Continuation_klass(), "expected Continuation class");
+  next(); // skip yield frame
+}
+
+static jint stream_frame_count(const JvmtiStackSource& source) {
+  jint count = 0;
+  for (JvmtiFrameStream vfs(source); !vfs.at_end(); vfs.next()) {
+    count++;
+  }
+  return count;
+}
+
+static jvmtiError stream_stack_trace(const JvmtiStackSource& source,
+                                     jint start_depth, jint max_count,
+                                     jvmtiFrameInfo* frame_buffer, jint* count_ptr) {
+  JvmtiFrameStream vfs(source);
   if (start_depth < 0) {
-    // Reading a saved frame's method and BCI is safe, but calling java_sender()
-    // after the walk could use a shared RegisterMap handle whose chunk has changed.
     const jlong tail_length = -static_cast<jlong>(start_depth);
+    struct FrameInfo {
+      Method* method;
+      jlocation location;
+    };
 
-    // Fill the ring with tail_length frames, then overwrite entries in circular
-    // order. oldest is the index of the oldest entry in the ring (the youngest
-    // retained stack frame). It is both the next entry to overwrite and, once
-    // the walk ends, the first frame to return.
-    GrowableArray<javaVFrame*> frames;
+    // Keep the last tail_length frames in a ring. Save only the values that
+    // JVMTI reports, so the walk never needs to revisit a stack chunk.
+    GrowableArray<FrameInfo> frames;
     int oldest = 0;
-    for (; jvf != nullptr; jvf = jvf->java_sender()) {
+    for (; !vfs.at_end(); vfs.next()) {
+      FrameInfo info = { vfs.method(), vfs.location() };
       if (frames.length() < tail_length) {
-        frames.append(jvf);
+        frames.append(info);
       } else {
-        frames.at_put(oldest, jvf);
+        frames.at_put(oldest, info);
         if (++oldest == frames.length()) {
           oldest = 0;
         }
@@ -1195,9 +1320,12 @@ JvmtiEnvBase::get_stack_trace(javaVFrame *jvf,
     if (frames.length() < tail_length) {
       return JVMTI_ERROR_ILLEGAL_ARGUMENT;
     }
-    const int count = MIN2(max_count, frames.length());
-    for (int i = 0; i < count; i++) {
-      fill_stack_trace_frame(frames.at(oldest), &frame_buffer[i]);
+
+    const jint count = MIN2(max_count, frames.length());
+    for (jint i = 0; i < count; i++) {
+      const FrameInfo& info = frames.at(oldest);
+      frame_buffer[i].method = info.method->jmethod_id();
+      frame_buffer[i].location = info.location;
       if (++oldest == frames.length()) {
         oldest = 0;
       }
@@ -1206,18 +1334,33 @@ JvmtiEnvBase::get_stack_trace(javaVFrame *jvf,
     return JVMTI_ERROR_NONE;
   }
 
-  for (int j = 0; j < start_depth && jvf != nullptr; j++) {
-    jvf = jvf->java_sender();
+  for (jint j = 0; j < start_depth && !vfs.at_end(); j++) {
+    vfs.next();
   }
-  if (jvf == nullptr && start_depth > 0) {
+  if (start_depth > 0 && vfs.at_end()) {
     // start_depth is deeper than the stack depth.
     return JVMTI_ERROR_ILLEGAL_ARGUMENT;
   }
-  int count = 0;
-  for (; count < max_count && jvf != nullptr; count++, jvf = jvf->java_sender()) {
-    fill_stack_trace_frame(jvf, &frame_buffer[count]);
+  jint count = 0;
+  for (; count < max_count && !vfs.at_end(); count++, vfs.next()) {
+    frame_buffer[count].method = vfs.method()->jmethod_id();
+    frame_buffer[count].location = vfs.location();
   }
   *count_ptr = count;
+  return JVMTI_ERROR_NONE;
+}
+
+static jvmtiError stream_frame_location(const JvmtiStackSource& source, jint depth,
+                                        jmethodID* method_ptr, jlocation* location_ptr) {
+  JvmtiFrameStream vfs(source);
+  for (jint d = 0; d < depth && !vfs.at_end(); d++) {
+    vfs.next();
+  }
+  if (vfs.at_end()) {
+    return JVMTI_ERROR_NO_MORE_FRAMES;
+  }
+  *location_ptr = vfs.location();
+  *method_ptr = vfs.method()->jmethod_id();
   return JVMTI_ERROR_NONE;
 }
 
@@ -1229,26 +1372,21 @@ JvmtiEnvBase::get_stack_trace(JavaThread *java_thread,
   assert(SafepointSynchronize::is_at_safepoint() ||
          java_thread->is_handshake_safe_for(current_thread),
          "call by myself / at safepoint / at handshake");
-  int count = 0;
-  jvmtiError err = JVMTI_ERROR_NONE;
+  ResourceMark rm(current_thread);
+  HandleMark hm(current_thread);
+  return stream_stack_trace(JvmtiStackSource::of_thread(java_thread, false /* process_frames */),
+                            start_depth, max_count, frame_buffer, count_ptr);
+}
 
-  if (java_thread->has_last_Java_frame()) {
-    RegisterMap reg_map(java_thread,
-                        RegisterMap::UpdateMap::include,
-                        RegisterMap::ProcessFrames::skip,
-                        RegisterMap::WalkContinuation::include);
-    ResourceMark rm(current_thread);
-    javaVFrame *jvf = get_cthread_last_java_vframe(java_thread, &reg_map);
-
-    err = get_stack_trace(jvf, start_depth, max_count, frame_buffer, count_ptr);
-  } else {
-    *count_ptr = 0;
-    if (start_depth != 0) {
-      // no frames and there is a starting depth
-      err = JVMTI_ERROR_ILLEGAL_ARGUMENT;
-    }
-  }
-  return err;
+jvmtiError
+JvmtiEnvBase::get_stack_trace(oop vthread_oop,
+                              jint start_depth, jint max_count,
+                              jvmtiFrameInfo* frame_buffer, jint* count_ptr) {
+  Thread *current_thread = Thread::current();
+  ResourceMark rm(current_thread);
+  HandleMark hm(current_thread);
+  return stream_stack_trace(JvmtiStackSource::of_vthread(vthread_oop),
+                            start_depth, max_count, frame_buffer, count_ptr);
 }
 
 jint
@@ -1269,19 +1407,9 @@ JvmtiEnvBase::get_frame_count(JavaThread* jt, jint *count_ptr) {
          SafepointSynchronize::is_at_safepoint() ||
          jt->is_handshake_safe_for(current_thread),
          "call by myself / at safepoint / at handshake");
-
-  if (!jt->has_last_Java_frame()) { // no Java frames
-    *count_ptr = 0;
-  } else {
-    ResourceMark rm(current_thread);
-    RegisterMap reg_map(jt,
-                        RegisterMap::UpdateMap::include,
-                        RegisterMap::ProcessFrames::include,
-                        RegisterMap::WalkContinuation::include);
-    javaVFrame *jvf = get_cthread_last_java_vframe(jt, &reg_map);
-
-    *count_ptr = get_frame_count(jvf);
-  }
+  ResourceMark rm(current_thread);
+  HandleMark hm(current_thread);
+  *count_ptr = stream_frame_count(JvmtiStackSource::of_thread(jt, true /* process_frames */));
   return JVMTI_ERROR_NONE;
 }
 
@@ -1289,32 +1417,8 @@ jvmtiError
 JvmtiEnvBase::get_frame_count(oop vthread_oop, jint *count_ptr) {
   Thread *current_thread = Thread::current();
   ResourceMark rm(current_thread);
-  javaVFrame *jvf = JvmtiEnvBase::get_vthread_jvf(vthread_oop);
-
-  *count_ptr = get_frame_count(jvf);
-  return JVMTI_ERROR_NONE;
-}
-
-jvmtiError
-JvmtiEnvBase::get_frame_location(javaVFrame* jvf, jint depth,
-                                 jmethodID* method_ptr, jlocation* location_ptr) {
-  int cur_depth = 0;
-
-  while (jvf != nullptr && cur_depth < depth) {
-    jvf = jvf->java_sender();
-    cur_depth++;
-  }
-  assert(depth >= cur_depth, "ran out of frames too soon");
-  if (jvf == nullptr) {
-    return JVMTI_ERROR_NO_MORE_FRAMES;
-  }
-  Method* method = jvf->method();
-  if (method->is_native()) {
-    *location_ptr = -1;
-  } else {
-    *location_ptr = jvf->bci();
-  }
-  *method_ptr = method->jmethod_id();
+  HandleMark hm(current_thread);
+  *count_ptr = stream_frame_count(JvmtiStackSource::of_vthread(vthread_oop));
   return JVMTI_ERROR_NONE;
 }
 
@@ -1324,18 +1428,10 @@ JvmtiEnvBase::get_frame_location(JavaThread *java_thread, jint depth,
   Thread* current = Thread::current();
   assert(java_thread->is_handshake_safe_for(current),
          "call by myself or at handshake");
-  if (!java_thread->has_last_Java_frame()) {
-    return JVMTI_ERROR_NO_MORE_FRAMES;
-  }
   ResourceMark rm(current);
   HandleMark hm(current);
-  RegisterMap reg_map(java_thread,
-                      RegisterMap::UpdateMap::include,
-                      RegisterMap::ProcessFrames::skip,
-                      RegisterMap::WalkContinuation::include);
-  javaVFrame* jvf = JvmtiEnvBase::get_cthread_last_java_vframe(java_thread, &reg_map);
-
-  return get_frame_location(jvf, depth, method_ptr, location_ptr);
+  return stream_frame_location(JvmtiStackSource::of_thread(java_thread, false /* process_frames */),
+                               depth, method_ptr, location_ptr);
 }
 
 jvmtiError
@@ -1344,9 +1440,8 @@ JvmtiEnvBase::get_frame_location(oop vthread_oop, jint depth,
   Thread* current = Thread::current();
   ResourceMark rm(current);
   HandleMark hm(current);
-  javaVFrame *jvf = JvmtiEnvBase::get_vthread_jvf(vthread_oop);
-
-  return get_frame_location(jvf, depth, method_ptr, location_ptr);
+  return stream_frame_location(JvmtiStackSource::of_vthread(vthread_oop),
+                               depth, method_ptr, location_ptr);
 }
 
 jvmtiError
@@ -1959,9 +2054,8 @@ MultipleStackTracesCollector::fill_frames(jthread jt, JavaThread *thr, oop threa
     state = JvmtiEnvBase::get_vthread_state(thread_oop, thr);
 
     if ((state & JVMTI_THREAD_STATE_ALIVE) != 0) {
-      javaVFrame *jvf = JvmtiEnvBase::get_vthread_jvf(thread_oop);
       infop->frame_buffer = NEW_RESOURCE_ARRAY(jvmtiFrameInfo, max_frame_count());
-      _result = env()->get_stack_trace(jvf, 0, max_frame_count(),
+      _result = env()->get_stack_trace(thread_oop, 0, max_frame_count(),
                                        infop->frame_buffer, &(infop->frame_count));
     }
   } else {
@@ -2753,8 +2847,7 @@ GetStackTraceClosure::do_vthread(Handle target_h) {
   Thread* current = Thread::current();
   ResourceMark rm(current);
 
-  javaVFrame *jvf = JvmtiEnvBase::get_vthread_jvf(target_h());
-  _result = ((JvmtiEnvBase *)_env)->get_stack_trace(jvf,
+  _result = ((JvmtiEnvBase *)_env)->get_stack_trace(target_h(),
                                                     _start_depth, _max_count,
                                                     _frame_buffer, _count_ptr);
 }
