@@ -4921,11 +4921,10 @@ ATOMIC_AMO(xchgalw, amoswap_w, Assembler::aq, Assembler::rl)
 
 #undef ATOMIC_AMO
 
-#define ATOMIC_XCHGU(OP1, OP2)                                                       \
-void MacroAssembler::atomic_##OP1(Register prev, Register newv, Register addr) {     \
-  atomic_##OP2(prev, newv, addr);                                                    \
-  zext(prev, prev, 32);                                                       \
-  return;                                                                            \
+#define ATOMIC_XCHGU(OP1, OP2)                                                     \
+void MacroAssembler::atomic_##OP1(Register prev, Register newv, Register addr) {   \
+  atomic_##OP2(prev, newv, addr);                                                  \
+  zext(prev, prev, 32);                                                            \
 }
 
 ATOMIC_XCHGU(xchgwu, xchgw)
