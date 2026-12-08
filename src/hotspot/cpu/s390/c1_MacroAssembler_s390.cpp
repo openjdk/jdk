@@ -148,7 +148,7 @@ int C1_MacroAssembler::scalarized_entry(const CompiledEntrySignature* ces, int f
                      0, Z_R11);
 
   // Build the real frame.  The jump below skips the stack-bang and frame-setup
-  // in verified_value_entry (which uses a different real_frame_size).
+  // in verified_value_entry.
   build_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, false);
 
   z_brul(verified_value_entry_label);
