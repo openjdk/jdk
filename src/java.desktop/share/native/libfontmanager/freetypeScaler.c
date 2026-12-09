@@ -1302,6 +1302,8 @@ typedef struct {
 /* returns 0 on failure */
 static int allocateSpaceForGP(GPData* gpdata, int npoints, int ncontours) {
     int maxTypes, maxCoords;
+    gpdata->pointTypes  = NULL;
+    gpdata->pointCoords = NULL;
 
     /* we may have up to N intermediate points per contour
        (and for each point can actually cause new curve to be generated)
@@ -1312,31 +1314,14 @@ static int allocateSpaceForGP(GPData* gpdata, int npoints, int ncontours) {
                                            //up to n-1 intermediate points
 
     /* first usage - allocate space and initialize all fields */
-    if (gpdata->pointTypes == NULL || gpdata->pointCoords == NULL) {
-        gpdata->lenTypes  = maxTypes;
-        gpdata->lenCoords = maxCoords;
-        gpdata->pointTypes  = (jbyte*)
-             malloc(gpdata->lenTypes*sizeof(jbyte));
-        gpdata->pointCoords = (jfloat*)
-             malloc(gpdata->lenCoords*sizeof(jfloat));
-        gpdata->numTypes = 0;
-        gpdata->numCoords = 0;
-        gpdata->wr = WIND_NON_ZERO; /* By default, outlines are filled
-                                       using the non-zero winding rule. */
-    } else {
-        /* do we have enough space? */
-        if (gpdata->lenTypes - gpdata->numTypes < maxTypes) {
-            gpdata->lenTypes  += maxTypes;
-            gpdata->pointTypes  = (jbyte*)
-              realloc(gpdata->pointTypes, gpdata->lenTypes*sizeof(jbyte));
-        }
-
-        if (gpdata->lenCoords - gpdata->numCoords < maxCoords) {
-            gpdata->lenCoords += maxCoords;
-            gpdata->pointCoords = (jfloat*)
-              realloc(gpdata->pointCoords, gpdata->lenCoords*sizeof(jfloat));
-        }
-    }
+    gpdata->lenTypes  = maxTypes;
+    gpdata->lenCoords = maxCoords;
+    gpdata->pointTypes  = (jbyte*) malloc(gpdata->lenTypes*sizeof(jbyte));
+    gpdata->pointCoords = (jfloat*) malloc(gpdata->lenCoords*sizeof(jfloat));
+    gpdata->numTypes = 0;
+    gpdata->numCoords = 0;
+    gpdata->wr = WIND_NON_ZERO; /* By default, outlines are filled
+                                   using the non-zero winding rule. */
 
     /* failure if any of mallocs failed */
     if (gpdata->pointTypes == NULL || gpdata->pointCoords == NULL) {
@@ -1446,8 +1431,6 @@ static jobject getGlyphGeneralPath(JNIEnv* env, jobject font2D,
         return gp;
     }
 
-    gpdata.pointTypes  = NULL;
-    gpdata.pointCoords = NULL;
     if (!allocateSpaceForGP(&gpdata, outline->n_points, outline->n_contours)) {
         return gp;
     }
@@ -1612,8 +1595,6 @@ Java_sun_font_FreetypeFontScaler_getGlyphVectorOutlineNative(
             continue;
         }
 
-        gpdata.pointTypes  = NULL;
-        gpdata.pointCoords = NULL;
         if (!allocateSpaceForGP(&gpdata, outline->n_points,
                                 outline->n_contours)) {
             break;
