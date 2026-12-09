@@ -22,6 +22,7 @@
  *
  */
 
+#include "cds/aotClassLocation.hpp"
 #include "cds/aotHeap.hpp"
 #include "cds/aotSystemDictionary.hpp"
 #include "cds/cdsConfig.hpp"
@@ -283,8 +284,9 @@ Klass::Klass() : _kind(UnknownKlassKind) {
 // which zeros out memory - calloc equivalent.
 // The constructor is also used from CppVtableCloner,
 // which doesn't zero out the memory before calling the constructor.
-Klass::Klass(KlassKind kind, markWord prototype_header) : _kind(kind),
-                               _shared_class_path_index(-1) {
+Klass::Klass(KlassKind kind, markWord prototype_header)
+  : _kind(kind), _aot_class_location_id(AOTClassLocationID::INVALID)
+{
   set_prototype_header(make_prototype_header(this, prototype_header));
   CDS_ONLY(_aot_class_flags = 0;)
   CDS_JAVA_HEAP_ONLY(_archived_mirror_index = -1;)
@@ -1070,31 +1072,12 @@ void Klass::oop_verify_on(oop obj, outputStream* st) {
 void Klass::validate_array_description(const ArrayDescription& ad) {
   if (is_identity_class() || is_array_klass() || is_interface() ||
       (is_instance_klass() && InstanceKlass::cast(this)->access_flags().is_abstract())) {
-    assert(ad._layout_kind == LayoutKind::REFERENCE, "Cannot support flattening");
-    assert(ad._kind == KlassKind::RefArrayKlassKind, "Must be a reference array");
+    assert(!ad.is_flat(), "Cannot support flattening");
   } else {
     assert(is_value_klass(), "Must be");
     ValueKlass* vk = ValueKlass::cast(this);
-    switch(ad._layout_kind) {
-      case LayoutKind::BUFFERED:
-        fatal("Invalid layout for an array");
-        break;
-      case LayoutKind::NULL_FREE_ATOMIC_FLAT:
-        assert(vk->has_null_free_atomic_layout(), "Sanity check");
-        break;
-      case LayoutKind::NULL_FREE_NON_ATOMIC_FLAT:
-        assert(vk->has_null_free_non_atomic_layout(), "Sanity check");
-        break;
-      case LayoutKind::NULLABLE_ATOMIC_FLAT:
-        assert(vk->has_nullable_atomic_layout(), "Sanity check");
-        break;
-      case LayoutKind::NULLABLE_NON_ATOMIC_FLAT:
-        assert(vk->has_nullable_non_atomic_layout(), "Sanity check)");
-        break;
-      case LayoutKind::REFERENCE:
-        break;
-      default:
-        ShouldNotReachHere();
+    if (ad.is_flat()) {
+      assert(vk->is_layout_supported(ad.flat_layout().layout_kind()), "Sanity check");
     }
   }
 }

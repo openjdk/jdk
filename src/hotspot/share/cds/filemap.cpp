@@ -87,63 +87,70 @@
 #define O_BINARY 0     // otherwise do nothing.
 #endif
 
-inline void CDSMustMatchFlags::do_print(outputStream* st, bool v) {
+inline void AOTMustMatchFlags::do_print(outputStream* st, bool v) {
   st->print("%s", v ? "true" : "false");
 }
 
 #ifdef _LP64
-inline void CDSMustMatchFlags::do_print(outputStream* st, uint v) {
+inline void AOTMustMatchFlags::do_print(outputStream* st, uint v) {
   st->print("%u", v);
 }
 
-inline void CDSMustMatchFlags::do_print(outputStream* st, int v) {
+inline void AOTMustMatchFlags::do_print(outputStream* st, int v) {
   st->print("%d", v);
 }
 #endif
 
-inline void CDSMustMatchFlags::do_print(outputStream* st, intx v) {
+inline void AOTMustMatchFlags::do_print(outputStream* st, intx v) {
   st->print("%zd", v);
 }
 
-inline void CDSMustMatchFlags::do_print(outputStream* st, uintx v) {
+inline void AOTMustMatchFlags::do_print(outputStream* st, uintx v) {
   st->print("%zu", v);
 }
 
-inline void CDSMustMatchFlags::do_print(outputStream* st, double v) {
+inline void AOTMustMatchFlags::do_print(outputStream* st, double v) {
   st->print("%f", v);
 }
 
-void CDSMustMatchFlags::init() {
+void AOTMustMatchFlags::init() {
   assert(CDSConfig::is_dumping_archive(), "sanity");
-  _max_name_width = 0;
 
-#define INIT_CDS_MUST_MATCH_FLAG(n) \
-  _v_##n = n; \
-  _max_name_width = MAX2(_max_name_width,strlen(#n));
-  CDS_MUST_MATCH_FLAGS_DO(INIT_CDS_MUST_MATCH_FLAG);
-#undef INIT_CDS_MUST_MATCH_FLAG
+#define INIT_AOT_MUST_MATCH_FLAG(n) \
+  _v_##n = n;
+  AOT_MUST_MATCH_FLAGS_DO(INIT_AOT_MUST_MATCH_FLAG);
+#undef INIT_AOT_MUST_MATCH_FLAG
 }
 
-bool CDSMustMatchFlags::runtime_check() const {
-#define CHECK_CDS_MUST_MATCH_FLAG(n) \
-  if (_v_##n != n) { \
-    ResourceMark rm; \
-    stringStream ss; \
-    ss.print("VM option %s is different between dumptime (", #n);  \
-    do_print(&ss, _v_ ## n); \
-    ss.print(") and runtime ("); \
-    do_print(&ss, n); \
-    ss.print(")"); \
-    aot_log_info(aot)("%s", ss.as_string()); \
+template <typename T>
+bool AOTMustMatchFlags::check_flag(T saved, T actual, const char* name) {
+  if (saved != actual) {
+    ResourceMark rm;
+    stringStream ss;
+    ss.print("The %s's %s setting (", CDSConfig::type_of_archive_being_loaded(), name);
+    do_print(&ss, saved);
+    ss.print(") does not equal the current setting (");
+    do_print(&ss, actual);
+    ss.print(")");
+    AOTMetaspace::report_loading_error("%s", ss.as_string());
+    return false;
+  } else {
+    return true;
+  }
+}
+
+bool AOTMustMatchFlags::runtime_check() const {
+#define CHECK_AOT_MUST_MATCH_FLAG(n) \
+  if (!check_flag(_v_##n, n, #n)) { \
     return false; \
   }
-  CDS_MUST_MATCH_FLAGS_DO(CHECK_CDS_MUST_MATCH_FLAG);
-#undef CHECK_CDS_MUST_MATCH_FLAG
+  AOT_MUST_MATCH_FLAGS_DO(CHECK_AOT_MUST_MATCH_FLAG);
+#undef CHECK_AOT_MUST_MATCH_FLAG
 
   return true;
 }
 
-void CDSMustMatchFlags::print_info() const {
+void AOTMustMatchFlags::print_info() const {
   LogTarget(Info, cds) lt;
   if (lt.is_enabled()) {
     LogStream ls(lt);
@@ -152,49 +159,50 @@ void CDSMustMatchFlags::print_info() const {
   }
 }
 
-void CDSMustMatchFlags::print(outputStream* st) const {
-#define PRINT_CDS_MUST_MATCH_FLAG(n) \
-  st->print("- %-s ", #n);                   \
-  st->sp(int(_max_name_width - strlen(#n))); \
-  do_print(st, _v_##n);                      \
+void AOTMustMatchFlags::print(outputStream* st) const {
+#define PRINT_AOT_MUST_MATCH_FLAG(n) \
+  st->print("- %-41s ", #n ":");     \
+  do_print(st, _v_##n);              \
   st->cr();
-  CDS_MUST_MATCH_FLAGS_DO(PRINT_CDS_MUST_MATCH_FLAG);
-#undef PRINT_CDS_MUST_MATCH_FLAG
+  AOT_MUST_MATCH_FLAGS_DO(PRINT_AOT_MUST_MATCH_FLAG);
+#undef PRINT_AOT_MUST_MATCH_FLAG
 }
 
-// Fill in the fileMapInfo structure with data about this VM instance.
+// Fill in the FileMapInfo structure with data about this VM instance.
 
-// This method copies the vm version info into header_version.  If the version is too
+// This method copies the JVM identifier string into ident_buffer.  If the identifier is too
 // long then a truncated version, which has a hash code appended to it, is copied.
 //
-// Using a template enables this method to verify that header_version is an array of
+// Using a template enables this method to verify that ident_buffer is an array of
 // length JVM_IDENT_MAX.  This ensures that the code that writes to the CDS file and
 // the code that reads the CDS file will both use the same size buffer.  Hence, will
 // use identical truncation.  This is necessary for matching of truncated versions.
-template <int N> static void get_header_version(char (&header_version) [N]) {
-  assert(N == JVM_IDENT_MAX, "Bad header_version size");
+template <int N> static void get_jvm_ident(char (&ident_buffer) [N]) {
+  assert(N == JVM_IDENT_MAX, "Bad buffer size");
 
-  const char *vm_version = VM_Version::internal_vm_info_string();
-  const int version_len = (int)strlen(vm_version);
+  // This could be called before VM_Version_init(), but it's safe to do because
+  // the following is a constant string.
+  const char *jvm_ident = VM_Version::internal_vm_info_string();
+  const int jvm_ident_len = (int)strlen(jvm_ident);
 
-  memset(header_version, 0, JVM_IDENT_MAX);
+  memset(ident_buffer, 0, JVM_IDENT_MAX);
 
-  if (version_len < (JVM_IDENT_MAX-1)) {
-    strcpy(header_version, vm_version);
+  if (jvm_ident_len < (JVM_IDENT_MAX-1)) {
+    strcpy(ident_buffer, jvm_ident);
 
   } else {
     // Get the hash value.  Use a static seed because the hash needs to return the same
     // value over multiple jvm invocations.
-    uint32_t hash = AltHashing::halfsiphash_32(8191, (const uint8_t*)vm_version, version_len);
+    uint32_t hash = AltHashing::halfsiphash_32(8191, (const uint8_t*)jvm_ident, jvm_ident_len);
 
     // Truncate the ident, saving room for the 8 hex character hash value.
-    strncpy(header_version, vm_version, JVM_IDENT_MAX-9);
+    strncpy(ident_buffer, jvm_ident, JVM_IDENT_MAX-9);
 
     // Append the hash code as eight hex digits.
-    os::snprintf_checked(&header_version[JVM_IDENT_MAX-9], 9, "%08x", hash);
+    os::snprintf_checked(&ident_buffer[JVM_IDENT_MAX-9], 9, "%08x", hash);
   }
 
-  assert(header_version[JVM_IDENT_MAX-1] == 0, "must be");
+  assert(ident_buffer[JVM_IDENT_MAX-1] == 0, "must be");
 }
 
 FileMapInfo::FileMapInfo(const char* full_path, bool is_static) :
@@ -246,9 +254,16 @@ void FileMapInfo::populate_header(size_t core_region_alignment) {
   size_t header_size;
   size_t base_archive_name_size = 0;
   size_t base_archive_name_offset = 0;
+  int cpu_features_size = 0;
+  int cpu_features_offset = -1;
   if (is_static()) {
     c_header_size = sizeof(FileMapHeader);
     header_size = c_header_size;
+    if (CDSConfig::new_aot_flags_used() && AOTCodeCache::is_caching_enabled()) {
+      cpu_features_size += VM_Version::cpu_features_size();
+      cpu_features_offset = align_up((int)c_header_size, VM_Version::cpu_features_alignment());
+      header_size = cpu_features_offset + cpu_features_size;
+    }
   } else {
     // dynamic header including base archive name for non-default base archive
     c_header_size = sizeof(DynamicArchiveHeader);
@@ -268,12 +283,15 @@ void FileMapInfo::populate_header(size_t core_region_alignment) {
                     core_region_alignment,
                     header_size,
                     base_archive_name_size,
-                    base_archive_name_offset);
+                    base_archive_name_offset,
+                    cpu_features_size,
+                    cpu_features_offset);
 }
 
 void FileMapHeader::populate(FileMapInfo *info, size_t core_region_alignment,
                              size_t header_size, size_t base_archive_name_size,
-                             size_t base_archive_name_offset) {
+                             size_t base_archive_name_offset, int cpu_features_size,
+                             int cpu_features_offset) {
   // 1. We require _generic_header._magic to be at the beginning of the file
   // 2. FileMapHeader also assumes that _generic_header is at the beginning of the file
   assert(offset_of(FileMapHeader, _generic_header) == 0, "must be");
@@ -282,8 +300,8 @@ void FileMapHeader::populate(FileMapInfo *info, size_t core_region_alignment,
   set_base_archive_name_size((unsigned int)base_archive_name_size);
   if (CDSConfig::is_dumping_dynamic_archive()) {
     set_magic(CDS_DYNAMIC_ARCHIVE_MAGIC);
-  } else if (CDSConfig::is_dumping_preimage_static_archive()) {
-    set_magic(CDS_PREIMAGE_ARCHIVE_MAGIC);
+  } else if (CDSConfig::is_dumping_aot_configuration()) {
+    set_magic(AOT_CONFIGURATION_MAGIC);
   } else {
     set_magic(CDS_ARCHIVE_MAGIC);
   }
@@ -294,9 +312,6 @@ void FileMapHeader::populate(FileMapInfo *info, size_t core_region_alignment,
     copy_base_archive_name(CDSConfig::input_static_archive_path());
   }
   _core_region_alignment = core_region_alignment;
-  _obj_alignment = ObjectAlignmentInBytes;
-  _compact_strings = CompactStrings;
-  _compact_headers = UseCompactObjectHeaders;
 #if INCLUDE_CDS_JAVA_HEAP
   if (CDSConfig::is_dumping_heap()) {
     _object_streaming_mode = AOTHeap::is_writing_streaming_mode();
@@ -331,7 +346,7 @@ void FileMapHeader::populate(FileMapInfo *info, size_t core_region_alignment,
   // invoked with.
 
   // JVM version string ... changes on each build.
-  get_header_version(_jvm_ident);
+  get_jvm_ident(_jvm_ident);
 
   _verify_local = BytecodeVerificationLocal;
   _verify_remote = BytecodeVerificationRemote;
@@ -339,6 +354,12 @@ void FileMapHeader::populate(FileMapInfo *info, size_t core_region_alignment,
   _requested_base_address = (char*)SharedBaseAddress;
   _mapped_base_address = (char*)SharedBaseAddress;
   _must_match.init();
+  _cpu_features_size = cpu_features_size;
+  _cpu_features_offset = cpu_features_offset;
+  if (_cpu_features_offset != -1) {
+    char* buffer = ((char *)this) + _cpu_features_offset;
+    VM_Version::store_cpu_features(buffer);
+  }
 }
 
 void FileMapHeader::copy_base_archive_name(const char* archive) {
@@ -365,11 +386,8 @@ void FileMapHeader::print(outputStream* st) {
   st->print_cr("============ end regions ======== ");
 
   st->print_cr("- core_region_alignment:                    %zu", _core_region_alignment);
-  st->print_cr("- obj_alignment:                            %d", _obj_alignment);
   st->print_cr("- narrow_oop_base:                          " INTPTR_FORMAT, p2i(_narrow_oop_base));
   st->print_cr("- narrow_oop_shift                          %d", _narrow_oop_shift);
-  st->print_cr("- compact_strings:                          %d", _compact_strings);
-  st->print_cr("- compact_headers:                          %d", _compact_headers);
   st->print_cr("- max_heap_size:                            %zu", _max_heap_size);
   st->print_cr("- narrow_oop_mode:                          %d", _narrow_oop_mode);
   st->print_cr("- compressed_oops:                          %d", _compressed_oops);
@@ -390,7 +408,6 @@ void FileMapHeader::print(outputStream* st) {
   st->print_cr("- mapped_heap_header");
   st->print_cr("  - root_segments");
   st->print_cr("    - roots_count:                          %d", _mapped_heap_header.root_segments().roots_count());
-  st->print_cr("    - base_offset:                          0x%zx", _mapped_heap_header.root_segments().base_offset());
   st->print_cr("    - count:                                %zu", _mapped_heap_header.root_segments().count());
   st->print_cr("    - max_size_elems:                       %d", _mapped_heap_header.root_segments().max_size_in_elems());
   st->print_cr("    - max_size_bytes:                       %zu", _mapped_heap_header.root_segments().max_size_in_bytes());
@@ -409,6 +426,12 @@ void FileMapHeader::print(outputStream* st) {
   st->print_cr("- has_valhalla_patched_classes              %d", _has_valhalla_patched_classes);
   _must_match.print(st);
   st->print_cr("- has_aot_linked_classes                    %d", _has_aot_linked_classes);
+  stringStream ss;
+  void* cpu_features = archived_cpu_features();
+  if (cpu_features != nullptr) {
+    VM_Version::get_cpu_features_name(cpu_features, ss);
+    st->print_cr("- cpu features:                             %s", ss.as_string());
+  }
 }
 
 bool FileMapInfo::validate_class_location() {
@@ -435,6 +458,16 @@ bool FileMapInfo::validate_class_location() {
 #endif
 
   return true;
+}
+
+int FileMapInfo::cpu_features_size() const {
+  assert(CDSConfig::is_using_archive(), "runtime only");
+  return header()->cpu_features_size();
+}
+
+void* FileMapInfo::archived_cpu_features() const {
+  assert(CDSConfig::is_using_archive(), "runtime only");
+  return header()->archived_cpu_features();
 }
 
 // A utility class for reading/validating the GenericCDSFileMapHeader portion of
@@ -497,7 +530,7 @@ public:
 
     if (gen_header._magic != CDS_ARCHIVE_MAGIC &&
         gen_header._magic != CDS_DYNAMIC_ARCHIVE_MAGIC &&
-        gen_header._magic != CDS_PREIMAGE_ARCHIVE_MAGIC) {
+        gen_header._magic != AOT_CONFIGURATION_MAGIC) {
       aot_log_warning(aot)("The %s has a bad magic number: %#x", file_type, gen_header._magic);
       return false;
     }
@@ -557,7 +590,7 @@ public:
     return _base_archive_name;
   }
 
-  bool is_static_archive() const {
+  bool is_classic_static_archive_or_aot_cache() const {
     return _header->_magic == CDS_ARCHIVE_MAGIC;
   }
 
@@ -565,8 +598,8 @@ public:
     return _header->_magic == CDS_DYNAMIC_ARCHIVE_MAGIC;
   }
 
-  bool is_preimage_static_archive() const {
-    return _header->_magic == CDS_PREIMAGE_ARCHIVE_MAGIC;
+  bool is_aot_configuration() const {
+    return _header->_magic == AOT_CONFIGURATION_MAGIC;
   }
 
   bool aot_class_linking_value() const {
@@ -599,7 +632,7 @@ public:
       return false;
     }
 
-    if (is_static_archive() || is_preimage_static_archive()) {
+    if (is_classic_static_archive_or_aot_cache() || is_aot_configuration()) {
       if (name_offset != 0) {
         aot_log_warning(aot)("static shared archive must have zero _base_archive_name_offset");
         return false;
@@ -658,7 +691,7 @@ bool FileMapInfo::get_base_archive_name_from_header(const char* archive_name,
   }
   GenericCDSFileMapHeader* header = file_helper.get_generic_file_header();
   switch (header->_magic) {
-  case CDS_PREIMAGE_ARCHIVE_MAGIC:
+  case AOT_CONFIGURATION_MAGIC:
     return false; // This is a binary config file, not a proper archive
   case CDS_DYNAMIC_ARCHIVE_MAGIC:
     break;
@@ -680,9 +713,9 @@ bool FileMapInfo::get_base_archive_name_from_header(const char* archive_name,
   return true;
 }
 
-void FileMapInfo::check_preimage_static_archive(const char* file) {
+void FileMapInfo::check_aot_configuration(const char* file) {
   FileHeaderHelper file_helper(file, false);
-  if (!file_helper.initialize() || !file_helper.is_preimage_static_archive()) {
+  if (!file_helper.initialize() || !file_helper.is_aot_configuration()) {
     vm_exit_during_initialization("Must be a valid AOT configuration generated by the current JVM", file);
   }
 
@@ -709,7 +742,7 @@ bool FileMapInfo::init_from_file(int fd) {
   const char* file_type = CDSConfig::type_of_archive_being_loaded();
   if (_is_static) {
     if ((gen_header->_magic == CDS_ARCHIVE_MAGIC) ||
-        (gen_header->_magic == CDS_PREIMAGE_ARCHIVE_MAGIC && CDSConfig::is_dumping_final_static_archive())) {
+        (gen_header->_magic == AOT_CONFIGURATION_MAGIC && CDSConfig::is_dumping_aot_cache())) {
       // Good
     } else {
       if (CDSConfig::new_aot_flags_used()) {
@@ -763,12 +796,16 @@ bool FileMapInfo::init_from_file(int fd) {
   }
 
   char expected_ident[JVM_IDENT_MAX];
-  get_header_version(expected_ident);
+  get_jvm_ident(expected_ident);
   if (strncmp(actual_ident, expected_ident, JVM_IDENT_MAX-1) != 0) {
     aot_log_info(aot)("_jvm_ident expected: %s", expected_ident);
     aot_log_info(aot)("             actual: %s", actual_ident);
     aot_log_warning(aot)("The %s was created by a different"
                   " version or build of HotSpot", file_type);
+    return false;
+  }
+
+  if (!_is_static && !DynamicArchive::validate_base_archive_dependencies(this)) {
     return false;
   }
 
@@ -782,10 +819,6 @@ bool FileMapInfo::init_from_file(int fd) {
       aot_log_warning(aot)("The %s has been truncated.", file_type);
       return false;
     }
-  }
-
-  if (!header()->check_must_match_flags()) {
-    return false;
   }
 
   return true;
@@ -804,7 +837,7 @@ bool FileMapInfo::open_for_read() {
     return true;
   }
   const char* file_type = CDSConfig::type_of_archive_being_loaded();
-  const char* info = CDSConfig::is_dumping_final_static_archive() ?
+  const char* info = CDSConfig::is_dumping_aot_cache() ?
     "AOTConfiguration file " : "";
   aot_log_info(aot)("trying to map %s%s", info, _full_path);
   int fd = os::open(_full_path, O_RDONLY | O_BINARY, 0);
@@ -829,7 +862,7 @@ bool FileMapInfo::open_for_read() {
 
 void FileMapInfo::open_as_output() {
   if (CDSConfig::new_aot_flags_used()) {
-    if (CDSConfig::is_dumping_preimage_static_archive()) {
+    if (CDSConfig::is_dumping_aot_configuration()) {
       log_info(aot)("Writing binary AOTConfiguration file: %s",  _full_path);
     } else {
       log_info(aot)("Writing AOTCache file: %s",  _full_path);
@@ -1143,7 +1176,7 @@ void FileMapInfo::write_bytes(const void* buffer, size_t nbytes) {
     close();
     remove(_full_path);
 
-    if (CDSConfig::is_dumping_preimage_static_archive()) {
+    if (CDSConfig::is_dumping_aot_configuration()) {
       AOTMetaspace::writing_error("Unable to write to AOT configuration file.");
     } else if (CDSConfig::new_aot_flags_used()) {
       AOTMetaspace::writing_error("Unable to write to AOT cache.");
@@ -1364,7 +1397,7 @@ MapArchiveResult FileMapInfo::map_region(int i, intx addr_delta, char* mapped_ba
     // Note that this may either be a "fresh" mapping into unreserved address
     // space (Windows, first mapping attempt), or a mapping into pre-reserved
     // space (Posix). See also comment in AOTMetaspace::map_archives().
-    bool read_only = r->read_only() && !CDSConfig::is_dumping_final_static_archive();
+    bool read_only = r->read_only() && !CDSConfig::is_dumping_aot_cache();
 
     char* base = map_memory(_fd, _full_path, r->file_offset(),
                             requested_addr, size, read_only,
@@ -1709,8 +1742,8 @@ bool FileMapInfo::can_use_heap_region() {
       return false;
     }
     if (!CDSConfig::is_using_full_module_graph()) {
-      if (CDSConfig::is_dumping_final_static_archive()) {
-        // We are loading the preimage static archive, which has no KlassSubGraphs.
+      if (CDSConfig::is_dumping_aot_cache()) {
+        // We are loading the AOT configuration, which has no KlassSubGraphs.
         // See CDSConfig::is_dumping_klass_subgraphs()
       } else {
         AOTMetaspace::report_loading_error("CDS heap data is disabled because archived full module graph is not used.");
@@ -1856,15 +1889,12 @@ FileMapInfo* FileMapInfo::_dynamic_input_archive = nullptr;
 FileMapInfo* FileMapInfo::_output_archive = nullptr;
 bool FileMapInfo::_memory_mapping_failed = false;
 
-// Open the shared archive file, read and validate the header
-// information (version, boot classpath, etc.). If initialization
-// fails, shared spaces are disabled and the file is closed.
-//
-// Validation of the archive is done in two steps:
-//
-// [1] validate_header() - done here.
-// [2] validate_shared_path_table - this is done later, because the table is in the RO
-//     region of the archive, which is not mapped yet.
+// This function initializes this->header() and checks (among other things)
+// that it was created with the exact same JVM build as the current JVM (by
+// checking this->header()->jvm_ident()). This ensure that the JVM
+// can reliably read the fields of this->header().
+// Only the file header is initialized. Other parts of the archive will be
+// loaded later along with more validations.
 bool FileMapInfo::open_as_input() {
   assert(CDSConfig::is_using_archive(), "UseSharedSpaces expected.");
   assert(Arguments::has_jimage(), "The shared archive file cannot be used with an exploded module build.");
@@ -1878,13 +1908,14 @@ bool FileMapInfo::open_as_input() {
     return false;
   }
 
-  if (!open_for_read() || !init_from_file(_fd) || !validate_header()) {
+  if (!open_for_read() || !init_from_file(_fd)) {
     if (_is_static) {
       if (CDSConfig::new_aot_flags_used()) {
         AOTMetaspace::report_loading_error("Loading %s failed.", CDSConfig::type_of_archive_being_loaded());
       } else {
         AOTMetaspace::report_loading_error("Loading static archive failed.");
       }
+      AOTMetaspace::set_static_archive_validation_failed();
       return false;
     } else {
       AOTMetaspace::report_loading_error("Loading dynamic archive failed.");
@@ -1935,7 +1966,7 @@ bool FileMapInfo::validate_aot_class_linking() {
 #endif
   }
 
-  if (CDSConfig::is_dumping_final_static_archive() && header()->aot_class_linking_value() && !CDSConfig::is_dumping_aot_linked_classes()) {
+  if (CDSConfig::is_dumping_aot_cache() && header()->aot_class_linking_value() && !CDSConfig::is_dumping_aot_linked_classes()) {
     ResourceMark rm;
     const char* msg = err_msg("AOT class linking was enabled in training run but has been disabled%s",
                               (CDSConfig::is_dumping_full_module_graph() ? "" : " due to incompatible module options"));
@@ -1970,86 +2001,46 @@ int FileMapHeader::compute_crc() {
   return crc;
 }
 
+// This is for flags that are checked only under certain conditions.
+#define CHECK_OTHER_MUST_MATCH_FLAG(saved, flag) \
+  if (!AOTMustMatchFlags::check_flag(saved, flag, #flag)) { return false; }
+
 // This function should only be called during run time with UseSharedSpaces enabled.
-bool FileMapHeader::validate() {
+bool FileMapHeader::validate_settings() {
   const char* file_type = CDSConfig::type_of_archive_being_loaded();
-  if (_obj_alignment != ObjectAlignmentInBytes) {
-    AOTMetaspace::report_loading_error("The %s's ObjectAlignmentInBytes of %d"
-                                          " does not equal the current ObjectAlignmentInBytes of %d.",
-                                          file_type, _obj_alignment, ObjectAlignmentInBytes);
+
+  // Check --enable-preview first, since it modifies many of the flags in _must_match.
+  if (!FileMapHeader::check_enable_preview()) {
     return false;
   }
-  if (_compact_strings != CompactStrings) {
-    AOTMetaspace::report_loading_error("The %s's CompactStrings setting (%s)"
-                                          " does not equal the current CompactStrings setting (%s).", file_type,
-                                          _compact_strings ? "enabled" : "disabled",
-                                          CompactStrings   ? "enabled" : "disabled");
+
+  if (!_must_match.runtime_check()) {
     return false;
   }
+
   if (TrainingData::have_data()) {
-    if (_type_profile_level != TypeProfileLevel) {
-      AOTMetaspace::report_loading_error("The %s's TypeProfileLevel setting (%d)"
-                                            " does not equal the current TypeProfileLevel setting (%d).", file_type,
-                                            _type_profile_level, TypeProfileLevel);
-      return false;
-    }
-    if (_type_profile_args_limit != TypeProfileArgsLimit) {
-      AOTMetaspace::report_loading_error("The %s's TypeProfileArgsLimit setting (%d)"
-                                            " does not equal the current TypeProfileArgsLimit setting (%d).", file_type,
-                                            _type_profile_args_limit, TypeProfileArgsLimit);
-      return false;
-    }
-    if (_type_profile_parms_limit != TypeProfileParmsLimit) {
-      AOTMetaspace::report_loading_error("The %s's TypeProfileParmsLimit setting (%d)"
-                                            " does not equal the current TypeProfileParmsLimit setting (%d).", file_type,
-                                            _type_profile_parms_limit, TypeProfileParmsLimit);
-      return false;
+    CHECK_OTHER_MUST_MATCH_FLAG(_type_profile_level,            TypeProfileLevel);
+    CHECK_OTHER_MUST_MATCH_FLAG(_type_profile_args_limit,       TypeProfileArgsLimit);
+    CHECK_OTHER_MUST_MATCH_FLAG(_type_profile_parms_limit,      TypeProfileParmsLimit);
+    CHECK_OTHER_MUST_MATCH_FLAG(_type_profile_width,            TypeProfileWidth);
+    CHECK_OTHER_MUST_MATCH_FLAG(_bci_profile_width,             BciProfileWidth);
+    CHECK_OTHER_MUST_MATCH_FLAG(_type_profile_casts,            TypeProfileCasts);
+    CHECK_OTHER_MUST_MATCH_FLAG(_profile_traps,                 ProfileTraps);
+    CHECK_OTHER_MUST_MATCH_FLAG(_profile_exception_handlers,    ProfileExceptionHandlers);
+    CHECK_OTHER_MUST_MATCH_FLAG(_spec_trap_limit_extra_entries, SpecTrapLimitExtraEntries);
+  }
 
-    }
-    if (_type_profile_width != TypeProfileWidth) {
-      AOTMetaspace::report_loading_error("The %s's TypeProfileWidth setting (%d)"
-                                            " does not equal the current TypeProfileWidth setting (%d).", file_type,
-                                            (int)_type_profile_width, (int)TypeProfileWidth);
-      return false;
-
-    }
-    if (_bci_profile_width != BciProfileWidth) {
-      AOTMetaspace::report_loading_error("The %s's BciProfileWidth setting (%d)"
-                                            " does not equal the current BciProfileWidth setting (%d).", file_type,
-                                            (int)_bci_profile_width, (int)BciProfileWidth);
+  if (_cpu_features_offset != -1) {
+    if (_cpu_features_size != VM_Version::cpu_features_size()) {
+      AOTMetaspace::report_loading_error("The %s's cpu features size (%d) does not match runtime value (%d).", file_type,
+                                         _cpu_features_size, VM_Version::cpu_features_size());
       return false;
     }
-    if (_type_profile_casts != TypeProfileCasts) {
-      AOTMetaspace::report_loading_error("The %s's TypeProfileCasts setting (%s)"
-                                            " does not equal the current TypeProfileCasts setting (%s).", file_type,
-                                            _type_profile_casts ? "enabled" : "disabled",
-                                            TypeProfileCasts    ? "enabled" : "disabled");
-
+    if ((_cpu_features_offset < (int)sizeof(FileMapHeader)) ||
+        (_cpu_features_offset > (int)header_size()) ||
+        (_cpu_features_size > ((int)header_size() - _cpu_features_offset))) {
+      AOTMetaspace::report_loading_error("The %s's cpu features offset is invalid (%d)", file_type, _cpu_features_offset);
       return false;
-
-    }
-    if (_profile_traps != ProfileTraps) {
-      AOTMetaspace::report_loading_error("The %s's ProfileTraps setting (%s)"
-                                            " does not equal the current ProfileTraps setting (%s).", file_type,
-                                            _profile_traps ? "enabled" : "disabled",
-                                            ProfileTraps   ? "enabled" : "disabled");
-
-      return false;
-    }
-    if (_profile_exception_handlers != ProfileExceptionHandlers) {
-      AOTMetaspace::report_loading_error("The %s's ProfileExceptionHandlers setting (%s)"
-                                            " does not equal the current ProfileExceptionHandlers setting (%s).", file_type,
-                                            _profile_exception_handlers ? "enabled" : "disabled",
-                                            ProfileExceptionHandlers   ? "enabled" : "disabled");
-
-      return false;
-    }
-    if (_spec_trap_limit_extra_entries != SpecTrapLimitExtraEntries) {
-      AOTMetaspace::report_loading_error("The %s's SpecTrapLimitExtraEntries setting (%d)"
-                                            " does not equal the current SpecTrapLimitExtraEntries setting (%d).", file_type,
-                                            _spec_trap_limit_extra_entries, SpecTrapLimitExtraEntries);
-      return false;
-
     }
   }
 
@@ -2063,20 +2054,15 @@ bool FileMapHeader::validate() {
                                             CDSConfig::type_of_archive_being_loaded());
       return false;
     }
-    aot_log_warning(aot)("Archived non-system classes are disabled because the "
+    aot_log_warning(aot)("Archived application classes are disabled because the "
             "java.system.class.loader property is specified (value = \"%s\"). "
-            "To use archived non-system classes, this property must not be set", prop);
-    _has_platform_or_app_classes = false;
+            "To use archived application classes, this property must not be set", prop);
   }
 
 
-  if (!_verify_local && BytecodeVerificationLocal) {
-    //  we cannot load boot classes, so there's no point of using the CDS archive
-    AOTMetaspace::report_loading_error("The %s's BytecodeVerificationLocal setting (%s)"
-                                          " does not equal the current BytecodeVerificationLocal setting (%s).", file_type,
-                                          _verify_local ? "enabled" : "disabled",
-                                          BytecodeVerificationLocal ? "enabled" : "disabled");
-    return false;
+  if (!_verify_local) {
+    // If we cannot load boot classes, there's no point of using the CDS archive
+    CHECK_OTHER_MUST_MATCH_FLAG(_verify_local, BytecodeVerificationLocal);
   }
 
   // For backwards compatibility, we don't check the BytecodeVerificationRemote setting
@@ -2097,32 +2083,6 @@ bool FileMapHeader::validate() {
     aot_log_warning(aot)("Unable to use %s.\nThe saved state of UseCompressedOops (%d) is "
                                "different from runtime (%d), CDS will be disabled.", file_type,
                                compressed_oops(), UseCompressedOops);
-    return false;
-  }
-
-  if (is_static()) {
-    const char* err = nullptr;
-    if (Arguments::is_valhalla_enabled()) {
-      if (!_has_valhalla_patched_classes) {
-        err = "not created";
-      }
-    } else {
-      if (_has_valhalla_patched_classes) {
-        err = "created";
-      }
-    }
-    if (err != nullptr) {
-      log_warning(cds)("This archive was %s with --enable-preview. It is "
-                         "incompatible with the current JVM setting", err);
-      return false;
-    }
-  }
-
-  if (compact_headers() != UseCompactObjectHeaders) {
-    aot_log_warning(aot)("Unable to use %s.\nThe %s's UseCompactObjectHeaders setting (%s)"
-                     " does not equal the current UseCompactObjectHeaders setting (%s).", file_type, file_type,
-                     _compact_headers          ? "enabled" : "disabled",
-                     UseCompactObjectHeaders   ? "enabled" : "disabled");
     return false;
   }
 
@@ -2152,15 +2112,44 @@ bool FileMapHeader::validate() {
   return true;
 }
 
-bool FileMapInfo::validate_header() {
-  if (!header()->validate()) {
+bool FileMapHeader::check_enable_preview() const {
+  const char* err = nullptr;
+  if (Arguments::is_valhalla_enabled()) {
+    if (!_has_valhalla_patched_classes) {
+      err = "not created";
+    }
+  } else {
+    if (_has_valhalla_patched_classes) {
+      err = "created";
+    }
+  }
+  if (err != nullptr) {
+    AOTMetaspace::report_loading_error("This %s was %s with --enable-preview. It is "
+                                       "incompatible with the current JVM setting",
+                                       CDSConfig::type_of_archive_being_loaded(), err);
     return false;
   }
-  if (_is_static) {
-    return true;
-  } else {
-    return DynamicArchive::validate(this);
+  return true;
+}
+
+bool FileMapInfo::validate_aot_cache_settings() {
+  if (!header()->validate_settings()) {
+    return false;
   }
+  if (!validate_class_location()) {
+    return false;
+  }
+  if (is_static()) {
+    // Currently, only static archive uses early serialized data.
+    char* buffer = early_serialized_data();
+    intptr_t* array = (intptr_t*)buffer;
+    ReadClosure rc(&array, (address)mapped_base());
+    AOTMetaspace::early_serialize(&rc);
+  }
+  if (!validate_aot_class_linking()) {
+    return false;
+  }
+  return true;
 }
 
 #if INCLUDE_JVMTI
@@ -2204,7 +2193,7 @@ ClassPathEntry* FileMapInfo::get_classpath_entry_for_jvmti(int i, TRAPS) {
 }
 
 ClassFileStream* FileMapInfo::open_stream_for_jvmti(InstanceKlass* ik, Handle class_loader, TRAPS) {
-  int path_index = ik->shared_classpath_index();
+  int path_index = AOTClassLocationConfig::get_path_index(ik);
   assert(path_index >= 0, "should be called for shared built-in classes only");
   assert(path_index < AOTClassLocationConfig::runtime()->length(), "sanity");
 

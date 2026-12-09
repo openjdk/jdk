@@ -23,7 +23,6 @@
  */
 
 #include "cds/aotClassLocation.hpp"
-#include "cds/aotHeap.hpp"
 #include "cds/aotSystemDictionary.hpp"
 #include "cds/cds_globals.hpp"
 #include "cds/cdsConfig.hpp"
@@ -170,17 +169,6 @@ ClassPathEntry* volatile ClassLoader::_first_append_entry_list = nullptr;
 ClassPathEntry* volatile ClassLoader::_last_append_entry  = nullptr;
 
 // helper routines
-#if INCLUDE_CDS
-static bool string_starts_with(const char* str, const char* str_to_find) {
-  size_t str_len = strlen(str);
-  size_t str_to_find_len = strlen(str_to_find);
-  if (str_to_find_len > str_len) {
-    return false;
-  }
-  return (strncmp(str, str_to_find, str_to_find_len) == 0);
-}
-#endif
-
 bool ClassLoader::string_ends_with(const char* str, const char* str_to_find) {
   size_t str_len = strlen(str);
   size_t str_to_find_len = strlen(str_to_find);
@@ -369,6 +357,7 @@ ClassPathZipEntry::~ClassPathZipEntry() {
   FREE_C_HEAP_ARRAY(_zip_name);
 }
 
+#if INCLUDE_CDS
 bool ClassPathZipEntry::has_entry(const char* name, Handle class_loader, bool is_multi_release_jar, TRAPS) {
   // check whether zip archive contains name
   jint name_len;
@@ -383,7 +372,6 @@ bool ClassPathZipEntry::has_entry(const char* name, Handle class_loader, bool is
     }
   }
 
-#if INCLUDE_CDS
   // Make an upcall to ClassLoader.getResource() if "name" is in a multi-release JAR
   // and was not found in the root of the JAR file. This will always be a built-in class
   // loader but CDS.getResource() will ensure the resource is retrieved from the correct
@@ -411,10 +399,10 @@ bool ClassPathZipEntry::has_entry(const char* name, Handle class_loader, bool is
       return true;
     }
   }
-#endif // INCLUDE_CDS
 
   return false;
 }
+#endif // INCLUDE_CDS
 
 u1* ClassPathZipEntry::open_entry(JavaThread* current, const char* name, jint* filesize, bool nul_terminate) {
   // enable call to C land
@@ -677,13 +665,11 @@ void ClassLoader::setup_bootstrap_search_path_impl(JavaThread* current, const ch
   ClasspathStream cp_stream(class_path);
   bool set_base_piece = true;
 
-#if INCLUDE_CDS
   if (CDSConfig::is_dumping_archive()) {
     if (!Arguments::has_jimage()) {
       vm_exit_during_initialization("CDS is not supported in exploded JDK build", nullptr);
     }
   }
-#endif
 
   while (cp_stream.has_next()) {
     const char* path = cp_stream.get_next();
@@ -1004,7 +990,7 @@ oop ClassLoader::get_system_package(const char* name, TRAPS) {
 
     // Return null if package does not exist or if no classes in that package
     // have been loaded.
-    if (package != nullptr && package->has_loaded_class()) {
+    if (package != nullptr && package->has_loaded_boot_class()) {
       ModuleEntry* module = package->module();
       if (module->location() != nullptr) {
         ResourceMark rm(THREAD);
@@ -1014,7 +1000,7 @@ oop ClassLoader::get_system_package(const char* name, TRAPS) {
       }
       // Return entry on boot loader class path.
       Handle cph = java_lang_String::create_from_str(
-        ClassLoader::classpath_entry(package->classpath_index())->name(), THREAD);
+        ClassLoader::classpath_entry(package->boot_classpath_index())->name(), THREAD);
       return cph();
     }
   }
@@ -1232,9 +1218,9 @@ InstanceKlass* ClassLoader::load_class(Symbol* name, PackageEntry* pkg_entry, bo
                                                            loader_data,
                                                            cl_info,
                                                            CHECK_NULL);
-  result->set_classpath_index(classpath_index);
+  PackageEntry::set_boot_classpath_index(result, classpath_index);
   if (is_patched) {
-    result->set_shared_classpath_index(0);
+    result->set_aot_class_location_id(AOTClassLocationID::MODULES_IMAGE);
   }
   return result;
 }
@@ -1298,161 +1284,6 @@ char* ClassLoader::uri_to_path(const char* uri) {
   }
   path[path_index] = '\0';
   return path;
-}
-
-// Record the shared classpath index and loader type for classes loaded
-// by the builtin loaders at dump time.
-void ClassLoader::record_result(JavaThread* current, InstanceKlass* ik,
-                                const ClassFileStream* stream, bool redefined) {
-  assert(CDSConfig::is_dumping_archive(), "sanity");
-  assert(stream != nullptr, "sanity");
-
-  if (ik->is_hidden()) {
-    record_hidden_class(ik);
-    return;
-  }
-
-  if (ik->shared_classpath_index() == 0 && ik->defined_by_boot_loader()) {
-    return;
-  }
-
-  oop loader = ik->class_loader();
-  char* src = (char*)stream->source();
-  if (src == nullptr) {
-    ik->set_shared_classpath_index(-1); // unsupported location
-    return;
-  }
-
-  if (!AOTSystemDictionary::is_builtin_loader(ik->class_loader_data())) {
-    // A class loaded by a user-defined classloader.
-    assert(ik->shared_classpath_index() < 0, "not assigned yet");
-    ik->set_shared_classpath_index(UNREGISTERED_INDEX);
-    AOTSystemDictionary::set_shared_class_misc_info(ik, (ClassFileStream*)stream);
-    return;
-  }
-
-  assert(has_jrt_entry(), "CDS dumping does not support exploded JDK build");
-
-  ResourceMark rm(current);
-  int classpath_index = -1;
-  bool found_invalid = false;
-
-  PackageEntry* pkg_entry = ik->package();
-
-  if (!AOTClassLocationConfig::dumptime_is_ready()) {
-    // The shared path table is set up after module system initialization.
-    // The path table contains no entry before that. Any classes loaded prior
-    // to the setup of the shared path table must be from the modules image.
-    assert(stream->from_boot_loader_modules_image(), "stream must be loaded by boot loader from modules image");
-    classpath_index = 0;
-  } else {
-    // Save the path from the file: protocol or the module name from the jrt: protocol
-    // if no protocol prefix is found, path is the same as stream->source(). This path
-    // must be valid since the class has been successfully parsed.
-    const char* path = ClassLoader::uri_to_path(src);
-    assert(path != nullptr, "sanity");
-    AOTClassLocationConfig::dumptime_iterate([&] (AOTClassLocation* cl) {
-      int i = cl->index();
-      // for index 0 and the stream->source() is the modules image or has the jrt: protocol.
-      // The class must be from the runtime modules image.
-      if (cl->is_modules_image() && (stream->from_boot_loader_modules_image() || string_starts_with(src, "jrt:"))) {
-        classpath_index = i;
-      } else if (os::same_files(cl->path(), path)) {
-        // If the path (from the class stream source) is the same as the shared
-        // class or module path, then we have a match.
-        // src may come from the App/Platform class loaders, which would canonicalize
-        // the file name. We cannot use strcmp to check for equality against cs->path().
-        // We must use os::same_files (which is faster than canonicalizing cs->path()).
-
-        // null pkg_entry and pkg_entry in an unnamed module implies the class
-        // is from the -cp or boot loader append path which consists of -Xbootclasspath/a
-        // and jvmti appended entries.
-        if ((pkg_entry == nullptr) || (pkg_entry->in_unnamed_module())) {
-          // Ensure the index is within the -cp range before assigning
-          // to the classpath_index.
-          if (SystemDictionary::is_system_class_loader(loader) && cl->from_app_classpath()) {
-            classpath_index = i;
-          } else {
-            if (cl->from_boot_classpath()) {
-              if (loader != nullptr) {
-                // Probably loaded by jdk/internal/loader/ClassLoaders$BootClassLoader. Don't archive
-                // such classes.
-                found_invalid = true;
-              } else {
-                classpath_index = i;
-              }
-            }
-          }
-        } else {
-          // A class from a named module from the --module-path. Ensure the index is
-          // within the --module-path range before assigning to the classpath_index.
-          if ((pkg_entry != nullptr) && !(pkg_entry->in_unnamed_module()) && cl->from_module_path()) {
-            classpath_index = i;
-          }
-        }
-      }
-      if (classpath_index >= 0 || found_invalid) {
-        return false; // Break the AOTClassLocationConfig::dumptime_iterate() loop.
-      } else {
-        return true; // Keep iterating
-      }
-    });
-  }
-
-  if (found_invalid) {
-    assert(classpath_index == -1, "sanity");
-  }
-
-  const char* const class_name = ik->name()->as_C_string();
-  const char* const file_name = file_name_for_class_name(class_name,
-                                                         ik->name()->utf8_length());
-  assert(file_name != nullptr, "invariant");
-  record_result_for_builtin_loader(checked_cast<s2>(classpath_index), ik, redefined);
-}
-
-void ClassLoader::record_result_for_builtin_loader(s2 classpath_index, InstanceKlass* result, bool redefined) {
-  assert(CDSConfig::is_dumping_archive(), "sanity");
-
-  oop loader = result->class_loader();
-  if (SystemDictionary::is_system_class_loader(loader)) {
-    AOTClassLocationConfig::dumptime_set_has_app_classes();
-  } else if (SystemDictionary::is_platform_class_loader(loader)) {
-    AOTClassLocationConfig::dumptime_set_has_platform_classes();
-  } else {
-    precond(loader == nullptr);
-  }
-
-  if (CDSConfig::is_dumping_preimage_static_archive() || CDSConfig::is_dumping_dynamic_archive()) {
-    if (!AOTClassLocationConfig::dumptime()->is_valid_classpath_index(classpath_index, result)) {
-      classpath_index = -1;
-    }
-  }
-
-  AOTClassLocationConfig::dumptime_update_max_used_index(classpath_index);
-  result->set_shared_classpath_index(classpath_index);
-}
-
-void ClassLoader::record_hidden_class(InstanceKlass* ik) {
-  assert(ik->is_hidden(), "must be");
-
-  if (ik->defined_by_other_loaders()) {
-    // We don't archive hidden classes for non-builtin loaders.
-    return;
-  }
-
-  if (AOTHeap::is_lambda_proxy_klass(ik)) {
-    InstanceKlass* nest_host = ik->nest_host_not_null();
-    ik->set_shared_classpath_index(nest_host->shared_classpath_index());
-  } else if (AOTHeap::is_lambda_form_klass(ik)) {
-    ik->set_shared_classpath_index(0);
-  } else {
-    // Generated invoker classes.
-    if (ik->defined_by_app_loader()) {
-      ik->set_shared_classpath_index(AOTClassLocationConfig::dumptime()->app_cp_start_index());
-    } else {
-      ik->set_shared_classpath_index(0);
-    }
-  }
 }
 
 void ClassLoader::append_boot_classpath(ClassPathEntry* new_entry) {
@@ -1637,6 +1468,12 @@ char* ClassLoader::get_canonical_path(const char* orig, Thread* thread) {
   ResourceMark rm(thread);
   // os::native_path writes into orig_copy
   char* orig_copy = ResourceArea::strdup(thread, orig);
+#if defined(_WINDOWS)
+  if (strncmp("\\\\?\\", orig_copy, 4) == 0) {
+    // Work around JDK-8397366
+    orig_copy += 4;
+  }
+#endif
   if ((CanonicalizeEntry)(os::native_path(orig_copy), canonical_path, JVM_MAXPATHLEN) < 0) {
     return nullptr;
   }

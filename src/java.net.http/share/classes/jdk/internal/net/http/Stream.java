@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Amazon.com Inc. or its affiliates. All Rights Reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -138,7 +139,7 @@ class Stream<T> extends ExchangeImpl<T> {
     // The exception with which this stream was canceled.
     private final AtomicReference<Throwable> errorRef = new AtomicReference<>();
     final CompletableFuture<Void> requestBodyCF = new MinimalFuture<>();
-    volatile CompletableFuture<T> responseBodyCF;
+    final CompletableFuture<T> responseBodyCF = new MinimalFuture<>();
     volatile BodySubscriber<T> pendingResponseSubscriber;
     volatile boolean stopRequested;
 
@@ -521,6 +522,30 @@ class Stream<T> extends ExchangeImpl<T> {
          }
     }
 
+    // Check whether we have an error, and if we have no pending data
+    // and FIN was not processed, complete the given cf exceptionally
+    // This avoids cancelling the response too early.
+    private void completeCfIfErrorAndNoPendingData(CompletableFuture<?> cf) {
+        Throwable error = null;
+        inputQLock.lock();
+        try {
+            // if the exchange is cancelled, and the scheduler is stopped,
+            // or we have no pending data, and we haven't reached the end of
+            // the stream, we need to cancel the cf.
+            // Otherwise, we will continue processing buffered data, even if
+            // we have an error. We will later report the error after the data
+            // has been processed if needed.
+            if (isCanceled() && (sched.isStopped() || (inputQ.isEmpty() && !endStreamReceived()))) {
+                error = getCancelCause();
+            }
+        } finally {
+            inputQLock.unlock();
+        }
+        if (error != null) {
+            cf.completeExceptionally(error);
+        }
+    }
+
     // pushes entire response body into response subscriber
     // blocking when required by local or remote flow control
     CompletableFuture<T> receiveData(BodySubscriber<T> bodySubscriber, Executor executor) {
@@ -530,13 +555,11 @@ class Stream<T> extends ExchangeImpl<T> {
 
         // We want to allow the subscriber's getBody() method to block so it
         // can work with InputStreams. So, we offload execution.
-        responseBodyCF = ResponseSubscribers.getBodyAsync(executor, bodySubscriber,
-                new MinimalFuture<>(), this::cancelImpl);
+        var cf = ResponseSubscribers.getBodyAsync(executor, bodySubscriber,
+                responseBodyCF, this::cancelImpl);
+        assert responseBodyCF == cf;
 
-        if (isCanceled()) {
-            Throwable t = getCancelCause();
-            responseBodyCF.completeExceptionally(t);
-        }
+        completeCfIfErrorAndNoPendingData(cf);
 
         sched.runOrSchedule(); // in case data waiting already to be processed, or error
 
@@ -581,14 +604,16 @@ class Stream<T> extends ExchangeImpl<T> {
         if (debug.on()) debug.log("incoming: %s", frame);
         var cancelled = checkRequestCancelled() || closed;
         if ((frame instanceof HeaderFrame hf)) {
+            if (hf.getFlag(HeaderFrame.END_STREAM)) {
+                endStreamSeen = true;
+            }
             if (hf.endHeaders()) {
                 Log.logTrace("handling response (streamid={0})", streamid);
                 handleResponse(hf);
-            }
-            if (hf.getFlag(HeaderFrame.END_STREAM)) {
-                endStreamSeen = true;
-                if (debug.on()) debug.log("handling END_STREAM: %d", streamid);
-                receiveDataFrame(new DataFrame(streamid, DataFrame.END_STREAM, List.of()));
+                if (endStreamSeen) {
+                    if (debug.on()) debug.log("handling END_STREAM: %d", streamid);
+                    receiveDataFrame(new DataFrame(streamid, DataFrame.END_STREAM, List.of()));
+                }
             }
         } else if (frame instanceof DataFrame df) {
             if (df.getFlag(DataFrame.END_STREAM)) endStreamSeen = true;
@@ -1028,10 +1053,15 @@ class Stream<T> extends ExchangeImpl<T> {
 
         // sending the headers will cause the allocation of the stream id
         OutgoingHeaders<Stream<T>> f = headerFrame(requestContentLen);
-        connection.sendFrame(f);
-        CompletableFuture<ExchangeImpl<T>> cf = new MinimalFuture<>();
-        cf.complete(this);  // #### good enough for now
-        return cf;
+        if (connection.sendFrame(f)) {
+            CompletableFuture<ExchangeImpl<T>> cf = new MinimalFuture<>();
+            cf.complete(this);  // #### good enough for now
+            return cf;
+        }
+        errorRef.getAndUpdate((e) -> e != null ? e : new IOException("HEADERS not enqueued"));
+        t = errorRef.get();
+        if (debug.on()) debug.log("headers not sent: %s", (Object)t);
+        return MinimalFuture.failedFuture(t);
     }
 
     @Override
@@ -1056,10 +1086,13 @@ class Stream<T> extends ExchangeImpl<T> {
         boolean cancelled = closed || exchange.multi.requestCancelled();
         if (!cancelled || registerIfCancelled) {
             this.streamid = id;
-            connection.putStream(this, streamid);
-            if (debug.on()) {
-                debug.log("Stream %d registered (cancelled: %b, registerIfCancelled: %b)",
-                        streamid, cancelled, registerIfCancelled);
+            if (connection.putStream(this, id)) {
+                if (debug.on()) {
+                    debug.log("Stream %d registered (cancelled: %b, registerIfCancelled: %b)",
+                            id, cancelled, registerIfCancelled);
+                }
+            } else {
+                return false;
             }
         }
         return !cancelled;
@@ -1357,6 +1390,7 @@ class Stream<T> extends ExchangeImpl<T> {
      * uncompleted CF then creates one (completes it) and adds to list
      */
     void completeResponse(Response resp) {
+        CompletableFuture<Response> toComplete = null;
         response_cfs_lock.lock();
         try {
             CompletableFuture<Response> cf;
@@ -1369,7 +1403,7 @@ class Stream<T> extends ExchangeImpl<T> {
                     if (debug.on())
                         debug.log("Completing responseCF(%d) with response headers", i);
                     response_cfs.remove(cf);
-                    cf.complete(resp);
+                    toComplete = cf;
                     return;
                 } else if (expectTimeoutRaised()) {
                     Log.logTrace("Completing response (streamid={0}): {1}",
@@ -1377,7 +1411,7 @@ class Stream<T> extends ExchangeImpl<T> {
                     if (debug.on())
                         debug.log("Completing responseCF(%d) with response headers", i);
                     // The Request will be removed in getResponseAsync()
-                    cf.complete(resp);
+                    toComplete = cf;
                     return;
                 } // else we found the previous response: just leave it alone.
             }
@@ -1389,6 +1423,7 @@ class Stream<T> extends ExchangeImpl<T> {
             response_cfs.add(cf);
         } finally {
             response_cfs_lock.unlock();
+            if (toComplete != null) toComplete.complete(resp);
         }
     }
 
@@ -1432,6 +1467,7 @@ class Stream<T> extends ExchangeImpl<T> {
      * same as above but for errors
      */
     void completeResponseExceptionally(Throwable t) {
+        CompletableFuture<Response> toComplete = null;
         response_cfs_lock.lock();
         try {
             // use index to avoid ConcurrentModificationException
@@ -1440,13 +1476,14 @@ class Stream<T> extends ExchangeImpl<T> {
                 CompletableFuture<Response> cf = response_cfs.get(i);
                 if (!cf.isDone()) {
                     response_cfs.remove(i);
-                    cf.completeExceptionally(t);
+                    toComplete = cf;
                     return;
                 }
             }
             response_cfs.add(MinimalFuture.failedFuture(t));
         } finally {
             response_cfs_lock.unlock();
+            if (toComplete != null) toComplete.completeExceptionally(t);
         }
     }
 
@@ -1512,12 +1549,28 @@ class Stream<T> extends ExchangeImpl<T> {
     }
 
     void connectionClosing(Throwable cause) {
-        Flow.Subscriber<?> subscriber =
-                responseSubscriber == null ? pendingResponseSubscriber : responseSubscriber;
-        errorRef.compareAndSet(null, cause);
-        if (subscriber != null && !sched.isStopped() && !inputQ.isEmpty()) {
+        boolean runScheduler = false;
+        // The inputQLock is needed to synchronize with the scheduler loop:
+        // if the scheduler loop pulls the last DATA frame that contains
+        // the END_STREAM, then without the lock, connectionClosing()
+        // may observe an empty inputQ and call cancelImpl() before
+        // the loop has a chance to call onComplete().
+        inputQLock.lock();
+        try {
+            errorRef.compareAndSet(null, cause);
+            if (!sched.isStopped() && !inputQ.isEmpty()) {
+                // avoid cancelling right away if we have buffered data.
+                runScheduler = true;
+            }
+        } finally {
+            inputQLock.unlock();
+        }
+        if (runScheduler) {
+            requestBodyCF.complete(null); // no need to continue sending
             sched.runOrSchedule();
-        } else cancelImpl(cause);
+        } else {
+            cancelImpl(cause);
+        }
     }
 
     // This method sends an RST_STREAM frame
@@ -1525,6 +1578,10 @@ class Stream<T> extends ExchangeImpl<T> {
         cancelImpl(e, ResetFrame.CANCEL);
     }
 
+    // If resetFrameErrorCode is -1, no RST_STREAM frame will be sent.
+    // Otherwise, an RST_STREAM frame is sent if this stream has been
+    // registered (this.streamid != 0) and RST_STREAM has not been sent
+    // yet (streamState == 0)
     void cancelImpl(final Throwable e, final int resetFrameErrCode) {
         errorRef.compareAndSet(null, e);
         if (debug.on()) {
@@ -1582,7 +1639,8 @@ class Stream<T> extends ExchangeImpl<T> {
             // will send a RST_STREAM frame
             if (streamid != 0 && streamState == 0) {
                 final Throwable cause = Utils.getCompletionCause(e);
-                if (cause instanceof EOFException) {
+                // do not send RST_STREAM if resetFrameErrCode == -1
+                if (cause instanceof EOFException || resetFrameErrCode == -1) {
                     // read EOF: no need to try & send reset
                     connection.decrementStreamsCount(streamid);
                     connection.closeStream(streamid);
@@ -1834,6 +1892,33 @@ class Stream<T> extends ExchangeImpl<T> {
     }
 
     /**
+     * Returns true if in closed/terminal state as defined by RFC 9113 (5.1).
+     * @return true if in closed/terminal state as defined by RFC 9113 (5.1).
+     */
+    boolean isTerminalState() {
+        // Closed locally or reset.
+        if (closed || streamState != 0) {
+            return true;
+        }
+        // Server finished sending.
+        if (!(endStreamSeen || endStreamReceived())) {
+            return false;
+        }
+        // Client finished sending. Never sends for PushedStream.
+        if (this instanceof PushedStream || requestBodyCF.isDone()) {
+            return true;
+        }
+        // Client finished sending for first request on an
+        // upgraded connection.
+        stateLock.lock();
+        try {
+            return requestSent;
+        } finally {
+            stateLock.unlock();
+        }
+    }
+
+    /**
      * Returns the cause for which this exchange was canceled, if available.
      * @return the cause for which this exchange was canceled, if available.
      */
@@ -1856,25 +1941,21 @@ class Stream<T> extends ExchangeImpl<T> {
      * new connection.
      */
     void closeAsUnprocessed() {
-        try {
-            // null exchange implies a PUSH stream and those aren't
-            // initiated by the client, so we don't expect them to be
-            // considered unprocessed.
-            assert this.exchange != null : "PUSH streams aren't expected to be closed as unprocessed";
-            // We arrange for the request to be retried on a new connection as allowed by the RFC-9113
-            this.exchange.markUnprocessedByPeer();
-            this.errorRef.compareAndSet(null, new IOException("request not processed by peer"));
-            if (debug.on()) {
-                debug.log("closing " + this.request + " as unprocessed by peer");
-            }
-            // close the exchange and complete the response CF exceptionally
-            close();
-            completeResponseExceptionally(this.errorRef.get());
-        } finally {
-            // decrementStreamsCount isn't really needed but we do it to make sure
-            // the log messages, where these counts/states get reported, show the accurate state.
-            connection.decrementStreamsCount(streamid);
+        // null exchange implies a PUSH stream and those aren't
+        // initiated by the client, so we don't expect them to be
+        // considered unprocessed.
+        assert this.exchange != null : "PUSH streams aren't expected to be closed as unprocessed";
+        // We arrange for the request to be retried on a new connection as allowed by the RFC-9113
+        this.exchange.markUnprocessedByPeer();
+        this.errorRef.compareAndSet(null, new IOException("request not processed by peer"));
+        if (debug.on()) {
+            debug.log("closing " + this.request + " as unprocessed by peer");
         }
+        // The stream is being closed as unprocessed, do not
+        // send any RST_FRAME; cancelImpl() will take care of
+        // all the required bookkeeping, whatever state the
+        // stream is in.
+        cancelImpl(this.errorRef.get(), -1);
     }
 
     private final class HeadersConsumer extends ValidatingHeadersConsumer

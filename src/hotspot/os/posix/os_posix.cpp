@@ -1724,6 +1724,14 @@ PlatformEvent::PlatformEvent() {
   _nParked = 0;
 }
 
+PlatformEvent::~PlatformEvent() {
+  assert(_nParked == 0, "%d thread(s) still parked", _nParked);
+  int status = pthread_cond_destroy(_cond);
+  assert_status(status == 0, status, "cond_destroy");
+  status = pthread_mutex_destroy(_mutex);
+  assert_status(status == 0, status, "mutex_destroy");
+}
+
 void PlatformEvent::park() {       // AKA "down()"
   // Transitions for _event:
   //   -1 => -1 : illegal
@@ -1851,7 +1859,9 @@ void PlatformEvent::unpark() {
   status = pthread_mutex_unlock(_mutex);
   assert_status(status == 0, status, "mutex_unlock");
 
-  // Note that we signal() *after* dropping the lock for "immortal" Events.
+  // Note that we signal() *after* dropping the lock for Events, and
+  // also that an Event must be protected from deletion, for instance
+  // by calling retain_usage() before the lock is dropped.
   // This is safe and avoids a common class of futile wakeups.  In rare
   // circumstances this can cause a thread to return prematurely from
   // cond_{timed}wait() but the spurious wakeup is benign and the victim
@@ -1980,7 +1990,7 @@ void Parker::unpark() {
   assert_status(status == 0, status, "invariant");
 
   // Note that we signal() *after* dropping the lock for "immortal" Events.
-  // This is safe and avoids a common class of futile wakeups.  In rare
+  // This is safe and avoids a common class of futile wakeups. In rare
   // circumstances this can cause a thread to return prematurely from
   // cond_{timed}wait() but the spurious wakeup is benign and the victim
   // will simply re-test the condition and re-park itself.

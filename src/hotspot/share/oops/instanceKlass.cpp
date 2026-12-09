@@ -174,7 +174,13 @@ void ValueFieldInfo::print_on(outputStream* st) const {
   }
 
   st->print("_layout: ");
-  LayoutKindHelper::print_on(_kind, st);
+  if (!_optional_flat_layout.is_initialized()) {
+    st->print("uninitialized");
+  } else if (_optional_flat_layout.is_flat()) {
+    _optional_flat_layout.get().print_on(st);
+  } else {
+    st->print("reference");
+  }
 }
 
 // A value class is considered naturally atomic if its layout,
@@ -1774,6 +1780,7 @@ void InstanceKlass::add_to_hierarchy(JavaThread* current) {
     MutexLocker ml(current, Compile_lock);
 
     set_init_state(InstanceKlass::loaded);
+    ClassLoadingService::notify_class_loaded(this, in_aot_cache());
     // make sure init_state store is already done.
     // The compiler reads the hierarchy outside of the Compile_lock.
     // Access ordering is used to add to hierarchy.
@@ -2286,9 +2293,7 @@ bool InstanceKlass::find_local_flat_field_containing_offset(int offset, fieldDes
 
     const int offset_in_flat_field = offset - fs.offset();
     const ValueFieldInfo vfi = value_field_info(fs.index());
-    const int field_size = vfi.klass()->layout_size_in_bytes(vfi.kind());
-
-    assert(LayoutKindHelper::is_flat(vfi.kind()), "Must be flat");
+    const int field_size = vfi.klass()->layout_size_in_bytes(vfi.flat_layout_kind());
 
     if (offset_in_flat_field < field_size) {
       fd->reinitialize(const_cast<InstanceKlass*>(this), fs.to_FieldInfo());
@@ -3318,7 +3323,7 @@ bool InstanceKlass::can_be_verified_at_dumptime() const {
     return false;
   }
 
-  if (CDSConfig::is_dumping_final_static_archive() && fail_over_verified()) {
+  if (CDSConfig::is_dumping_aot_cache() && fail_over_verified()) {
     // This is a class with version >50 but was verified with the old verifier in the training run,
     // which had -XX:+AOTClassLinking. However, we are now in the assembly run with -XX:-AOTClassLinking.
     // As AOTSystemDictionary::check_verification_constraints() does not support this case,
@@ -3645,24 +3650,6 @@ void InstanceKlass::set_package(ClassLoaderData* loader_data, PackageEntry* pkg_
                       external_name(),
                       (loader_data != nullptr) ? loader_data->loader_name_and_id() : "null",
                       UNNAMED_MODULE);
-  }
-}
-
-// Function set_classpath_index ensures that for a non-null _package_entry
-// of the InstanceKlass, the entry is in the boot loader's package entry table.
-// It then sets the classpath_index in the package entry record.
-//
-// The classpath_index field is used to find the entry on the boot loader class
-// path for packages with classes loaded by the boot loader from -Xbootclasspath/a
-// in an unnamed module.  It is also used to indicate (for all packages whose
-// classes are loaded by the boot loader) that at least one of the package's
-// classes has been loaded.
-void InstanceKlass::set_classpath_index(s2 path_index) {
-  if (_package_entry != nullptr) {
-    DEBUG_ONLY(PackageEntryTable* pkg_entry_tbl = ClassLoaderData::the_null_class_loader_data()->packages();)
-    assert(pkg_entry_tbl->lookup_only(_package_entry->name()) == _package_entry, "Should be same");
-    assert(path_index != -1, "Unexpected classpath_index");
-    _package_entry->set_classpath_index(path_index);
   }
 }
 
