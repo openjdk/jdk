@@ -2357,6 +2357,7 @@ public final class PKCS12KeyStore extends KeyStoreSpi {
                 if (debug != null) {
                     debug.println("Unsupported PKCS12 bag type: " + bagId);
                 }
+                continue;
             }
 
             DerValue[] attrSet;
