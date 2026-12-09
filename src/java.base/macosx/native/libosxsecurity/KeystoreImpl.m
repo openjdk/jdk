@@ -276,11 +276,14 @@ static void addIdentitiesToKeystore(JNIEnv *env, jobject keyStore, jmethodID jm_
     // Search the user keychain list for all identities. Identities are a certificate/private key association that
     // can be chosen for a purpose such as signing or an SSL connection.
     SecIdentitySearchRef identitySearch = NULL;
-    // Pass 0 if you want all identities returned by this search
-    OSStatus err = SecIdentitySearchCreate(NULL, 0, &identitySearch);
     SecIdentityRef theIdentity = NULL;
     OSErr searchResult = noErr;
     CFArrayRef certChain = NULL;
+    // Pass 0 if you want all identities returned by this search
+    OSStatus err = SecIdentitySearchCreate(NULL, 0, &identitySearch);
+    if (err != errSecSuccess) {
+        goto errOut;
+    }
 
     do {
         searchResult = SecIdentitySearchCopyNext(identitySearch, &theIdentity);
@@ -293,8 +296,11 @@ static void addIdentitiesToKeystore(JNIEnv *env, jobject keyStore, jmethodID jm_
                 goto errOut;
             }
 
-            // *** Should do something with this error...
             err = completeCertChain(theIdentity, NULL, TRUE, &certChain);
+            if (err != noErr) {
+                CFRelease(certificate);
+                goto errOut;
+            }
 
             CFIndex i, certCount = CFArrayGetCount(certChain);
 
