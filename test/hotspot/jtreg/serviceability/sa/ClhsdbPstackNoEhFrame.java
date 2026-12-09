@@ -40,7 +40,7 @@ import jtreg.SkippedException;
  * @requires vm.hasSA
  * @requires vm.gc != "Z"
  * @requires (os.family == "linux")
- * @requires (os.arch == "aarch64")
+ * @requires os.arch != "riscv64" | !(vm.cpu.features ~= ".*qemu.*")
  * @library /test/lib
  * @run main/othervm ClhsdbPstackNoEhFrame
  */
