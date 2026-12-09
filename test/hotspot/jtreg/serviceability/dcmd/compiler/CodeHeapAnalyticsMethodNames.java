@@ -32,8 +32,6 @@ import jdk.test.lib.dcmd.PidJcmdExecutor;
  * @bug 8275729
  * @requires vm.flagless
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.management
  * @run driver CodeHeapAnalyticsMethodNames
  */
 
