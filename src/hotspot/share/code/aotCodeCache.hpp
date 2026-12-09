@@ -25,7 +25,6 @@
 #ifndef SHARE_CODE_AOTCODECACHE_HPP
 #define SHARE_CODE_AOTCODECACHE_HPP
 
-#include "cds/filemap.hpp"
 #include "gc/shared/collectedHeap.hpp"
 #include "memory/allocation.hpp"
 #include "nmt/memTag.hpp"
