@@ -315,7 +315,7 @@ final class LazyCollections {
         @Override
         public V getOrDefault(Object key, V defaultValue) {
             Objects.requireNonNull(key);
-            int slot = indexMapper.findSlot(key);
+            final int slot = indexMapper.findSlot(key);
             if (slot >= 0) {
                 final K k = indexMapper.keyAt(slot);
                 return orElseCompute(k, indexMapper.valueAt(slot));
@@ -334,7 +334,7 @@ final class LazyCollections {
         // This method will throw a NoSuchElementException if the key does not exist.
         // So, callers need to make sure the key exist before invoking this method.
         int indexFor(K key) {
-            int slot = indexMapper.findSlot(key);
+            final int slot = indexMapper.findSlot(key);
             if (slot < 0) {
                 throw new NoSuchElementException("Key not found: " + key);
             }
