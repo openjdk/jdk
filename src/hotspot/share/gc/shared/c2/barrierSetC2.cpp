@@ -986,7 +986,7 @@ static const Node* get_base_and_offset(const MachNode* mach, intptr_t& offset) {
     // with the AddP's type offset to obtain the ultimate access offset;
     // Type::Offset handles unknown and undefined offsets correctly.    
     const TypeOopPtr* oopptr = base->bottom_type()->isa_oopptr();
-    if (oopptr == nullptr) return nullptr;    
+    if (oopptr == nullptr) return nullptr;
     offset = Type::Offset(oopptr->offset()).add(offset).get();
     // Even if 'base' is not an Ideal AddP node anymore, Matcher::ReduceInst()
     // guarantees that the base address is still available at the same slot.
