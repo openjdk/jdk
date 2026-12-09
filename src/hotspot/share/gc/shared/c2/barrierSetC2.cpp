@@ -984,7 +984,7 @@ static const Node* get_base_and_offset(const MachNode* mach, intptr_t& offset) {
     // may also carry a displacement in its memory operand (recovered via
     // get_base_and_disp above), so 'offset' here may be non-zero. Combine it
     // with the AddP's type offset to obtain the ultimate access offset;
-    // Type::Offset handles unknown and undefined offsets correctly.    
+    // Type::Offset handles unknown and undefined offsets correctly.
     const TypeOopPtr* oopptr = base->bottom_type()->isa_oopptr();
     if (oopptr == nullptr) return nullptr;
     offset = Type::Offset(oopptr->offset()).add(offset).get();
