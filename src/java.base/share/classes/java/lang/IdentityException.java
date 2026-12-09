@@ -30,8 +30,9 @@ import jdk.internal.javac.PreviewFeature;
  * Thrown when an identity object is required but a value object is supplied.
  * <p>
  * Objects that {@linkplain java.util.Objects#hasIdentity lack identity} cannot
- * be used for synchronization, locking, or any type of
- * {@link java.lang.ref.Reference}.
+ * participate in {@linkplain Object##identity-sensitive-behaviors
+ * identity-sensitive behaviors}, including synchronization, locking, or use as
+ * the referent of any type of {@link java.lang.ref.Reference}.
  *
  * @since 28
  */

@@ -47,9 +47,11 @@ import jdk.internal.vm.annotation.IntrinsicCandidate;
  *          <p>
  *          <em>Identity</em> refers to a property of an object, determined when
  *          it is created, that distinguishes it from every other object in the
- *          system. Each creation event of an identity object (e.g., via
+ *          system. Each creation of an identity object (e.g., via
  *          {@code new Foo()}) produces a distinct object, while the creation of
- *          a value object ({@code new Val(1, 2)}) may not.
+ *          a value object ({@code new Val(1, 2)}) may not. The
+ *          {@link java.util.Objects#hasIdentity(Object) Objects.hasIdentity}
+ *          method can be used to test whether an object has identity.
  *
  *          <h3><a id="comparing-objects">Comparing objects</a></h3>
  *          <p>
@@ -57,32 +59,38 @@ import jdk.internal.vm.annotation.IntrinsicCandidate;
  *          and with {@link #equals}.
  *          <p>
  *          As specified by JLS {@jls value-objects-15.21.3}, the {@code ==}
- *          operator tests that objects are <em>indistinguishable</em>&mdash;that
- *          is, it tests that there is no observable difference between the two.
- *          For identity objects, this is a test that the two references refer
+ *          operator tests whether objects are <em>indistinguishable</em>&mdash;that
+ *          is, it tests whether there is no observable difference between the two.
+ *          For identity objects, {@code ==} tests that the two references refer
  *          to an object with the same identity (in other words, an object that
- *          was created by a single creation event, like {@code new Foo()}). For
- *          value objects, this is a test that the referenced objects are
- *          instances of the same class and have the same instance field values
- *          (where "the same" refers to identical primitive values or to
- *          indistiguishable references, applying this definition recursively).
+ *          was created by a single operation, like {@code new Foo()}). For
+ *          value objects, {@code ==} tests that the referenced objects are
+ *          instances of the same class and have the same instance field values.
  *          <p>
- *          In contrast, the {@code equals} method tests that objects model the
- *          same value or entity, as determined by a class author. The default
- *          implementation of {@code equals} tests for indistinguishability, but
- *          this behavior may be overridden, such that two distinguishable
- *          objects are considered {@code equals}.
+ *          Two value object fields have "the same" value if they have identical
+ *          primitive values, or if their references are indistinguishable,
+ *          applying this definition recursively. For primitive fields of type
+ *          {@code float} and {@code double}, this is a test for
+ *          {@linkplain Double##bitEquivalence bit-wise equivalence}.
+ *          For reference fields, the recusion may involve nontrivial
+ *          computation, comparable to a recursive {@code equals} call.
+ *          <p>
+ *          In contrast to {@code ==}, the {@code equals} method tests that
+ *          objects model the same value or entity, as determined by a class
+ *          author. The default implementation of {@code equals} tests for
+ *          indistinguishability, but this behavior may be overridden, such that
+ *          two distinguishable objects are considered {@code equals}.
  *          <p>
  *          It is impossible for an {@code equals} method, or any other Java
  *          code, to treat two indistinguishable objects as distinct, even if
- *          they refer to value objects produced by different creation events.
+ *          the value objects were created independently of each other.
  *          Indistinguishability is the most discriminating equivalence relation
  *          among objects. In that sense, two objects that are indistinguishable
  *          may be considered "the same object", no matter how they were created
  *          or how they are encoded in memory.
  *          <p>
  *          A {@code null} reference is only {@code ==} to itself, and attempts
- *          to use it in an {@code equals} test will typically throw a
+ *          to use it as the receiver of an {@code equals} test will throw a
  *          {@code NullPointerException}. The {@link java.util.Objects#equals}
  *          method can be used to cleanly perform an {@code equals} test on
  *          values that may be {@code null}.

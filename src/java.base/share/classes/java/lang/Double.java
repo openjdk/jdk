@@ -159,7 +159,7 @@ import jdk.internal.vm.annotation.IntrinsicCandidate;
  * relations that can be defined over floating-point values:
  *
  * <dl>
- * <dt><a id=fpNumericalEq></a><dfn>{@index "numerical equality"}</dfn> ({@code ==}
+ * <dt><dfn id=fpNumericalEq>{@index "numerical equality"}</dfn> ({@code ==}
  * operator): (<em>Not</em> an equivalence relation)</dt>
  * <dd>Two floating-point values represent the same extended real
  * number. The extended real numbers are the real numbers augmented
@@ -169,7 +169,7 @@ import jdk.internal.vm.annotation.IntrinsicCandidate;
  * number and is not equal to any value, including itself.
  * </dd>
  *
- * <dt><dfn>{@index "bit-wise equivalence"} (or indistinguishable)</dfn>:</dt>
+ * <dt><dfn id=bitEquivalence>{@index "bit-wise equivalence"} (or indistinguishable)</dfn>:</dt>
  * <dd>The bits of the two floating-point values are the same. This
  * equivalence relation for {@code double} values {@code a} and {@code
  * b} is implemented by the expression
@@ -177,11 +177,14 @@ import jdk.internal.vm.annotation.IntrinsicCandidate;
  * Under this relation, {@code +0.0} and {@code -0.0} are
  * distinguished from each other and every bit pattern encoding a NaN
  * is distinguished from every other bit pattern encoding a NaN.
- * Note this is the notion of equivalence used when {@linkplain
- * Object##equalsIndistinguishable comparing value objects for equality}.
+ * When preview features are enabled, this relation for {@code Double} values
+ * {@code a} and {@code b} is implemented by the expression {@code a == b} (and
+ * this same notion of equivalence is applied to any other floating-point fields
+ * when {@linkplain Object##comparing-objects testing for {@code ==} value
+ * objects}).
  * </dd>
  *
- * <dt><dfn><a id=repEquivalence></a>{@index "representation equivalence"}</dfn>:</dt>
+ * <dt><dfn id=repEquivalence>{@index "representation equivalence"}</dfn>:</dt>
  * <dd>The two floating-point values represent the same IEEE 754
  * <i>datum</i>. In particular, for {@linkplain #isFinite(double)
  * finite} values, the sign, {@linkplain Math#getExponent(double)
