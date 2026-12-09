@@ -985,12 +985,10 @@ static const Node* get_base_and_offset(const MachNode* mach, intptr_t& offset) {
     // pre-computed by an AddP node. The ultimate base and offset can
     // be fetched directly from the inputs and Ideal type of 'base'.
     const TypeOopPtr* oopptr = base->bottom_type()->isa_oopptr();
-    if (oopptr == nullptr) return nullptr;
-    intptr_t addp_offset = oopptr->offset();
     if (is_undefined(addp_offset)) return nullptr;
     // If the AddP offset is unknown (e.g. array access with unknown index),
     // the total access offset is unknown regardless of the outer displacement.
-    offset = is_unknown(addp_offset) ? addp_offset : addp_offset + offset;
+    offset = Type::Offset(oopptr->offset()).add(offset).get();
     // Even if 'base' is not an Ideal AddP node anymore, Matcher::ReduceInst()
     // guarantees that the base address is still available at the same slot.
     base = base->in(AddPNode::Base);
