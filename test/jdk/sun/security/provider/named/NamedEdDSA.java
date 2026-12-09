@@ -46,6 +46,7 @@ import sun.security.util.DerValue;
 
 import java.io.IOException;
 import java.security.*;
+import java.security.spec.AlgorithmParameterSpec;
 import java.security.spec.EdDSAParameterSpec;
 import java.security.spec.NamedParameterSpec;
 import java.util.Arrays;
@@ -70,11 +71,11 @@ public class NamedEdDSA {
 
     public static class EdDSASignature extends NamedSignature {
         public EdDSASignature() {
-            super("EdDSA", new EdDSAKeyFactory());
+            super(new EdDSAKeyFactory());
         }
 
         protected EdDSASignature(String pname) {
-            super("EdDSA", new EdDSAKeyFactory(pname));
+            super(new EdDSAKeyFactory(pname));
         }
 
         public static class Ed25519 extends EdDSASignature {
@@ -86,6 +87,16 @@ public class NamedEdDSA {
         public static class Ed448 extends EdDSASignature {
             public Ed448() {
                 super("Ed448");
+            }
+        }
+
+        @Override
+        protected void engineSetParameter(AlgorithmParameterSpec params)
+                throws InvalidAlgorithmParameterException {
+            super.engineSetParameter(params);
+            if (params != null) {
+                throw new InvalidAlgorithmParameterException(
+                        "Unsupported parameters: " + params.getClass());
             }
         }
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -189,15 +189,21 @@ public class ML_DSA_Impls {
     public sealed static class SIG extends NamedSignature
             permits SIG2, SIG3, SIG5 {
 
-        private InternalSignatureParameterSpec sps
-                = InternalSignatureParameterSpec.PURE;
+        private static final byte[] EMPTY = new byte[0];
+
+        private byte[] context = EMPTY;
+        private String preHash = null;
+        private byte[] oid = EMPTY;
+        private boolean deterministic = false;
+        private boolean internal = false;
+        private boolean externalMu = false;
 
         public SIG() {
-            super("ML-DSA", new KF());
+            super(new KF());
         }
 
         public SIG(String pname) {
-            super("ML-DSA", new KF(pname));
+            super(new KF(pname));
         }
 
         @Override
@@ -205,45 +211,43 @@ public class ML_DSA_Impls {
                 throws InvalidAlgorithmParameterException {
             super.engineSetParameter(params);
             if (params instanceof InternalSignatureParameterSpec sps) {
-                boolean isInternal = false;
-                boolean useExternalMu = false;
-                for (var f : sps.features()) {
-                    switch (f) {
-                        case "internal" -> isInternal = true;
-                        case "deterministic" -> { /* valid feature */ }
-                        case "externalMu" -> useExternalMu = true;
-                        default -> throw new InvalidAlgorithmParameterException(
-                                "Unknown feature: " + f);
-                    }
-                }
-                if (useExternalMu) {
-                    if (!isInternal) {
-                        throw new InvalidAlgorithmParameterException(
-                                "externalMu requires internal");
-                    }
-                    if (sps.context().length != 0) {
-                        throw new InvalidAlgorithmParameterException(
-                                "externalMu ignores context");
-                    }
-                    if (sps.preHash() != null) {
-                        throw new InvalidAlgorithmParameterException(
-                                "externalMu ignores pre-hash");
-                    }
-                }
-                if (sps.preHash() != null) {
+                // There is no consistency check on sps. Basically:
+                // 1. externalMu ignores everything else except for deterministic
+                // 2. externalMu implies internal
+                // 3. Unknown features are ignored
+                String hash = sps.preHash();
+                if (hash != null && !sps.hasFeature("externalMu")) {
                     try {
+                        KnownOIDs koid = KnownOIDs.findMatch(hash);
+                        if (koid == null) {
+                            throw new InvalidAlgorithmParameterException("Unknown pre-hash");
+                        }
+                        // Only the very first assignment might throw an exception.
+                        // This makes sure the internal state will not be corrupted.
                         accu = new SignatureMessageAccumulator.DigestAccumulator(
-                                MessageDigest.getInstance(sps.preHash()));
+                                MessageDigest.getInstance(hash));
+                        oid = new DerOutputStream().putOID(ObjectIdentifier.of(koid))
+                                .toByteArray();
                     } catch (NoSuchAlgorithmException e) {
-                        throw new InvalidAlgorithmParameterException("Unknown pre-hash");
+                        throw new InvalidAlgorithmParameterException("Unsupported pre-hash");
                     }
                 } else {
                     accu = new SignatureMessageAccumulator.MemoryAccumulator();
+                    oid = EMPTY;
                 }
-                this.sps = sps;
+                this.internal = sps.hasFeature("internal") || sps.hasFeature("externalMu");
+                this.deterministic = sps.hasFeature("deterministic");
+                this.externalMu = sps.hasFeature("externalMu");
+                this.context = sps.context();
+                this.preHash = sps.preHash();
             } else if (params == null) {
-                this.sps = InternalSignatureParameterSpec.PURE;
                 this.accu = new SignatureMessageAccumulator.MemoryAccumulator();
+                this.internal = false;
+                this.deterministic = false;
+                this.externalMu = false;
+                this.context = new byte[0];
+                this.preHash = null;
+                this.oid = EMPTY;
             } else {
                 throw new InvalidAlgorithmParameterException(
                         "Unsupported parameters: " + params.getClass());
@@ -251,18 +255,12 @@ public class ML_DSA_Impls {
         }
 
         private byte[] m(byte[] msg) {
-            byte[] ctx = sps.context();
-            var ctxLen = ctx.length;
-            var oid = new byte[0];
-            if (sps.preHash() != null) {
-                oid = new DerOutputStream().putOID(ObjectIdentifier.of(
-                        KnownOIDs.findMatch(sps.preHash()))).toByteArray();
-            }
+            var ctxLen = context.length;
             var m = new byte[msg.length + 2 + ctxLen + oid.length];
-            m[0] = sps.preHash() != null ? (byte)1 : (byte)0;
+            m[0] = preHash != null ? (byte)1 : (byte)0;
             m[1] = (byte) ctxLen;
             if (ctxLen > 0) {
-                System.arraycopy(ctx, 0, m, 2, ctxLen);
+                System.arraycopy(context, 0, m, 2, ctxLen);
             }
             if (oid.length > 0) {
                 System.arraycopy(oid, 0, m, ctxLen + 2, oid.length);
@@ -275,19 +273,19 @@ public class ML_DSA_Impls {
         protected byte[] implSign(String pname, byte[] skBytes, Object sk2,
                 byte[] msg, SecureRandom sr) throws SignatureException {
             byte[] rnd = new byte[32];
-            if (!sps.hasFeature("deterministic")) {
+            if (!deterministic) {
                 var r = sr != null ? sr : JCAUtil.getDefSecureRandom();
                 r.nextBytes(rnd);
             }
-            if (sps.hasFeature("externalMu") && msg.length != 64) {
+            if (externalMu && msg.length != 64) {
                 throw new SignatureException(
                         "input must be 64 bytes in externalMu mode");
             }
             var size = name2int(pname);
             var mlDsa = new ML_DSA(size);
             ML_DSA.ML_DSA_Signature sig = mlDsa.signInternal(
-                    sps.hasFeature("externalMu"),
-                    sps.hasFeature("internal") ? msg : m(msg), rnd, skBytes);
+                    externalMu,
+                    internal ? msg : m(msg), rnd, skBytes);
             return mlDsa.sigEncode(sig);
         }
 
@@ -295,15 +293,15 @@ public class ML_DSA_Impls {
         protected boolean implVerify(String pname, byte[] pkBytes,
                 Object pk2, byte[] msg, byte[] sigBytes)
                 throws SignatureException {
-            if (sps.hasFeature("externalMu") && msg.length != 64) {
+            if (externalMu && msg.length != 64) {
                 throw new SignatureException(
                         "input must be 64 bytes in externalMu mode");
             }
             var size = name2int(pname);
             var mlDsa = new ML_DSA(size);
             return mlDsa.verifyInternal(
-                    pkBytes, sps.hasFeature("externalMu"),
-                    sps.hasFeature("internal") ? msg : m(msg), sigBytes);
+                    pkBytes, externalMu,
+                    internal ? msg : m(msg), sigBytes);
         }
 
         @Override

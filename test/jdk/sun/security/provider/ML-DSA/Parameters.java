@@ -52,32 +52,39 @@ public class Parameters {
         muTest();
     }
 
-    // Test on equivalence of ML-DSA with different "internal" levels
+    // Test on equivalence of same ML-DSA operations with different "styles"
     static void muTest() throws Exception {
         var g = KeyPairGenerator.getInstance("ML-DSA");
         var kp = g.generateKeyPair();
 
         if (!(kp.getPublic() instanceof NamedX509Key nk)) {
-            throw new RuntimeException("Unknown public key: " + kp.getPublic().getClass());
+            throw new RuntimeException("Unknown public key: "
+                    + kp.getPublic().getClass());
         }
 
         var s = Signature.getInstance("ML-DSA");
         var context = toByteArray("010203");
         var msg = toByteArray("111213");
 
-        s.setParameter(new InternalSignatureParameterSpec(null, context, "deterministic"));
+        // Normal sign
+        s.setParameter(new InternalSignatureParameterSpec(
+                null, context, "deterministic"));
         s.initSign(kp.getPrivate());
         s.update(msg);
         var sigNormal = s.sign();
 
-        s.setParameter(new InternalSignatureParameterSpec(null, null, "deterministic", "internal"));
+        // "internal" sign
+        s.setParameter(new InternalSignatureParameterSpec(
+                null, null, "deterministic", "internal"));
         s.initSign(kp.getPrivate());
         s.update(new byte[] { 0, 3 }); // 0 for normal sign, 3 for context size
         s.update(context);
         s.update(msg);
         var sigInternal = s.sign();
 
-        s.setParameter(new InternalSignatureParameterSpec(null, null, "deterministic", "internal", "externalMu"));
+        // externalMu sign
+        s.setParameter(new InternalSignatureParameterSpec(
+                null, null, "deterministic", "internal", "externalMu"));
         s.initSign(kp.getPrivate());
         var shake = new SHA3.SHAKE256(64);
         shake.update(nk.getRawBytes());
@@ -159,7 +166,6 @@ public class Parameters {
         Asserts.assertTrue(s.verify(sigWithNull));
 
         // pre-hash and context
-
         s.setParameter(new InternalSignatureParameterSpec("SHA-256", new byte[1]));
         s.initSign(kp.getPrivate());
         s.update(msg);
@@ -169,7 +175,7 @@ public class Parameters {
         s.update(msg);
         Asserts.assertTrue(s.verify(sigPreHash));
 
-        // externalMu requires correct mu length
+        // externalMu
         s.setParameter(new InternalSignatureParameterSpec(null, null, "internal", "externalMu"));
         s.initSign(kp.getPrivate());
 
@@ -181,19 +187,10 @@ public class Parameters {
         // Unknown hash algorithm
         Asserts.assertThrows(InvalidAlgorithmParameterException.class,
                 () -> s.setParameter(new InternalSignatureParameterSpec("UnknownHash", null)));
-        // Unknown feature
-        Asserts.assertThrows(InvalidAlgorithmParameterException.class,
-                () -> s.setParameter(new InternalSignatureParameterSpec(null, null, "unknown")));
-        // Wrong case
-        Asserts.assertThrows(InvalidAlgorithmParameterException.class,
-                () -> s.setParameter(new InternalSignatureParameterSpec(null, null, "Deterministic")));
-        // externalMu without internal
-        Asserts.assertThrows(InvalidAlgorithmParameterException.class,
-                () -> s.setParameter(new InternalSignatureParameterSpec(null, null, "externalMu")));
 
         s.update(new byte[64]);
 
-        // One more set during updating. Also ensures internal state is not corrupted
+        // Does not allow setting during updating
         Asserts.assertThrows(IllegalStateException.class,
                 () -> s.setParameter(InternalSignatureParameterSpec.PURE));
 

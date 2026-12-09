@@ -43,11 +43,8 @@ import java.security.spec.AlgorithmParameterSpec;
 /// A base class for all `Signature` implementations that can be
 /// configured with a named parameter set. See [NamedKeyPairGenerator]
 /// for more details.
-///
-/// This class does not work with pre-hash signatures.
 public abstract class NamedSignature extends SignatureSpi {
 
-    private final String fname; // family name
     private final NamedKeyFactory fac;
 
     protected SignatureMessageAccumulator accu;
@@ -62,14 +59,9 @@ public abstract class NamedSignature extends SignatureSpi {
 
     /// Creates a new `NamedSignature` object.
     ///
-    /// @param fname the family name
     /// @param fac the `KeyFactory` used to translate foreign keys and
     ///         perform key validation
-    protected NamedSignature(String fname, NamedKeyFactory fac) {
-        if (fname == null) {
-            throw new AssertionError("fname cannot be null");
-        }
-        this.fname = fname;
+    protected NamedSignature(NamedKeyFactory fac) {
         this.fac = fac;
         this.accu = new SignatureMessageAccumulator.MemoryAccumulator();
     }
