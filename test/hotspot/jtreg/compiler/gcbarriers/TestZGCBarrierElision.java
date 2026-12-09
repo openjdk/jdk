@@ -252,6 +252,8 @@ class TestZGCEffectiveBarrierElision {
 
     @Test
     // C2 does not emit a field load during parsing, so it also does not emit any barriers.
+    // Excluded on PPC64: PPC64 inserts a MemBarVolatileNode in front of a volatile load,
+    // and the barrier elision analysis does not step over it.
     @IR(failOn = { IRNode.Z_LOAD_P_WITH_BARRIER_FLAG, Common.ELIDED }, applyIfPlatform = {"ppc", "false"}, phase = CompilePhase.FINAL_CODE)
     static void testAllocateThenLoad() {
         Outer o1 = new Outer();
