@@ -5823,7 +5823,7 @@ class StubGenerator: public StubCodeGenerator {
       const bool use_resident_constants = multi_block &&
                             !(vset_sew == Assembler::e64 && MaxVectorSize == 16);
       if (use_resident_constants) {
-        return generate_sha2_resident(vset_sew, stub_id, multi_block, const_add);
+        return generate_sha2_resident(vset_sew, stub_id, const_add);
       } else {
         return generate_sha2_streamed(vset_sew, stub_id, multi_block, const_add);
       }
@@ -5835,7 +5835,7 @@ class StubGenerator: public StubCodeGenerator {
     // schedule, state and scratch use the LMUL=1 layout v20..v30. Because this
     // mode excludes SHA-512 at VLEN=128, the working VL is always LMUL=1.
     address generate_sha2_resident(Assembler::SEW vset_sew, StubId stub_id,
-                                   bool multi_block, int const_add) {
+                                   int const_add) {
       __ align(CodeEntryAlignment);
       StubCodeMark mark(_cgen, stub_id);
       address start = __ pc();
@@ -5972,12 +5972,11 @@ class StubGenerator: public StubCodeGenerator {
       __ vadd_vv(vState0, vHash0, vState0);
       __ vadd_vv(vState1, vHash1, vState1);
 
-      if (multi_block) {
-        // Round constants stay resident; no consts-pointer rewind needed.
-        __ addi(ofs, ofs, vset_sew == Assembler::e32 ? 64 : 128);
-        __ ble(ofs, limit, multi_block_loop);
-        __ mv(c_rarg0, ofs); // return ofs
-      }
+      // This generator only handles the multi-block path. Round constants stay
+      // resident; no consts-pointer rewind needed.
+      __ addi(ofs, ofs, vset_sew == Assembler::e32 ? 64 : 128);
+      __ ble(ofs, limit, multi_block_loop);
+      __ mv(c_rarg0, ofs); // return ofs
 
       // Store H[0..8] = {a,b,c,d,e,f,g,h} from vState0={f,e,b,a}, vState1={h,g,d,c}
       __ vsuxei8_v(vState0, state,   vindex);
