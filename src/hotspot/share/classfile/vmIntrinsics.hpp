@@ -332,6 +332,8 @@ class methodHandle;
    do_name(     newNullRestrictedNonAtomicArray_name,             "newNullRestrictedNonAtomicArray0")                   \
   do_intrinsic(_newNullableAtomicArray, jdk_internal_value_ValueClass, newNullableAtomicArray_name, newArray_signature2, F_SN) \
    do_name(     newNullableAtomicArray_name,                      "newNullableAtomicArray0")                            \
+  do_intrinsic(_newReferenceArray,        jdk_internal_value_ValueClass, newReferenceArray_name, newArray_signature2, F_SN) \
+   do_name(     newReferenceArray_name,                           "newReferenceArray0")                                 \
    do_signature(newArray_signature2,                              "(Ljava/lang/Class;I)[Ljava/lang/Object;")            \
    do_signature(newArray_signature3,                              "(Ljava/lang/Class;ILjava/lang/Object;)[Ljava/lang/Object;") \
   do_intrinsic(_isFlatArray, jdk_internal_value_ValueClass, isFlatArray_name, object_array_boolean_signature, F_SN)     \
