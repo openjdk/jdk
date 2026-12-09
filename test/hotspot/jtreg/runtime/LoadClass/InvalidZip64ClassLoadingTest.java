@@ -52,7 +52,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  *      a negative declared size entry is excluded on loading it as a class
  * @requires vm.flagless
  * @library /test/lib
- * @run junit InvalidZip64ClassLoadingTest
+ * @run junit ${test.main.class}
  */
 public class InvalidZip64ClassLoadingTest {
 
@@ -82,6 +82,7 @@ public class InvalidZip64ClassLoadingTest {
     private static byte[] validClassBytes = ClassFile.of().build(
             ClassDesc.of("ValidClass"),
             cb -> {});
+    private static final int VALID_ENTRY_INDEX = 0;
 
     private static final List<Entry> INVALID_ENTRIES = List.of(
         new Entry("NegativeSizeZip64", -1L, 64),
@@ -127,7 +128,7 @@ public class InvalidZip64ClassLoadingTest {
                 locHdr.putShort((short) STORED);
                 locHdr.putShort((short) 0);             // modification time
                 locHdr.putShort((short) 0);             // modification date
-                locHdr.putInt(i == 0 ? validClassCrc : 0); // CRC-32
+                locHdr.putInt(i == VALID_ENTRY_INDEX ? validClassCrc : 0); // CRC-32
                 locHdr.putInt((int) ZIP64_MAGICVAL);    // compressed size
                 locHdr.putInt((int) ZIP64_MAGICVAL);    // uncompressed size
                 locHdr.putShort((short) name.length);
@@ -139,7 +140,7 @@ public class InvalidZip64ClassLoadingTest {
                 locHdr.putLong(entry.declaredSize());   // compressed size
                 writeFully(f, locHdr);
 
-                if (i == 0) {
+                if (i == VALID_ENTRY_INDEX) {
                     // valid class. copy the class data
                     writeFully(f, ByteBuffer.allocate(validClassBytes.length).put(validClassBytes));
                 } else {
@@ -166,7 +167,7 @@ public class InvalidZip64ClassLoadingTest {
                 cenHDR.putShort((short) STORED);
                 cenHDR.putShort((short) 0);           // modification time
                 cenHDR.putShort((short) 0);           // modification date
-                cenHDR.putInt(i == 0 ? validClassCrc : 0); // CRC-32
+                cenHDR.putInt(i == VALID_ENTRY_INDEX ? validClassCrc : 0); // CRC-32
                 cenHDR.putInt((int) ZIP64_MAGICVAL);  // compressed size
                 cenHDR.putInt((int) ZIP64_MAGICVAL);  // uncompressed size
                 cenHDR.putShort((short) name.length);
@@ -250,7 +251,12 @@ public class InvalidZip64ClassLoadingTest {
 
         output.shouldHaveExitValue(0);
         for (Entry entry : INVALID_ENTRIES) {
+            // from this test case
             output.stdoutShouldContain("rejected: " + entry.className());
+            // from zip_util.c
+            output.stderrShouldContain("invalid entry size(0x"
+                + Long.toHexString(entry.declaredSize())
+                + ") for " + entry.className() + ".class");
         }
     }
 
