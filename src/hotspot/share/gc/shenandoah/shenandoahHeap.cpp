@@ -1409,23 +1409,20 @@ oop ShenandoahHeap::try_evacuate_object(oop p, Thread* thread, ShenandoahHeapReg
     evac_tracker()->begin_evacuation(thread, size * HeapWordSize, from_region->affiliation(), target_gen);
   }
 
-  // Copy the object:
-  Copy::aligned_disjoint_words(cast_from_oop<HeapWord*>(p), copy, size);
-
+  // Copy the object. The first word is critical for correctness, as we are checking
+  // the forwarding pointer that can be concurrently updated. Copy it directly and atomically.
+  // Then copy the rest non-atomically.
+  assert(size > 0, "Should be at least one word");
+  AtomicAccess::store(copy, AtomicAccess::load(cast_from_oop<HeapWord*>(p)));
+  Copy::disjoint_words(cast_from_oop<HeapWord*>(p) + 1, copy + 1, size - 1);
   oop copy_val = cast_to_oop(copy);
 
   // Relativize stack chunks before publishing the copy. After the forwarding CAS,
   // mutators can see the copy and thaw it via the fast path if flags == 0. We must
   // relativize derived pointers and set gc_mode before that happens. Skip if the
-  // original is already forwarded (another thread won the race before or
-  // during the copy). The copied mark may be torn, so load the original's
-  // mark atomically.
-  markWord mark = p->mark();
-  if (!mark.is_forwarded()) {
-    if (copy_val->mark() != mark) {
-      copy_val->set_mark(mark);
-    }
-
+  // copy's mark word is already a forwarding pointer (another thread won the race
+  // and overwrote the original's header before we copied it).
+  if (!ShenandoahForwarding::is_forwarded(copy_val)) {
     ContinuationGCSupport::relativize_stack_chunk(copy_val);
   }
 
