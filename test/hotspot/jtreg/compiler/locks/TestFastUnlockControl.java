@@ -77,6 +77,7 @@ public class TestFastUnlockControl {
         int first;
         int second;
         volatile boolean stop;
+        volatile int cnt;
 
         int testRead() {
             int a;
@@ -129,19 +130,16 @@ public class TestFastUnlockControl {
                 check(state.testRead(), 0);
             }
 
-            final CountDownLatch barrier = new CountDownLatch(2);
+            final CountDownLatch barrier0 = new CountDownLatch(2);
 
             final Throwable[] failure = new Throwable[1];
             Thread writer = new Thread(() -> {
                 try {
-                    state.testWrite(1);
-                    state.testWrite(0);
-
-                    coordinate(barrier);
-
+                    coordinate(barrier0);
                     while (!state.stop) {
                         state.testWrite(1);
                         state.testWrite(0);
+                        state.cnt++;
                     }
                 } catch (Throwable t) {
                     failure[0] = t;
@@ -153,10 +151,13 @@ public class TestFastUnlockControl {
             writer.start();
 
             try {
-                coordinate(barrier);
-                for (int i = 0; i < 200_000; i++) {
-                    state.testRead();
-                }
+                coordinate(barrier0);
+
+                do {
+                    for (int i = 0; i < 200_000; i++) {
+                        state.testRead();
+                    }
+                } while (state.cnt < 100_000 && writer.isAlive());
             } finally {
                 state.stop = true;
                 writer.join();
