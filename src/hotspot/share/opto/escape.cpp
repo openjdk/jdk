@@ -135,22 +135,6 @@ void ConnectionGraph::do_analysis(Compile *C, PhaseIterGVN *igvn) {
   C->print_method(PHASE_AFTER_EA, 2);
 }
 
-static bool phi_has_safepoint_uses(PhiNode* phi) {
-  for (uint i = 0; i < phi->outcnt(); i++) {
-    Node* use = phi->raw_out(i);
-    if (use->is_SafePoint()) {
-      return true;
-    } else if (use->is_CastPP()) {
-      for (uint j = 0; j < use->outcnt(); j++) {
-        if (use->raw_out(j)->is_SafePoint()) {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
 bool ConnectionGraph::compute_escape() {
   Compile* C = _compile;
   PhaseIterGVN* igvn = _igvn;
@@ -489,8 +473,7 @@ bool ConnectionGraph::compute_escape() {
   for (uint i = 0; i < reducible_merges.size(); i++) {
     PhiNode* n = reducible_merges.at(i);
     if (n->outcnt() > 0) {
-      const bool has_sfp_uses = phi_has_safepoint_uses(n);
-      if (!reduce_phi_on_safepoints(n, has_sfp_uses)) {
+      if (!reduce_phi_on_safepoints(n)) {
         NOT_PRODUCT(escape_state_statistics(java_objects_worklist);)
         C->record_failure(C2Compiler::retry_no_reduce_allocation_merges());
         return false;
@@ -498,7 +481,7 @@ bool ConnectionGraph::compute_escape() {
 
       // Now we set the scalar replaceable inputs of ophi to null, which is
       // the last piece that would prevent it from being scalar replaceable.
-      reset_scalar_replaceable_entries(n, has_sfp_uses);
+      reset_scalar_replaceable_entries(n);
     }
   }
   _igvn->set_delay_transform(delay);
@@ -527,37 +510,16 @@ bool ConnectionGraph::compute_escape() {
   return has_non_escaping_obj;
 }
 
-static bool can_scalarize_phi_input(PhiNode* phi, bool has_sfp_uses, JavaObjectNode* input) {
-  if (!input->scalar_replaceable()) {
-    return false;
-  }
-  AllocateNode* alloc = input->ideal_node()->as_Allocate();
-  // If the Phi is used at a safepoint, scalarizing a NoEscape input
-  // requires rematerialization. Reject such input when its allocation
-  // may be covered by an OOME handler.
-  if (input->escape_state() == PointsToNode::NoEscape && has_sfp_uses &&
-      PhaseMacroExpand::allocation_oome_may_be_caught(alloc, Compile::current()->env())) {
-    NOT_PRODUCT(if (TraceReduceAllocationMerges) tty->print_cr("Can't reduce Phi %d: allocation %d has OOME handler.", phi->_idx, alloc->_idx);)
-    return false;
-  }
-  return true;
-}
-
 // Check if it's profitable to reduce the Phi passed as parameter.  Returns true
 // if at least one scalar replaceable allocation participates in the merge.
 bool ConnectionGraph::can_reduce_phi_check_inputs(PhiNode* ophi) const {
   bool found_sr_allocate = false;
-  bool has_sfp_uses = phi_has_safepoint_uses(ophi);
+
   for (uint i = 1; i < ophi->req(); i++) {
     JavaObjectNode* ptn = unique_java_object(ophi->in(i));
-    if (ptn == nullptr || !ptn->ideal_node()->is_Allocate()) {
-      continue;
-    }
-    if (!can_scalarize_phi_input(ophi, has_sfp_uses, ptn)) {
-      continue;
-    }
-    if (ptn->scalar_replaceable()) {
+    if (ptn != nullptr && ptn->scalar_replaceable()) {
       AllocateNode* alloc = ptn->ideal_node()->as_Allocate();
+
       // Don't handle arrays.
       if (alloc->Opcode() != Op_Allocate) {
         assert(alloc->Opcode() == Op_AllocateArray, "Unexpected type of allocation.");
@@ -1260,7 +1222,7 @@ void ConnectionGraph::reduce_phi_on_field_access(Node* previous_addp, GrowableAr
 //    -> a '-1' constant, the i'th input of the original Phi is NSR.
 //    -> a 'x' constant >=0, the i'th input of of original Phi will be SR and
 //       the info about the scalarized object will be at index x of ObjectMergeValue::possible_objects
-PhiNode* ConnectionGraph::create_selector(PhiNode* ophi, const bool has_sfp_uses) const {
+PhiNode* ConnectionGraph::create_selector(PhiNode* ophi) const {
   Node* minus_one = _igvn->register_new_node_with_optimizer(ConINode::make(-1));
   Node* selector  = _igvn->register_new_node_with_optimizer(PhiNode::make(ophi->region(), minus_one, TypeInt::INT));
   uint number_of_sr_objects = 0;
@@ -1268,7 +1230,7 @@ PhiNode* ConnectionGraph::create_selector(PhiNode* ophi, const bool has_sfp_uses
     Node* base = ophi->in(i);
     JavaObjectNode* ptn = unique_java_object(base);
 
-    if (ptn != nullptr && can_scalarize_phi_input(ophi, has_sfp_uses, ptn)) {
+    if (ptn != nullptr && ptn->scalar_replaceable()) {
       Node* sr_obj_idx = _igvn->register_new_node_with_optimizer(ConINode::make(number_of_sr_objects));
       selector->set_req(i, sr_obj_idx);
       number_of_sr_objects++;
@@ -1316,8 +1278,8 @@ bool ConnectionGraph::has_reducible_merge_base(AddPNode* n, Unique_Node_List<Phi
 // safepoint. If we process CastPP's safepoints before Phi's safepoints the
 // algorithm that process Phi's safepoints will think that the added Phi
 // reference is a regular reference.
-bool ConnectionGraph::reduce_phi_on_safepoints(PhiNode* ophi, const bool has_sfp_uses) {
-  PhiNode* selector = create_selector(ophi, has_sfp_uses);
+bool ConnectionGraph::reduce_phi_on_safepoints(PhiNode* ophi) {
+  PhiNode* selector = create_selector(ophi);
   Unique_Node_List<SafePointNode> safepoints;
   Unique_Node_List<CastPPNode> casts;
 
@@ -1335,7 +1297,7 @@ bool ConnectionGraph::reduce_phi_on_safepoints(PhiNode* ophi, const bool has_sfp
   }
 
   // Need to process safepoints using the Phi first
-  if (!reduce_phi_on_safepoints_helper(ophi, nullptr, selector, safepoints, has_sfp_uses)) {
+  if (!reduce_phi_on_safepoints_helper(ophi, nullptr, selector, safepoints)) {
     return false;
   }
 
@@ -1353,7 +1315,7 @@ bool ConnectionGraph::reduce_phi_on_safepoints(PhiNode* ophi, const bool has_sfp
       }
     }
 
-    if (!reduce_phi_on_safepoints_helper(ophi, cast, selector, cast_sfpts, has_sfp_uses)) {
+    if (!reduce_phi_on_safepoints_helper(ophi, cast, selector, cast_sfpts)) {
       return false;
     }
   }
@@ -1366,7 +1328,7 @@ bool ConnectionGraph::reduce_phi_on_safepoints(PhiNode* ophi, const bool has_sfp
 // SafePointScalarObjectNode for each scalar replaceable input. Each
 // SafePointScalarMergeNode may describe multiple scalar replaced objects -
 // check detailed description in SafePointScalarMergeNode class header.
-bool ConnectionGraph::reduce_phi_on_safepoints_helper(Node* ophi, Node* cast, Node* selector, const Unique_Node_List<SafePointNode>& safepoints, const bool has_sfp_uses) const {
+bool ConnectionGraph::reduce_phi_on_safepoints_helper(Node* ophi, Node* cast, Node* selector, const Unique_Node_List<SafePointNode>& safepoints) const {
   PhaseMacroExpand mexp(*_igvn);
   Node* original_sfpt_parent =  cast != nullptr ? cast : ophi;
   const TypeOopPtr* merge_t = _igvn->type(original_sfpt_parent)->make_oopptr();
@@ -1407,14 +1369,13 @@ bool ConnectionGraph::reduce_phi_on_safepoints_helper(Node* ophi, Node* cast, No
     sfpt->add_req(selector);
     sfpt->jvms()->set_endoff(sfpt->req());
 
-    PhiNode* phi = ophi->as_Phi();
     for (uint i = 1; i < ophi->req(); i++) {
       Node* base = ophi->in(i);
       JavaObjectNode* ptn = unique_java_object(base);
 
       // If the base is not scalar replaceable we don't need to register information about
       // it at this time.
-      if (ptn == nullptr || !can_scalarize_phi_input(phi, has_sfp_uses, ptn)) {
+      if (ptn == nullptr || !ptn->scalar_replaceable()) {
         continue;
       }
 
@@ -1520,7 +1481,7 @@ void ConnectionGraph::reduce_phi(PhiNode* ophi, GrowableArray<Node*> &alloc_work
   _igvn->set_delay_transform(delay);
 }
 
-void ConnectionGraph::reset_scalar_replaceable_entries(PhiNode* ophi, const bool has_sfp_uses) {
+void ConnectionGraph::reset_scalar_replaceable_entries(PhiNode* ophi) {
   Node* null_ptr            = _igvn->makecon(TypePtr::NULL_PTR);
   const TypeOopPtr* merge_t = _igvn->type(ophi)->make_oopptr();
   const Type* new_t         = merge_t->meet(TypePtr::NULL_PTR);
@@ -1530,7 +1491,7 @@ void ConnectionGraph::reset_scalar_replaceable_entries(PhiNode* ophi, const bool
     Node* base          = ophi->in(i);
     JavaObjectNode* ptn = unique_java_object(base);
 
-    if (ptn != nullptr && can_scalarize_phi_input(ophi, has_sfp_uses, ptn)) {
+    if (ptn != nullptr && ptn->scalar_replaceable()) {
       new_phi->set_req(i, null_ptr);
     } else {
       new_phi->set_req(i, ophi->in(i));
