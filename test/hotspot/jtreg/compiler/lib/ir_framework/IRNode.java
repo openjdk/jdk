@@ -3536,6 +3536,36 @@ public class IRNode {
         machOnlyNameRegex(X86_CMOVEL_IMM01UCFE, "cmovL_imm_01UCFE");
     }
 
+    public static final String X86_JMP_CON_UCF = PREFIX + "X86_JMP_CON_UCF" + POSTFIX;
+    static {
+        machOnlyNameRegex(X86_JMP_CON_UCF, "jmpConUCF(?:2|E)?");
+    }
+
+    public static final String CMP_FAST_LOCK = PREFIX + "CMP_FAST_LOCK" + POSTFIX;
+    static {
+        machOnlyNameRegex(CMP_FAST_LOCK, "cmpFastLock");
+    }
+
+    public static final String CMP_FAST_UNLOCK = PREFIX + "CMP_FAST_UNLOCK" + POSTFIX;
+    static {
+        machOnlyNameRegex(CMP_FAST_UNLOCK, "cmpFastUnlock");
+    }
+
+    public static final String OPTO_FAST_UNLOCK = PREFIX + "OPTO_FAST_UNLOCK" + POSTFIX;
+    static {
+        optoOnly(OPTO_FAST_UNLOCK, "fastunlock");
+    }
+
+    public static final String OPTO_MEMBAR_RELEASE_LOCK = PREFIX + "OPTO_MEMBAR_RELEASE" + POSTFIX;
+    static {
+        optoOnly(OPTO_MEMBAR_RELEASE_LOCK, "(?:MEMBAR-release|membar_release_lock)");
+    }
+
+    public static final String OPTO_FAST_UNLOCK_BEFORE_MEMBAR_RELEASE_LOCK = PREFIX + "OPTO_FAST_UNLOCK_BEFORE_MEMBAR_RELEASE_LOCK" + POSTFIX;
+    static {
+        optoOnly(OPTO_FAST_UNLOCK_BEFORE_MEMBAR_RELEASE_LOCK, "fastunlock\\b.*\\b(?:MEMBAR-release|membar_release_lock)");
+    }
+
     public static final String MOD_F = PREFIX + "MOD_F" + POSTFIX;
     static {
         String regex = START + "ModF" + MID + END;
