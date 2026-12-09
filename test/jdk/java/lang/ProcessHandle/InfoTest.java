@@ -287,7 +287,7 @@ public class InfoTest {
                     String name = new File(command).getName();
                     Assertions.assertTrue(
                             Set.of("sleep", "sleep.exe", "busybox", "coreutils", "toybox").contains(name),
-                            "Command: expected 'sleep' or a multicall binary, actual: " + command);
+                            "Command: expected: \'sleep\', actual: " + command);
 
                     // Verify the command exists and is executable
                     File exe = new File(command);
