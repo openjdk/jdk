@@ -924,9 +924,8 @@ recordcomponent name target descriptor Ljava/lang/classfile/Label;
 recordcomponent name locals descriptor Ljava/util/List; signature Ljava/util/List<Ljava/lang/classfile/attribute/StackMapFrameInfo$VerificationTypeInfo;>;
 recordcomponent name stack descriptor Ljava/util/List; signature Ljava/util/List<Ljava/lang/classfile/attribute/StackMapFrameInfo$VerificationTypeInfo;>;
 recordcomponent name unsetFields descriptor Ljava/util/List; signature Ljava/util/List<Ljava/lang/classfile/constantpool/NameAndTypeEntry;>;
-innerclass innerClass java/lang/classfile/attribute/StackMapFrameInfo$VerificationTypeInfo outerClass java/lang/classfile/attribute/StackMapFrameInfo innerClassName VerificationTypeInfo flags 609
-innerclass innerClass java/lang/classfile/attribute/StackMapFrameInfo$SimpleVerificationTypeInfo outerClass java/lang/classfile/attribute/StackMapFrameInfo innerClassName SimpleVerificationTypeInfo flags 4019
 innerclass innerClass jdk/internal/classfile/impl/StackMapDecoder$StackMapFrameImpl outerClass jdk/internal/classfile/impl/StackMapDecoder innerClassName StackMapFrameImpl flags 19
+innerclass innerClass java/lang/classfile/attribute/StackMapFrameInfo$VerificationTypeInfo outerClass java/lang/classfile/attribute/StackMapFrameInfo innerClassName VerificationTypeInfo flags 609
 innerclass innerClass java/lang/invoke/MethodHandles$Lookup outerClass java/lang/invoke/MethodHandles innerClassName Lookup flags 19
 method name <init> descriptor (ILjava/lang/classfile/Label;Ljava/util/List;Ljava/util/List;Ljava/util/List;)V flags 1 signature (ILjava/lang/classfile/Label;Ljava/util/List<Ljava/lang/classfile/attribute/StackMapFrameInfo$VerificationTypeInfo;>;Ljava/util/List<Ljava/lang/classfile/attribute/StackMapFrameInfo$VerificationTypeInfo;>;Ljava/util/List<Ljava/lang/classfile/constantpool/NameAndTypeEntry;>;)V methodParameters 8000:frameType,8000:target,8000:locals,8000:stack,8000:unsetFields
 method name unsetFields descriptor ()Ljava/util/List; flags 1 signature ()Ljava/util/List<Ljava/lang/classfile/constantpool/NameAndTypeEntry;>;
