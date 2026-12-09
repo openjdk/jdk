@@ -980,14 +980,13 @@ static const Node* get_base_and_offset(const MachNode* mach, intptr_t& offset) {
   }
 
   if (is_concrete(offset) && base->is_Mach() && base->as_Mach()->ideal_Opcode() == Op_AddP) {
-    // The memory address is computed by 'base' and fed to 'mach'.
-    // If memory operands have no index register, the full address is
-    // pre-computed by an AddP node. The ultimate base and offset can
-    // be fetched directly from the inputs and Ideal type of 'base'.
+    // The memory address is computed by 'base' (an AddP). The mach instruction
+    // may also carry a displacement in its memory operand (recovered via
+    // get_base_and_disp above), so 'offset' here may be non-zero. Combine it
+    // with the AddP's type offset to obtain the ultimate access offset;
+    // Type::Offset handles unknown and undefined offsets correctly.    
     const TypeOopPtr* oopptr = base->bottom_type()->isa_oopptr();
-    if (is_undefined(addp_offset)) return nullptr;
-    // If the AddP offset is unknown (e.g. array access with unknown index),
-    // the total access offset is unknown regardless of the outer displacement.
+    if (oopptr == nullptr) return nullptr;    
     offset = Type::Offset(oopptr->offset()).add(offset).get();
     // Even if 'base' is not an Ideal AddP node anymore, Matcher::ReduceInst()
     // guarantees that the base address is still available at the same slot.
