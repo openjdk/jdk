@@ -192,7 +192,7 @@ public class ProgressiveJpegRead {
     }
 
     /**
-     * Create a large sample image stored as a JPG
+     * Create a sample image stored as a JPG
      *
      * @return the byte representation of the JPG image.
      */
