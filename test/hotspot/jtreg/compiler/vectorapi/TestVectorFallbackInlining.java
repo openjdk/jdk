@@ -27,10 +27,7 @@ import compiler.lib.ir_framework.*;
 import compiler.lib.verify.Verify;
 import jdk.incubator.vector.*;
 
-import java.lang.invoke.MethodHandleProxies;
 import java.lang.invoke.MethodHandles;
-import java.lang.invoke.MethodType;
-import java.util.function.Function;
 
 /*
  * @test
@@ -60,27 +57,30 @@ import java.util.function.Function;
  * which selects every operation.
  */
 public class TestVectorFallbackInlining {
+    private static final VectorSpecies<Float> SLICE_SPECIES = FloatVector.SPECIES_MAX;
+
+    // The VectorMax implementation of withLane reaches the insert fallback
+    // for a variable index without going through a lane switch.
+    private static final VectorSpecies<Float> INSERT_SPECIES;
+
     static {
-        // SPECIES = FloatVector.SPECIES_DISTINCT_MAX;
         try {
             var lookup = MethodHandles.privateLookupIn(FloatVector.class, MethodHandles.lookup());
             var speciesGetter = lookup.findStaticGetter(FloatVector.class, "SPECIES_DISTINCT_MAX", VectorSpecies.class);
             @SuppressWarnings("unchecked")
-            var _ = SPECIES = (VectorSpecies<Float>) speciesGetter.invokeExact();
+            var _ = INSERT_SPECIES = (VectorSpecies<Float>) speciesGetter.invokeExact();
         } catch (Throwable e) {
             throw new ExceptionInInitializerError(e);
         }
     }
 
-    // We use the species that uses X-VectorMax implementation class whose
-    // withLane method cannot be inlined in any way (no switch)
-    private static final VectorSpecies<Float> SPECIES;
     private static final int LENGTH = 1024;
 
     // Non-final so the JIT cannot treat the index as a compile-time constant, which
     // is what forces the slice and insert intrinsics to bail out to their fallback
     // implementations.
-    private static int INDEX = SPECIES.length() - 1;
+    private static int SLICE_INDEX = SLICE_SPECIES.length() - 1;
+    private static int INSERT_INDEX = INSERT_SPECIES.length() - 1;
 
     private static final float[] a = new float[LENGTH];
     private static final float[] c = new float[LENGTH];
@@ -127,9 +127,9 @@ public class TestVectorFallbackInlining {
     @Test
     @IR(failOn = {IRNode.VECTORAPI_SLICE_OP})
     public static void testSlice() {
-        for (int i = 0; i < LENGTH; i += SPECIES.length()) {
-            FloatVector va = FloatVector.fromArray(SPECIES, a, i);
-            va.slice(INDEX).intoArray(c, i);
+        for (int i = 0; i < LENGTH; i += SLICE_SPECIES.length()) {
+            FloatVector va = FloatVector.fromArray(SLICE_SPECIES, a, i);
+            va.slice(SLICE_INDEX).intoArray(c, i);
         }
     }
 
@@ -138,10 +138,10 @@ public class TestVectorFallbackInlining {
     public static void runSlice() {
         testSlice();
         float[] expected = new float[LENGTH];
-        for (int i = 0; i < LENGTH; i += SPECIES.length()) {
-            for (int j = 0; j < SPECIES.length(); j++) {
-                int src = i + INDEX + j;
-                expected[i + j] = (INDEX + j < SPECIES.length()) ? a[src] : 0.0f;
+        for (int i = 0; i < LENGTH; i += SLICE_SPECIES.length()) {
+            for (int j = 0; j < SLICE_SPECIES.length(); j++) {
+                int src = i + SLICE_INDEX + j;
+                expected[i + j] = (SLICE_INDEX + j < SLICE_SPECIES.length()) ? a[src] : 0.0f;
             }
         }
         Verify.checkEQ(expected, c);
@@ -154,9 +154,9 @@ public class TestVectorFallbackInlining {
     @IR(failOn = {IRNode.VECTORAPI_INSERT_OP},
         applyIf = {"IncrementalInlineVector", "true"})
     public static void testInsert() {
-        for (int i = 0; i < LENGTH; i += SPECIES.length()) {
-            FloatVector va = FloatVector.fromArray(SPECIES, a, i);
-            va.withLane(INDEX, 0.0f).intoArray(c, i);
+        for (int i = 0; i < LENGTH; i += INSERT_SPECIES.length()) {
+            FloatVector va = FloatVector.fromArray(INSERT_SPECIES, a, i);
+            va.withLane(INSERT_INDEX, 0.0f).intoArray(c, i);
         }
     }
 
@@ -168,8 +168,8 @@ public class TestVectorFallbackInlining {
         for (int i = 0; i < LENGTH; i++) {
             expected[i] = a[i];
         }
-        for (int i = 0; i < LENGTH; i += SPECIES.length()) {
-            expected[i + INDEX] = 0.0f;
+        for (int i = 0; i < LENGTH; i += INSERT_SPECIES.length()) {
+            expected[i + INSERT_INDEX] = 0.0f;
         }
         Verify.checkEQ(expected, c);
     }
