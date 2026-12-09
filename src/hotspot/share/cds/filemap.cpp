@@ -404,7 +404,13 @@ void FileMapHeader::print(outputStream* st, bool output_for_diff, bool actual_jv
     st->print_cr("- early_serialized_data:                    %u", cast_to_u4(_early_serialized_data));
     st->print_cr("- serialized_data:                          %u", cast_to_u4(_serialized_data));
   }
-  st->print_cr("- jvm_ident:                                %s", actual_jvm_setting ? VM_Version::internal_vm_info_string() : _jvm_ident);
+  if (actual_jvm_setting) {
+    char actual_jvm_ident[JVM_IDENT_MAX];
+    get_jvm_ident(actual_jvm_ident);
+    st->print_cr("- jvm_ident:                                %s", actual_jvm_ident);
+  } else {
+    st->print_cr("- jvm_ident:                                %s", _jvm_ident);
+  }
   if (!output_for_diff) {
     st->print_cr("- class_location_config:                    %d", cast_to_u4(_class_location_config));
   }
