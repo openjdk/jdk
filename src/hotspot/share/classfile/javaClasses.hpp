@@ -580,7 +580,6 @@ class java_lang_VirtualThread : AllStatic {
     PINNED        = 5,
     TIMED_PARKING = 6,
     TIMED_PARKED  = 7,
-    TIMED_PINNED  = 8,
     UNPARKED      = 9,
     YIELDING      = 10,
     YIELDED       = 11,
@@ -617,7 +616,7 @@ class java_lang_VirtualThread : AllStatic {
   static void set_notified(oop vthread, jboolean value);
   static void set_interruptible_wait(oop vthread, jboolean value);
   static bool is_preempted(oop vthread);
-  static JavaThreadStatus map_state_to_thread_status(int state);
+  static JavaThreadStatus get_thread_status(oop vthread);
 
   static inline ObjectWaiter* objectWaiter(oop vthread);
   static inline void set_objectWaiter(oop vthread, ObjectWaiter* waiter);
