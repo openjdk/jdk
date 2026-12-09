@@ -975,6 +975,11 @@ The following commands are available:
     -   `scale`: (Optional) Memory usage in which scale, KB, MB or GB (STRING,
         KB)
 
+`VM.security_properties`
+:   Print `java.security.Security` properties.
+
+    Impact: Low
+
 `VM.set_flag` \[*arguments*\]
 :   Sets VM flag option using the provided value.
 
