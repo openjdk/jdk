@@ -42,8 +42,7 @@ import jdk.test.lib.Utils;
  * @library /test/lib
  * @requires vm.hasSA
  * @requires vm.gc != "Z"
- * @modules java.base/jdk.internal.misc
- *          jdk.hotspot.agent/sun.jvm.hotspot
+ * @modules jdk.hotspot.agent/sun.jvm.hotspot
  *          jdk.hotspot.agent/sun.jvm.hotspot.utilities
  * @run driver TestRevPtrsForInvokeDynamic
  */

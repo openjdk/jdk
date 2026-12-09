@@ -23,13 +23,14 @@
  */
 
 #include "cds/aotClassInitializer.hpp"
+#include "cds/aotClassLocation.hpp"
 #include "cds/aotLinkedClassBulkLoader.hpp"
+#include "cds/aotMetaspace.hpp"
 #include "cds/archiveBuilder.hpp"
 #include "cds/cdsConfig.hpp"
-#include "cds/heapShared.hpp"
 #include "cds/regeneratedClasses.hpp"
 #include "classfile/symbolTable.hpp"
-#include "classfile/systemDictionaryShared.hpp"
+#include "classfile/systemDictionary.hpp"
 #include "classfile/vmSymbols.hpp"
 #include "oops/instanceKlass.inline.hpp"
 #include "oops/symbol.hpp"
@@ -73,8 +74,8 @@ bool AOTClassInitializer::can_archive_initialized_mirror(InstanceKlass* ik) {
       // We allow boot classes to be AOT-initialized, except for classes from
       // -Xbootclasspath (cp index >= 1) be AOT-initialized, as such classes may be
       // provided by the user application.
-      assert(ik->shared_classpath_index() <= 0,
-              "only boot classed loaded from the modules image can be AOT-initialized");
+      assert(ik->aot_class_location_id() == AOTClassLocationID::MODULES_IMAGE,
+             "only boot classed loaded from the modules image can be AOT-initialized");
     } else {
       assert(ik->defined_by_platform_loader() || ik->defined_by_app_loader(),
              "cannot AOT-initialized classed loaded by other loaders");
@@ -99,7 +100,7 @@ bool AOTClassInitializer::can_archive_initialized_mirror(InstanceKlass* ik) {
   //
   // When CDSConfig::is_dumping_aot_linked_classes is enabled,
   // AOTArtifactFinder::find_artifacts() finds the classes of all
-  // heap objects that are reachable from HeapShared::_run_time_special_subgraph,
+  // heap objects that are reachable from AOTHeap::_run_time_special_subgraph,
   // and mark these classes as aot-inited. This preserves the initialized
   // mirrors of these classes, and their <clinit> methods are NOT executed
   // at runtime. See aotArtifactFinder.hpp for more info.

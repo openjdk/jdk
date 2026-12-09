@@ -92,21 +92,10 @@ void G1HeapRegionManager::initialize(G1RegionToSpaceMapper* heap_storage,
 }
 
 G1HeapRegion* G1HeapRegionManager::allocate_free_region(G1HeapRegionType type, uint requested_node_index) {
-  G1HeapRegion* hr = nullptr;
   bool from_head = !type.is_young();
   G1NUMA* numa = G1NUMA::numa();
 
-  if (requested_node_index != G1NUMA::AnyNodeIndex && numa->is_enabled()) {
-    // Try to allocate with requested node index.
-    hr = _free_list.remove_region_with_node_index(from_head, requested_node_index);
-  }
-
-  if (hr == nullptr) {
-    // If there's a single active node or we did not get a region from our requested node,
-    // try without requested node index.
-    hr = _free_list.remove_region(from_head);
-  }
-
+  G1HeapRegion* hr = _free_list.remove_region(from_head, requested_node_index);
   if (hr != nullptr) {
     assert(hr->next() == nullptr, "Single region should not have next");
     assert(is_available(hr->hrm_index()), "Must be committed");
@@ -121,7 +110,7 @@ G1HeapRegion* G1HeapRegionManager::allocate_free_region(G1HeapRegionType type, u
 
 G1HeapRegion* G1HeapRegionManager::allocate_humongous_from_free_list(uint num_regions) {
   uint candidate = find_contiguous_in_free_list(num_regions);
-  if (candidate == G1_NO_HRM_INDEX) {
+  if (candidate == G1HeapRegion::InvalidRegionIdx) {
     return nullptr;
   }
   return allocate_free_regions_starting_at(candidate, num_regions);
@@ -129,7 +118,7 @@ G1HeapRegion* G1HeapRegionManager::allocate_humongous_from_free_list(uint num_re
 
 G1HeapRegion* G1HeapRegionManager::allocate_humongous_allow_expand(uint num_regions) {
   uint candidate = find_contiguous_allow_expand(num_regions);
-  if (candidate == G1_NO_HRM_INDEX) {
+  if (candidate == G1HeapRegion::InvalidRegionIdx) {
     return nullptr;
   }
   expand_exact(candidate, num_regions, G1CollectedHeap::heap()->workers());
@@ -470,17 +459,17 @@ uint G1HeapRegionManager::find_contiguous_in_range(uint start, uint end, uint nu
       }
     }
   }
-  return G1_NO_HRM_INDEX;
+  return G1HeapRegion::InvalidRegionIdx;
 }
 
 uint G1HeapRegionManager::find_contiguous_in_free_list(uint num_regions) {
-  uint candidate = G1_NO_HRM_INDEX;
+  uint candidate = G1HeapRegion::InvalidRegionIdx;
   G1HeapRegionRange range(0,0);
 
   do {
     range = _committed_map.next_active_range(range.end());
     candidate = find_contiguous_in_range(range.start(), range.end(), num_regions);
-  } while (candidate == G1_NO_HRM_INDEX && range.end() < max_num_regions());
+  } while (candidate == G1HeapRegion::InvalidRegionIdx && range.end() < max_num_regions());
 
   return candidate;
 }

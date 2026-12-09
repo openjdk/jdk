@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -42,14 +42,11 @@ import org.testng.annotations.Test;
  * @bug 8147388
  * @requires !jdk.static
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.instrument
+ * @modules java.instrument
  *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @build SimpleJvmtiAgent
  * @run driver jdk.test.lib.helpers.ClassFileInstaller SimpleJvmtiAgent
- * @run testng/othervm LoadAgentDcmdTest
+ * @run testng/othervm -XX:+EnableDynamicAgentLoading LoadAgentDcmdTest
  */
 public class LoadAgentDcmdTest {
 
