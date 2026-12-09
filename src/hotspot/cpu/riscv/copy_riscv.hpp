@@ -53,11 +53,8 @@ static void pd_zero_to_bytes(void* to, size_t count) {
   (void)memset(to, 0, count);
 }
 
-static void pd_conjoint_words(const HeapWord* from, HeapWord* to, size_t count) {
-  if (count > 8) {
-    (void)memmove(to, from, count * HeapWordSize);
-    return;
-  }
+static inline void copy_small_conjoint_words(const HeapWord* from, HeapWord* to, size_t count) {
+  assert(count <= 8, "small word copy");
   if (count >= 6) {
     // The first and last four words cover six to eight words. Read both
     // blocks before writing either one to allow overlapping copies.
@@ -87,6 +84,14 @@ static void pd_conjoint_words(const HeapWord* from, HeapWord* to, size_t count) 
     const HeapWord last = from[count - 1];
     to[0] = first;
     to[count - 1] = last;
+  }
+}
+
+static void pd_conjoint_words(const HeapWord* from, HeapWord* to, size_t count) {
+  if (count <= 8) {
+    copy_small_conjoint_words(from, to, count);
+  } else {
+    (void)memmove(to, from, count * HeapWordSize);
   }
 }
 
