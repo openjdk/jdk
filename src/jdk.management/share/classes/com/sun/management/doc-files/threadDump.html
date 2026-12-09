@@ -224,6 +224,14 @@ following members:
             to be notified. </td>
     </tr>
     <tr>
+        <th scope="row"> waitingOnClassInit </th>
+        <td> object </td>
+        <td> yes </td>
+        <td> The thread is waiting for another thread to initialize a class. Its
+            {@code class} member is a string with the name returned by
+            {@link java.lang.Class#getName() Class.getName()}. </td>
+    </tr>
+    <tr>
         <th scope="row"> monitorsOwned </th>
         <td> array </td>
         <td> yes </td>

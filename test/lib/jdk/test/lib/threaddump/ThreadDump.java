@@ -321,6 +321,15 @@ public final class ThreadDump {
         }
 
         /**
+         * Returns the class name that the thread is waiting to be initialized or null.
+         */
+        public String waitingOnClassInitClass() {
+            return threadObj.getOrAbsent("waitingOnClassInit")
+                    .map(v -> v.get("class").asString())
+                    .orElse(null);
+        }
+
+        /**
          * Returns the thread stack.
          */
         public Stream<String> stack() {
