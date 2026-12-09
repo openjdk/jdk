@@ -6908,42 +6908,6 @@ instruct get_and_addL_no_resAcq(indirect mem, Universe dummy, iRegL incr) %{
   ins_pipe(pipe_serial);
 %}
 
-instruct get_and_addLiAcq(indirect mem, iRegLNoSp newval, immL_simm12 incr)
-%{
-  predicate(needs_acquiring_load_reserved(n));
-
-  match(Set newval (GetAndAddL mem incr));
-
-  ins_cost(ALU_COST);
-
-  format %{ "get_and_addL_acq $newval, [$mem], $incr\t#@get_and_addLiAcq" %}
-
-  ins_encode %{
-    __ mv(t0, $incr$$constant);
-    __ atomic_addal($newval$$Register, t0, as_Register($mem$$base));
-  %}
-
-  ins_pipe(pipe_serial);
-%}
-
-instruct get_and_addLi_no_resAcq(indirect mem, Universe dummy, immL_simm12 incr)
-%{
-  predicate(n->as_LoadStore()->result_not_used() && needs_acquiring_load_reserved(n));
-
-  match(Set dummy (GetAndAddL mem incr));
-
-  ins_cost(ALU_COST);
-
-  format %{ "get_and_addL_acq [$mem], $incr\t#@get_and_addLi_no_resAcq" %}
-
-  ins_encode %{
-    __ mv(t0, $incr$$constant);
-    __ atomic_addal(noreg, t0, as_Register($mem$$base));
-  %}
-
-  ins_pipe(pipe_serial);
-%}
-
 instruct get_and_addIAcq(indirect mem, iRegINoSp newval, iRegIorL2I incr)
 %{
   predicate(needs_acquiring_load_reserved(n));
@@ -6973,42 +6937,6 @@ instruct get_and_addI_no_resAcq(indirect mem, Universe dummy, iRegIorL2I incr)
 
   ins_encode %{
     __ atomic_addalw(noreg, $incr$$Register, as_Register($mem$$base));
-  %}
-
-  ins_pipe(pipe_serial);
-%}
-
-instruct get_and_addIiAcq(indirect mem, iRegINoSp newval, immI_simm12 incr)
-%{
-  predicate(needs_acquiring_load_reserved(n));
-
-  match(Set newval (GetAndAddI mem incr));
-
-  ins_cost(ALU_COST);
-
-  format %{ "get_and_addI_acq $newval, [$mem], $incr\t#@get_and_addIiAcq" %}
-
-  ins_encode %{
-    __ mv(t0, $incr$$constant);
-    __ atomic_addalw($newval$$Register, t0, as_Register($mem$$base));
-  %}
-
-  ins_pipe(pipe_serial);
-%}
-
-instruct get_and_addIi_no_resAcq(indirect mem, Universe dummy, immI_simm12 incr)
-%{
-  predicate(n->as_LoadStore()->result_not_used() && needs_acquiring_load_reserved(n));
-
-  match(Set dummy (GetAndAddI mem incr));
-
-  ins_cost(ALU_COST);
-
-  format %{ "get_and_addI_acq [$mem], $incr\t#@get_and_addIi_no_resAcq" %}
-
-  ins_encode %{
-    __ mv(t0, $incr$$constant);
-    __ atomic_addalw(noreg, t0, as_Register($mem$$base));
   %}
 
   ins_pipe(pipe_serial);
