@@ -28,10 +28,8 @@
  * @requires vm.jvmti
  * @library /test/lib
  * @library /testlibrary/asm
- * @modules java.base/jdk.internal.misc
- *          java.compiler
+ * @modules java.compiler
  *          java.instrument
- *          jdk.jartool/sun.tools.jar
  * @run main RedefineClassHelper
  *
  * @run main/othervm/timeout=180
