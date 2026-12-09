@@ -126,6 +126,7 @@ public:
     set_pointer((address*)ptr, (address)value);
   }
   static void set_pointer(address* ptr, address value);
+  static void* aot_code_header();
   static void* archived_cpu_features(int& cpu_features_size);
 };
 

@@ -195,8 +195,8 @@ static void report_store_failure() {
 // and does final AOT state and flags settings.
 //
 // 5. AOTCodeCache::init2() is called after universe_init()
-// when all GC settings are finalized. AOT code cache is
-// verified and AOTCodeAddressTable is populated by
+// when all GC settings are finalized. Cached C strings are
+// loaded and AOTCodeAddressTable is populated by
 // external addresses.
 //
 // 6. AOTCodeCache::init3() is called just before
@@ -364,13 +364,6 @@ void AOTCodeCache::init2() {
   if (opened_cache == nullptr) {
     return;
   }
-  // After Universe initialized
-  if (!opened_cache->verify_config_on_use()) { // Check on AOT code loading
-    delete opened_cache;
-    opened_cache = nullptr;
-    report_load_failure();
-    return;
-  }
 
   // Report contents of AOT code cache after verification passed
   Header* header = opened_cache->_load_header;
@@ -463,58 +456,17 @@ void AOTCodeCache::init3() {
   }
 }
 
+static bool _dump_finished    = false;
 static uint _dump_jvmti_state = 0;
 
-bool AOTCodeCache::dump() {
+bool AOTCodeCache::dump(void* aot_code_header) {
   if (is_on_for_dump()) { // It will also return false if there was failure
+    precond(aot_code_header != nullptr);
     _dump_jvmti_state = get_jvmti_state(); // call before Compile_lock
     MutexLocker ml(Compile_lock);
-    return _cache->finish_write();
+    return _cache->finish_write((Header*)aot_code_header);
   }
   return false;
-}
-
-class CachedCodeDirectory {
-public:
-  uint _aot_code_size;
-  char* _aot_code_data;
-
-  void set_aot_code_data(uint size, char* aot_data) {
-    _aot_code_size = size;
-    AOTCacheAccess::set_pointer(&_aot_code_data, aot_data);
-  }
-
-  static CachedCodeDirectory* create();
-};
-
-// Storing AOT code in the AOT code region (ac) of AOT Cache:
-//
-// [1] Use CachedCodeDirectory to keep track of all of data related to AOT code.
-//     E.g., you can build a hash table to record what methods have been archived.
-//
-// [2] Memory for all data for AOT code, including CachedCodeDirectory, should be
-//     allocated using AOTCacheAccess::allocate_aot_code_region().
-//
-// [3] CachedCodeDirectory must be the very first allocation.
-//
-// [4] Two kinds of pointer can be stored:
-//     - A pointer p that points to metadata. AOTCacheAccess::can_generate_aot_code(p) must return true.
-//     - A pointer to a buffer returned by AOTCacheAccess::allocate_aot_code_region().
-//       (It's OK to point to an interior location within this buffer).
-//     Such pointers must be stored using AOTCacheAccess::set_pointer()
-//
-// The buffers allocated by AOTCacheAccess::allocate_aot_code_region() are in a contiguous region. At runtime, this
-// region is mapped to the process address space. All the pointers in this buffer are relocated as necessary
-// (e.g., to account for the runtime location of the CodeCache).
-//
-// This is always at the very beginning of the mmapped CDS "ac" (AOT code) region
-static CachedCodeDirectory* _aot_code_directory = nullptr;
-
-CachedCodeDirectory* CachedCodeDirectory::create() {
-  assert(AOTCacheAccess::is_aot_code_region_empty(), "must be");
-  CachedCodeDirectory* dir = (CachedCodeDirectory*)AOTCacheAccess::allocate_aot_code_region(sizeof(CachedCodeDirectory));
-  dir->set_aot_code_data(0, nullptr);
-  return dir;
 }
 
 #define DATA_ALIGNMENT HeapWordSize
@@ -548,11 +500,28 @@ AOTCodeCache::AOTCodeCache(bool is_dumping, bool is_using) :
   _compile_id(0),
   _comp_level(0)
 {
-  // Read header at the begining of cache
   if (_for_use) {
-    // Read cache
+    // Read header from the header of the enclosing AOT cache
+    Header* header = (Header*)AOTCacheAccess::aot_code_header();
+    if (header == nullptr) {
+      log_warning(aot, codecache, init)("Failed to obtain AOT code cache header");
+      set_failed();
+      return;
+    }
+    // Verify header before loading AOT code cache
+    if (!header->verify()) {
+      set_failed();
+      return;
+    }
+    // Verify recorded VM configuration
+    if (!header->verify_config()) {
+      set_failed();
+      return;
+    }
+
     size_t load_size = AOTCacheAccess::get_aot_code_region_size();
-    size_t header_size = sizeof(CachedCodeDirectory) + sizeof(Header);
+    // The first word in AOT code cache is its size.
+    size_t header_size = align_up(sizeof(uint), DATA_ALIGNMENT);
     assert(load_size >= header_size, "aot code region is too small: %zu < %zu", load_size, header_size);
     ReservedSpace rs = MemoryReserver::reserve(load_size, mtCode);
     if (!rs.is_reserved()) {
@@ -566,40 +535,38 @@ AOTCodeCache::AOTCodeCache(bool is_dumping, bool is_using) :
       set_failed();
       return;
     }
-    _aot_code_directory = (CachedCodeDirectory*)rs.base();
+    char* ac_base = (char*)rs.base();
 
     // Do several checks to make sure cache is valid.
 
-    _load_size = _aot_code_directory->_aot_code_size;
-    if (_load_size < (uint)sizeof(Header)) {
-      load_failure_log().print_cr("AOT Code Cache disabled: _aot_code_size is small %u", _load_size);
+    if (!is_aligned(ac_base, DATA_ALIGNMENT)) {
+      load_failure_log().print_cr("AOT Code Cache disabled: AOT code data is not aligned");
+      set_failed();
+      return;
+    }
+    _load_buffer = ac_base;
+
+    _load_size = *(uint*)addr(0);
+    if (_load_size < (uint)header_size) {
+      load_failure_log().print_cr("AOT Code Cache disabled: AOT code size is small %u", _load_size);
+      set_failed();
+      return;
+    }
+    if (_load_size > (uint)load_size) {
+      load_failure_log().print_cr("AOT Code Cache disabled: AOT code size is big %u", _load_size);
       set_failed();
       return;
     }
 
-    _load_buffer = _aot_code_directory->_aot_code_data;
-    if (!is_aligned(_load_buffer, DATA_ALIGNMENT)) {
-      load_failure_log().print_cr("AOT Code Cache disabled: _aot_code_data is not aligned");
-      set_failed();
-      return;
-    }
-    if (p2u(_load_buffer) < p2u(rs.base())) {
-      load_failure_log().print_cr("AOT Code Cache disabled: _aot_code_data " INTPTR_FORMAT " points outside reserved space " INTPTR_FORMAT, p2i(_load_buffer), p2i(rs.base()));
-      set_failed();
-      return;
-    }
-    uintptr_t offset = p2u(_load_buffer) - p2u(rs.base());
-    if (offset < sizeof(CachedCodeDirectory) || offset > load_size || _load_size > load_size - offset) {
-      load_failure_log().print_cr("AOT Code Cache disabled: damaged CachedCodeDirectory data");
+    if (_load_size != header->cache_size()) {
+      load_failure_log().print_cr("AOT Code Cache disabled: AOT Code Cache size %u != %u recorded in AOT Code header",
+                                  _load_size, header->cache_size());
       set_failed();
       return;
     }
 
-    _load_header = (Header*)addr(0);
-    if (!_load_header->verify(_load_size)) {
-      set_failed();
-      return;
-    }
+    _load_header = header;
+
     load_info_log().print_cr("Mapped %u bytes at address " INTPTR_FORMAT " from AOT Code Cache", _load_size, p2i(_load_buffer));
   }
   if (_for_dump) {
@@ -816,7 +783,7 @@ bool AOTCodeCache::Header::verify_c2_state() const {
 }
 #endif // COMPILER2
 
-bool AOTCodeCache::Header::verify_cpu_features(AOTCodeCache* cache) const {
+bool AOTCodeCache::Header::verify_cpu_features() const {
   LogStreamHandle(Debug, aot, codecache, init) log;
   int cpu_features_size;
   void* cached_cpu_features_buffer = AOTCacheAccess::archived_cpu_features(cpu_features_size);
@@ -976,7 +943,7 @@ bool AOTCodeCache::Config::verify() const {
 
 // Layout of AOT code cache
 //
-// Header
+// (uint) Total size of AOT code cache. It is duplicate of Header::_cache_size.
 // AOT preload code entries 'AOTCodeEntry preload_entries[preload_entries_count]' array
 // AOT preload code
 // 'uint preload_table[preload_entries_count]' array
@@ -1021,13 +988,9 @@ size_t AOTCodeCache::Header::verify_section(uint offset,
   return end_offset;
 }
 
-bool AOTCodeCache::Header::verify(uint load_size) const {
+bool AOTCodeCache::Header::verify() const {
   if (_version != AOT_CODE_VERSION) {
     load_failure_log().print_cr("AOT Code Cache disabled: different AOT Code version %d vs %d recorded in AOT Code header", AOT_CODE_VERSION, _version);
-    return false;
-  }
-  if (load_size != _cache_size) {
-    load_failure_log().print_cr("AOT Code Cache disabled: AOT Code Cache size %u != %u recorded in AOT Code header", load_size, _cache_size);
     return false;
   }
 
@@ -1035,8 +998,8 @@ bool AOTCodeCache::Header::verify(uint load_size) const {
   uint preload_offset = preload_entries_offset();
   uint preload_count  = preload_entries_count();
   size_t entry_size   = sizeof(AOTCodeEntry);
-  size_t head_end = align_up(sizeof(Header), DATA_ALIGNMENT);
-  size_t preload_end  = verify_section(preload_offset, preload_count, entry_size, head_end, "preload entries");
+  size_t start = align_up(sizeof(uint), DATA_ALIGNMENT);
+  size_t preload_end  = verify_section(preload_offset, preload_count, entry_size, start, "preload entries");
   if (preload_end == 0) {
     return false;
   }
@@ -1785,7 +1748,7 @@ static int preload_cmp(const void *i, const void *j) {
   return a > b ? 1 : a < b ? -1 : 0;
 }
 
-bool AOTCodeCache::finish_write() {
+bool AOTCodeCache::finish_write(Header* header) {
   if (!align_write()) {
     return false;
   }
@@ -1807,10 +1770,8 @@ bool AOTCodeCache::finish_write() {
     return false; // Nothing to write
   }
   {
-    _aot_code_directory = CachedCodeDirectory::create();
-    assert(_aot_code_directory != nullptr, "Sanity check");
-
-    uint header_size = (uint)align_up(sizeof(AOTCodeCache::Header), DATA_ALIGNMENT);
+    // Reserve space for cache size
+    uint header_size = (uint)align_up(sizeof(uint), DATA_ALIGNMENT);
     uint search_count = code_count * 2;
     uint search_size = search_count * sizeof(uint);
     uint preload_table_size = code_count * sizeof(uint);
@@ -1824,7 +1785,7 @@ bool AOTCodeCache::finish_write() {
     char* buffer = (char *)AOTCacheAccess::allocate_aot_code_region(total_size + DATA_ALIGNMENT);
     assert(buffer != nullptr, "CDS should already throw OOM error");
     char* start = align_up(buffer, DATA_ALIGNMENT);
-    char* current = start + header_size; // Skip header
+    char* current = start + header_size;
 
     // Create ordered search table for entries [id, index];
     uint* search = NEW_C_HEAP_ARRAY(uint, search_count, mtCode);
@@ -1963,7 +1924,6 @@ bool AOTCodeCache::finish_write() {
            _table->final_extrs_length(), extrs_len);
 
     // Finalize header
-    AOTCodeCache::Header* header = (AOTCodeCache::Header*)start;
     header->init(size,
                  preload_entries_cnt, preload_entries_offset, preload_table_offset,
                  entries_count, new_entries_offset, search_table_offset,
@@ -1973,13 +1933,14 @@ bool AOTCodeCache::finish_write() {
                  stats.entry_count(AOTCodeEntry::C2Blob),
                  extrs2_len, extrs_len);
 
-    _aot_code_directory->set_aot_code_data(size, start);
+    // Record cache size;
+    *reinterpret_cast<uint*>(start) = size;
 
     log_stats_on_exit(stats);
     LogStreamHandle(Info, aot, codecache, exit) log;
     if (log.is_enabled()) {
       log.print_cr("  AOT code cache size: %u bytes", size);
-      log.print_cr("    header size:        %u", header_size);
+      log.print_cr("    cache size word:    %u", header_size);
       log.print_cr("    total code size:    %u (max code's size: %u)", code_size, max_size);
       log.print_cr("    entries size:       %u", entries_size);
       log.print_cr("    entry search table: %u", search_size);
@@ -1987,6 +1948,7 @@ bool AOTCodeCache::finish_write() {
       log.print_cr("Wrote %d AOT code entries to AOT Code Cache", total_entries_cnt);
     }
   }
+  _dump_finished = true;
   return true;
 }
 
@@ -2008,7 +1970,7 @@ bool AOTCodeCache::store_code_blob(CodeBlob& blob, AOTCodeEntry::Kind entry_kind
   // we need to take a lock to prevent race between compiler threads generating AOT code
   // and the main thread generating adapter
   MutexLocker ml(Compile_lock);
-  if (!is_on() || (is_on_for_dump() && _aot_code_directory != nullptr)) {
+  if (!is_on() || (is_on_for_dump() && _dump_finished)) {
     return false; // AOT code cache was already dumped or failed.
   }
 

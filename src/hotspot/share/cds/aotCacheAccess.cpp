@@ -158,6 +158,12 @@ void AOTCacheAccess::set_pointer(address* ptr, address value) {
   ArchivePtrMarker::mark_pointer(ptr);
 }
 
+void* AOTCacheAccess::aot_code_header() {
+  FileMapInfo* static_mapinfo = FileMapInfo::static_input_archive();
+  assert(UseSharedSpaces && static_mapinfo != nullptr, "must be");
+  return static_mapinfo->aot_code_header();
+}
+
 void* AOTCacheAccess::archived_cpu_features(int& cpu_features_size) {
   FileMapInfo* static_mapinfo = FileMapInfo::static_input_archive();
   assert(UseSharedSpaces && static_mapinfo != nullptr, "must be");

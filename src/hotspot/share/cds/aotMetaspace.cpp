@@ -1230,7 +1230,7 @@ void AOTMetaspace::dump_static_archive_impl(StaticArchiveBuilder& builder, TRAPS
       CDSConfig::disable_dumping_aot_code();
     }
     // Write the contents to AOT code region before packing the region
-    if (AOTCodeCache::dump()) {
+    if (AOTCodeCache::dump(_output_mapinfo->aot_code_header())) {
       log_info(aot)("Dumped AOT code Cache");
     }
     builder.end_ac_region();

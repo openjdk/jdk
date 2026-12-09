@@ -195,6 +195,9 @@ private:
   AOTMappedHeapHeader _mapped_heap_header;
   AOTStreamedHeapHeader _streamed_heap_header;
 
+  int    _aot_code_header_size;
+  int    _aot_code_header_offset;
+
   int    _cpu_features_size;
   int    _cpu_features_offset;
 
@@ -258,6 +261,15 @@ public:
   bool has_full_module_graph()             const { return _has_full_module_graph; }
   size_t rw_ptrmap_start_pos()             const { return _rw_ptrmap_start_pos; }
   size_t ro_ptrmap_start_pos()             const { return _ro_ptrmap_start_pos; }
+  int aot_code_header_size()               const { return _aot_code_header_size; }
+  void* aot_code_header() {
+    if (_aot_code_header_offset == -1) {
+      return nullptr;
+    }
+    char* aot_code_header = ((char*)this) + _aot_code_header_offset;
+    assert(is_aligned(aot_code_header, HeapWordSize), "sanity check");
+    return (void *)aot_code_header;
+  }
   int cpu_features_size()                  const { return _cpu_features_size; }
   void* archived_cpu_features() {
     if (_cpu_features_offset == -1) {
@@ -301,6 +313,8 @@ public:
   bool validate_settings();
   int compute_crc();
 
+  bool validate_aot_code_features() const;
+
   FileMapRegion* region_at(int i) {
     assert(is_valid_region(i), "invalid region");
     return FileMapRegion::cast(&_regions[i]);
@@ -308,6 +322,7 @@ public:
 
   void populate(FileMapInfo *info, size_t core_region_alignment, size_t header_size,
                 size_t base_archive_name_size, size_t base_archive_name_offset,
+                int aot_code_header_size, int aot_code_header_offset,
                 int cpu_features_size, int cpu_features_offset);
   static bool is_valid_region(int region) {
     return (0 <= region && region < NUM_CDS_REGIONS);
@@ -394,6 +409,9 @@ public:
 
   void set_requested_base(char* b)                  { header()->set_requested_base(b); }
   char* requested_base_address()           const    { return header()->requested_base_address(); }
+
+  int aot_code_header_size() const;
+  void* aot_code_header() const;
 
   int cpu_features_size() const;
   void* archived_cpu_features() const;
