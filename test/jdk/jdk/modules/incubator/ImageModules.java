@@ -333,7 +333,7 @@ public class ImageModules {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         PrintStream ps = new PrintStream(baos);
         List<String> filteredArgs = Stream.of(args)
-                                          .map(s -> s.split(" ")).flatMap(Stream::of)
+                                          .flatMap(s -> s.startsWith("-") ? Stream.of(s.split(" ")) : Stream.of(s))
                                           .filter(s -> !s.equals(""))
                                           .collect(Collectors.toList());
         System.out.println(tool + " " + filteredArgs);
