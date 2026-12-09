@@ -300,7 +300,7 @@ public:
     // Stack has been extended and needs repair. See comment in MacroAssembler::remove_frame
     bool needs_stack_repair() const { return (_bits & NEEDS_STACK_REPAIR) != 0; }
 
-    // AOT preload code has clinit barriers
+    // Class initialization barriers are used only by AOT preload code
     bool has_clinit_barriers() const {  return (_bits & CLINIT_BARRIERS) != 0; }
   };
 
@@ -316,9 +316,6 @@ private:
 
   // Used by JVMTI to track if an event has been posted for this nmethod
   bool _load_reported;
-
-  // This AOT code was preloaded before method is called
-  bool _aot_preloaded;
 
   enum DeoptimizationStatus : u1 {
     not_marked,
@@ -813,8 +810,7 @@ public:
   bool  needs_stack_repair() const                { return _flags.needs_stack_repair(); }
   bool  has_clinit_barriers() const               { return _flags.has_clinit_barriers(); }
 
-  bool  aot_preloaded() const                     { return _aot_preloaded; }
-  void  set_aot_preloaded(bool z)                 { _aot_preloaded = z; }
+  bool  aot_preloaded() const NOT_CDS_RETURN_(false);
 
   bool  has_flushed_dependencies() const          { return _has_flushed_dependencies; }
   void  set_has_flushed_dependencies(bool z)      {

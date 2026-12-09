@@ -36,6 +36,5 @@
 # Value Objects failures start here:
 
 # Compiler:
-runtime/cds/appcds/resolvedConstants/AOTLinkedVarHandles.java 8399064 generic-all
 
 # Runtime:
