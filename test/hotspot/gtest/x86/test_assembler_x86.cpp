@@ -159,6 +159,8 @@ TEST_VM(AssemblerX86, locate_evex) {
   const bool avx10_2 = VM_Version::supports_avx10_2();
   const bool apx = UseAPX;
   const bool bmi2 = VM_Version::supports_bmi2();
+  const bool popcnt = VM_Version::supports_popcnt();
+  const bool tzcnt = UseCountTrailingZerosInstruction;
   // The vector length does not affect the instruction length, so one length
   // is enough. 512-bit is used because, unlike 128/256-bit with xmm16+, it does not
   // require AVX512VL.
@@ -283,8 +285,8 @@ TEST_VM(AssemblerX86, locate_evex) {
   check_evex(apx, "esall", [&](Address adr) { __ esall(r23, adr, SetFlags); });       // shift by CL (0xD3) vs imm8 (0xC1)
   check_evex(apx, "eimulq", [&](Address adr) { __ eimulq(r29, adr, NoFlags); });      // 0xAF vs 0x69/0x6B
   check_evex(apx, "eincl", [&](Address adr) { __ eincl(r21, adr, SetFlags); });       // Group 5 (0xFF)
-  check_evex(apx, "epopcntl", [&](Address adr) { __ epopcntl(r24, adr, NoFlags); });  // 0x88
-  check_evex(apx, "etzcntq", [&](Address adr) { __ etzcntq(r16, adr, SetFlags); });   // 0xF4, next to 0xF6/0xF7
+  check_evex(apx && popcnt, "epopcntl", [&](Address adr) { __ epopcntl(r24, adr, NoFlags); });  // 0x88
+  check_evex(apx && tzcnt, "etzcntq", [&](Address adr) { __ etzcntq(r16, adr, SetFlags); });   // 0xF4, next to 0xF6/0xF7
   check_evex(apx, "ecmovl", [&](Address adr) { __ ecmovl(Assembler::notEqual, r31, r19, adr); }); // 0x40-0x4F
   // Map 4: Group 3 (0xF7) forms other than /0 and /1 have no immediate
   check_evex(apx, "emull", [&](Address adr) { __ emull(adr, SetFlags); });
