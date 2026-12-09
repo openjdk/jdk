@@ -192,7 +192,6 @@ public class ML_DSA_Impls {
         private static final byte[] EMPTY = new byte[0];
 
         private byte[] context = EMPTY;
-        private String preHash = null;
         private byte[] oid = EMPTY;
         private boolean deterministic = false;
         private boolean internal = false;
@@ -207,47 +206,38 @@ public class ML_DSA_Impls {
         }
 
         @Override
-        protected void engineSetParameter(AlgorithmParameterSpec params)
+        protected void implSetParameter(AlgorithmParameterSpec params)
                 throws InvalidAlgorithmParameterException {
-            super.engineSetParameter(params);
             if (params instanceof InternalSignatureParameterSpec sps) {
                 // There is no consistency check on sps. Basically:
-                // 1. externalMu ignores everything else except for deterministic
+                // 1. externalMu and internal ignore everything else except for deterministic
                 // 2. externalMu implies internal
                 // 3. Unknown features are ignored
-                String hash = sps.preHash();
-                if (hash != null && !sps.hasFeature("externalMu")) {
+                String preHash = sps.preHash();
+                boolean isInternal = sps.hasFeature("externalMu") || sps.hasFeature("internal");
+                if (preHash == null || isInternal) {
+                    accu = new SignatureMessageAccumulator.MemoryAccumulator();
+                    oid = EMPTY;
+                } else {
                     try {
-                        KnownOIDs koid = KnownOIDs.findMatch(hash);
+                        KnownOIDs koid = KnownOIDs.findMatch(preHash);
                         if (koid == null) {
                             throw new InvalidAlgorithmParameterException("Unknown pre-hash");
                         }
                         // Only the very first assignment might throw an exception.
                         // This makes sure the internal state will not be corrupted.
                         accu = new SignatureMessageAccumulator.DigestAccumulator(
-                                MessageDigest.getInstance(hash));
+                                MessageDigest.getInstance(preHash));
                         oid = new DerOutputStream().putOID(ObjectIdentifier.of(koid))
                                 .toByteArray();
                     } catch (NoSuchAlgorithmException e) {
                         throw new InvalidAlgorithmParameterException("Unsupported pre-hash");
                     }
-                } else {
-                    accu = new SignatureMessageAccumulator.MemoryAccumulator();
-                    oid = EMPTY;
                 }
-                this.internal = sps.hasFeature("internal") || sps.hasFeature("externalMu");
+                this.internal = isInternal;
                 this.deterministic = sps.hasFeature("deterministic");
                 this.externalMu = sps.hasFeature("externalMu");
                 this.context = sps.context();
-                this.preHash = sps.preHash();
-            } else if (params == null) {
-                this.accu = new SignatureMessageAccumulator.MemoryAccumulator();
-                this.internal = false;
-                this.deterministic = false;
-                this.externalMu = false;
-                this.context = new byte[0];
-                this.preHash = null;
-                this.oid = EMPTY;
             } else {
                 throw new InvalidAlgorithmParameterException(
                         "Unsupported parameters: " + params.getClass());
@@ -257,7 +247,7 @@ public class ML_DSA_Impls {
         private byte[] m(byte[] msg) {
             var ctxLen = context.length;
             var m = new byte[msg.length + 2 + ctxLen + oid.length];
-            m[0] = preHash != null ? (byte)1 : (byte)0;
+            m[0] = oid.length > 0 ? (byte)1 : (byte)0;
             m[1] = (byte) ctxLen;
             if (ctxLen > 0) {
                 System.arraycopy(context, 0, m, 2, ctxLen);

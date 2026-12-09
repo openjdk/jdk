@@ -25,8 +25,6 @@
 
 package sun.security.util;
 
-import java.security.PrivateKey;
-import java.security.PublicKey;
 import java.security.spec.AlgorithmParameterSpec;
 import java.util.List;
 
@@ -34,9 +32,9 @@ import java.util.List;
  * This immutable class defines the parameters to be used with digital
  * signatures.
  * <p>
- * Call {@link java.security.Signature#setParameter(AlgorithmParameterSpec)}
- * to configure parameters before calling {@link java.security.Signature#initSign(PrivateKey)}
- * or {@link java.security.Signature#initVerify(PublicKey)}.
+ * Parameters can be set by calling
+ * {@link java.security.Signature#setParameter(AlgorithmParameterSpec)}
+ * at any time except for between update and sign/verify.
  */
 public final class InternalSignatureParameterSpec implements AlgorithmParameterSpec {
 
@@ -87,7 +85,7 @@ public final class InternalSignatureParameterSpec implements AlgorithmParameterS
 
     @Override
     public String toString() {
-        return (context != null && context.length > 0 ? "hasContext" : "noContext")
+        return (context.length > 0 ? "hasContext" : "noContext")
                 + ", preHash=" + preHash
                 + (!features.isEmpty() ? ", features: " + features : "");
     }

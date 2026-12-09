@@ -36,11 +36,11 @@ public interface SignatureMessageAccumulator {
     void reset();
     boolean isOn();
 
-    public static class DigestAccumulator implements SignatureMessageAccumulator {
+    class DigestAccumulator implements SignatureMessageAccumulator {
         private final MessageDigest digester;
         private boolean isOn = false;
 
-        DigestAccumulator(MessageDigest digester) {
+        public DigestAccumulator(MessageDigest digester) {
             this.digester = digester;
         }
 
@@ -72,8 +72,8 @@ public interface SignatureMessageAccumulator {
         }
     }
 
-    public static class MemoryAccumulator implements SignatureMessageAccumulator {
-        ByteArrayOutputStream message = new ByteArrayOutputStream();
+    class MemoryAccumulator implements SignatureMessageAccumulator {
+        private ByteArrayOutputStream message = new ByteArrayOutputStream();
 
         @Override
         public void add(byte b) {

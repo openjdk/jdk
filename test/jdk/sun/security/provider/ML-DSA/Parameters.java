@@ -28,12 +28,14 @@
  * @modules java.base/sun.security.util
  *          java.base/sun.security.provider
  *          java.base/sun.security.x509
+ * @summary Using InternalSignatureParameterSpec in ML-DSA
  */
 
 import jdk.test.lib.Asserts;
 
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidAlgorithmParameterException;
+import java.security.InvalidParameterException;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
 import java.security.SignatureException;
@@ -122,7 +124,7 @@ public class Parameters {
         Asserts.assertTrue(s.verify(sig));
 
         // non-deterministic, aka "hedged" as in FIPS 204
-        s.setParameter(new InternalSignatureParameterSpec(null, null));
+        s.setParameter(InternalSignatureParameterSpec.PURE);
         s.initSign(kp.getPrivate());
         s.update(msg);
         var sigRandom = s.sign();
@@ -154,17 +156,6 @@ public class Parameters {
         s.update(msg);
         Asserts.assertFalse(s.verify(sig));
 
-        // null means pure
-        s.initSign(kp.getPrivate());
-        s.setParameter(new InternalSignatureParameterSpec("SHA-256", new byte[1], "deterministic"));
-        s.update(msg);
-        s.sign();
-        s.setParameter(null);
-        var sigWithNull = s.sign();
-        s.initVerify(kp.getPublic());
-        s.setParameter(InternalSignatureParameterSpec.PURE);
-        Asserts.assertTrue(s.verify(sigWithNull));
-
         // pre-hash and context
         s.setParameter(new InternalSignatureParameterSpec("SHA-256", new byte[1]));
         s.initSign(kp.getPrivate());
@@ -187,12 +178,16 @@ public class Parameters {
         // Unknown hash algorithm
         Asserts.assertThrows(InvalidAlgorithmParameterException.class,
                 () -> s.setParameter(new InternalSignatureParameterSpec("UnknownHash", null)));
+        // null is always settable and it's a no-op
+        s.setParameter(null);
 
         s.update(new byte[64]);
 
         // Does not allow setting during updating
-        Asserts.assertThrows(IllegalStateException.class,
+        Asserts.assertThrows(InvalidParameterException.class,
                 () -> s.setParameter(InternalSignatureParameterSpec.PURE));
+        // null is always settable and it's a no-op
+        s.setParameter(null);
 
         var sigXmu = s.sign();
 

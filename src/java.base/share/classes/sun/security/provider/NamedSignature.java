@@ -132,12 +132,28 @@ public abstract class NamedSignature extends SignatureSpi {
     }
 
     @Override
-    protected void engineSetParameter(AlgorithmParameterSpec params)
+    protected final void engineSetParameter(AlgorithmParameterSpec params)
             throws InvalidAlgorithmParameterException {
-        if (accu.isOn()) {
-            throw new IllegalStateException(
-                    "Cannot set parameters during operations");
+        if (params == null) {
+            return;
         }
+        if (accu.isOn()) {
+            // sign/verify in progress
+            throw new InvalidParameterException("Cannot change signature " +
+                    "parameters during operation");
+        }
+        implSetParameter(params);
+    }
+
+    /// User-defined parameters.
+    ///
+    /// @param params the parameters, not `null`
+    /// @throws InvalidAlgorithmParameterException if the parameters are
+    ///     inappropriate for this `NamedSignature` object
+    protected void implSetParameter(AlgorithmParameterSpec params)
+            throws InvalidAlgorithmParameterException {
+        throw new InvalidAlgorithmParameterException(
+                "Unsupported parameters: " + params.getClass());
     }
 
     @Override
