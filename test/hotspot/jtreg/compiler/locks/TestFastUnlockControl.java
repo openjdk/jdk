@@ -129,12 +129,16 @@ public class TestFastUnlockControl {
                 check(state.testRead(), 0);
             }
 
-            final CountDownLatch barrier = new CountDownLatch(1);
+            final CountDownLatch barrier = new CountDownLatch(2);
 
             final Throwable[] failure = new Throwable[1];
             Thread writer = new Thread(() -> {
                 try {
+                    state.testWrite(1);
+                    state.testWrite(0);
+
                     coordinate(barrier);
+
                     while (!state.stop) {
                         state.testWrite(1);
                         state.testWrite(0);
@@ -143,6 +147,9 @@ public class TestFastUnlockControl {
                     failure[0] = t;
                 }
             });
+
+            state.testRead();
+
             writer.start();
 
             try {

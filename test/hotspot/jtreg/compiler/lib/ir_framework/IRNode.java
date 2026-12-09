@@ -3563,7 +3563,7 @@ public class IRNode {
 
     public static final String OPTO_FAST_UNLOCK_BEFORE_MEMBAR_RELEASE_LOCK = PREFIX + "OPTO_FAST_UNLOCK_BEFORE_MEMBAR_RELEASE_LOCK" + POSTFIX;
     static {
-        optoOnly(OPTO_FAST_UNLOCK_BEFORE_MEMBAR_RELEASE_LOCK, "fastunlock\\b.*\\b(?:MEMBAR-release|membar_release_lock)");
+        optoOnly(OPTO_FAST_UNLOCK_BEFORE_MEMBAR_RELEASE_LOCK, "fastunlock\\b(?s:.*?)\\b(?:MEMBAR-release|membar_release_lock)");
     }
 
     public static final String MOD_F = PREFIX + "MOD_F" + POSTFIX;
