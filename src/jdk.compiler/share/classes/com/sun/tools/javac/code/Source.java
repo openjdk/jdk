@@ -168,6 +168,11 @@ public enum Source {
       * 28, tbd
       */
     JDK28("28"),
+
+    /**
+     * 29, tbd
+     */
+    JDK29("29"),
     ; // Reduce code churn when appending new constants
 
     private static final Context.Key<Source> sourceKey = new Context.Key<>();
@@ -233,6 +238,7 @@ public enum Source {
 
     public Target requiredTarget() {
         return switch(this) {
+        case JDK29  -> Target.JDK1_29;
         case JDK28  -> Target.JDK1_28;
         case JDK27  -> Target.JDK1_27;
         case JDK26  -> Target.JDK1_26;
@@ -297,7 +303,6 @@ public enum Source {
         IMPLICIT_CLASSES(JDK25, Fragments.FeatureImplicitClasses, DiagKind.PLURAL),
         WARN_ON_ILLEGAL_UTF8(MIN, JDK21),
         UNNAMED_VARIABLES(JDK22, Fragments.FeatureUnnamedVariables, DiagKind.PLURAL),
-        PRIMITIVE_PATTERNS(JDK23, Fragments.FeaturePrimitivePatterns, DiagKind.PLURAL),
         FLEXIBLE_CONSTRUCTORS(JDK25, Fragments.FeatureFlexibleConstructors, DiagKind.NORMAL),
         MODULE_IMPORTS(JDK25, Fragments.FeatureModuleImports, DiagKind.PLURAL),
         JAVA_BASE_TRANSITIVE(JDK25, Fragments.FeatureJavaBaseTransitive, DiagKind.PLURAL),
@@ -395,6 +400,7 @@ public enum Source {
         case JDK26  -> RELEASE_26;
         case JDK27  -> RELEASE_27;
         case JDK28  -> RELEASE_28;
+        case JDK29  -> RELEASE_29;
         default     -> null;
         };
     }
