@@ -41,8 +41,8 @@ class ShenandoahUncommitThread : public ConcurrentGCThread {
   // Indicates that regions are being actively uncommitted
   ShenandoahSharedFlag _uncommit_in_progress;
 
-  // Indicates that current stride needs to be aborted
-  ShenandoahSharedFlag _abort;
+  // Indicates that current stride needs to be terminated
+  ShenandoahSharedFlag _terminated;
 
   // Number of GCs that happened
   Atomic<size_t> _gcs_happened;
