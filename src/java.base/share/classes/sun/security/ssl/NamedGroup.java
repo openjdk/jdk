@@ -843,18 +843,20 @@ enum NamedGroup {
                 // Primary XDH (RFC 7748) curves
                 X25519,
 
-                // Primary NIST Suite B curves
-                SECP256_R1,
+                // Stronger NIST Suite B curves
                 SECP384_R1,
                 SECP521_R1,
 
                 // Secondary XDH curves
                 X448,
 
+                // NIST P-256
+                SECP256_R1,
+
                 // FFDHE (RFC 7919)
-                FFDHE_2048,
                 FFDHE_3072,
-                FFDHE_4096
+                FFDHE_4096,
+                FFDHE_2048
         };
 
         // Filter default groups names against default constraints.
