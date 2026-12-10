@@ -60,11 +60,13 @@ public class TestSearchIndex extends JavadocTester {
                      * <li> {@index Literal {@literal <&>&lt;&amp;&gt;}}
                      * <li> {@index "Unicode ℤ♥树😀" ℤ♥树😀}
                      * <li> {@index Quotes "'"'}
+                     * <li> {@index Backslashes {@literal \\ \\b \\f \\n \\r \\t}}
                      * </ul>
                      * @spec http://example.com/entities Entities: &Zopf;&hearts;&#x6811;&#x1F600;&lt;&amp;&gt;
                      * @spec http://example.com/literal Literal: {@literal <&>&lt;&amp;&gt;}
                      * @spec http://example.com/unicode Unicode: ℤ♥树😀
                      * @spec http://example.com/quotes Quotes: "'"'
+                     * @spec http://example.com/backslashes Backslashes: {@literal \\ \\b \\f \\n \\r \\t}
                      */
                     public class C {
                         ///
@@ -74,11 +76,13 @@ public class TestSearchIndex extends JavadocTester {
                         /// - {@index Literal {@literal <&>&lt;&amp;&gt;}}
                         /// - {@index "Unicode ℤ♥树😀"  ℤ♥树😀}
                         /// - {@index Quotes "'"'}
+                        /// - {@index Backslashes {@literal \\ \\b \\f \\n \\r \\t}}
                         ///
                         /// @spec http://example.com/entities Entities: &Zopf;&hearts;&#x6811;&#x1F600;&lt;&amp;&gt;
                         /// @spec http://example.com/literal Literal: {@literal <&>&lt;&amp;&gt;}
                         /// @spec http://example.com/unicode Unicode: ℤ♥树😀
                         /// @spec http://example.com/quotes Quotes: "'"'
+                        /// @spec http://example.com/backslashes Backslashes: {@literal \\ \\b \\f \\n \\r \\t}
                         public void method() {}
                     }
                     """);
@@ -119,16 +123,19 @@ public class TestSearchIndex extends JavadocTester {
         String entities = unicode + "<&>";
         String literal = "<&>&lt;&amp;&gt;";
         String quotes = "\\\"'\\\"'";
+        String backslashes = "\\\\ \\\\b \\\\f \\\\n \\\\r \\\\t";
 
         checkJavaScriptIndexEntry("Entities " + entities, entities);
         checkJavaScriptIndexEntry("Literal", literal);
         checkJavaScriptIndexEntry("Unicode " + unicode, unicode);
         checkJavaScriptIndexEntry("Quotes", quotes);
+        checkJavaScriptIndexEntry("Backslashes", backslashes);
 
         checkJavaScriptIndexEntry("Entities: " + entities, null);
         checkJavaScriptIndexEntry("Literal: " + literal, null);
         checkJavaScriptIndexEntry("Unicode: " + unicode, null);
         checkJavaScriptIndexEntry("Quotes: " + quotes, null);
+        checkJavaScriptIndexEntry("Backslashes: " + backslashes, null);
     }
 
     void checkJavaScriptIndexEntry(String label, String description) {

@@ -80,7 +80,9 @@ public class TestHtmlContent extends JavadocTester {
             + COMMENT_TO_PLAIN
             + ENTITY_TO_PLAIN;
 
-    final static String HTML_TREE_TO_STRING = "<p id=\"paragraph1\">" + CONTENT_BUILDER_TO_STRING + "</p>\n";
+    final static String HTML_TREE_TO_STRING =
+            "<p id=\"This &amp; &quot;&lt;that&gt;&quot;\" title=\"Introduction &amp;amp; Overview\">"
+                    + CONTENT_BUILDER_TO_STRING + "</p>\n";
     final static String HTML_TREE_TO_PLAIN = CONTENT_BUILDER_TO_PLAIN;
 
     Text text = Text.of(TEXT);
@@ -94,7 +96,9 @@ public class TestHtmlContent extends JavadocTester {
             .add(rawHtml)
             .add(comment)
             .add(entity);
-    HtmlTree html = HtmlTree.P(contentBuilder).setId(HtmlId.of("paragraph1"));
+    HtmlTree html = HtmlTree.P(contentBuilder)
+            .setId(HtmlId.of("This & \"<that>\""))
+            .put(HtmlAttr.TITLE, "Introduction &amp; Overview");
 
     @Test
     public void testContentToString() {
