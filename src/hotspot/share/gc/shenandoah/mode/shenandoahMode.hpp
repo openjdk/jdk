@@ -28,11 +28,13 @@
 
 #include "gc/shared/gc_globals.hpp"
 #include "memory/allocation.hpp"
+#include "memory/allStatic.hpp"
+#include "nmt/memTag.hpp"
 #include "runtime/java.hpp"
 #include "utilities/formatBuffer.hpp"
 
-class ShenandoahSpaceInfo;
 class ShenandoahHeuristics;
+class ShenandoahSpaceInfo;
 
 class ShenandoahModeFlag : public AllStatic {
 public:
