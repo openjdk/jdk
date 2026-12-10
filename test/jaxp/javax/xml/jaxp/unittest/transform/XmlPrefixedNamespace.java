@@ -30,20 +30,27 @@
 
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.Transformer;
 import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.sax.SAXResult;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
+import org.xml.sax.Attributes;
 import org.xml.sax.InputSource;
+import org.xml.sax.helpers.DefaultHandler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -60,28 +67,39 @@ public class XmlPrefixedNamespace {
             </xsl:stylesheet>
             """;
 
-    @ParameterizedTest
-    @ValueSource(strings = {"xmlp", "xmlnsP"})
-    public void testNamespaceRebinding(String prefix) throws Exception {
-        /*
-         * The nested Role element rebinds the prefix to urn:untrusted.
-         * The following sibling must use the original urn:trusted
-         * mapping after the nested declaration goes out of scope.
-         */
-        String input = """
-                <%1$s:env xmlns:%1$s="urn:trusted">
-                    <%1$s:Role xmlns:%1$s="urn:untrusted">admin</%1$s:Role>
-                    <%1$s:Role>user</%1$s:Role>
-                </%1$s:env>
-                """.formatted(prefix);
+    private static final String INPUT = """
+            <%1$s:env xmlns:%1$s="urn:trusted">
+                <%1$s:Role xmlns:%1$s="urn:untrusted">admin</%1$s:Role>
+                <%1$s:Role>user</%1$s:Role>
+            </%1$s:env>
+            """;
 
-        Transformer transformer = TransformerFactory.newInstance()
-                .newTransformer(
+    static Stream<Arguments> testCases() {
+        return Stream.of("xmlp", "xmlnsP", "p")
+                .flatMap(prefix -> Stream.of(
+                        Arguments.of(prefix, false),
+                        Arguments.of(prefix, true)));
+    }
+
+    private static Transformer newTransformer(boolean identity)
+            throws Exception {
+        TransformerFactory factory = TransformerFactory.newInstance();
+
+        return identity
+                ? factory.newTransformer()
+                : factory.newTransformer(
                         new StreamSource(new StringReader(STYLESHEET)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("testCases")
+    public void testNamespaceRebinding(String prefix, boolean identity)
+            throws Exception {
+        Transformer transformer = newTransformer(identity);
 
         StringWriter output = new StringWriter();
         transformer.transform(
-                new StreamSource(new StringReader(input)),
+                new StreamSource(new StringReader(INPUT.formatted(prefix))),
                 new StreamResult(output));
 
         DocumentBuilderFactory factory =
@@ -105,5 +123,53 @@ public class XmlPrefixedNamespace {
                 document.getElementsByTagNameNS("urn:trusted", "Role");
         assertEquals(1, trusted.getLength());
         assertEquals("user", trusted.item(0).getTextContent());
+    }
+
+    @ParameterizedTest
+    @MethodSource("testCases")
+    public void testSAXNamespaceRebinding(String prefix, boolean identity)
+            throws Exception {
+        List<String> events = new ArrayList<>();
+
+        DefaultHandler handler = new DefaultHandler() {
+            @Override
+            public void startPrefixMapping(String prefix, String uri) {
+                events.add("mapping:" + prefix + ":" + uri);
+            }
+
+            @Override
+            public void endPrefixMapping(String prefix) {
+                events.add("unmapping:" + prefix);
+            }
+
+            @Override
+            public void startElement(String uri, String localName,
+                                     String qName, Attributes attributes) {
+                events.add("start:" + uri + ":" + localName);
+            }
+
+            @Override
+            public void endElement(String uri, String localName,
+                                   String qName) {
+                events.add("end:" + uri + ":" + localName);
+            }
+        };
+
+        newTransformer(identity).transform(
+                new StreamSource(new StringReader(INPUT.formatted(prefix))),
+                new SAXResult(handler));
+
+        assertEquals(List.of(
+                "mapping:" + prefix + ":urn:trusted",
+                "start:urn:trusted:env",
+                "mapping:" + prefix + ":urn:untrusted",
+                "start:urn:untrusted:Role",
+                "end:urn:untrusted:Role",
+                "unmapping:" + prefix,
+                "start:urn:trusted:Role",
+                "end:urn:trusted:Role",
+                "end:urn:trusted:env",
+                "unmapping:" + prefix
+        ), events);
     }
 }
