@@ -48,8 +48,6 @@ void ShenandoahUncommitThread::run_service() {
   // 10 uncommit epochs. Make sure to sleep for at least 100 ms.
   double min_sleep = MAX2<double>(0.1, double(ShenandoahUncommitDuration) / 10000);
 
-  double next_uncommit_time = min_sleep;
-
   while (true) {
 
     // Sleep loop
@@ -60,7 +58,7 @@ void ShenandoahUncommitThread::run_service() {
         return;
       }
 
-      double sleep = 0;
+      double sleep;
       if (_uncommit_allowed.is_unset()) {
         // GC is in progress. Long sleep until notified at the end of GC.
         sleep = DBL_MAX;
@@ -69,9 +67,21 @@ void ShenandoahUncommitThread::run_service() {
         // This also consumes prompt request, so it would not deep-uncommit much later.
         _prompt_request.try_unset();
         sleep = DBL_MAX;
-      } else if (_gcs_processed.load_relaxed() >= _gcs_happened.load_relaxed()) {
-        // No new GCs happened yet. See how long until the next uncommit candidate.
-        sleep = next_uncommit_time - os::elapsedTime();
+      } else {
+        // See how long until the next uncommit candidate.
+        double next_action = DBL_MAX;
+        for (size_t i = 0; i < _heap->num_regions(); i++) {
+          ShenandoahHeapRegion* r = _heap->get_region(i);
+          if (r->is_empty_committed()) {
+            double uncommit_time = r->uncommit_time();
+            if (uncommit_time == ShenandoahHeapRegion::UNCOMMIT_TIME_BLANK) {
+              next_action = 0;
+              break;
+            }
+            next_action = MIN2(next_action, uncommit_time);
+          }
+        }
+        sleep = next_action - os::elapsedTime();
       }
 
       if (sleep > 0) {
@@ -81,7 +91,6 @@ void ShenandoahUncommitThread::run_service() {
         locker.wait((int64_t)(sleep * 1000));
       } else {
         // Time to go and reconsider the plan / uncommit.
-        _gcs_processed.store_relaxed(_gcs_happened.load_relaxed());
         break;
       }
     }
@@ -94,7 +103,6 @@ void ShenandoahUncommitThread::run_service() {
     size_t plan_uncommit = 0;
 
     // Categorise the regions, figure out whether we have work, and when is the next time to wake up.
-    next_uncommit_time = DBL_MAX;
     for (size_t i = 0; i < _heap->num_regions(); i++) {
       ShenandoahHeapRegion* r = _heap->get_region(i);
       if (r->is_empty_committed()) {
@@ -106,7 +114,6 @@ void ShenandoahUncommitThread::run_service() {
         } else if (uncommit_time == ShenandoahHeapRegion::UNCOMMIT_TIME_BLANK) {
           plan_deferred++;
         }
-        next_uncommit_time = MIN2(next_uncommit_time, uncommit_time);
       }
     }
 
@@ -137,7 +144,6 @@ void ShenandoahUncommitThread::run_service() {
           r->set_uncommit_time(deferred_base_time + plan_deferred * deferred_per_region_delay);
           plan_deferred = (plan_deferred > 0) ? plan_deferred - 1 : 0;
         }
-        next_uncommit_time = MIN2(next_uncommit_time, r->uncommit_time());
       }
     }
 
@@ -262,7 +268,6 @@ void ShenandoahUncommitThread::on_gc_cycle_start() {
 
 void ShenandoahUncommitThread::on_gc_cycle_end(bool prompt) {
   MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
-  _gcs_happened.fetch_then_add(1U, memory_order_relaxed);
   _uncommit_allowed.set();
   if (prompt) {
     _prompt_request.try_set();
