@@ -59,6 +59,50 @@ public class TestDerivedKey {
                 ": hashCodes " + k1.hashCode() + " vs " + k2.hashCode());
     }
 
+    private static void checkAliases(byte[] passwd) throws Exception {
+        String[] algorithms = {
+            "DESede", "desEDE", "TripleDES", "tRiPlEdEs"
+        };
+        SecretKey[] derived = new SecretKey[algorithms.length];
+        SecretKey[] specs = new SecretKey[algorithms.length];
+
+        for (int i = 0; i < algorithms.length; i++) {
+            derived[i] = derive(algorithms[i], passwd);
+            specs[i] = new SecretKeySpec(
+                    derived[i].getEncoded(), algorithms[i]);
+        }
+
+        for (int i = 0; i < algorithms.length; i++) {
+            for (int j = 0; j < algorithms.length; j++) {
+                String desc = algorithms[i] + " / " + algorithms[j];
+                checkEQ(derived[i], derived[j], "derived keys: " + desc);
+                checkEQ(derived[i], specs[j],
+                        "derived key and SecretKeySpec: " + desc);
+            }
+        }
+
+        // Aliases must still compare the key bytes.
+        byte[] keyBytes2 = derived[0].getEncoded();
+        keyBytes2[0] ^= 1;
+        SecretKey differentBytes = new SecretKeySpec(keyBytes2, "TripleDES");
+
+        // Identical bytes with an unrelated algorithm must not compare equal.
+        SecretKey differentAlgorithm =
+                new SecretKeySpec(derived[0].getEncoded(), "AES");
+
+        for (int i = 0; i < algorithms.length; i++) {
+            String desc = algorithms[i];
+            Asserts.assertFalse(derived[i].equals(differentBytes),
+                    desc + ": different key bytes");
+            Asserts.assertFalse(differentBytes.equals(derived[i]),
+                    desc + ": different key bytes, reverse comparison");
+            Asserts.assertFalse(derived[i].equals(differentAlgorithm),
+                    desc + ": different algorithm");
+            Asserts.assertFalse(differentAlgorithm.equals(derived[i]),
+                    desc + ": different algorithm, reverse comparison");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         byte[] passwd = new byte[16];
         SecureRandom sr = new SecureRandom();
@@ -69,6 +113,8 @@ public class TestDerivedKey {
 
         checkEQ(key1, key2, "key1 and key2");
         checkEQ(key1, keySpec, "key1 and keySpec");
+
+        checkAliases(passwd);
 
         // use a different key algo
         key2 = derive("Generic", passwd);

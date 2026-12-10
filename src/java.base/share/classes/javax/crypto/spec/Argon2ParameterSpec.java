@@ -69,7 +69,7 @@ import sun.security.util.PBEUtil;
  * @spec security/standard-names.html
  *      Java Security Standard Algorithm Names
  * @see javax.crypto.KDF
- * @since 28
+ * @since 29
  */
 public final class Argon2ParameterSpec implements AlgorithmParameterSpec,
         Destroyable {

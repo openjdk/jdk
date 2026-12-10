@@ -37,7 +37,7 @@ import javax.crypto.SecretKey;
  * This class implements the Password Hashing Algorithm Argon2ID as specified
  * in <a href="https://datatracker.ietf.org/doc/html/rfc9106">RFC 9106</a>.
  *
- * @since 28
+ * @since 29
  */
 public final class Argon2ID extends KDFSpi {
 

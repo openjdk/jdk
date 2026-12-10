@@ -36,7 +36,7 @@ import static sun.security.provider.ByteArrayAccess.*;
  *
  * <p>It is an internal implementation of Blake2b for supporting Argon2.
  *
- * @since 28
+ * @since 29
  */
 final class Blake2b {
 
@@ -225,8 +225,8 @@ final class Blake2b {
 
         // convert the message block from byte[] to long[] in Little Endian
         long[] mLong = new long[16];
-        b2lLittle(m, 0, mLong, 0, 128);
         try {
+            b2lLittle(m, 0, mLong, 0, 128);
             for (int i = 0; i < 12; i++) {     // twelve rounds
                 mixG(localV, 0, 4,  8, 12, mLong[SIGMA[i][ 0]],
                         mLong[SIGMA[i][ 1]]);
@@ -245,14 +245,14 @@ final class Blake2b {
                 mixG(localV, 3, 4,  9, 14, mLong[SIGMA[i][14]],
                         mLong[SIGMA[i][15]]);
             }
+            // store result into 'h'
+            for (int i = 0; i < 8; i++) {
+                h[i] ^= (localV[i] ^ localV[i + 8]);
+            }
         } finally {
-            // clean up 'mLong' when not needed
+            // clean up
             Arrays.fill(mLong, 0L);
-        }
-
-        // store result into 'h'
-        for (int i = 0; i < 8; i++) {
-            h[i] ^= (localV[i] ^ localV[i + 8]);
+            Arrays.fill(localV, 0L);
         }
     }
 }

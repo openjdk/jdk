@@ -43,7 +43,7 @@ import jdk.internal.ref.CleanerFactory;
 /**
  * This class represents a secret key derived using Argon2.
  *
- * @since 28
+ * @since 29
  */
 public final class Argon2DerivedKey implements SecretKey {
 
@@ -74,7 +74,7 @@ public final class Argon2DerivedKey implements SecretKey {
         this.algo = algo;
         this.key = key; // internally derived, no need to clone
         this.hashCode = Arrays.hashCode(this.key) ^
-                    algo.toLowerCase(Locale.ENGLISH).hashCode();
+                canonicalAlgorithm(algo).toLowerCase(Locale.ENGLISH).hashCode();
         final byte[] k = key;
         this.cleaner = CleanerFactory.cleaner().register(this,
                 () -> {
@@ -132,7 +132,8 @@ public final class Argon2DerivedKey implements SecretKey {
             throw new IllegalStateException("key destroyed");
         }
 
-        if (!(algo.equalsIgnoreCase(that.getAlgorithm()))) {
+        if (!canonicalAlgorithm(algo).equalsIgnoreCase(
+                canonicalAlgorithm(that.getAlgorithm()))) {
             return false;
         }
 
@@ -151,6 +152,11 @@ public final class Argon2DerivedKey implements SecretKey {
             Arrays.fill(thisKey, (byte)0);
             Reference.reachabilityFence(this);
         }
+    }
+
+    private static String canonicalAlgorithm(String algorithm) {
+        return algorithm.equalsIgnoreCase("TripleDES")
+                ? "DESede" : algorithm;
     }
 
     @Override

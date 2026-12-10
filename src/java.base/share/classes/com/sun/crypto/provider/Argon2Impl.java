@@ -36,7 +36,7 @@ import static sun.security.provider.ByteArrayAccess.*;
  * This class implements the Password Hashing Algorithm Argon2 as specified
  * in <a href="https://datatracker.ietf.org/doc/html/rfc9106">RFC 9106</a>.
  *
- * @since 28
+ * @since 29
  */
 public final class Argon2Impl {
 
@@ -403,25 +403,29 @@ public final class Argon2Impl {
                 bl.doFinal(out, 0);
             } else {
                 byte[] v = new byte[64];
-                Blake2b bl = new Blake2b(64);
-                bl.update(lenBytes);
-                bl.update(in);
-                bl.doFinal(v, 0);
-
-                int r = ((outLen + 31) >> 5) - 2;
-                System.arraycopy(v, 0, out, 0, 32);
-                int outOfs = 32;
-
-                while (--r > 0) {
-                    bl.update(v);
+                try {
+                    Blake2b bl = new Blake2b(64);
+                    bl.update(lenBytes);
+                    bl.update(in);
                     bl.doFinal(v, 0);
-                    System.arraycopy(v, 0, out, outOfs, 32);
-                    outOfs += 32;
+
+                    int r = Math.ceilDiv(outLen, 32) - 2;
+                    System.arraycopy(v, 0, out, 0, 32);
+                    int outOfs = 32;
+
+                    while (--r > 0) {
+                        bl.update(v);
+                        bl.doFinal(v, 0);
+                        System.arraycopy(v, 0, out, outOfs, 32);
+                        outOfs += 32;
+                    }
+                    int capacity = out.length - outOfs;
+                    bl = new Blake2b(capacity);
+                    bl.update(v);
+                    bl.doFinal(out, outOfs);
+                } finally {
+                    Arrays.fill(v, (byte)0);
                 }
-                int capacity = out.length - outOfs;
-                bl = new Blake2b(capacity);
-                bl.update(v);
-                bl.doFinal(out, outOfs);
             }
             return out;
         }
