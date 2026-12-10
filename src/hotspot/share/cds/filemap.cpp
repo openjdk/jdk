@@ -496,11 +496,6 @@ bool FileMapInfo::validate_class_location() {
   return true;
 }
 
-int FileMapInfo::aot_code_header_size() const {
-  assert(CDSConfig::is_using_archive(), "runtime only");
-  return header()->aot_code_header_size();
-}
-
 void* FileMapInfo::aot_code_header() const {
   assert(CDSConfig::is_using_archive(), "runtime only");
   return header()->aot_code_header();

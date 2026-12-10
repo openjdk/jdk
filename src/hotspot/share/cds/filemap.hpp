@@ -261,7 +261,6 @@ public:
   bool has_full_module_graph()             const { return _has_full_module_graph; }
   size_t rw_ptrmap_start_pos()             const { return _rw_ptrmap_start_pos; }
   size_t ro_ptrmap_start_pos()             const { return _ro_ptrmap_start_pos; }
-  int aot_code_header_size()               const { return _aot_code_header_size; }
   void* aot_code_header() {
     if (_aot_code_header_offset == -1) {
       return nullptr;
@@ -410,7 +409,6 @@ public:
   void set_requested_base(char* b)                  { header()->set_requested_base(b); }
   char* requested_base_address()           const    { return header()->requested_base_address(); }
 
-  int aot_code_header_size() const;
   void* aot_code_header() const;
 
   int cpu_features_size() const;
