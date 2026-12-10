@@ -28,6 +28,8 @@
 #include "logging/log.hpp"
 #include "runtime/mutexLocker.hpp"
 
+#include <cfloat>
+
 ShenandoahUncommitThread::ShenandoahUncommitThread(ShenandoahHeap* heap)
   : _heap(heap),
     _uncommit_lock(Mutex::safepoint - 2, "ShenandoahUncommit_lock", true) {
