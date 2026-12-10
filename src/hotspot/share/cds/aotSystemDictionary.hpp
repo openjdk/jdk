@@ -90,8 +90,8 @@
 
 [3] Identifying the category of archived classes
 
-    BUILTIN:              (C->shared_classpath_index() >= 0)
-    UNREGISTERED:         (C->shared_classpath_index() == UNREGISTERED_INDEX (-9999))
+    BUILTIN:              (C->aot_class_location_id() >= 0)
+    UNREGISTERED:         (C->aot_class_location_id() == AOTClassLocationID::UNREGISTERED (-9999))
 
 [4] Lookup of archived classes at run time:
 
@@ -105,16 +105,9 @@
         (name, clsfile_len, clsfile_crc32).
 
 ===============================================================================*/
-#define UNREGISTERED_INDEX -9999
 
-class BootstrapInfo;
 class ClassFileStream;
-class ConstantPoolCache;
 class Dictionary;
-class DumpTimeClassInfo;
-class DumpTimeSharedClassTable;
-class RunTimeClassInfo;
-class RunTimeSharedDictionary;
 
 template <typename E> class GrowableArray;
 
@@ -198,8 +191,8 @@ private:
   static bool has_been_redefined(InstanceKlass* k);
   DEBUG_ONLY(static bool _class_loading_may_happen;)
 
-  static void copy_verification_info_from_preimage(InstanceKlass* klass);
-  static void copy_linking_constraints_from_preimage(InstanceKlass* klass);
+  static void copy_verification_info_from_input_archive(InstanceKlass* klass);
+  static void copy_linking_constraints_from_input_archive(InstanceKlass* klass);
 
   template<typename Function>
   static void iterate_verification_constraint_names(InstanceKlass* k, DumpTimeClassInfo* info, Function func);
@@ -230,8 +223,8 @@ public:
                                                             Symbol* super_name,  bool is_superclass);
 
   static void initialize() NOT_CDS_RETURN;
-  static void init_dumptime_info(InstanceKlass* k) NOT_CDS_RETURN;
-  static void init_dumptime_info_from_preimage(InstanceKlass* k) NOT_CDS_RETURN;
+  static DumpTimeClassInfo* init_dumptime_info(InstanceKlass* k) NOT_CDS_RETURN_(nullptr);
+  static void init_dumptime_info_from_input_archive(InstanceKlass* k) NOT_CDS_RETURN;
   static void handle_class_unloading(InstanceKlass* k) NOT_CDS_RETURN;
 
   static Dictionary* boot_loader_dictionary() {
@@ -270,11 +263,13 @@ public:
   static void record_linking_constraint(Symbol* name, InstanceKlass* klass,
                                      Handle loader1, Handle loader2) NOT_CDS_RETURN;
   static bool is_builtin(const InstanceKlass* k) {
-    return (k->shared_classpath_index() != UNREGISTERED_INDEX);
+    return !k->defined_by_other_loaders();
   }
   static bool add_unregistered_class(Thread* current, InstanceKlass* k);
   static InstanceKlass* get_unregistered_class(Symbol* name);
-  static void copy_unregistered_class_size_and_crc32(InstanceKlass* klass);
+  static void copy_unregistered_class_size_and_crc32(InstanceKlass* klass, DumpTimeClassInfo* dt_info);
+  static void copy_unregistered_classes_for_retraining(JavaThread* current);
+  static void copy_unregistered_class(JavaThread* current, InstanceKlass* k);
 
   static void finish_exclusion_checks();
   static DumpTimeSharedClassTable* dumptime_table() { return _dumptime_table; }
@@ -284,6 +279,7 @@ public:
   static bool is_excluded_class(InstanceKlass* k);
   static void set_excluded(InstanceKlass* k);
   static void set_excluded_locked(InstanceKlass* k);
+  static bool is_excluded_by_alternate_system_loader(InstanceKlass* ik);
   static void set_from_class_file_load_hook(InstanceKlass* k) NOT_CDS_RETURN;
   static void log_exclusion(InstanceKlass* k, const char* reason, bool is_warning = false);
   static void dumptime_classes_do(class MetaspaceClosure* it);

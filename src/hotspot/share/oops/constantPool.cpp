@@ -22,6 +22,7 @@
  *
  */
 
+#include "cds/aotCacheAccess.hpp"
 #include "cds/aotConstantPoolResolver.hpp"
 #include "cds/aotHeap.hpp"
 #include "cds/aotSystemDictionary.hpp"
@@ -325,6 +326,25 @@ void ConstantPool::iterate_archivable_resolved_references(Function function) {
   }
 }
 
+// For compiling MethodHandles and VarHandles, the AOT compiler needs to access
+// the method appendices using AOTCacheAccess::get_archived_object_permanent_index()
+void ConstantPool::assign_permanent_index_to_appendices() {
+  Array<ResolvedMethodEntry> *method_entries = pool_holder()->constants()->cache()->resolved_method_entries();
+  refArrayOop rr = AOTHeap::scratch_resolved_references(this);
+  if (method_entries != nullptr) {
+    for (int i = 0; i < method_entries->length(); i++) {
+      ResolvedMethodEntry* rme = method_entries->adr_at(i);
+      if (rme->has_appendix()) {
+        oop appendix = rr->obj_at(rme->resolved_references_index());
+        if (appendix != nullptr) {
+          AOTCacheAccess::assign_permanent_index(appendix);
+        }
+      }
+    }
+  }
+}
+
+
 // Returns the _resolved_reference array after removing unarchivable items from it.
 // Returns null if this class is not supported, or _resolved_reference doesn't exist.
 refArrayOop ConstantPool::prepare_resolved_references_for_archiving() {
@@ -423,7 +443,7 @@ void ConstantPool::restore_unshareable_info(TRAPS) {
     }
   }
 
-  if (CDSConfig::is_dumping_final_static_archive() && CDSConfig::is_dumping_heap() && resolved_references() != nullptr) {
+  if (CDSConfig::is_dumping_heap() && CDSConfig::can_allocate_scratch_oops() && resolved_references() != nullptr) {
     objArrayOop scratch_references = oopFactory::new_objArray(vmClasses::Object_klass(), resolved_references()->length(), CHECK);
     AOTHeap::add_scratch_resolved_references(this, scratch_references);
   }
@@ -444,23 +464,21 @@ void ConstantPool::remove_unshareable_info() {
     return;
   }
 
-  bool update_resolved_reference = true;
-  if (CDSConfig::is_dumping_final_static_archive()) {
-    ConstantPool* src_cp = ArchiveBuilder::current()->get_source_addr(this);
-    InstanceKlass* src_holder = src_cp->pool_holder();
-    if (src_holder->defined_by_other_loaders()) {
-      // Unregistered classes are not loaded in the AOT assembly phase. The resolved reference length
-      // is already saved during the training run.
-      precond(!src_holder->is_loaded());
-      precond(resolved_reference_length() >= 0);
-      precond(resolved_references() == nullptr);
-      update_resolved_reference = false;
-    }
-  }
-
-  // resolved_references(): remember its length. If it cannot be restored
-  // from the archived heap objects at run time, we need to dynamically allocate it.
-  if (update_resolved_reference && cache() != nullptr) {
+  ConstantPool* src_cp = ArchiveBuilder::current()->get_source_addr(this);
+  InstanceKlass* src_holder = src_cp->pool_holder();
+  if (!src_cp->pool_holder()->is_loaded()) {
+    precond(src_holder->in_aot_cache());
+    precond(src_holder->defined_by_other_loaders());
+    precond(CDSConfig::is_dumping_with_input_archive());
+    // <src_cp> is a cached unregistered class that has been entered into
+    // AOTSystemDictionary::_dumptime_table, but it has not been actually
+    // loaded in this JVM lifetime. The resolved reference length should have already
+    // been saved when <src_cp> was written into the AOT cache (or AOT config) file.
+    precond(resolved_reference_length() >= 0);
+    precond(resolved_references() == nullptr);
+  } else if (cache() != nullptr) {
+    // resolved_references(): remember its length. If it cannot be restored
+    // from the archived heap objects at run time, we need to dynamically allocate it.
     set_resolved_reference_length(
         resolved_references() != nullptr ? resolved_references()->length() : 0);
     set_resolved_references(OopHandle());
@@ -544,7 +562,7 @@ void ConstantPool::remove_resolved_klass_if_non_archivable(int cp_index) {
   bool can_archive;
   Klass* k = nullptr;
 
-  if (CDSConfig::is_dumping_preimage_static_archive()) {
+  if (CDSConfig::is_dumping_aot_configuration()) {
     can_archive = false;
   } else {
     k = resolved_klass_at(cp_index);
