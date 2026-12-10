@@ -75,16 +75,16 @@ class DiagnosticThread : public JavaThread {
 class RevivalDiagnostic {
  public:
   // Reset JVM ready for use, after being mapped in from a core.
-  JNIEXPORT static void* process_revival();
+  static void* process_revival();
 
   // Quick test.
-  JNIEXPORT static bool is_revived() { return _revived_vm; }
+  static bool is_revived() { return _revived_vm; }
 
  private:
   static bool _revived_vm;
 };
 
 // Plain C entry point.
-extern "C" void* process_revival();
+extern "C" JNIEXPORT void* process_revival();
 
 #endif  // SHARE_RUNTIME_REVIVALDIAGNOSTIC_HPP
