@@ -2108,8 +2108,8 @@ performed by the Java HotSpot VM.
 :   Disables the use of tiered compilation. By default, this option is enabled.
 
 [`-XX:TieredStopAtLevel=`]{#-XX_TieredStopAtLevel}*level*
-:   Stops tiered compilation at the given level. The *level* argument is an
-    integer from 0 to 4 (the default is 4):
+:   Sets the maximum compilation level in tiered mode. The *level* argument is
+    an integer from 0 to 4 (the default is 4):
 
     `0`
     :   Interpreter only (no JIT compilation).
@@ -2129,6 +2129,8 @@ performed by the Java HotSpot VM.
 
     For short-lived JVM processes, setting *level* to `1` can improve
     performance by avoiding profiling and C2 compilation overhead.
+    Levels 2 and 3 are useful for testing but are very unlikely to improve
+    performance.
 
 [`-XX:UseSSE=`]{#-XX_UseSSE}*version*
 :   Enables the use of SSE instruction set of a specified version.
