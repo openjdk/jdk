@@ -21,6 +21,8 @@
  * questions.
  */
 
+package compiler.intrinsics;
+
 import java.util.Arrays;
 import java.util.Random;
 import java.lang.invoke.MethodHandle;
@@ -29,8 +31,10 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.HexFormat;
 
-import jdk.test.whitebox.WhiteBox;
 import jdk.test.lib.Utils;
+import jdk.test.whitebox.WhiteBox;
+import compiler.whitebox.CompilerWhiteBoxTest;
+import compiler.lib.ir_framework.*;
 import jtreg.SkippedException;
 
 /*
@@ -40,10 +44,11 @@ import jtreg.SkippedException;
  * @key randomness
  * @modules java.base/com.sun.crypto.provider:+open
  * @requires os.simpleArch == "x64" & vm.cpu.features ~= ".*avx2.*"
- * @library /test/lib
+ * @library /test/lib /
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
- * @run main/othervm -XX:UseAVX=2 -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI -Xbootclasspath/a:. ML_KEM_Intrinsic_Test
+ * @run main/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI
+ *                   compiler.intrinsics.ML_KEM_Intrinsic_Test -XX:UseAVX=2 -Xbatch
  */
 /*
  * @test
@@ -51,139 +56,114 @@ import jtreg.SkippedException;
  * @summary fuzz test each ML-KEM intrinsic against its java equivalent
  * @key randomness
  * @modules java.base/com.sun.crypto.provider:+open
- * @library /test/lib
+ * @library /test/lib /
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
- * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI -Xbootclasspath/a:. ML_KEM_Intrinsic_Test
+ * @run main/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI
+ *                   compiler.intrinsics.ML_KEM_Intrinsic_Test -Xbatch
  */
 
 public class ML_KEM_Intrinsic_Test {
-    private static final WhiteBox WHITE_BOX = WhiteBox.getWhiteBox();
-    // from CompilerWhiteBoxTest.COMP_LEVEL_FULL_OPTIMIZATION
-    private static final int COMP_LEVEL_FULL_OPTIMIZATION = 4;
+    private static final Random rnd = Utils.getRandomInstance();
+    private static long seed;
+    private static final Class<?> kClazz = com.sun.crypto.provider.ML_KEM.class;
+    private static SkippedException missingIntrinsics = null;
 
-    public static void main(String[] args) throws Throwable {
-        MethodHandles.Lookup lookup = MethodHandles.lookup();
-        Class<?> kClazz = com.sun.crypto.provider.ML_KEM.class;
+    // NOTE: for the @IR(counts = {IRNode.CALL_LEAF_NO_FP_OF_METHOD to work
+    //       need "static final" and invokeExact
+    private static final MethodHandle ntt, inverseNtt, mult, addPoly2, addPoly3,
+            twelve2Sixteen, barrettReduce, nttJava, inverseNttJava, multJava,
+            addPoly2Java, addPoly3Java, twelve2SixteenJava, barrettReduceJava;
 
-        Method m = kClazz.getDeclaredMethod("implKyberNtt",
-                short[].class, short[].class);
+    private static final short[] montZetasForVectorNttArr,
+            montZetasForVectorInverseNttArr, montZetasForVectorNttMultArr;
+
+    private static MethodHandle unreflect(boolean isIntrinsic, String name,
+            Class<?>... parameterTypes) throws Throwable {
+        Method m = kClazz.getDeclaredMethod(name, parameterTypes);
+
         m.setAccessible(true);
-        MethodHandle ntt = lookup.unreflect(m);
+        MethodHandle r = MethodHandles.lookup().unreflect(m);
 
-        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
-            throw new SkippedException(m + " intrinsic is not available");
+        if (isIntrinsic && !WhiteBox.getWhiteBox().isIntrinsicAvailable(m,
+                CompilerWhiteBoxTest.COMP_LEVEL_FULL_OPTIMIZATION)) {
+            missingIntrinsics = new SkippedException(m + " intrinsic is not available");
         }
 
-        m = kClazz.getDeclaredMethod("implKyberNttJava",
-                short[].class);
-        m.setAccessible(true);
-        MethodHandle nttJava = lookup.unreflect(m);
+        return r;
+    }
 
-        m = kClazz.getDeclaredMethod("implKyberInverseNtt",
-                short[].class, short[].class);
-        m.setAccessible(true);
-        MethodHandle inverseNtt = lookup.unreflect(m);
+    static {
+        try {
+            ntt = unreflect(true, "implKyberNtt", short[].class, short[].class);
+            nttJava = unreflect(false, "implKyberNttJava", short[].class);
+            inverseNtt = unreflect(true, "implKyberInverseNtt",
+                    short[].class, short[].class);
+            inverseNttJava = unreflect(false, "implKyberInverseNttJava",
+                    short[].class);
+            mult = unreflect(true, "implKyberNttMult",
+                    short[].class, short[].class, short[].class, short[].class);
+            multJava = unreflect(false, "implKyberNttMultJava",
+                    short[].class, short[].class, short[].class);
+            addPoly2 = unreflect(true, "implKyberAddPoly",
+                    short[].class, short[].class, short[].class);
+            addPoly2Java = unreflect(false, "implKyberAddPolyJava",
+                    short[].class, short[].class, short[].class);
+            addPoly3 = unreflect(true, "implKyberAddPoly",
+                    short[].class, short[].class, short[].class, short[].class);
+            addPoly3Java = unreflect(false, "implKyberAddPolyJava",
+                    short[].class, short[].class, short[].class, short[].class);
+            twelve2Sixteen = unreflect(true, "implKyber12To16",
+                    byte[].class, int.class, short[].class, int.class);
+            twelve2SixteenJava = unreflect(false, "implKyber12To16Java",
+                    byte[].class, int.class, short[].class, int.class);
+            barrettReduce = unreflect(true, "implKyberBarrettReduce",
+                    short[].class);
+            barrettReduceJava = unreflect(false, "implKyberBarrettReduceJava",
+                    short[].class);
 
-        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
-            throw new SkippedException(m + " intrinsic is not available");
+            Field f = kClazz.getDeclaredField("montZetasForVectorNttArr");
+            f.setAccessible(true);
+            montZetasForVectorNttArr = (short[]) f.get(null);
+
+            f = kClazz.getDeclaredField("montZetasForVectorInverseNttArr");
+            f.setAccessible(true);
+            montZetasForVectorInverseNttArr = (short[]) f.get(null);
+
+            f = kClazz.getDeclaredField("montZetasForVectorNttMultArr");
+            f.setAccessible(true);
+            montZetasForVectorNttMultArr = (short[]) f.get(null);
+        } catch (Throwable e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    public static void main(String[] args) {
+        if (missingIntrinsics != null) {
+            // Skip test case (rather than fail) if we have no intrinsics to test
+            throw missingIntrinsics;
         }
 
-        m = kClazz.getDeclaredMethod("implKyberInverseNttJava",
-                short[].class);
-        m.setAccessible(true);
-        MethodHandle inverseNttJava = lookup.unreflect(m);
+        TestFramework framework = new TestFramework();
+        // @modules parameters arent passed to us in args, so add back
+        framework.addFlags(
+                "--add-opens=java.base/com.sun.crypto.provider=ALL-UNNAMED");
+        framework.addFlags(args);
+        framework.start();
+    }
 
-        m = kClazz.getDeclaredMethod("implKyberNttMult",
-                short[].class, short[].class, short[].class, short[].class);
-        m.setAccessible(true);
-        MethodHandle mult = lookup.unreflect(m);
-
-        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
-            throw new SkippedException(m + " intrinsic is not available");
-        }
-
-        m = kClazz.getDeclaredMethod("implKyberNttMultJava",
-                short[].class, short[].class, short[].class);
-        m.setAccessible(true);
-        MethodHandle multJava = lookup.unreflect(m);
-
-        m = kClazz.getDeclaredMethod("implKyberAddPoly",
-                short[].class, short[].class, short[].class);
-        m.setAccessible(true);
-        MethodHandle addPoly2 = lookup.unreflect(m);
-
-        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
-            throw new SkippedException(m + " intrinsic is not available");
-        }
-
-        m = kClazz.getDeclaredMethod("implKyberAddPolyJava",
-                short[].class, short[].class, short[].class);
-        m.setAccessible(true);
-        MethodHandle addPoly2Java = lookup.unreflect(m);
-
-        m = kClazz.getDeclaredMethod("implKyberAddPoly",
-                short[].class, short[].class, short[].class, short[].class);
-        m.setAccessible(true);
-        MethodHandle addPoly3 = lookup.unreflect(m);
-
-        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
-            throw new SkippedException(m + " intrinsic is not available");
-        }
-
-        m = kClazz.getDeclaredMethod("implKyberAddPolyJava",
-                short[].class, short[].class, short[].class, short[].class);
-        m.setAccessible(true);
-        MethodHandle addPoly3Java = lookup.unreflect(m);
-
-        m = kClazz.getDeclaredMethod("implKyber12To16",
-                byte[].class, int.class, short[].class, int.class);
-        m.setAccessible(true);
-        MethodHandle twelve2Sixteen = lookup.unreflect(m);
-
-        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
-            throw new SkippedException(m + " intrinsic is not available");
-        }
-
-        m = kClazz.getDeclaredMethod("implKyber12To16Java",
-                byte[].class, int.class, short[].class, int.class);
-        m.setAccessible(true);
-        MethodHandle twelve2SixteenJava = lookup.unreflect(m);
-
-        m = kClazz.getDeclaredMethod("implKyberBarrettReduce",
-                short[].class);
-        m.setAccessible(true);
-        MethodHandle barrettReduce = lookup.unreflect(m);
-
-        if (!WHITE_BOX.isIntrinsicAvailable(m, COMP_LEVEL_FULL_OPTIMIZATION)) {
-            throw new SkippedException(m + " intrinsic is not available");
-        }
-
-        m = kClazz.getDeclaredMethod("implKyberBarrettReduceJava",
-                short[].class);
-        m.setAccessible(true);
-        MethodHandle barrettReduceJava = lookup.unreflect(m);
-
-        Field f = kClazz.getDeclaredField("montZetasForVectorNttArr");
-        f.setAccessible(true);
-        short[] montZetasForVectorNttArr = (short[]) f.get(null);
-
-        f = kClazz.getDeclaredField("montZetasForVectorInverseNttArr");
-        f.setAccessible(true);
-        short[] montZetasForVectorInverseNttArr = (short[]) f.get(null);
-
-        f = kClazz.getDeclaredField("montZetasForVectorNttMultArr");
-        f.setAccessible(true);
-        short[] montZetasForVectorNttMultArr = (short[]) f.get(null);
-
-        Random rnd = Utils.getRandomInstance();
-        long seed = rnd.nextLong();
+    @Run(test = {"kyberNtt", "kyberInverseNtt", "kyberNttMult", "kyberAddPoly2",
+                 "kyberAddPoly3", "kyber12To16", "kyberBarrettReduce"})
+    static void fuzz(RunInfo info) throws Throwable {
+        seed = rnd.nextLong();
         // Hint: if a test fails, it prints the seed, so you can hardcode
         // it here to reproduce the failure
         rnd.setSeed(seed);
         // Note: it might be useful to increase this number during development of
         // new intrinsics
-        final int repeat = 100_000;
+        final int repeat = info.isWarmUp() ? 1 : 100_000;
+
+        // preallocate, to reduce GC
         short[] out1 = new short[ML_KEM_N];
         short[] out2 = new short[ML_KEM_N];
         short[] in1 = new short[ML_KEM_N];
@@ -191,34 +171,72 @@ public class ML_KEM_Intrinsic_Test {
         short[] in3 = new short[ML_KEM_N];
         byte[] condensed = new byte[512];
         for (int i = 0; i < repeat; i++) {
-            testNtt(out1, out2, ntt, nttJava,
-                    montZetasForVectorNttArr, rnd, seed, i);
-            testMult(out1, out2, in1, in2, mult, multJava,
-                    montZetasForVectorNttMultArr, rnd, seed, i);
-            testInverseNtt(out1, out2, inverseNtt, inverseNttJava,
-                    montZetasForVectorInverseNttArr, rnd, seed, i);
-            testAddPoly2(out1, out2, in1, in2, addPoly2, addPoly2Java,
-                    rnd, seed, i);
-            testAddPoly3(out1, out2, in1, in2, in3,
-                    addPoly3, addPoly3Java, rnd, seed, i);
-            testBarrettReduce(out1, out2, barrettReduce,
-                    barrettReduceJava, rnd, seed, i);
-            test12To16(condensed, out1, out2, twelve2Sixteen,
-                    twelve2SixteenJava, rnd, seed, i);
+            testNtt(out1, out2, i);
+            testMult(out1, out2, in1, in2, i);
+            testInverseNtt(out1, out2, i);
+            testAddPoly2(out1, out2, in1, in2, i);
+            testAddPoly3(out1, out2, in1, in2, in3, i);
+            testBarrettReduce(out1, out2, i);
+            test12To16(condensed, out1, out2, i);
         }
-        System.out.println("Fuzz Success");
     }
 
-    public static void testNtt(short[] coeffs1, short[] coeffs2,
-            MethodHandle ntt, MethodHandle nttJava, short[] zetas, Random rnd,
-            long seed, int i) throws Throwable {
+    @Test
+    @IR(counts = {IRNode.CALL_LEAF_NO_FP_OF_METHOD, "# kyberNtt ", "= 1"})
+    static int kyberNtt(short[] coeffs, short[] zetas) throws Throwable {
+        return (int) ntt.invokeExact(coeffs, zetas);
+    }
+
+    @Test
+    @IR(counts = {IRNode.CALL_LEAF_NO_FP_OF_METHOD, "# kyberInverseNtt ", "= 1"})
+    static int kyberInverseNtt(short[] coeffs, short[] zetas) throws Throwable {
+        return (int) inverseNtt.invokeExact(coeffs, zetas);
+    }
+
+    @Test
+    @IR(counts = {IRNode.CALL_LEAF_NO_FP_OF_METHOD, "# kyberNttMult ", "= 1"})
+    static int kyberNttMult(short[] result, short[] ntta, short[] nttb,
+            short[] zetas) throws Throwable {
+        return (int) mult.invokeExact(result, ntta, nttb, zetas);
+    }
+
+    @Test
+    @IR(counts = {IRNode.CALL_LEAF_NO_FP_OF_METHOD, "# kyberAddPoly_2 ", "= 1"})
+    static int kyberAddPoly2(short[] result, short[] a, short[] b)
+            throws Throwable {
+        return (int) addPoly2.invokeExact(result, a, b);
+    }
+
+    @Test
+    @IR(counts = {IRNode.CALL_LEAF_NO_FP_OF_METHOD, "# kyberAddPoly_3 ", "= 1"})
+    static int kyberAddPoly3(short[] result, short[] a, short[] b, short[] c)
+            throws Throwable {
+        return (int) addPoly3.invokeExact(result, a, b, c);
+    }
+
+    @Test
+    @IR(counts = {IRNode.CALL_LEAF_NO_FP_OF_METHOD, "# kyber12To16 ", "= 1"})
+    static int kyber12To16(byte[] condensed, int index, short[] parsed,
+            int parsedLength) throws Throwable {
+        return (int) twelve2Sixteen.invokeExact(condensed, index, parsed,
+                parsedLength);
+    }
+
+    @Test
+    @IR(counts = {IRNode.CALL_LEAF_NO_FP_OF_METHOD, "# kyberBarrettReduce ", "= 1"})
+    static int kyberBarrettReduce(short[] coeffs) throws Throwable {
+        return (int) barrettReduce.invokeExact(coeffs);
+    }
+
+    public static void testNtt(short[] coeffs1, short[] coeffs2, int i)
+            throws Throwable {
         // implKyberNtt mutates its argument in place, so give each version
         // an independent copy of the same random input.
         for (int j = 0; j < ML_KEM_N; j++) {
             coeffs1[j] = coeffs2[j] = (short) rnd.nextInt(ML_KEM_Q);
         }
 
-        ntt.invoke(coeffs1, zetas);
+        kyberNtt(coeffs1, montZetasForVectorNttArr);
         nttJava.invoke(coeffs2);
 
         if (!Arrays.equals(coeffs1, coeffs2)) {
@@ -239,14 +257,13 @@ public class ML_KEM_Intrinsic_Test {
         }
     }
 
-    public static void testInverseNtt(short[] coeffs1, short[] coeffs2,
-            MethodHandle inverseNtt, MethodHandle inverseNttJava, short[] zetas,
-            Random rnd, long seed, int i) throws Throwable {
+    public static void testInverseNtt(short[] coeffs1, short[] coeffs2, int i)
+            throws Throwable {
         for (int j = 0; j < ML_KEM_N; j++) {
             coeffs1[j] = coeffs2[j] = (short) (rnd.nextInt(2 * ML_KEM_Q) - ML_KEM_Q);
         }
 
-        inverseNtt.invoke(coeffs1, zetas);
+        kyberInverseNtt(coeffs1, montZetasForVectorInverseNttArr);
         inverseNttJava.invoke(coeffs2);
 
         if (!Arrays.equals(coeffs1, coeffs2)) {
@@ -268,14 +285,13 @@ public class ML_KEM_Intrinsic_Test {
     }
 
     public static void testMult(short[] prod1, short[] prod2, short[] ntta,
-            short[] nttb, MethodHandle mult, MethodHandle multJava,
-            short[] zetas, Random rnd, long seed, int i) throws Throwable {
+            short[] nttb, int i) throws Throwable {
         for (int j = 0; j < ML_KEM_N; j++) {
             ntta[j] = (short) rnd.nextInt(ML_KEM_Q);
             nttb[j] = (short) rnd.nextInt(ML_KEM_Q);
         }
 
-        mult.invoke(prod1, ntta, nttb, zetas);
+        kyberNttMult(prod1, ntta, nttb, montZetasForVectorNttMultArr);
         multJava.invoke(prod2, ntta, nttb);
 
         if (!Arrays.equals(prod1, prod2)) {
@@ -299,16 +315,15 @@ public class ML_KEM_Intrinsic_Test {
     }
 
     public static void testAddPoly2(short[] sum1, short[] sum2, short[] a,
-            short[] b, MethodHandle addPoly, MethodHandle addPolyJava,
-            Random rnd, long seed, int i) throws Throwable {
+            short[] b, int i) throws Throwable {
         for (int j = 0; j < ML_KEM_N; j++) {
             sum1[j] = sum2[j] = (short) (rnd.nextInt(2 * ML_KEM_Q) - ML_KEM_Q);
             a[j] = (short) (rnd.nextInt(2 * ML_KEM_Q) - ML_KEM_Q);
             b[j] = (short) (rnd.nextInt(2 * ML_KEM_Q) - ML_KEM_Q);
         }
 
-        addPoly.invoke(sum1, a, b);
-        addPolyJava.invoke(sum2, a, b);
+        kyberAddPoly2(sum1, a, b);
+        addPoly2Java.invoke(sum2, a, b);
 
         if (!Arrays.equals(sum1, sum2)) {
             throw new RuntimeException("[Seed " + seed + "@" + i
@@ -319,16 +334,15 @@ public class ML_KEM_Intrinsic_Test {
     }
 
     public static void testAddPoly3(short[] sum1, short[] sum2, short[] a,
-            short[] b, short[] c, MethodHandle addPoly, MethodHandle addPolyJava,
-            Random rnd, long seed, int i) throws Throwable {
+            short[] b, short[] c, int i) throws Throwable {
         for (int j = 0; j < ML_KEM_N; j++) {
             a[j] = (short) (rnd.nextInt(2 * ML_KEM_Q) - ML_KEM_Q);
             b[j] = (short) (rnd.nextInt(2 * ML_KEM_Q) - ML_KEM_Q);
             c[j] = (short) (rnd.nextInt(2 * ML_KEM_Q) - ML_KEM_Q);
         }
 
-        addPoly.invoke(sum1, a, b, c);
-        addPolyJava.invoke(sum2, a, b, c);
+        kyberAddPoly3(sum1, a, b, c);
+        addPoly3Java.invoke(sum2, a, b, c);
 
         if (!Arrays.equals(sum1, sum2)) {
             throw new RuntimeException("[Seed " + seed + "@" + i
@@ -340,9 +354,8 @@ public class ML_KEM_Intrinsic_Test {
         }
     }
 
-    public static void testBarrettReduce(short[] coeffs1, short[] coeffs2,
-            MethodHandle barrettReduce, MethodHandle barrettReduceJava,
-            Random rnd, long seed, int i) throws Throwable {
+    public static void testBarrettReduce(short[] coeffs1, short[] coeffs2, int i)
+            throws Throwable {
         // implKyberBarrettReduce mutates its argument in place, so give each
         // version an independent copy of the same random input. The intrinsic
         // matches the Java version over the whole short range, so this fuzzes
@@ -351,7 +364,7 @@ public class ML_KEM_Intrinsic_Test {
             coeffs1[j] = coeffs2[j] = (short) rnd.nextInt();
         }
 
-        barrettReduce.invoke(coeffs1);
+        kyberBarrettReduce(coeffs1);
         barrettReduceJava.invoke(coeffs2);
 
         if (!Arrays.equals(coeffs1, coeffs2)) {
@@ -362,15 +375,13 @@ public class ML_KEM_Intrinsic_Test {
     }
 
     public static void test12To16(byte[] condensed, short[] parsed1,
-            short[] parsed2, MethodHandle twelve2Sixteen,
-            MethodHandle twelve2SixteenJava, Random rnd, long seed, int i)
-            throws Throwable {
+            short[] parsed2, int i) throws Throwable {
         int index = rnd.nextInt(condensed.length - 3 * ML_KEM_N / 2 + 1);
         for (int j = 0; j < condensed.length; j++) {
             condensed[j] = (byte) rnd.nextInt();
         }
 
-        twelve2Sixteen.invoke(condensed, index, parsed1, ML_KEM_N);
+        kyber12To16(condensed, index, parsed1, ML_KEM_N);
         twelve2SixteenJava.invoke(condensed, index, parsed2, ML_KEM_N);
 
         // Both only repack bits, so the results have to match exactly
