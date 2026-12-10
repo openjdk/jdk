@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -25,9 +25,6 @@
  * @test
  * @summary Test of diagnostic command VM.systemdictionary which prints dictionary stats
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          jdk.compiler
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run testng DictionaryStatsTest
  */
 

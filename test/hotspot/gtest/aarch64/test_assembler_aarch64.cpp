@@ -64,7 +64,7 @@ TEST_VM(AssemblerAArch64, validate) {
   Assembler _masm(&code);
   address entry = __ pc();
 
-  // python aarch64-asmtest.py | expand > asmtest.out.h
+  // python3 aarch64-asmtest.py | expand > asmtest.out.h
 #include "asmtest.out.h"
 
   asm_check((unsigned int *)entry, insns, sizeof insns / sizeof insns[0]);
