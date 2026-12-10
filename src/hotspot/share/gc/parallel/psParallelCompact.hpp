@@ -671,8 +671,8 @@ public:
   static void fill_region(ParCompactionManager* cm, MoveAndUpdateClosure& closure, size_t region);
   static void fill_and_update_region(ParCompactionManager* cm, size_t region);
 
-  static bool steal_unavailable_region(ParCompactionManager* cm, size_t& region_idx);
-  // Fill the target claimed by steal_unavailable_region() via a shadow region,
+  static bool try_claim_unavailable_region(ParCompactionManager* cm, size_t& region_idx);
+  // Fill the target claimed by try_claim_unavailable_region() via a shadow region,
   // or directly if the shadow-region lookup finds the target is already available.
   static void fill_and_update_unavailable_region(ParCompactionManager* cm, size_t target_region_idx);
   // Copy the content of a shadow region back to its corresponding heap region

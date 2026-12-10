@@ -1608,7 +1608,7 @@ static void compaction_with_stealing_work(TaskTerminator* terminator, uint worke
     if (ParCompactionManager::steal(worker_id, region_index)) {
       PSParallelCompact::fill_and_update_region(cm, region_index);
       cm->drain_region_stacks();
-    } else if (PSParallelCompact::steal_unavailable_region(cm, region_index)) {
+    } else if (PSParallelCompact::try_claim_unavailable_region(cm, region_index)) {
       PSParallelCompact::fill_and_update_unavailable_region(cm, region_index);
       cm->drain_region_stacks();
     } else {
@@ -2201,7 +2201,7 @@ void PSParallelCompact::copy_back(HeapWord *shadow_addr, HeapWord *region_addr)
   Copy::aligned_conjoint_words(shadow_addr, region_addr, _summary_data.RegionSize);
 }
 
-bool PSParallelCompact::steal_unavailable_region(ParCompactionManager* cm, size_t &region_idx)
+bool PSParallelCompact::try_claim_unavailable_region(ParCompactionManager* cm, size_t &region_idx)
 {
   size_t next = cm->region_scan_cursor();
   ParallelCompactData& sd = summary_data();
