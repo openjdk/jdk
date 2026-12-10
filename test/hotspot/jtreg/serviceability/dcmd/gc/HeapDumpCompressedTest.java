@@ -39,10 +39,6 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @requires vm.gc.Serial
  * @summary Test of diagnostic command GC.heap_dump with gzipped output (Serial GC)
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run main/othervm -XX:+UseSerialGC HeapDumpCompressedTest
  */
 
@@ -51,10 +47,6 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @requires vm.gc.Parallel
  * @summary Test of diagnostic command GC.heap_dump with gzipped output (Parallel GC)
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run main/othervm -XX:+UseParallelGC HeapDumpCompressedTest
  */
 
@@ -63,10 +55,6 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @requires vm.gc.G1
  * @summary Test of diagnostic command GC.heap_dump with gzipped output (G1 GC)
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run main/othervm -XX:+UseG1GC HeapDumpCompressedTest
  */
 
@@ -75,10 +63,6 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @requires vm.gc.Z
  * @summary Test of diagnostic command GC.heap_dump with gzipped output (Z GC)
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run main/othervm -XX:+UseZGC HeapDumpCompressedTest
  */
 
@@ -87,10 +71,6 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @requires vm.gc.Shenandoah
  * @summary Test of diagnostic command GC.heap_dump with gzipped output (Shenandoah GC)
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run main/othervm -XX:+UseShenandoahGC HeapDumpCompressedTest
  */
 
@@ -99,10 +79,6 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @requires vm.gc.Epsilon
  * @summary Test of diagnostic command GC.heap_dump with gzipped output (Epsilon GC)
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run main/othervm -XX:+UnlockExperimentalVMOptions -XX:+UseEpsilonGC HeapDumpCompressedTest
  */
 
