@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2007, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2007, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -40,8 +40,6 @@
   nonstatic_field(TenuredGeneration,                 _rs,                    CardTableRS*)                  \
   nonstatic_field(TenuredGeneration,                 _bts,                   SerialBlockOffsetTable*)       \
   nonstatic_field(TenuredGeneration,                 _shrink_factor,         size_t)                        \
-  nonstatic_field(TenuredGeneration,                 _capacity_at_prologue,  size_t)                        \
-  nonstatic_field(TenuredGeneration,                 _used_at_prologue,      size_t)                        \
   nonstatic_field(TenuredGeneration,                 _min_heap_delta_bytes,  size_t)                        \
   nonstatic_field(TenuredGeneration,                 _the_space,             ContiguousSpace*)              \
                                                                                                             \

@@ -37,10 +37,10 @@ ShenandoahMarkBitMap::ShenandoahMarkBitMap(MemRegion heap, MemRegion storage) :
 }
 
 size_t ShenandoahMarkBitMap::compute_size(size_t heap_size) {
-  return os::align_up_vm_allocation_granularity(heap_size / mark_distance());
+  return os::align_up_vm_allocation_granularity(heap_size / heap_map_factor());
 }
 
-size_t ShenandoahMarkBitMap::mark_distance() {
+size_t ShenandoahMarkBitMap::heap_map_factor() {
   return MinObjAlignmentInBytes * BitsPerByte / 2;
 }
 

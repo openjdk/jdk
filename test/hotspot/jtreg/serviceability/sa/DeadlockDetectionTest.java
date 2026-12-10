@@ -28,8 +28,6 @@
  * @requires vm.gc != "Z"
  * @requires (os.arch != "riscv64" | !(vm.cpu.features ~= ".*qemu.*"))
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- * @modules java.management
  * @run driver DeadlockDetectionTest
  */
 

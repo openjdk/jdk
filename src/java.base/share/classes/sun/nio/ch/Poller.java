@@ -123,6 +123,10 @@ public abstract class Poller {
                 case POLLER_PER_CARRIER -> new PollerPerCarrierPollerGroup(provider, writePollers);
             };
             group.start();
+
+            // Register shutdown hook to initiate an orderly shutdown of the group
+            JLA.registerShutdownHook(2, true, group::shutdown);
+
             return group;
         } catch (IOException ioe) {
             throw new UncheckedIOException(ioe);
@@ -156,10 +160,11 @@ public abstract class Poller {
     }
 
     /**
-     * Marks this poller for shutdown.
+     * Initiates an orderly shutdown of this poller.
      */
-    private void setShutdown() {
+    void shutdown() {
         shutdown = true;
+        try { wakeupPoller(); } catch (IOException _) {}
     }
 
     /**
@@ -171,16 +176,17 @@ public abstract class Poller {
     }
 
     /**
-     * Register the file descriptor with the I/O event management facility so that it is
-     * polled when the file descriptor is ready for I/O. The registration is "one shot",
-     * meaning it should be polled at most once.
+     * Start polling the given file descriptor. The file descriptor is registered with
+     * the I/O event management facility so that it is polled when the file descriptor
+     * is ready for I/O. The registration is "one shot", meaning it will be polled at
+     * most once.
      */
     abstract void implStartPoll(int fdVal) throws IOException;
 
     /**
-     * Deregister a file descriptor from the I/O event management facility. This may be
-     * a no-op in some implementations when the file descriptor has already been polled.
-     * @param polled true if the file descriptor has already been polled
+     * Stop polling the given file descriptor. This may be a no-op in some
+     * implementations when the file descriptor has already been polled.
+     * @see implStartPoll
      */
     abstract void implStopPoll(int fdVal, boolean polled) throws IOException;
 
@@ -195,12 +201,37 @@ public abstract class Poller {
     abstract int poll(int timeout) throws IOException;
 
     /**
-     * Wakeup the poller thread if blocked in poll so it can shutdown.
+     * Register a sub-poller with this poller. The registration is mapped to the
+     * current thread.
      * @throws UnsupportedOperationException if not supported
      */
-    void wakeupPoller() throws IOException {
+    void registerPoller(Poller subPoller) {
         throw new UnsupportedOperationException();
     }
+
+    /**
+     * Deregister a sub-poller.
+     * @see registerPoller
+     */
+    void deregisterPoller(Poller subPoller) {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
+     * Start polling the subPoller's file descriptor. The subPoller must already be
+     * registered with this poller. The file descriptor is registered with the I/O event
+     * management facility for POLLIN. The registration is "one shot", meaning it will
+     * be polled at most once.
+     * @see registerPoller
+     */
+    void startPoll(Poller subPoller) throws IOException {
+        implStartPoll(subPoller.fdVal());
+    }
+
+    /**
+     * Wakeup the poller thread if blocked in poll so it can shutdown.
+     */
+    abstract void wakeupPoller() throws IOException;
 
     /**
      * Callback by the poll method when a file descriptor is polled.
@@ -210,6 +241,15 @@ public abstract class Poller {
         if (t != null) {
             LockSupport.unpark(t);
         }
+    }
+
+    /**
+     * Callback by the poll method when a file descriptor for a sub-poller thread is polled.
+     * @param thread the sub-poller thread
+     * @see #registerPoller
+     */
+    final void polled(Thread thread) {
+        LockSupport.unpark(thread);
     }
 
     /**
@@ -244,12 +284,20 @@ public abstract class Poller {
 
     /**
      * Parks the current thread until a file descriptor is ready.
+     *
+     * <p> In POLLER_PER_CARRIER mode, does not park if the poller has shut down
+     * because its carrier terminated. This allows the caller to retry with another
+     * poller.
+     *
+     * <p> During VM termination, this method parks if the channel/socket is
+     * open, even if the poller has shut down, to prevent the caller from
+     * spinning as it retries the I/O operation.
      */
     private void poll(Object blocker, int fdVal, long nanos,
                       BooleanSupplier isOpen) throws IOException {
         startPoll(fdVal);
         try {
-            if (isOpen.getAsBoolean() && !isShutdown()) {
+            if (isOpen.getAsBoolean() && (!isShutdown() || POLLER_GROUP.isShutdown())) {
                 if (nanos > 0) {
                     LockSupport.parkNanos(blocker, nanos);
                 } else {
@@ -313,17 +361,20 @@ public abstract class Poller {
      *
      * The sub-poller registers its file descriptor with the master poller to park until
      * there are events to poll. When unparked, it does non-blocking polls and parks
-     * again when there are no more events. The sub-poller yields after each poll to help
-     * with fairness and to avoid re-registering with the master poller where possible.
+     * again when there are no more events. The sub-poller yields after each successful
+     * poll to help with fairness and to avoid re-registering with the master poller
+     * where possible.
      */
     private void subPollerLoop(Poller masterPoller) {
         assert Thread.currentThread().isVirtual();
         setOwner();
+        masterPoller.registerPoller(this);
         try {
             int polled = 0;
             while (!isShutdown()) {
                 if (polled == 0) {
-                    masterPoller.poll(this, fdVal(), 0, () -> true);  // park
+                    masterPoller.startPoll(this);
+                    LockSupport.park(this);
                 } else {
                     Thread.yield();
                 }
@@ -331,6 +382,8 @@ public abstract class Poller {
             }
         } catch (Exception e) {
             e.printStackTrace();
+        } finally {
+            masterPoller.deregisterPoller(this);
         }
     }
 
@@ -350,8 +403,9 @@ public abstract class Poller {
     /**
      * A group of poller threads that support virtual threads polling file descriptors.
      */
-    private static abstract class PollerGroup {
+    static abstract class PollerGroup {
         private final PollerProvider provider;
+        private volatile boolean shutdown;
 
         PollerGroup(PollerProvider provider) {
             this.provider = provider;
@@ -365,6 +419,27 @@ public abstract class Poller {
          * Starts the poller group and any system-wide poller threads.
          */
         abstract void start();
+
+        /**
+         * Prepares for VM termination by initiating an orderly shutdown of the
+         * system-wide pollers running in platform threads.
+         */
+        abstract void prepareForTermination();
+
+        /**
+         * Marks the poller group as shutdown and prepares for VM termination.
+         */
+        final void shutdown() {
+            shutdown = true;
+            prepareForTermination();
+        }
+
+        /**
+         * Returns true if the poller group has been shutdown (VM termination).
+         */
+        final boolean isShutdown() {
+            return shutdown;
+        }
 
         /**
          * Parks the current thread until a file descriptor is ready for the given op.
@@ -463,6 +538,12 @@ public abstract class Poller {
             });
         }
 
+        @Override
+        void prepareForTermination() {
+            Arrays.stream(readPollers).forEach(Poller::shutdown);
+            Arrays.stream(writePollers).forEach(Poller::shutdown);
+        }
+
         private Poller readPoller(int fdVal) {
             int index = provider().fdValToIndex(fdVal, readPollers.length);
             return readPollers[index];
@@ -528,7 +609,7 @@ public abstract class Poller {
                             int readPollerCount,
                             int writePollerCount) throws IOException {
             super(provider);
-            Poller masterPoller = provider.readPoller(false);
+            Poller masterPoller = provider.masterPoller();
             Poller[] readPollers = new Poller[readPollerCount];
             Poller[] writePollers = new Poller[writePollerCount];
 
@@ -567,6 +648,11 @@ public abstract class Poller {
             Arrays.stream(writePollers).forEach(p -> {
                 executor.execute(() -> p.subPollerLoop(masterPoller));
             });
+        }
+
+        @Override
+        void prepareForTermination() {
+            masterPoller.shutdown();
         }
 
         private Poller readPoller(int fdVal) {
@@ -638,7 +724,7 @@ public abstract class Poller {
         PollerPerCarrierPollerGroup(PollerProvider provider,
                                     int writePollerCount) throws IOException {
             super(provider);
-            Poller masterPoller = provider.readPoller(false);
+            Poller masterPoller = provider.masterPoller();
             Poller[] writePollers = new Poller[writePollerCount];
             try {
                 for (int i = 0; i < writePollerCount; i++) {
@@ -660,6 +746,12 @@ public abstract class Poller {
             Arrays.stream(writePollers).forEach(p -> {
                 startPlatformThread("Write-Poller", p::pollerLoop);
             });
+        }
+
+        @Override
+        void prepareForTermination() {
+            Arrays.stream(writePollers).forEach(Poller::shutdown);
+            masterPoller.shutdown();
         }
 
         private Poller writePoller(int fdVal) {
@@ -752,12 +844,7 @@ public abstract class Poller {
          * Invoked by the carrier thread before it terminates.
          */
         private void carrierTerminated(Poller readPoller) {
-            readPoller.setShutdown();
-            try {
-                readPoller.wakeupPoller();
-            } catch (Throwable e) {
-                e.printStackTrace();
-            }
+            readPoller.shutdown();
         }
 
         @Override
