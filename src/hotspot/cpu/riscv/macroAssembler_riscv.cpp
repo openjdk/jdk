@@ -6112,16 +6112,17 @@ void MacroAssembler::mul_add(Register out, Register in, Register offset,
   blt(len, tmp, L_tail_loop);
   bind(L_unroll);
   for (int i = 0; i < unroll; i++) {
-    subi(in, in, BytesPerInt);
-    lwu(t0, Address(in, 0));
+    const int disp = -(i + 1) * BytesPerInt;
+    lwu(t0, Address(in, disp));
     mul(t1, t0, k);
     add(t0, t1, out);
-    subi(offset, offset, BytesPerInt);
-    lwu(t1, Address(offset, 0));
+    lwu(t1, Address(offset, disp));
     add(t0, t0, t1);
-    sw(t0, Address(offset, 0));
+    sw(t0, Address(offset, disp));
     srli(out, t0, 32);
   }
+  subi(in, in, unroll * BytesPerInt);
+  subi(offset, offset, unroll * BytesPerInt);
   subw(len, len, tmp);
   bge(len, tmp, L_unroll);
 
