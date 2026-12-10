@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 8202462 8340565 8397227
+ * @bug 8202462 8340565 8397227 8395948
  * @summary {@index} may cause duplicate labels
  * @library /tools/lib ../../lib
  * @modules jdk.javadoc/jdk.javadoc.internal.tool
@@ -185,5 +185,44 @@ public class TestIndexTaglet extends JavadocTester {
                     <div class="col-last even-row-color">
                     <div class="block"><code><a href="pkg/A.html#class">class pkg.A</a></code></div>
                     """);
+    }
+
+    @Test
+    public void testRichDescription(Path base) throws Exception {
+        Path srcDir = base.resolve("src");
+        Path outDir = base.resolve("out");
+
+        new ClassBuilder(tb, "pkg.A")
+                .setModifiers("public", "class")
+                .setComments("A class with a {@index \"search tag\" before &lt; {@literal &} {@code &gt;} after}.")
+                .write(srcDir);
+
+        javadoc("-d", outDir.toString(),
+                "-sourcepath", srcDir.toString(),
+                "pkg");
+
+        checkExit(Exit.OK);
+
+        checkOutput("pkg/A.html", true,
+                """
+                        <div class="block">A class with a <span id="searchtag" class="search-tag-result">search tag</span>.</div>
+                        """);
+
+        checkOutput("index-all.html", true,
+                """
+                        <dt><a href="pkg/A.html#searchtag" class="search-tag-link">search tag</a> - Search tag in class pkg.A</dt>
+                        <dd>before &lt; &amp; &amp;gt; after</dd>
+                        </dl>
+                        """);
+
+        checkOutput("tag-search-index.js", true,
+                """
+                        {"l":"search tag","h":"class pkg.A","d":"before < & &gt; after","u":"pkg/A.html#searchtag"}""");
+
+        checkOrder("search-tags.html",
+                """
+                        <div class="col-first even-row-color">search tag</div>
+                        <div class="col-second even-row-color">before &lt; &amp; &amp;gt; after</div>
+                        """);
     }
 }
