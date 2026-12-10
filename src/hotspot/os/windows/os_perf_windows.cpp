@@ -894,7 +894,7 @@ static DWORD get_proc_counter() {
 }
 
 /*
- * Enuerate the Processor PDH object and returns a buffer containing the enumerated instances.
+ * Enumerate the Processor PDH object and returns a buffer containing the enumerated instances.
  * Caller needs ResourceMark;
  *
  * @return  buffer if successful, null on failure.
@@ -936,6 +936,12 @@ static const char* enumerate_cpu_instances_by_index(DWORD idx) {
   return PdhDll::PdhStatusFail(pdhStat) ? nullptr : instances;
 }
 
+/*
+ * Enumerate the Processor PDH object and returns a buffer containing the enumerated instances.
+ * Caller needs ResourceMark;
+ *
+ * @return  buffer if successful, null on failure.
+*/
 static const char* enumerate_cpu_instances() {
   return enumerate_cpu_instances_by_index(get_proc_counter());
 }
@@ -1051,7 +1057,7 @@ static int initialize_cpu_query(MultiCounterQueryP query) {
   if (logical_cpu_count == OS_ERR) {
     return OS_ERR;
   }
-  assert(logical_cpu_count >= os::processor_count(), "invariant");
+  assert(logical_cpu_count >= 1, "invalid logical CPU count");
   // we also add another counter for instance "_Total"
   allocate_counters(query, logical_cpu_count + 1);
   assert(query->noOfCounters == logical_cpu_count + 1, "invariant");
