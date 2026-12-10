@@ -51,6 +51,7 @@
 #include "oops/oop.hpp"
 #include "prims/jvmtiExport.hpp"
 #include "runtime/arguments.hpp"
+#include "runtime/globals.hpp"
 #include "runtime/sharedRuntime.hpp"
 #include "runtime/stubRoutines.hpp"
 #include "runtime/vm_version.hpp"
@@ -2181,29 +2182,25 @@ LIR_Opr LIRGenerator::access_flat_array(AccessIndexed* x, LIRItem& array, LIRIte
 
 // Returns the condition code used.
 LIR_Condition LIRGenerator::is_array_flat(LIRItem& array, CodeEmitInfo* info) {
-#ifndef _LP64
-  // 32-bit ports do not implement flattening. So associated branches should effectively be false.
-  __ cmp(lir_cond_notEqual, array.result(), array.result());
-#else
+  assert(UseArrayFlattening, "should be unreachable without array flattening");
   LIR_Opr mark_word = new_register(T_LONG);
   __ load(generate_address(array.result(), oopDesc::mark_offset_in_bytes(), T_LONG), mark_word, info);
   __ logical_and(mark_word, LIR_OprFact::longConst(markWord::flat_array_bit_in_place), mark_word);
   __ cmp(lir_cond_notEqual, mark_word, LIR_OprFact::longConst(0));
-#endif // _LP64
   return lir_cond_notEqual;
 }
 
 // Returns the condition code used.
 LIR_Condition LIRGenerator::is_array_null_free(LIRItem& array, CodeEmitInfo* info) {
-#ifndef _LP64
-  // 32-bit ports do not implement non-free arrays. So associated branches should effectively be false.
-  __ cmp(lir_cond_notEqual, array.result(), array.result());
-#else
+  if (markWord::null_free_array_bits == 0) {
+    // 32-bit ports do not implement non-free arrays. So associated branches should effectively be false.
+    __ cmp(lir_cond_notEqual, array.result(), array.result());
+    return lir_cond_notEqual;
+  }
   LIR_Opr mark_word = new_register(T_LONG);
   __ load(generate_address(array.result(), oopDesc::mark_offset_in_bytes(), T_LONG), mark_word, info);
   __ logical_and(mark_word, LIR_OprFact::longConst(markWord::null_free_array_bit_in_place), mark_word);
   __ cmp(lir_cond_notEqual, mark_word, LIR_OprFact::longConst(0));
-#endif // _LP64
   return lir_cond_notEqual;
 }
 
