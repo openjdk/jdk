@@ -108,22 +108,6 @@ void LIR_Assembler::push(LIR_Opr opr) { Unimplemented(); }
 
 void LIR_Assembler::pop(LIR_Opr opr) { Unimplemented(); }
 
-static jlong as_long(LIR_Opr data) {
-  jlong result;
-  switch (data->type()) {
-    case T_INT:
-      result = (data->as_jint());
-      break;
-    case T_LONG:
-      result = (data->as_jlong());
-      break;
-    default:
-      ShouldNotReachHere();
-      result = 0;  // unreachable
-  }
-  return result;
-}
-
 Address LIR_Assembler::as_Address(LIR_Address* addr, Register tmp) {
   if (addr->base()->is_illegal()) {
     assert(addr->index()->is_illegal(), "must be illegal too");
@@ -912,6 +896,89 @@ void LIR_Assembler::emit_op3(LIR_Op3* op) {
 // Consider using cmov (Zicond)
 void LIR_Assembler::cmove(LIR_Condition condition, LIR_Opr opr1, LIR_Opr opr2, LIR_Opr result, BasicType type,
                           LIR_Opr cmp_opr1, LIR_Opr cmp_opr2) {
+  if (result->is_cpu_register() && cmp_opr1->is_cpu_register()) {
+    jlong true_value = -1;
+    jlong false_value = -1;
+    if (opr1->is_constant() && opr2->is_constant() &&
+        opr1->type() == result->type() && opr2->type() == result->type()) {
+      if (result->type() == T_INT) {
+        true_value = opr1->as_jint();
+        false_value = opr2->as_jint();
+      } else if (result->type() == T_LONG) {
+        true_value = opr1->as_jlong();
+        false_value = opr2->as_jlong();
+      }
+    }
+    bool is_boolean = (true_value == 0 && false_value == 1) ||
+                      (true_value == 1 && false_value == 0);
+    if (is_boolean) {
+      Register left = as_reg(cmp_opr1);
+      Register right;
+      if (cmp_opr2->is_cpu_register()) {
+        right = as_reg(cmp_opr2);
+      } else if (is_null_or_zero_constant(cmp_opr2->type(), cmp_opr2)) {
+        right = zr;
+      } else {
+        LIR_Opr tmp = cmp_opr2->type() == T_LONG ? FrameMap::t0_long_opr : FrameMap::t0_opr;
+        const2reg(cmp_opr2, tmp, lir_patch_none, nullptr);
+        right = t0;
+      }
+
+      Register dst = as_reg(result);
+      switch (condition) {
+        case lir_cond_equal:
+          if (right != zr) {
+            __ xorr(dst, left, right);
+          }
+          if (true_value == 1) {
+            __ seqz(dst, right == zr ? left : dst);
+          } else {
+            __ snez(dst, right == zr ? left : dst);
+          }
+          break;
+        case lir_cond_notEqual:
+          if (right != zr) {
+            __ xorr(dst, left, right);
+          }
+          if (true_value == 1) {
+            __ snez(dst, right == zr ? left : dst);
+          } else {
+            __ seqz(dst, right == zr ? left : dst);
+          }
+          break;
+        case lir_cond_less:
+          __ slt(dst, left, right);
+          if (true_value == 0) {
+            __ xori(dst, dst, 1);
+          }
+          break;
+        case lir_cond_lessEqual:
+          __ slt(dst, right, left);
+          if (true_value == 1) {
+            __ xori(dst, dst, 1);
+          }
+          break;
+        case lir_cond_greaterEqual:
+          __ slt(dst, left, right);
+          if (true_value == 1) {
+            __ xori(dst, dst, 1);
+          }
+          break;
+        case lir_cond_greater:
+          __ slt(dst, right, left);
+          if (true_value == 0) {
+            __ xori(dst, dst, 1);
+          }
+          break;
+        case lir_cond_belowEqual:
+        case lir_cond_aboveEqual:
+        default:
+          ShouldNotReachHere();
+      }
+      return;
+    }
+  }
+
   Label label;
 
   emit_branch(condition, cmp_opr1, cmp_opr2, label, /* is_far */ false,
@@ -2242,50 +2309,51 @@ void LIR_Assembler::peephole(LIR_List *lir) {}
 void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr dest, LIR_Opr tmp_op) {
   Address addr = as_Address(src->as_address_ptr());
   BasicType type = src->type();
-  bool is_oop = is_reference_type(type);
-
-  get_op(type);
 
   switch (code) {
     case lir_xadd:
       {
-        RegisterOrConstant inc;
+        assert(type == T_INT || type == T_LONG, "unexpected fetch-add type");
+        Register inc = as_reg(data);
         Register tmp = as_reg(tmp_op);
         Register dst = as_reg(dest);
-        if (data->is_constant()) {
-          inc = RegisterOrConstant(as_long(data));
-          assert_different_registers(dst, addr.base(), tmp);
-          assert_different_registers(tmp, t0);
-        } else {
-          inc = RegisterOrConstant(as_reg(data));
-          assert_different_registers(inc.as_register(), dst, addr.base(), tmp);
-        }
+        assert_different_registers(dst, addr.base(), inc, tmp, t0, t1);
         __ la(tmp, addr);
-        (_masm->*add)(dst, inc, tmp);
+        if (type == T_INT) {
+          __ atomic_addalw(dst, inc, tmp);
+        } else {
+          __ atomic_addal(dst, inc, tmp);
+        }
         break;
       }
     case lir_xchg:
       {
+        bool is_oop = is_reference_type(type);
+        assert(type == T_INT || type == T_LONG || is_oop, "unexpected exchange type");
+        bool compressed = is_oop && UseCompressedOops;
         Register tmp = tmp_op->as_register();
         Register obj = as_reg(data);
         Register dst = as_reg(dest);
-        if (is_oop && UseCompressedOops) {
+        assert_different_registers(obj, addr.base(), tmp, t0, t1);
+        assert_different_registers(dst, addr.base(), tmp, t0, t1);
+        if (compressed) {
           __ encode_heap_oop(t0, obj);
           obj = t0;
         }
-        assert_different_registers(obj, addr.base(), tmp);
-        assert_different_registers(dst, addr.base(), tmp);
         __ la(tmp, addr);
-        (_masm->*xchg)(dst, obj, tmp);
-        if (is_oop && UseCompressedOops) {
+        if (compressed) {
+          __ atomic_xchgalwu(dst, obj, tmp);
           __ decode_heap_oop(dst);
+        } else if (type == T_INT) {
+          __ atomic_xchgalw(dst, obj, tmp);
+        } else {
+          __ atomic_xchgal(dst, obj, tmp);
         }
       }
       break;
     default:
       ShouldNotReachHere();
   }
-  __ membar(MacroAssembler::AnyAny);
 }
 
 int LIR_Assembler::array_element_size(BasicType type) const {
@@ -2368,31 +2436,6 @@ void LIR_Assembler::check_exact_klass(Register tmp, ciKlass* exact_klass) {
   __ beq(tmp, t0, ok);
   __ stop("exact klass and actual klass differ");
   __ bind(ok);
-}
-
-void LIR_Assembler::get_op(BasicType type) {
-  switch (type) {
-    case T_INT:
-      xchg = &MacroAssembler::atomic_xchgalw;
-      add = &MacroAssembler::atomic_addalw;
-      break;
-    case T_LONG:
-      xchg = &MacroAssembler::atomic_xchgal;
-      add = &MacroAssembler::atomic_addal;
-      break;
-    case T_OBJECT:
-    case T_ARRAY:
-      if (UseCompressedOops) {
-        xchg = &MacroAssembler::atomic_xchgalwu;
-        add = &MacroAssembler::atomic_addalw;
-      } else {
-        xchg = &MacroAssembler::atomic_xchgal;
-        add = &MacroAssembler::atomic_addal;
-      }
-      break;
-    default:
-      ShouldNotReachHere();
-  }
 }
 
 // emit_opTypeCheck sub functions

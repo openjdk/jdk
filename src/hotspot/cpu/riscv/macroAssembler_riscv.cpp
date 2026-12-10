@@ -4319,11 +4319,11 @@ void MacroAssembler::lookup_interface_method(Register recv_klass,
     // Adjust recv_klass by scaled itable_index, so we can free itable_index.
     assert(itableMethodEntry::size() * wordSize == wordSize, "adjust the scaling in the code below");
     if (itable_index.is_register()) {
-      slli(t0, itable_index.as_register(), 3);
+      shift_left_add(recv_klass, itable_index.as_register(), recv_klass, 3, t0);
     } else {
       mv(t0, itable_index.as_constant() << 3);
+      add(recv_klass, recv_klass, t0);
     }
-    add(recv_klass, recv_klass, t0);
     if (itentry_off) {
       add(recv_klass, recv_klass, itentry_off);
     }
@@ -4903,44 +4903,28 @@ void MacroAssembler::weak_cmpxchg(Register addr, Register expected,
   bind(done);
 }
 
-#define ATOMIC_OP(NAME, AOP, ACQUIRE, RELEASE)                                              \
-void MacroAssembler::atomic_##NAME(Register prev, RegisterOrConstant incr, Register addr) { \
-  prev = prev->is_valid() ? prev : zr;                                                      \
-  if (incr.is_register()) {                                                                 \
-    AOP(prev, addr, incr.as_register(), (Assembler::Aqrl)(ACQUIRE | RELEASE));              \
-  } else {                                                                                  \
-    mv(t0, incr.as_constant());                                                             \
-    AOP(prev, addr, t0, (Assembler::Aqrl)(ACQUIRE | RELEASE));                              \
-  }                                                                                         \
-  return;                                                                                   \
+#define ATOMIC_AMO(NAME, AOP, ACQUIRE, RELEASE)                                   \
+void MacroAssembler::atomic_##NAME(Register prev, Register val, Register addr) {  \
+  prev = prev->is_valid() ? prev : zr;                                            \
+  AOP(prev, addr, val, (Assembler::Aqrl)(ACQUIRE | RELEASE));                     \
 }
 
-ATOMIC_OP(add, amoadd_d, Assembler::relaxed, Assembler::relaxed)
-ATOMIC_OP(addw, amoadd_w, Assembler::relaxed, Assembler::relaxed)
-ATOMIC_OP(addal, amoadd_d, Assembler::aq, Assembler::rl)
-ATOMIC_OP(addalw, amoadd_w, Assembler::aq, Assembler::rl)
+ATOMIC_AMO(add, amoadd_d, Assembler::relaxed, Assembler::relaxed)
+ATOMIC_AMO(addw, amoadd_w, Assembler::relaxed, Assembler::relaxed)
+ATOMIC_AMO(addal, amoadd_d, Assembler::aq, Assembler::rl)
+ATOMIC_AMO(addalw, amoadd_w, Assembler::aq, Assembler::rl)
 
-#undef ATOMIC_OP
+ATOMIC_AMO(xchg, amoswap_d, Assembler::relaxed, Assembler::relaxed)
+ATOMIC_AMO(xchgw, amoswap_w, Assembler::relaxed, Assembler::relaxed)
+ATOMIC_AMO(xchgal, amoswap_d, Assembler::aq, Assembler::rl)
+ATOMIC_AMO(xchgalw, amoswap_w, Assembler::aq, Assembler::rl)
 
-#define ATOMIC_XCHG(OP, AOP, ACQUIRE, RELEASE)                                       \
-void MacroAssembler::atomic_##OP(Register prev, Register newv, Register addr) {      \
-  prev = prev->is_valid() ? prev : zr;                                               \
-  AOP(prev, addr, newv, (Assembler::Aqrl)(ACQUIRE | RELEASE));                       \
-  return;                                                                            \
-}
+#undef ATOMIC_AMO
 
-ATOMIC_XCHG(xchg, amoswap_d, Assembler::relaxed, Assembler::relaxed)
-ATOMIC_XCHG(xchgw, amoswap_w, Assembler::relaxed, Assembler::relaxed)
-ATOMIC_XCHG(xchgal, amoswap_d, Assembler::aq, Assembler::rl)
-ATOMIC_XCHG(xchgalw, amoswap_w, Assembler::aq, Assembler::rl)
-
-#undef ATOMIC_XCHG
-
-#define ATOMIC_XCHGU(OP1, OP2)                                                       \
-void MacroAssembler::atomic_##OP1(Register prev, Register newv, Register addr) {     \
-  atomic_##OP2(prev, newv, addr);                                                    \
-  zext(prev, prev, 32);                                                       \
-  return;                                                                            \
+#define ATOMIC_XCHGU(OP1, OP2)                                                     \
+void MacroAssembler::atomic_##OP1(Register prev, Register newv, Register addr) {   \
+  atomic_##OP2(prev, newv, addr);                                                  \
+  zext(prev, prev, 32);                                                            \
 }
 
 ATOMIC_XCHGU(xchgwu, xchgw)
@@ -5453,11 +5437,12 @@ void MacroAssembler::lookup_secondary_supers_table_var(Register r_sub_klass,
 
   // This next instruction is equivalent to:
   // mv(tmp_reg, (u1)(Klass::SECONDARY_SUPERS_TABLE_SIZE - 1));
-  // sub(r_array_index, slot, tmp_reg);
+  // sub(r_array_index, tmp_reg, slot);
+  static_assert(Klass::SECONDARY_SUPERS_TABLE_SIZE == 64, "bgez requires a 64-bit bitmap");
   xori(r_array_index, slot, (u1)(Klass::SECONDARY_SUPERS_TABLE_SIZE - 1));
   sll(r_array_index, r_bitmap, r_array_index);
-  test_bit(t0, r_array_index, Klass::SECONDARY_SUPERS_TABLE_SIZE - 1);
-  beqz(t0, L_fallthrough);
+  // The tested bit is now the sign bit, so nonnegative means it was clear.
+  bgez(r_array_index, L_fallthrough);
 
   // Get the first array index that can contain super_klass into r_array_index.
   population_count(r_array_index, r_array_index, tmp1, tmp2);
@@ -6127,16 +6112,17 @@ void MacroAssembler::mul_add(Register out, Register in, Register offset,
   blt(len, tmp, L_tail_loop);
   bind(L_unroll);
   for (int i = 0; i < unroll; i++) {
-    subi(in, in, BytesPerInt);
-    lwu(t0, Address(in, 0));
+    const int disp = -(i + 1) * BytesPerInt;
+    lwu(t0, Address(in, disp));
     mul(t1, t0, k);
     add(t0, t1, out);
-    subi(offset, offset, BytesPerInt);
-    lwu(t1, Address(offset, 0));
+    lwu(t1, Address(offset, disp));
     add(t0, t0, t1);
-    sw(t0, Address(offset, 0));
+    sw(t0, Address(offset, disp));
     srli(out, t0, 32);
   }
+  subi(in, in, unroll * BytesPerInt);
+  subi(offset, offset, unroll * BytesPerInt);
   subw(len, len, tmp);
   bge(len, tmp, L_unroll);
 
