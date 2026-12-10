@@ -25,12 +25,12 @@
 package jdk.jfr.event.gc.detailed;
 
 /**
- * @test id=default
+ * @test id=satb
  * @key randomness
  * @requires vm.hasJFR
  * @requires vm.gc.Shenandoah
  * @library /test/lib /test/jdk
- * @run main/othervm -XX:+UseShenandoahGC -Xmx128m -XX:ActiveProcessorCount=1 jdk.jfr.event.gc.detailed.TestStressAllocationGCEventsWithShenandoah
+ * @run main/othervm -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb -Xmx128m -XX:ActiveProcessorCount=1 jdk.jfr.event.gc.detailed.TestStressAllocationGCEventsWithShenandoah
  */
 
  /**
