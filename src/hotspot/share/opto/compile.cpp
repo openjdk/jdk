@@ -4818,7 +4818,7 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
 #ifdef ASSERT
   // For proper scheduling, it is required that FastLock and FastUnlock be pinned
   // while all other Cmps remain unpinned.
-  if (n->Opcode() == Op_FastLock || n->Opcode() == Op_FastUnlock) {
+  if (n->is_FastLock() || n->is_FastUnlock()) {
     assert(n->in(0) != nullptr, "%s not pinned", n->Name());
   } else if (n->is_Cmp()) {
     assert(n->in(0) == nullptr, "pinned Cmp node: %s", n->Name());
