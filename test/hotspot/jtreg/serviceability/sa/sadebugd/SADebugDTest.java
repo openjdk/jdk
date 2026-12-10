@@ -30,7 +30,6 @@
  * @requires vm.gc != "Z"
  * @requires (os.arch != "riscv64" | !(vm.cpu.features ~= ".*qemu.*"))
  * @requires os.family != "windows"
- * @modules java.base/jdk.internal.misc
  * @library /test/lib
  *
  * @run driver/timeout=480 SADebugDTest

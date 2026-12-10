@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -24,6 +24,7 @@
 /*
  * @test
  * @summary Testing ClassFile short to long jumps extension.
+ * @bug 8398515
  * @run junit ShortJumpsFixTest
  */
 import java.lang.constant.ClassDesc;
@@ -34,12 +35,14 @@ import java.util.List;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.CodeTransform;
 import java.lang.classfile.Instruction;
 import java.lang.classfile.MethodTransform;
 import java.lang.classfile.Opcode;
 import static java.lang.classfile.Opcode.*;
 import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.NopInstruction;
+import jdk.internal.classfile.components.CodeRelabeler;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import static org.junit.jupiter.api.Assertions.*;
@@ -57,22 +60,22 @@ class ShortJumpsFixTest {
         return new Sample[]{
             //first is transformed opcode, followed by constant instructions and expected output
             new Sample(GOTO, GOTO_W, NOP, ATHROW, RETURN),
-            new Sample(IFEQ, ICONST_0, IFNE, GOTO_W, NOP, RETURN),
-            new Sample(IFNE, ICONST_0, IFEQ, GOTO_W, NOP, RETURN),
-            new Sample(IFLT, ICONST_0, IFGE, GOTO_W, NOP, RETURN),
-            new Sample(IFGE, ICONST_0, IFLT, GOTO_W, NOP, RETURN),
-            new Sample(IFGT, ICONST_0, IFLE, GOTO_W, NOP, RETURN),
-            new Sample(IFLE, ICONST_0, IFGT, GOTO_W, NOP, RETURN),
-            new Sample(IF_ICMPEQ, ICONST_0, ICONST_1, IF_ICMPNE, GOTO_W, NOP, RETURN),
-            new Sample(IF_ICMPNE, ICONST_0, ICONST_1, IF_ICMPEQ, GOTO_W, NOP, RETURN),
-            new Sample(IF_ICMPLT, ICONST_0, ICONST_1, IF_ICMPGE, GOTO_W, NOP, RETURN),
-            new Sample(IF_ICMPGE, ICONST_0, ICONST_1, IF_ICMPLT, GOTO_W, NOP, RETURN),
-            new Sample(IF_ICMPGT, ICONST_0, ICONST_1, IF_ICMPLE, GOTO_W, NOP, RETURN),
-            new Sample(IF_ICMPLE, ICONST_0, ICONST_1, IF_ICMPGT, GOTO_W, NOP, RETURN),
-            new Sample(IF_ACMPEQ, ICONST_0, ICONST_1, IF_ACMPNE, GOTO_W, NOP, RETURN),
-            new Sample(IF_ACMPNE, ICONST_0, ICONST_1, IF_ACMPEQ, GOTO_W, NOP, RETURN),
-            new Sample(IFNULL, ACONST_NULL, IFNONNULL, GOTO_W, NOP, RETURN),
-            new Sample(IFNONNULL, ACONST_NULL, IFNULL, GOTO_W, NOP, RETURN),
+            new Sample(IFEQ, ICONST_0, IFNE, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IFNE, ICONST_0, IFEQ, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IFLT, ICONST_0, IFGE, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IFGE, ICONST_0, IFLT, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IFGT, ICONST_0, IFLE, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IFLE, ICONST_0, IFGT, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IF_ICMPEQ, ICONST_0, ICONST_1, IF_ICMPNE, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IF_ICMPNE, ICONST_0, ICONST_1, IF_ICMPEQ, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IF_ICMPLT, ICONST_0, ICONST_1, IF_ICMPGE, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IF_ICMPGE, ICONST_0, ICONST_1, IF_ICMPLT, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IF_ICMPGT, ICONST_0, ICONST_1, IF_ICMPLE, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IF_ICMPLE, ICONST_0, ICONST_1, IF_ICMPGT, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IF_ACMPEQ, ACONST_NULL, ACONST_NULL, IF_ACMPNE, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IF_ACMPNE, ACONST_NULL, ACONST_NULL, IF_ACMPEQ, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IFNULL, ACONST_NULL, IFNONNULL, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
+            new Sample(IFNONNULL, ACONST_NULL, IFNULL, GOTO_W, ACONST_NULL, NOP, POP, RETURN),
         };
     }
 
@@ -91,8 +94,8 @@ class ShortJumpsFixTest {
             new Sample(IF_ICMPGE, GOTO_W, NOP, RETURN, ICONST_0, ICONST_1, IF_ICMPLT, GOTO_W, RETURN),
             new Sample(IF_ICMPGT, GOTO_W, NOP, RETURN, ICONST_0, ICONST_1, IF_ICMPLE, GOTO_W, RETURN),
             new Sample(IF_ICMPLE, GOTO_W, NOP, RETURN, ICONST_0, ICONST_1, IF_ICMPGT, GOTO_W, RETURN),
-            new Sample(IF_ACMPEQ, GOTO_W, NOP, RETURN, ICONST_0, ICONST_1, IF_ACMPNE, GOTO_W, RETURN),
-            new Sample(IF_ACMPNE, GOTO_W, NOP, RETURN, ICONST_0, ICONST_1, IF_ACMPEQ, GOTO_W, RETURN),
+            new Sample(IF_ACMPEQ, GOTO_W, NOP, RETURN, ACONST_NULL, ACONST_NULL, IF_ACMPNE, GOTO_W, RETURN),
+            new Sample(IF_ACMPNE, GOTO_W, NOP, RETURN, ACONST_NULL, ACONST_NULL, IF_ACMPEQ, GOTO_W, RETURN),
             new Sample(IFNULL, GOTO_W, NOP, RETURN, ACONST_NULL, IFNONNULL, GOTO_W, RETURN),
             new Sample(IFNONNULL, GOTO_W, NOP, RETURN, ACONST_NULL, IFNULL, GOTO_W, RETURN),
         };
@@ -204,16 +207,40 @@ class ShortJumpsFixTest {
                             ClassTransform.ACCEPT_ALL.andThen(overflow()))); //involve BufferedCodeBuilder here
     }
 
+    // relabel transformation forces to use BufferedCodeBuilder labels
+    // filter must differ from implicit _ -> true to avoid chaining optimization
+    ClassTransform RELABEL = ClassTransform.transformingMethodBodies(m -> m.methodName().equalsString("whateverMethod"), CodeTransform.ofStateful(() -> CodeRelabeler.of()));
+
+    @ParameterizedTest
+    @MethodSource("provideFwd")
+    void testFixFwdJumpsBufferedTransform(Sample sample) throws Exception {
+        assertFixed(sample,
+                    CC_Fixed_Jumps.transformClass(
+                            generateFwd(CC_No_Stack_No_Patch, sample, false),
+                            RELABEL.andThen(overflow())));
+    }
+
+    @ParameterizedTest
+    @MethodSource("provideFwd")
+    void testFailFwdJumpsBufferedTransform(Sample sample) throws Exception {
+        assertThrows(IllegalArgumentException.class, () ->
+                     CC_Not_Fixed_Jumps.transformClass(
+                            generateFwd(CC_No_Stack_No_Patch, sample, false),
+                            RELABEL.andThen(overflow())));
+    }
+
     private static ClassModel generateFwd(ClassFile cc, Sample sample, boolean overflow) {
         return cc.parse(cc.build(ClassDesc.of("WhateverClass"),
                         cb -> cb.withMethod("whateverMethod", MethodTypeDesc.of(ConstantDescs.CD_void), 0,
                                 mb -> mb.withCode(cob -> {
-                                    for (int i = 0; i < sample.expected.length - 4; i++) //cherry-pick XCONST_ instructions from expected output
+                                    for (int i = 0; i < sample.expected.length - 6; i++) //cherry-pick XCONST_ instructions from expected output
                                         cob.with(ConstantInstruction.ofIntrinsic(sample.expected[i]));
                                     var target = cob.newLabel();
                                     cob.branch(sample.jumpCode, target);
+                                    cob.aconst_null(); //push on stack to guard the target zone
                                     for (int i = overflow ? 40000 : 1; i > 0; i--)
-                                        cob.nop();
+                                        cob.nop(); //clean stack
+                                    cob.pop();
                                     cob.labelBinding(target);
                                     cob.return_();
                                 }))));
@@ -256,8 +283,9 @@ class ShortJumpsFixTest {
     private static void assertFixed(Sample sample, ClassModel clm) {
         var found = new LinkedList<Opcode>();
         for (var e : clm.methods().get(0).code().get())
-            if (e instanceof Instruction i && found.peekLast() != i.opcode()) //dedup subsequent (NOPs)
+            if (e instanceof Instruction i && (i.opcode() != Opcode.NOP || found.peekLast() != Opcode.NOP)) //dedup subsequent (NOPs)
                 found.add(i.opcode());
-        assertEquals(found, List.of(sample.expected));
+        assertEquals(List.of(sample.expected), found);
+        assertEquals(List.of(), ClassFile.of().verify(clm));
     }
 }

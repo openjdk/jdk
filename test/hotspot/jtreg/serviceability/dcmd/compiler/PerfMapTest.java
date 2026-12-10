@@ -27,10 +27,7 @@
  * @bug 8254723
  * @requires os.family == "linux"
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
+ * @modules java.management
  * @run testng/othervm PerfMapTest
  * @summary Test of diagnostic command Compiler.perfmap
  */
