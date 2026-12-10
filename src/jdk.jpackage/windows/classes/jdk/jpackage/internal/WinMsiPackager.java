@@ -210,9 +210,6 @@ final class WinMsiPackager implements Consumer<PackagingPipeline.Builder> {
             case Wix3 -> {
                 wixPipelineBuilder.addLightOptions("-sice:ICE27");
 
-                // The Upgrade table deliberately removes installed products of the same version
-                wixPipelineBuilder.addLightOptions("-sice:ICE61");
-
                 if (!pkg.isSystemWideInstall()) {
                     wixPipelineBuilder.addLightOptions("-sice:ICE91");
                 }
