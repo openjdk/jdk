@@ -27,6 +27,7 @@
  * @modules java.base/jdk.internal.misc
  *          jdk.jdeps/com.sun.tools.jdeps
  *          jdk.unsupported
+ * @library ../lib
  * @build Foo Bar
  * @run testng JDKUnsupportedTest
  */
@@ -71,16 +72,8 @@ public class JDKUnsupportedTest {
     }
 
     private static Map<String,String> jdeps(String... args) {
-        StringWriter sw = new StringWriter();
-        PrintWriter pw = new PrintWriter(sw);
-        System.err.println("jdeps " + Arrays.toString(args));
-        int rc = com.sun.tools.jdeps.Main.run(args, pw);
-        pw.close();
-        String out = sw.toString();
-        if (!out.isEmpty())
-            System.err.println(out);
-        if (rc != 0)
-            throw new Error("jdeps failed: rc=" + rc);
+        var jdeps = JdepsRunner.run(args);
+        var out = jdeps.stdout.toString();
         return findDeps(out);
     }
 

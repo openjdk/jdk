@@ -147,17 +147,8 @@ public class APIDeps {
     }
 
     Map<String,String> jdeps(String... args) {
-        StringWriter sw = new StringWriter();
-        PrintWriter pw = new PrintWriter(sw);
-        System.err.println("jdeps " + Arrays.stream(args)
-            .collect(Collectors.joining(" ")));
-        int rc = com.sun.tools.jdeps.Main.run(args, pw);
-        pw.close();
-        String out = sw.toString();
-        if (!out.isEmpty())
-            System.err.println(out);
-        if (rc != 0)
-            throw new Error("jdeps failed: rc=" + rc);
+        var jdeps = JdepsRunner.run(args);
+        var out = jdeps.stdout.toString();
         return findDeps(out);
     }
 

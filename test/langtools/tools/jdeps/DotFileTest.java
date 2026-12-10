@@ -28,6 +28,7 @@
  * @modules java.management
  *          jdk.jdeps/com.sun.tools.jdeps
  * @library /tools/lib
+ * @library lib
  * @build toolbox.ToolBox Test p.Foo p.Bar
  * @run main DotFileTest
  */
@@ -149,17 +150,7 @@ public class DotFileTest {
             toolBox.deleteFiles(dotoutput);
         }
         // invoke jdeps
-        StringWriter sw = new StringWriter();
-        PrintWriter pw = new PrintWriter(sw);
-        System.err.println("jdeps " + args.stream().collect(Collectors.joining(" ")));
-        int rc = com.sun.tools.jdeps.Main.run(args.toArray(new String[0]), pw);
-        pw.close();
-        String out = sw.toString();
-        if (!out.isEmpty())
-            System.err.println(out);
-        if (rc != 0)
-            throw new Error("jdeps failed: rc=" + rc);
-
+        JdepsRunner.run(args.toArray(new String[0]));
         // check output files
         if (Files.notExists(dotfile)) {
             throw new RuntimeException(dotfile + " doesn't exist");

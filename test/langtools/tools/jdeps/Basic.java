@@ -27,6 +27,7 @@
  * @summary Basic tests for jdeps tool
  * @modules java.management
  *          jdk.jdeps/com.sun.tools.jdeps
+ * @library lib
  * @build Test p.Foo p.Bar p.C p.SubClass q.Gee
  * @run main Basic
  */
@@ -150,16 +151,8 @@ public class Basic {
     }
 
     Map<String,String> jdeps(String... args) {
-        StringWriter sw = new StringWriter();
-        PrintWriter pw = new PrintWriter(sw);
-        System.err.println("jdeps " + Arrays.stream(args).collect(Collectors.joining(" ")));
-        int rc = com.sun.tools.jdeps.Main.run(args, pw);
-        pw.close();
-        String out = sw.toString();
-        if (!out.isEmpty())
-            System.err.println(out);
-        if (rc != 0)
-            throw new Error("jdeps failed: rc=" + rc);
+        var jdeps = JdepsRunner.run(args);
+        var out = jdeps.stdout.toString();
         return findDeps(out);
     }
 

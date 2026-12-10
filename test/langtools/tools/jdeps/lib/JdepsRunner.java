@@ -22,11 +22,18 @@
  */
 
 
+import java.io.IOException;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BiPredicate;
 import java.util.spi.ToolProvider;
 import java.util.stream.Collectors;
 
@@ -63,15 +70,84 @@ public class JdepsRunner {
     }
 
     public int run(boolean showOutput) {
+        return run(showOutput, true);
+    }
+
+    public int run(boolean showOutput, boolean checkLineSeparators) {
         try (PrintWriter pwout = new PrintWriter(stdout);
              PrintWriter pwerr = new PrintWriter(stderr)) {
             int rc = JDEPS_TOOL.run(pwout, pwerr, args);
+            if (checkLineSeparators) {
+                checkLineSeparators();
+            }
             if (showOutput) {
                 printStdout(System.out);
                 printStderr(System.out);
             }
             return rc;
         }
+    }
+
+    private void checkLineSeparators() {
+        // 8399540: check that output and any generated files do not
+        // contain incorrect line separators, such as standalone
+        // \r on \n on Windows or \r\n on Linux or macOS
+        LineSeparatorChecker.check(stdout.toString());
+        LineSeparatorChecker.check(stderr.toString());
+        // check any generated module-info.java files, assume arguments
+        // are well-formed
+        for (int i = 0; i < args.length; ) {
+            switch (args[i]) {
+                case "--generate-module-info", "--generate-open-module" -> {
+                    checkFiles(Paths.get(args[i + 1]), MODULE_INFO);
+                    i += 2;
+                }
+                case "--dot-output", "-dotoutput" -> {
+                    checkFiles(Paths.get(args[i + 1]), DOT_FILE);
+                    i += 2;
+                }
+                default -> i++;
+            }
+        }
+    }
+
+    private static final BiPredicate<Path, BasicFileAttributes> MODULE_INFO =
+            (p, a) -> a.isRegularFile()
+                    && p.getFileName().toString().equals("module-info.java");
+
+    private static final BiPredicate<Path, BasicFileAttributes> DOT_FILE =
+            (p, a) -> a.isRegularFile()
+                    && p.getFileName().toString().endsWith(".dot");
+
+    private static void checkFiles(Path root,
+                                   BiPredicate<Path, BasicFileAttributes> matcher) {
+        if (!Files.isReadable(root) || !Files.isDirectory(root)) {
+            // directories might not exist (e.g. due to an expected
+            // error in test); skip if so
+            System.out.println("Directory is unusable; skipping: " + root);
+            return;
+        }
+        try (var paths = Files.find(root, Integer.MAX_VALUE, matcher)) {
+            paths.forEach(JdepsRunner::checkFile);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static void checkFile(Path p) {
+        if (!Files.isReadable(p)) {
+            // not all files may be generated (e.g. due to an expected
+            // error in test); skip if cannot read
+            System.out.println("File is unreadable; skipping: " + p);
+            return;
+        }
+        String s;
+        try {
+            s = Files.readString(p);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        LineSeparatorChecker.check(s, p.toString());
     }
 
     public boolean outputContains(String s) {
