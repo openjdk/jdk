@@ -57,7 +57,7 @@ inline JfrVersionSystem::Type JfrVersionSystem::inc_tip() {
   traceid cmp;
   traceid xchg;
   do {
-    cmp = _tip._value;
+    cmp = tip();
     xchg = cmp + 1;
   } while (AtomicAccess::cmpxchg(&_tip._value, cmp, xchg) != cmp);
   return xchg;
