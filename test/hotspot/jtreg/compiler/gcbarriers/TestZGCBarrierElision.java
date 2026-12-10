@@ -323,6 +323,15 @@ class TestZGCEffectiveBarrierElision {
     }
 
     @Test
+    @IR(counts = { IRNode.Z_STORE_P_WITH_BARRIER_FLAG, Common.ELIDED, "1" }, phase = CompilePhase.FINAL_CODE)
+    static Outer[] testAllocateArrayThenPlainStoreAtUnknownIndex(Outer o, int index) {
+        Outer[] a = new Outer[42];
+        Common.blackhole(a);
+        a[index] = o;
+        return a;
+    }
+
+    @Test
     @IR(counts = { IRNode.Z_LOAD_P_WITH_BARRIER_FLAG, Common.REMAINING, "1" }, phase = CompilePhase.FINAL_CODE)
     @IR(counts = { IRNode.Z_LOAD_P_WITH_BARRIER_FLAG, Common.ELIDED, "1" }, phase = CompilePhase.FINAL_CODE)
     static void testArrayLoadThenLoad(Outer[] a) {
@@ -348,12 +357,14 @@ class TestZGCEffectiveBarrierElision {
 
     @Run(test = {"testAllocateArrayThenStoreAtKnownIndex",
                  "testAllocateArrayThenStoreAtUnknownIndex",
+                 "testAllocateArrayThenPlainStoreAtUnknownIndex",
                  "testArrayLoadThenLoad",
                  "testArrayStoreThenStore",
                  "testArrayStoreThenLoad"})
     void runArrayTests() {
         testAllocateArrayThenStoreAtKnownIndex(Common.outer);
         testAllocateArrayThenStoreAtUnknownIndex(Common.outer, 10);
+        testAllocateArrayThenPlainStoreAtUnknownIndex(Common.outer, 10);
         testArrayLoadThenLoad(Common.outerArray);
         testArrayStoreThenStore(Common.outerArray, Common.outer);
         testArrayStoreThenLoad(Common.outerArray, Common.outer);
