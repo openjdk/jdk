@@ -60,7 +60,7 @@ void ShenandoahUncommitThread::run_service() {
       }
 
       double sleep = 0;
-      if (_uncommit_allowed.is_unset() || !_heap->is_idle()) {
+      if (_uncommit_allowed.is_unset()) {
         // GC is in progress. Long sleep until notified at the end of GC.
         sleep = DBL_MAX;
       } else if (_heap->committed() <= _heap->min_capacity()) {
