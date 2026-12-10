@@ -36,7 +36,7 @@ import java.util.stream.Stream;
 
 /**
  * @test
- * @bug 8066859 8393490
+ * @bug 8066859
  * @summary Check that AQS-based locks, conditions, and CountDownLatches do not fail when encountering OOME
  * @requires vm.gc.G1
  * @requires test.thread.factory == null
