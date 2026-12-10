@@ -72,10 +72,13 @@ public:
   void run_service() override;
 
   // Wait for uncommit operations to stop, returns immediately if uncommit thread is idle
-  void gc_cycle_start();
+  void on_gc_cycle_start();
 
   // Allows uncommit operations to happen, does not block
-  void gc_cycle_end(bool prompt);
+  void on_gc_cycle_end(bool prompt);
+
+  // Notify that heap have changed and need re-evaluation
+  void on_heap_change();
 
   // True if uncommit is in progress
   bool is_uncommit_in_progress() const {

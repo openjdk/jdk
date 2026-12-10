@@ -819,6 +819,12 @@ bool ShenandoahHeap::check_soft_max_changed() {
   return false;
 }
 
+void ShenandoahHeap::handle_heap_changed() {
+  if (_uncommit_thread != nullptr) {
+    _uncommit_thread->on_heap_change();
+  }
+}
+
 void ShenandoahHeap::notify_heap_changed() {
   // Update monitoring counters when we took a new region. This amortizes the
   // update costs on slow path.
@@ -1734,7 +1740,7 @@ void ShenandoahHeap::on_cycle_start(GCCause::Cause cause, ShenandoahGeneration* 
   set_gc_cause(cause);
 
   if (_uncommit_thread != nullptr) {
-    _uncommit_thread->gc_cycle_start();
+    _uncommit_thread->on_gc_cycle_start();
   }
 
   generation->heuristics()->record_cycle_start();
@@ -1756,7 +1762,7 @@ void ShenandoahHeap::on_cycle_end(GCCause::Cause cause, ShenandoahGeneration* ge
   }
 
   if (_uncommit_thread != nullptr) {
-    _uncommit_thread->gc_cycle_end(ShenandoahCollectorPolicy::is_explicit_gc(cause));
+    _uncommit_thread->on_gc_cycle_end(ShenandoahCollectorPolicy::is_explicit_gc(cause));
   }
 
   set_gc_cause(GCCause::_no_gc);

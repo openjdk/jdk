@@ -268,6 +268,9 @@ public:
   // Notify heuristics and region state change logger that the state of the heap has changed
   void notify_heap_changed();
 
+  // Handle the detected heap change.
+  void handle_heap_changed();
+
   // Force counters to update
   void set_forced_counters_update(bool value);
 

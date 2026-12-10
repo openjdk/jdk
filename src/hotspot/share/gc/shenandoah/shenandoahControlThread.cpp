@@ -177,6 +177,11 @@ void ShenandoahControlThread::run_service() {
     // Check if we have seen a soft max heap change.
     heap->check_soft_max_changed();
 
+    // See if we need to do additional actions if heap was changed.
+    if (heap->has_changed()) {
+      heap->handle_heap_changed();
+    }
+
     // Wait before performing the next action. If allocation happened during this wait,
     // we exit sooner, to let heuristics re-evaluate new conditions. If we are at idle,
     // back off exponentially.

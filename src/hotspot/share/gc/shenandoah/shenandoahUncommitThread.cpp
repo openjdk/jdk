@@ -24,6 +24,7 @@
 
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahHeapRegion.hpp"
+#include "gc/shenandoah/shenandoahMonitoringSupport.hpp"
 #include "gc/shenandoah/shenandoahUncommitThread.hpp"
 #include "logging/log.hpp"
 #include "runtime/mutexLocker.hpp"
@@ -64,8 +65,10 @@ void ShenandoahUncommitThread::run_service() {
         // GC is in progress. Long sleep until notified at the end of GC.
         sleep = DBL_MAX;
       } else if (_heap->committed() <= _heap->min_capacity()) {
-        // Not enough work, already at target. Short sleep until conditions change.
-        sleep = min_sleep;
+        // Not enough work, already at target. Long sleep until notified about conditions change.
+        // This also consumes prompt request, so it would not deep-uncommit much later.
+        _prompt_request.try_unset();
+        sleep = DBL_MAX;
       } else if (_gcs_processed.load_relaxed() >= _gcs_happened.load_relaxed()) {
         // No new GCs happened yet. See how long until the next uncommit candidate.
         sleep = next_uncommit_time - os::elapsedTime();
@@ -199,7 +202,7 @@ void ShenandoahUncommitThread::uncommit() {
   double elapsed = os::elapsedTime() - start;
 
   if (uncommitted_count > 0) {
-    _heap->notify_heap_changed();
+    _heap->monitoring_support()->notify_heap_changed();
 
     log_info(gc)("Concurrent uncommit " PROPERFMT " (%zuM) %.3fms",
                  PROPERFMTARGS(uncommitted_count * ShenandoahHeapRegion::region_size_bytes()),
@@ -243,7 +246,12 @@ void ShenandoahUncommitThread::stop_service() {
   locker.notify_all();
 }
 
-void ShenandoahUncommitThread::gc_cycle_start() {
+void ShenandoahUncommitThread::on_heap_change() {
+  MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
+  locker.notify_all();
+}
+
+void ShenandoahUncommitThread::on_gc_cycle_start() {
   MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
   _uncommit_allowed.unset();
   locker.notify_all();
@@ -252,7 +260,7 @@ void ShenandoahUncommitThread::gc_cycle_start() {
   }
 }
 
-void ShenandoahUncommitThread::gc_cycle_end(bool prompt) {
+void ShenandoahUncommitThread::on_gc_cycle_end(bool prompt) {
   MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
   _gcs_happened.fetch_then_add(1U, memory_order_relaxed);
   _uncommit_allowed.set();
