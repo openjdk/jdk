@@ -802,7 +802,7 @@ bool ShenandoahHeap::is_in(const void* p) const {
   return r->is_trash() && is_concurrent_weak_root_in_progress();
 }
 
-bool ShenandoahHeap::check_soft_max_changed() {
+void ShenandoahHeap::check_soft_max_changed() {
   size_t new_soft_max = AtomicAccess::load(&SoftMaxHeapSize);
   size_t old_soft_max = soft_max_capacity();
   if (new_soft_max != old_soft_max) {
@@ -813,10 +813,8 @@ bool ShenandoahHeap::check_soft_max_changed() {
                    byte_size_in_proper_unit(new_soft_max), proper_unit_for_byte_size(new_soft_max)
       );
       set_soft_max_capacity(new_soft_max);
-      return true;
     }
   }
-  return false;
 }
 
 void ShenandoahHeap::handle_heap_changed() {
@@ -2654,9 +2652,9 @@ void ShenandoahHeap::uncommit_bitmap_slice(ShenandoahHeapRegion *r) {
 }
 
 #ifdef ASSERT
-bool ShenandoahHeap::is_uncommit_in_progress() {
+bool ShenandoahHeap::is_uncommit_allowed() {
   if (_uncommit_thread != nullptr) {
-    return _uncommit_thread->is_uncommit_in_progress();
+    return _uncommit_thread->is_uncommit_allowed();
   }
   return false;
 }

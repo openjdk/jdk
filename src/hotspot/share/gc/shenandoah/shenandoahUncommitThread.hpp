@@ -74,9 +74,9 @@ public:
   // Notify that heap have changed and need re-evaluation
   void on_heap_change();
 
-  // True if uncommit is in progress
-  bool is_uncommit_in_progress() const {
-    return _uncommit_in_progress.is_set();
+  // True if uncommit is allowed
+  bool is_uncommit_allowed() const {
+    return _uncommit_allowed.is_set();
   }
 protected:
   // Interrupt and stop this thread

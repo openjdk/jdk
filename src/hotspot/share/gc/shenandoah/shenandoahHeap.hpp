@@ -409,8 +409,8 @@ public:
   // a safepoint and that any changes were propagated to threads after the safepoint.
   bool has_gc_state_changed() const { return _gc_state_changed; }
 
-  // Returns true if allocations have occurred in new regions or if regions have been
-  // uncommitted since the previous calls. This call will reset the flag to false.
+  // Returns true if allocations have occurred in new regions since the previous calls.
+  // This call will reset the flag to false.
   bool has_changed() {
     return _heap_changed.try_unset();
   }
@@ -473,8 +473,8 @@ public:
   // Returns true if and only if this call caused a gc to be cancelled.
   bool cancel_gc(GCCause::Cause cause);
 
-  // Returns true if the soft maximum heap has been changed using management APIs.
-  bool check_soft_max_changed();
+  // Checks and accepts if any soft max heap change is pending.
+  void check_soft_max_changed();
 
   // True if self forwarded objects exist in the heap
   bool has_self_forwarded_objects() const {
@@ -798,7 +798,7 @@ public:
   bool is_bitmap_slice_committed(ShenandoahHeapRegion* r, bool skip_self = false);
 
 #ifdef ASSERT
-  bool is_uncommit_in_progress();
+  bool is_uncommit_allowed();
 #endif
 
   // Liveness caching support
