@@ -30,13 +30,17 @@
 class CollectedHeap;
 
 class ShenandoahArguments : public GCArguments {
-private:
-  virtual void initialize_alignments();
-  virtual void initialize_heap_flags_and_sizes();
+protected:
+  void initialize_alignments() override;
+  void initialize_heap_flags_and_sizes() override;
 
-  virtual void initialize();
-  virtual size_t conservative_max_heap_alignment();
-  virtual CollectedHeap* create_heap();
+public:
+  void initialize() override;
+  size_t conservative_max_heap_alignment() override;
+  CollectedHeap* create_heap() override;
+
+private:
+  static uint max_worker_count(double core_percentage);
 };
 
 #endif // SHARE_GC_SHENANDOAH_SHENANDOAHARGUMENTS_HPP
