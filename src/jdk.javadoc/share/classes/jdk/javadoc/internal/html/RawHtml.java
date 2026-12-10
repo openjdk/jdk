@@ -135,31 +135,9 @@ public class RawHtml extends Content {
     }
 
     private static RawHtml section(String prefix, String body, String suffix) {
-        // Character references are not interpreted inside comments or CDATA,
-        // so write their contents without character-reference substitution.
         // Since CDATA is treated like a comment in ordinary HTML content, the
         // empty string is used as plain text representation.
-        return new RawHtml(body.startsWith(prefix) && body.endsWith(suffix) ? body : prefix + body + suffix) {
-            @Override
-            public boolean isPhrasingContent() {
-                return true; // Not actual phrasing content, but does not require block treatment.
-            }
-
-            @Override
-            public int charCount() {
-                return 0;
-            }
-
-            @Override
-            public String toPlainText() {
-                return "";
-            }
-
-            @Override
-            public boolean write(ContentWriter out, boolean atNewline) throws IOException {
-                return out.writeRaw(rawHtmlContent);
-            }
-        };
+        return withPlainText(body.startsWith(prefix) && body.endsWith(suffix) ? body : prefix + body + suffix, "");
     }
 
     /**
