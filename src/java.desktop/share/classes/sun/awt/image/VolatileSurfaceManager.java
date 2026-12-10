@@ -138,11 +138,15 @@ public abstract class VolatileSurfaceManager
     }
 
     public SurfaceData getPrimarySurfaceData() {
-        if (sdCurrent == null) {
+        // displayChanged() may reset sdCurrent on another thread, so use
+        // a local copy to never return null
+        SurfaceData sd = sdCurrent;
+        if (sd == null) {
             // create backup only when it is actually needed
-            sdCurrent = getBackupSurface();
+            sd = getBackupSurface();
+            sdCurrent = sd;
         }
-        return sdCurrent;
+        return sd;
     }
 
     /**
@@ -429,7 +433,8 @@ public abstract class VolatileSurfaceManager
         }
         @Override
         public boolean isAccelerated() {
-            return (sdAccel != null && sdCurrent == sdAccel);
+            SurfaceData accel = sdAccel;
+            return (accel != null && sdCurrent == accel);
         }
         @Override
         public boolean isTrueVolatile() {
