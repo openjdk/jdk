@@ -97,7 +97,6 @@ template <uint8_t op(uint8_t, uint8_t)>
 inline void set_form(uint8_t bits, uint8_t* dest) {
   assert(dest != nullptr, "invariant");
   *dest = op(bits, *dest);
-  OrderAccess::storestore();
 }
 
 template <uint8_t op(uint8_t, uint8_t)>
