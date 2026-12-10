@@ -137,7 +137,8 @@ public class RawHtml extends Content {
     private static RawHtml section(String prefix, String body, String suffix) {
         // Since CDATA is treated like a comment in ordinary HTML content, the
         // empty string is used as plain text representation.
-        return withPlainText(body.startsWith(prefix) && body.endsWith(suffix) ? body : prefix + body + suffix, "");
+        String section = body.startsWith(prefix) && body.endsWith(suffix) ? body : prefix + body + suffix;
+        return withPlainText(section, "");
     }
 
     /**
