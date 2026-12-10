@@ -25,7 +25,6 @@
 #ifndef SHARE_GC_G1_G1HEAPREGIONTYPE_HPP
 #define SHARE_GC_G1_G1HEAPREGIONTYPE_HPP
 
-#include "gc/g1/g1HeapRegionTraceType.hpp"
 #include "runtime/atomic.hpp"
 #include "utilities/globalDefinitions.hpp"
 
@@ -58,6 +57,7 @@ class G1HeapRegionType {
   // 00100 0 [ 8] Old Mask
   // 00100 0 [ 8] Old
   //
+public:
   typedef enum {
     FreeTag               = 0,
 
@@ -73,6 +73,7 @@ class G1HeapRegionType {
     OldTag                = OldMask
   } Tag;
 
+private:
   Atomic<Tag> _tag;
 
   static bool is_valid(Tag tag);
@@ -157,7 +158,7 @@ public:
 
   const char* get_str() const;
   const char* get_short_str() const;
-  G1HeapRegionTraceType::Type get_trace_type();
+  Tag tag() const { return get(); }
 
   G1HeapRegionType() : G1HeapRegionType(FreeTag) { }
 

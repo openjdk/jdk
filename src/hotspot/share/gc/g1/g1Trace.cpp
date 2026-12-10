@@ -24,7 +24,7 @@
 
 #include "gc/g1/g1CollectorState.inline.hpp"
 #include "gc/g1/g1EvacInfo.hpp"
-#include "gc/g1/g1HeapRegionTraceType.hpp"
+#include "gc/g1/g1HeapRegionType.hpp"
 #include "gc/g1/g1Trace.hpp"
 #include "gc/shared/gcHeapSummary.hpp"
 #include "jfr/jfrEvents.hpp"
@@ -36,11 +36,21 @@
 class G1HeapRegionTypeConstant : public JfrSerializer {
 public:
   void serialize(JfrCheckpointWriter& writer) {
-    static const u4 nof_entries = G1HeapRegionTraceType::G1HeapRegionTypeEndSentinel;
-    writer.write_count(nof_entries);
-    for (u4 i = 0; i < nof_entries; ++i) {
-      writer.write_key(i);
-      writer.write(G1HeapRegionTraceType::to_string((G1HeapRegionTraceType::Type)i));
+    static constexpr struct {
+      G1HeapRegionType::Tag tag;
+      const char* name;
+    } types[] = {
+      { G1HeapRegionType::FreeTag,               "Free" },
+      { G1HeapRegionType::EdenTag,               "Eden" },
+      { G1HeapRegionType::SurvTag,               "Survivor" },
+      { G1HeapRegionType::StartsHumongousTag,    "Starts Humongous" },
+      { G1HeapRegionType::ContinuesHumongousTag, "Continues Humongous" },
+      { G1HeapRegionType::OldTag,                "Old" },
+    };
+    writer.write_count(static_cast<u4>(ARRAY_SIZE(types)));
+    for (const auto& type : types) {
+      writer.write_key(type.tag);
+      writer.write(type.name);
     }
   }
 };
