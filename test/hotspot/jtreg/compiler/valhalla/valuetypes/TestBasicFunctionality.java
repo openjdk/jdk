@@ -1329,4 +1329,20 @@ static MyValue1 tmp = null;
         MyValue47Holder v = new MyValue47Holder(rI);
         Asserts.assertEQ(test48(), v);
     }
+
+    // Verify that the non-escaping copy reuses the existing oop.
+    @Test
+    @IR(failOn = {ALLOC_OF_MYVALUE_KLASS})
+    public int test49(int index) {
+        MyValue41 copy = new MyValue41(field41.x);
+        Object[] array = {field41, copy};
+        return ((MyValue41)array[index & 1]).x;
+    }
+
+    @Run(test = "test49")
+    public void test49_verifier() {
+        field41 = new MyValue41(rI);
+        Asserts.assertEQ(test49(0), rI);
+        Asserts.assertEQ(test49(1), rI);
+    }
 }
