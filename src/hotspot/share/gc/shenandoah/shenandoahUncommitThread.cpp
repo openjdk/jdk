@@ -68,7 +68,8 @@ void ShenandoahUncommitThread::run_service() {
         _prompt_request.try_unset();
         sleep = DBL_MAX;
       } else {
-        // See how long until the next uncommit candidate.
+        // See how long until the next uncommit candidate. Make sure we do not react
+        // on the very first candidate, but instead take at least one uncommit epoch.
         double next_action = DBL_MAX;
         for (size_t i = 0; i < _heap->num_regions(); i++) {
           ShenandoahHeapRegion* r = _heap->get_region(i);
@@ -78,7 +79,7 @@ void ShenandoahUncommitThread::run_service() {
               next_action = 0;
               break;
             }
-            next_action = MIN2(next_action, uncommit_time);
+            next_action = MIN2(next_action, uncommit_time + min_sleep);
           }
         }
         sleep = next_action - os::elapsedTime();
