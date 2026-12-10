@@ -175,10 +175,10 @@ void ShenandoahControlThread::run_service() {
     }
 
     // Check if we have seen a soft max heap change.
-    heap->check_soft_max_changed();
+    heap->consume_soft_max_change();
 
     // See if we need to do additional actions if heap was changed.
-    const bool has_changed = heap->has_changed();
+    const bool has_changed = heap->consume_has_changed();
     if (has_changed) {
       heap->handle_heap_changed();
     }

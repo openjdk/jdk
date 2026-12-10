@@ -319,7 +319,7 @@ void ShenandoahGenerationalControlThread::run_gc_cycle(const ShenandoahGCRequest
   MetaspaceUtils::print_metaspace_change(meta_sizes);
 
   // Check if we have seen a soft max heap change.
-  _heap->check_soft_max_changed();
+  _heap->consume_soft_max_change();
 
   log_debug(gc, thread)("Completed GC (%s): %s, %s, cancelled: %s",
     gc_mode_name(gc_mode()), GCCause::to_string(request.cause), request.generation->name(), BOOL_TO_STR(_heap->cancelled_gc()));

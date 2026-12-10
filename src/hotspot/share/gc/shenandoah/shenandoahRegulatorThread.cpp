@@ -112,7 +112,7 @@ void ShenandoahRegulatorThread::regulator_sleep() {
   SuspendibleThreadSetLeaver leaver;
 
   // See if we need to do additional actions if heap was changed.
-  const bool has_changed = _heap->has_changed();
+  const bool has_changed = _heap->consume_has_changed();
   if (has_changed) {
     _heap->handle_heap_changed();
   }

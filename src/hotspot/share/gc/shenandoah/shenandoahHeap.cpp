@@ -694,7 +694,7 @@ void ShenandoahHeap::initialize_generations() {
 void ShenandoahHeap::post_initialize() {
   CollectedHeap::post_initialize();
 
-  check_soft_max_changed();
+  consume_soft_max_change();
 
   // Schedule periodic task to report on gc thread CPU utilization
   _mmu_tracker.initialize();
@@ -802,7 +802,7 @@ bool ShenandoahHeap::is_in(const void* p) const {
   return r->is_trash() && is_concurrent_weak_root_in_progress();
 }
 
-void ShenandoahHeap::check_soft_max_changed() {
+void ShenandoahHeap::consume_soft_max_change() {
   size_t new_soft_max = AtomicAccess::load(&SoftMaxHeapSize);
   size_t old_soft_max = soft_max_capacity();
   if (new_soft_max != old_soft_max) {

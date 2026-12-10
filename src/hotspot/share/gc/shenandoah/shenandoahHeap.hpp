@@ -410,8 +410,8 @@ public:
   bool has_gc_state_changed() const { return _gc_state_changed; }
 
   // Returns true if allocations have occurred in new regions since the previous calls.
-  // This call will reset the flag to false.
-  bool has_changed() {
+  // This call will consume the flag and reset it to false.
+  bool consume_has_changed() {
     return _heap_changed.try_unset();
   }
 
@@ -473,8 +473,8 @@ public:
   // Returns true if and only if this call caused a gc to be cancelled.
   bool cancel_gc(GCCause::Cause cause);
 
-  // Checks and accepts if any soft max heap change is pending.
-  void check_soft_max_changed();
+  // Checks and consumes any soft max heap change.
+  void consume_soft_max_change();
 
   // True if self forwarded objects exist in the heap
   bool has_self_forwarded_objects() const {
