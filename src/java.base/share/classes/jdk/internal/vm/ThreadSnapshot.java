@@ -135,7 +135,10 @@ public class ThreadSnapshot {
         if (threadState() != Thread.State.BLOCKED) {
             throw new IllegalStateException();
         }
-        return getBlocker(BlockerLockType.WAITING_TO_LOCK);
+        // When blocked on reenter, the thread state is BLOCKED but with a WAITING_ON
+        // block as the stack is still in Object.wait.
+        Object obj = getBlocker(BlockerLockType.WAITING_TO_LOCK);
+        return (obj != null) ? obj : getBlocker(BlockerLockType.WAITING_ON);
     }
 
     /**
