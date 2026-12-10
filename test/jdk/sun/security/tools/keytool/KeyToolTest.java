@@ -61,6 +61,10 @@
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.security.KeyStore;
+
+import sun.security.util.DerOutputStream;
+import sun.security.util.DerValue;
+import sun.security.util.KnownOIDs;
 import sun.security.x509.*;
 import java.io.*;
 import java.security.KeyPairGenerator;
@@ -1606,7 +1610,12 @@ public class KeyToolTest {
         testOK("", pre+"oid12 -ext 1.2.3 -ext 1.2.4=01:02:03");
 
         // 8399394: X509CertImpl::getExtendedKeyUsageExtension casts
-        testOK("", pre+"oid123 -ext 2.5.29.37:critical=3000");
+        byte[] eku = new DerOutputStream().write(DerValue.tag_Sequence,
+                new DerOutputStream().putOID(
+                        ObjectIdentifier.of(KnownOIDs.serverAuth)))
+                .toByteArray();
+        testOK("", pre+"oid123 -ext 2.5.29.37:critical="
+                + HexFormat.of().formatHex(eku));
 
         ks = loadStore("x.jks", "changeit", "JKS");
         class CheckOid {
