@@ -46,6 +46,7 @@ class FieldInfo;
 template <typename T>
 class GrowableArray;
 class InstanceKlass;
+class MirandaMethodRef;
 class RecordComponent;
 class Symbol;
 class FieldLayoutBuilder;
@@ -181,7 +182,7 @@ class ClassFileParser {
   Array<ValueFieldInfo>* _value_field_info_array;
   GrowableArray<FieldInfo>* _temp_field_info;
   const intArray* _method_ordering;
-  GrowableArray<Method*>* _all_mirandas;
+  GrowableArray<MirandaMethodRef>* _all_mirandas;
 
   enum { fixed_buffer_size = 128 };
   u_char _linenumbertable_buffer[fixed_buffer_size];
