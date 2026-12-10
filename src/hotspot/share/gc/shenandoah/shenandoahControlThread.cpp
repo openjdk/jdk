@@ -178,14 +178,15 @@ void ShenandoahControlThread::run_service() {
     heap->check_soft_max_changed();
 
     // See if we need to do additional actions if heap was changed.
-    if (heap->has_changed()) {
+    const bool has_changed = heap->has_changed();
+    if (has_changed) {
       heap->handle_heap_changed();
     }
 
     // Wait before performing the next action. If allocation happened during this wait,
     // we exit sooner, to let heuristics re-evaluate new conditions. If we are at idle,
     // back off exponentially.
-    if (heap->has_changed()) {
+    if (has_changed) {
       sleep = ShenandoahControlIntervalMin;
     } else if ((most_recent_wake_time - last_sleep_adjust_time) * 1000 > ShenandoahControlIntervalAdjustPeriod){
       sleep = MIN2<int>(ShenandoahControlIntervalMax, MAX2(1, sleep * 2));

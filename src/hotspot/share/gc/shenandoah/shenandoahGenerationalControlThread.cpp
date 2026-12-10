@@ -321,11 +321,6 @@ void ShenandoahGenerationalControlThread::run_gc_cycle(const ShenandoahGCRequest
   // Check if we have seen a soft max heap change.
   _heap->check_soft_max_changed();
 
-  // See if we need to do additional actions if heap was changed.
-  if (_heap->has_changed()) {
-    _heap->handle_heap_changed();
-  }
-
   log_debug(gc, thread)("Completed GC (%s): %s, %s, cancelled: %s",
     gc_mode_name(gc_mode()), GCCause::to_string(request.cause), request.generation->name(), BOOL_TO_STR(_heap->cancelled_gc()));
 }
