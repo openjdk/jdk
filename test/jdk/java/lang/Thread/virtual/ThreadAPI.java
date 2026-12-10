@@ -27,7 +27,8 @@
  * @summary Test Thread API with virtual threads
  * @modules java.base/java.lang:+open jdk.management
  * @library /test/lib
- * @run junit/othervm/native --enable-native-access=ALL-UNNAMED ThreadAPI
+ * @run junit/othervm/native -XX:CompileCommand=exclude,ThreadAPI::lambda$testGetState12*
+ *     --enable-native-access=ALL-UNNAMED ThreadAPI
  */
 
 /*
@@ -1927,6 +1928,67 @@ class ThreadAPI {
     }
 
     /**
+     * Test Thread::getState when thread is waiting for another thread to initialize a class.
+     */
+    @Test
+    void testGetState12() throws Exception {
+        assumeTrue(VMContinuations());
+        assertFalse(TestClass12.Control.ready);
+        assertFalse(TestClass12.Control.done);
+
+        // start thread to initialize test class
+        Thread vthread1 = Thread.ofVirtual().start(TestClass12::new);
+        Thread vthread2 = null;
+        try {
+            // wait for thread1 to start executing class initializer
+            while (!TestClass12.Control.ready) {
+                Thread.sleep(10);
+            }
+
+            // start vthread2 and wait until it is waiting for vthread1 to init class
+            var started2 = new CountDownLatch(1);
+            vthread2 = Thread.ofVirtual().start(() -> {
+                started2.countDown();
+                var _ = new TestClass12();
+            });
+            started2.await();
+            VThreadRunner.awaitClassInitWait(vthread2);
+
+            // vthread2 should be in RUNNABLE state
+            assertEquals(Thread.State.RUNNABLE, vthread2.getState());
+
+            // re-test with interrupted status set
+            vthread2.interrupt();
+            VThreadRunner.awaitClassInitWait(vthread2);
+            assertEquals(Thread.State.RUNNABLE, vthread2.getState());
+
+        } finally {
+            TestClass12.Control.done = true;
+            LockSupport.unpark(vthread1);
+            vthread1.join();
+            if (vthread2 != null) {
+                vthread2.join();
+            }
+        }
+    }
+
+    /**
+     * Support class for testGetState12.
+     */
+    private static class TestClass12 {
+        static class Control {
+            static volatile boolean ready;
+            static volatile boolean done;
+        }
+        static {
+            Control.ready = true;
+            while (!Control.done) {
+                LockSupport.park();
+            }
+        }
+    }
+
+    /**
      * Test Thread::isAlive.
      */
     @Test
@@ -2607,7 +2669,7 @@ class ThreadAPI {
     /**
      * Waits for the given thread to reach a given state.
      */
-    private void await(Thread thread, Thread.State expectedState) throws InterruptedException {
+    private static void await(Thread thread, Thread.State expectedState) throws InterruptedException {
         Thread.State state = thread.getState();
         while (state != expectedState) {
             assertTrue(state != Thread.State.TERMINATED, "Thread has terminated");
@@ -2619,7 +2681,15 @@ class ThreadAPI {
     /**
      * Schedule a thread to be interrupted after a delay.
      */
-    private void scheduleInterrupt(Thread thread, long delayInMillis) {
+    private static void scheduleInterrupt(Thread thread, long delayInMillis) {
         scheduler.schedule(thread::interrupt, delayInMillis, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Return true if VM continuations are enabled.
+     */
+    private static boolean VMContinuations() {
+        Thread thread = Thread.ofVirtual().unstarted(() -> {});
+        return thread.getClass().getName().equals("java.lang.VirtualThread");
     }
 }

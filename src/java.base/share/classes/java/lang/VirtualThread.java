@@ -1104,7 +1104,7 @@ final class VirtualThread extends BaseVirtualThread {
         int s = state();
 
         // special case states that require accessing the carrier
-        if (s == RUNNING || s == PINNED) {
+        if (s == RUNNING || s == WAIT || s == PINNED) {
             disableSuspendAndPreempt();
             try {
                 synchronized (carrierThreadAccessLock()) {
@@ -1115,6 +1115,16 @@ final class VirtualThread extends BaseVirtualThread {
                         Thread carrier = this.carrierThread;
                         return carrier != null
                                 ? carrier.threadState()
+                                : Thread.State.RUNNABLE;
+                    }
+
+                    if (s == WAIT) {
+                        // interruptibleWait is needed to disambiguate waiting in
+                        // Object.wait from waiting for a class initializer. The
+                        // thread may have re-mounted and be in a new wait so need
+                        // to re-read carrierThread after reading interruptibleWait.
+                        return (interruptibleWait && carrierThread == null)
+                                ? Thread.State.WAITING     // waiting in Object.wait
                                 : Thread.State.RUNNABLE;
                     }
 
@@ -1155,7 +1165,6 @@ final class VirtualThread extends BaseVirtualThread {
                 // runnable, in transition
                 return Thread.State.RUNNABLE;
             case PARKED:
-            case WAIT:
                 return Thread.State.WAITING;
             case TIMED_PARKED:
             case TIMED_WAIT:

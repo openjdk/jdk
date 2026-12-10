@@ -23,6 +23,9 @@
 
 package jdk.test.lib.thread;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodHandles.Lookup;
+import java.lang.invoke.VarHandle;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
@@ -167,5 +170,42 @@ public class VThreadRunner {
             bean.setParallelism(size);
         }
         return parallelism;
+    }
+
+    /**
+     * Holder class for var handles to access VirtualThread internal fields.
+     */
+    private static class VirtualThreadFields {
+        private static final VarHandle VTHREAD_STATE;
+        private static final VarHandle INTERRUPTIBLE_WAIT;
+        private static final int WAIT_STATE;
+        static {
+            try {
+                Class<?> vtClass = Class.forName("java.lang.VirtualThread");
+                Lookup lookup = MethodHandles.privateLookupIn(vtClass, MethodHandles.lookup());
+                VTHREAD_STATE = lookup.findVarHandle(vtClass, "state", int.class);
+                INTERRUPTIBLE_WAIT = lookup.findVarHandle(vtClass, "interruptibleWait", boolean.class);
+                WAIT_STATE = (int) lookup.findStaticVarHandle(vtClass, "WAIT", int.class).get();
+            } catch (Exception e) {
+                throw new ExceptionInInitializerError(e);
+            }
+        }
+    }
+
+    /**
+     * Waits for a virtual thread to unmount while another thread initializes a class.
+     * Requires {@code @modules java.base/java.lang:+open}.
+     */
+    public static void awaitClassInitWait(Thread thread) throws InterruptedException {
+        if (!thread.isVirtual()) {
+            throw new IllegalArgumentException("Not a virtual thread");
+        }
+        while ((int) VirtualThreadFields.VTHREAD_STATE.getVolatile(thread) != VirtualThreadFields.WAIT_STATE
+                || (boolean) VirtualThreadFields.INTERRUPTIBLE_WAIT.getVolatile(thread)) {
+            if (!thread.isAlive()) {
+                throw new RuntimeException("Thread has terminated");
+            }
+            Thread.sleep(10);
+        }
     }
 }
