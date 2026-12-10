@@ -27,7 +27,7 @@ import compiler.lib.ir_framework.*;
 
 /*
  * @test
- * @bug 8392155
+ * @bug 8392155 8399605
  * @summary C2 must preserve MemBarStoreStore barriers when buffering escaping
  *          values
  * @requires vm.compiler2.enabled
