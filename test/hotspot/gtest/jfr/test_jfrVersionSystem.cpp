@@ -22,6 +22,7 @@
  */
 
 #include "jfr/utilities/jfrAllocation.hpp"
+#include "jfr/utilities/jfrRefCountPointer.hpp"
 #include "jfr/utilities/jfrTypes.hpp"
 #include "memory/padded.hpp"
 #include "runtime/atomicAccess.hpp"
