@@ -1454,11 +1454,6 @@ int ConstantTable::calculate_table_base_offset() const {
   return 0;  // absolute addressing, no offset
 }
 
-bool MachConstantBaseNode::requires_postalloc_expand() const { return false; }
-void MachConstantBaseNode::postalloc_expand(GrowableArray <Node *> *nodes, PhaseRegAlloc *ra_) {
-  ShouldNotReachHere();
-}
-
 void MachConstantBaseNode::emit(C2_MacroAssembler* masm, PhaseRegAlloc* ra_) const {
   // Empty encoding
 }
@@ -2229,10 +2224,10 @@ bool size_fits_all_mem_uses(AddPNode* addp, int shift) {
   assert_cond(addp != nullptr);
   for (DUIterator_Fast imax, i = addp->fast_outs(imax); i < imax; i++) {
     Node* u = addp->fast_out(i);
-    if (u != nullptr && u->is_Mem()) {
-      int opsize = u->as_Mem()->memory_size();
+    if (MemNode* u_mem = Node::isa<MemNode>(u); u_mem != nullptr) {
+      int opsize = u_mem->memory_size();
       assert(opsize > 0, "unexpected memory operand size");
-      if (u->as_Mem()->memory_size() != (1 << shift)) {
+      if (u_mem->memory_size() != (1 << shift)) {
         return false;
       }
     }
@@ -2242,11 +2237,7 @@ bool size_fits_all_mem_uses(AddPNode* addp, int shift) {
 
 // Binary src (Replicate scalar/immediate)
 static bool is_vector_scalar_binary_pattern(Node* n, Node* m) {
-  if (n == nullptr || m == nullptr) {
-    return false;
-  }
-
-  if (m->Opcode() != Op_Replicate) {
+  if (n == nullptr || !Node::is_exact<Op_Replicate>(m)) {
     return false;
   }
 
@@ -2276,11 +2267,8 @@ static bool is_vector_scalar_binary_pattern(Node* n, Node* m) {
 // (XorV src (Replicate m1))
 // (XorVMask src (MaskAll m1))
 static bool is_vector_bitwise_not_pattern(Node* n, Node* m) {
-  if (n != nullptr && m != nullptr) {
-    return (n->Opcode() == Op_XorV || n->Opcode() == Op_XorVMask) &&
-           VectorNode::is_all_ones_vector(m);
-  }
-  return false;
+  return (Node::is_exact<Op_XorV>(n) || Node::is_exact<Op_XorVMask>(n)) &&
+         m != nullptr && VectorNode::is_all_ones_vector(m);
 }
 
 // 'n' is the current user of input 'm', which is being considered for cloning.
@@ -2870,6 +2858,16 @@ operand immI_63()
 operand immI_simm12()
 %{
   predicate(Assembler::is_simm12((int64_t)n->get_int()));
+  match(ConI);
+  op_cost(0);
+  format %{ %}
+  interface(CONST_INTER);
+%}
+
+// 12 bit signed value that is non-negative, i.e. 0 <= value <= 2047.
+operand immI_simm12_nonneg()
+%{
+  predicate(Assembler::is_simm12((int64_t)n->get_int()) && n->get_int() >= 0);
   match(ConI);
   op_cost(0);
   format %{ %}
@@ -6910,40 +6908,6 @@ instruct get_and_addL_no_resAcq(indirect mem, Universe dummy, iRegL incr) %{
   ins_pipe(pipe_serial);
 %}
 
-instruct get_and_addLiAcq(indirect mem, iRegLNoSp newval, immL_simm12 incr)
-%{
-  predicate(needs_acquiring_load_reserved(n));
-
-  match(Set newval (GetAndAddL mem incr));
-
-  ins_cost(ALU_COST);
-
-  format %{ "get_and_addL_acq $newval, [$mem], $incr\t#@get_and_addLiAcq" %}
-
-  ins_encode %{
-    __ atomic_addal($newval$$Register, $incr$$constant, as_Register($mem$$base));
-  %}
-
-  ins_pipe(pipe_serial);
-%}
-
-instruct get_and_addLi_no_resAcq(indirect mem, Universe dummy, immL_simm12 incr)
-%{
-  predicate(n->as_LoadStore()->result_not_used() && needs_acquiring_load_reserved(n));
-
-  match(Set dummy (GetAndAddL mem incr));
-
-  ins_cost(ALU_COST);
-
-  format %{ "get_and_addL_acq [$mem], $incr\t#@get_and_addLi_no_resAcq" %}
-
-  ins_encode %{
-    __ atomic_addal(noreg, $incr$$constant, as_Register($mem$$base));
-  %}
-
-  ins_pipe(pipe_serial);
-%}
-
 instruct get_and_addIAcq(indirect mem, iRegINoSp newval, iRegIorL2I incr)
 %{
   predicate(needs_acquiring_load_reserved(n));
@@ -6973,40 +6937,6 @@ instruct get_and_addI_no_resAcq(indirect mem, Universe dummy, iRegIorL2I incr)
 
   ins_encode %{
     __ atomic_addalw(noreg, $incr$$Register, as_Register($mem$$base));
-  %}
-
-  ins_pipe(pipe_serial);
-%}
-
-instruct get_and_addIiAcq(indirect mem, iRegINoSp newval, immI_simm12 incr)
-%{
-  predicate(needs_acquiring_load_reserved(n));
-
-  match(Set newval (GetAndAddI mem incr));
-
-  ins_cost(ALU_COST);
-
-  format %{ "get_and_addI_acq $newval, [$mem], $incr\t#@get_and_addIiAcq" %}
-
-  ins_encode %{
-    __ atomic_addalw($newval$$Register, $incr$$constant, as_Register($mem$$base));
-  %}
-
-  ins_pipe(pipe_serial);
-%}
-
-instruct get_and_addIi_no_resAcq(indirect mem, Universe dummy, immI_simm12 incr)
-%{
-  predicate(n->as_LoadStore()->result_not_used() && needs_acquiring_load_reserved(n));
-
-  match(Set dummy (GetAndAddI mem incr));
-
-  ins_cost(ALU_COST);
-
-  format %{ "get_and_addI_acq [$mem], $incr\t#@get_and_addIi_no_resAcq" %}
-
-  ins_encode %{
-    __ atomic_addalw(noreg, $incr$$constant, as_Register($mem$$base));
   %}
 
   ins_pipe(pipe_serial);
@@ -8485,6 +8415,20 @@ instruct andL_reg_imm(iRegLNoSp dst, iRegL src1, immL_simm12 src2) %{
   ins_pipe(ialu_reg_imm);
 %}
 
+// And with a low 32-bit mask, without Zba
+instruct andL_32bits(iRegLNoSp dst, iRegL src, immL_32bits mask) %{
+  match(Set dst (AndL src mask));
+
+  ins_cost(ALU_COST * 2);
+  format %{ "zext $dst, $src, 32\t#@andL_32bits" %}
+
+  ins_encode %{
+    __ zext(as_Register($dst$$reg), as_Register($src$$reg), 32);
+  %}
+
+  ins_pipe(ialu_reg_shift);
+%}
+
 // Register Or Long
 instruct orL_reg_reg(iRegLNoSp dst, iRegL src1, iRegL src2) %{
   match(Set dst (OrL src1 src2));
@@ -9030,6 +8974,23 @@ instruct convI2L_andI_reg_imm(iRegLNoSp dst, iRegI src, immI_simm12 mask) %{
 
   ins_cost(ALU_COST);
   format %{ "andi  $dst, $src, $mask\t#@convI2L_andI_reg_imm" %}
+
+  ins_encode %{
+    __ andi(as_Register($dst$$reg),
+            as_Register($src$$reg),
+            (int32_t)($mask$$constant));
+  %}
+
+  ins_pipe(ialu_reg_imm);
+%}
+
+// With a non-negative mask the 64-bit AND drops the high half itself, so the L2I
+// is redundant.
+instruct convI2L_andI_l2i_reg_imm(iRegLNoSp dst, iRegL src, immI_simm12_nonneg mask) %{
+  match(Set dst (ConvI2L (AndI (ConvL2I src) mask)));
+
+  ins_cost(ALU_COST);
+  format %{ "andi  $dst, $src, $mask\t#@convI2L_andI_l2i_reg_imm" %}
 
   ins_encode %{
     __ andi(as_Register($dst$$reg),
@@ -10144,7 +10105,7 @@ instruct branch(label lbl)
 // ============================================================================
 // Compare and Branch Instructions
 
-// Patterns for short (< 12KiB) variants
+// Patterns for near conditional branches
 
 // Compare flags and branch near instructions.
 instruct cmpFlag_branch(cmpOpEqNe cmp, rFlagsReg cr, label lbl) %{
@@ -10529,9 +10490,11 @@ instruct cmpP_narrowOop_imm0_branch(cmpOpEqNe cmp, iRegN op1, immP_0 zero, label
   ins_short_branch(1);
 %}
 
-// Patterns for far (20KiB) variants
+// Patterns for far conditional branches
 
-instruct far_cmpFlag_branch(cmpOp cmp, rFlagsReg cr, label lbl) %{
+// FastLock/FastUnlock set cr (t1) to zero on success and nonzero on failure.
+// C2 tests this result only for equality or inequality with zero.
+instruct far_cmpFlag_branch(cmpOpEqNe cmp, rFlagsReg cr, label lbl) %{
   match(If cmp cr);
   effect(USE lbl);
 
@@ -12026,8 +11989,7 @@ instruct clearArray_imm_reg(immL cnt, iRegP_R28 base, immL_0 zero, Universe dumm
 %{
   predicate(!UseRVV
             && (uint64_t)n->in(2)->in(1)->get_long()
-               < (uint64_t)(BlockZeroingLowLimit >> LogBytesPerWord)
-            && !((ClearArrayNode*)n)->requires_word_fill());
+               < (uint64_t)(BlockZeroingLowLimit >> LogBytesPerWord));
   match(Set dummy (ClearArray (Binary cnt base) zero));
   effect(USE_KILL base, KILL cr);
 

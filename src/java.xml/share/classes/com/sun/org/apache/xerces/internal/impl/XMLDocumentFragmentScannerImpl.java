@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  */
 
 /*
@@ -74,7 +74,7 @@ import jdk.xml.internal.XMLSecurityPropertyManager;
  * @author Eric Ye, IBM
  * @author Sunitha Reddy, SUN Microsystems
  *
- * @LastModified: Apr 2025
+ * @LastModified: Dec 2026
  */
 public class XMLDocumentFragmentScannerImpl
         extends XMLScanner
@@ -185,6 +185,7 @@ public class XMLDocumentFragmentScannerImpl
                 VALIDATION,
                 NOTIFY_BUILTIN_REFS,
                 NOTIFY_CHAR_REFS,
+                CREATE_ENTITY_REF_NODES,
                 Constants.STAX_REPORT_CDATA_EVENT,
                 XMLConstants.USE_CATALOG
     };
@@ -193,6 +194,7 @@ public class XMLDocumentFragmentScannerImpl
     private static final Boolean[] FEATURE_DEFAULTS = {
                 Boolean.TRUE,
                 null,
+                Boolean.FALSE,
                 Boolean.FALSE,
                 Boolean.FALSE,
                 Boolean.TRUE,

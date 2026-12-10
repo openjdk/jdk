@@ -419,13 +419,13 @@ void CheckFontSmoothingSettings(HWND hWnd) {
     } else {
         SystemParametersInfo(SPI_GETFONTSMOOTHING, 0, &fontSmoothing, 0);
         settingsChanged = fontSmoothing != lastFontSmoothing;
-        if (!settingsChanged && fontSmoothing == FONTSMOOTHING_OFF) {
+        if (!settingsChanged || fontSmoothing == FONTSMOOTHING_OFF) {
             /* no need to check the other settings in this case. */
             return;
         }
         SystemParametersInfo(SPI_GETFONTSMOOTHINGTYPE, 0, &fontSmoothingType, 0);
         settingsChanged |= fontSmoothingType != lastFontSmoothingType;
-        if (!settingsChanged && fontSmoothingType == FONTSMOOTHING_STANDARD) {
+        if (!settingsChanged || fontSmoothingType == FONTSMOOTHING_STANDARD) {
             /* No need to check any LCD specific settings */
             return;
         } else {
