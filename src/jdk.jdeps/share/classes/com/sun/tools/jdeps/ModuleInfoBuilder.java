@@ -255,7 +255,7 @@ public class ModuleInfoBuilder {
           .sorted(Comparator.comparing(Provides::service))
           .map(p -> p.providers().stream()
                      .map(impl -> "        " + impl.replace('$', '.'))
-                     .collect(joining(",\n",
+                     .collect(joining(String.format(",%n"),
                                       String.format("    provides %s with%n",
                                                     p.service().replace('$', '.')),
                                       ";")))
