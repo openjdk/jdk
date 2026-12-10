@@ -4903,44 +4903,28 @@ void MacroAssembler::weak_cmpxchg(Register addr, Register expected,
   bind(done);
 }
 
-#define ATOMIC_OP(NAME, AOP, ACQUIRE, RELEASE)                                              \
-void MacroAssembler::atomic_##NAME(Register prev, RegisterOrConstant incr, Register addr) { \
-  prev = prev->is_valid() ? prev : zr;                                                      \
-  if (incr.is_register()) {                                                                 \
-    AOP(prev, addr, incr.as_register(), (Assembler::Aqrl)(ACQUIRE | RELEASE));              \
-  } else {                                                                                  \
-    mv(t0, incr.as_constant());                                                             \
-    AOP(prev, addr, t0, (Assembler::Aqrl)(ACQUIRE | RELEASE));                              \
-  }                                                                                         \
-  return;                                                                                   \
+#define ATOMIC_AMO(NAME, AOP, ACQUIRE, RELEASE)                                   \
+void MacroAssembler::atomic_##NAME(Register prev, Register val, Register addr) {  \
+  prev = prev->is_valid() ? prev : zr;                                            \
+  AOP(prev, addr, val, (Assembler::Aqrl)(ACQUIRE | RELEASE));                     \
 }
 
-ATOMIC_OP(add, amoadd_d, Assembler::relaxed, Assembler::relaxed)
-ATOMIC_OP(addw, amoadd_w, Assembler::relaxed, Assembler::relaxed)
-ATOMIC_OP(addal, amoadd_d, Assembler::aq, Assembler::rl)
-ATOMIC_OP(addalw, amoadd_w, Assembler::aq, Assembler::rl)
+ATOMIC_AMO(add, amoadd_d, Assembler::relaxed, Assembler::relaxed)
+ATOMIC_AMO(addw, amoadd_w, Assembler::relaxed, Assembler::relaxed)
+ATOMIC_AMO(addal, amoadd_d, Assembler::aq, Assembler::rl)
+ATOMIC_AMO(addalw, amoadd_w, Assembler::aq, Assembler::rl)
 
-#undef ATOMIC_OP
+ATOMIC_AMO(xchg, amoswap_d, Assembler::relaxed, Assembler::relaxed)
+ATOMIC_AMO(xchgw, amoswap_w, Assembler::relaxed, Assembler::relaxed)
+ATOMIC_AMO(xchgal, amoswap_d, Assembler::aq, Assembler::rl)
+ATOMIC_AMO(xchgalw, amoswap_w, Assembler::aq, Assembler::rl)
 
-#define ATOMIC_XCHG(OP, AOP, ACQUIRE, RELEASE)                                       \
-void MacroAssembler::atomic_##OP(Register prev, Register newv, Register addr) {      \
-  prev = prev->is_valid() ? prev : zr;                                               \
-  AOP(prev, addr, newv, (Assembler::Aqrl)(ACQUIRE | RELEASE));                       \
-  return;                                                                            \
-}
+#undef ATOMIC_AMO
 
-ATOMIC_XCHG(xchg, amoswap_d, Assembler::relaxed, Assembler::relaxed)
-ATOMIC_XCHG(xchgw, amoswap_w, Assembler::relaxed, Assembler::relaxed)
-ATOMIC_XCHG(xchgal, amoswap_d, Assembler::aq, Assembler::rl)
-ATOMIC_XCHG(xchgalw, amoswap_w, Assembler::aq, Assembler::rl)
-
-#undef ATOMIC_XCHG
-
-#define ATOMIC_XCHGU(OP1, OP2)                                                       \
-void MacroAssembler::atomic_##OP1(Register prev, Register newv, Register addr) {     \
-  atomic_##OP2(prev, newv, addr);                                                    \
-  zext(prev, prev, 32);                                                       \
-  return;                                                                            \
+#define ATOMIC_XCHGU(OP1, OP2)                                                     \
+void MacroAssembler::atomic_##OP1(Register prev, Register newv, Register addr) {   \
+  atomic_##OP2(prev, newv, addr);                                                  \
+  zext(prev, prev, 32);                                                            \
 }
 
 ATOMIC_XCHGU(xchgwu, xchgw)
@@ -6128,16 +6112,17 @@ void MacroAssembler::mul_add(Register out, Register in, Register offset,
   blt(len, tmp, L_tail_loop);
   bind(L_unroll);
   for (int i = 0; i < unroll; i++) {
-    subi(in, in, BytesPerInt);
-    lwu(t0, Address(in, 0));
+    const int disp = -(i + 1) * BytesPerInt;
+    lwu(t0, Address(in, disp));
     mul(t1, t0, k);
     add(t0, t1, out);
-    subi(offset, offset, BytesPerInt);
-    lwu(t1, Address(offset, 0));
+    lwu(t1, Address(offset, disp));
     add(t0, t0, t1);
-    sw(t0, Address(offset, 0));
+    sw(t0, Address(offset, disp));
     srli(out, t0, 32);
   }
+  subi(in, in, unroll * BytesPerInt);
+  subi(offset, offset, unroll * BytesPerInt);
   subw(len, len, tmp);
   bge(len, tmp, L_unroll);
 

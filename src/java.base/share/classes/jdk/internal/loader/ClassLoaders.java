@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -35,6 +35,8 @@ import jdk.internal.access.JavaLangAccess;
 import jdk.internal.access.SharedSecrets;
 import jdk.internal.misc.VM;
 import jdk.internal.module.ServicesCatalog;
+import jdk.internal.vm.annotation.AOTRuntimeSetup;
+import jdk.internal.vm.annotation.AOTSafeClassInitializer;
 
 /**
  * Creates and provides access to the built-in platform and application class
@@ -143,8 +145,15 @@ public class ClassLoaders {
      * The platform class loader, a unique type to make it easier to distinguish
      * from the application class loader.
      */
+
+    @AOTSafeClassInitializer
     private static class PlatformClassLoader extends BuiltinClassLoader {
         static {
+            runtimeSetup();
+        }
+
+        @AOTRuntimeSetup
+        private static void runtimeSetup() {
             if (!ClassLoader.registerAsParallelCapable())
                 throw new InternalError();
         }
@@ -158,8 +167,14 @@ public class ClassLoaders {
      * The application class loader that is a {@code BuiltinClassLoader} with
      * customizations to be compatible with long standing behavior.
      */
+    @AOTSafeClassInitializer
     private static class AppClassLoader extends BuiltinClassLoader {
         static {
+            runtimeSetup();
+        }
+
+        @AOTRuntimeSetup
+        private static void runtimeSetup() {
             if (!ClassLoader.registerAsParallelCapable())
                 throw new InternalError();
         }
