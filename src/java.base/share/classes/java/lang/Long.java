@@ -527,6 +527,14 @@ public final /*value*/ class Long extends Number
      */
     public static long parseLong(String s, int radix)
                 throws NumberFormatException {
+        if (radix == 10) {
+            return parseLong(s);
+        }
+        return parseLong0(s, radix);
+    }
+
+    private static long parseLong0(String s, int radix)
+                throws NumberFormatException {
         if (s == null) {
             throw new NumberFormatException("Cannot parse null string");
         }
@@ -670,7 +678,61 @@ public final /*value*/ class Long extends Number
      *             parsable {@code long}.
      */
     public static long parseLong(String s) throws NumberFormatException {
-        return parseLong(s, 10);
+        int len;
+        byte[] value;
+        if (s == null || !s.isLatin1() || (len = (value = s.value()).length) == 0) {
+            return parseLong0(s, 10);
+        }
+        int fc = value[0];
+        long result;
+        int maxLen = 19;
+        int d = fc - '0';
+        if (d >= 0 && d <= 9) {
+            result = d;
+        } else if (len > 1 && (fc == '-' || fc == '+')) {
+            result = 0;
+            maxLen = 20;
+        } else {
+            throw NumberFormatException.forInputString(s, 10);
+        }
+        if (len > maxLen) {
+            return parseLong0(s, 10);
+        }
+        int end = len == maxLen ? maxLen - 1 : len;
+        int i = 1;
+        while (i + 1 < end) {
+            int d0 = value[i] - '0';
+            int d1 = value[i + 1] - '0';
+            if (d0 >= 0 && d0 <= 9 && d1 >= 0 && d1 <= 9) {
+                result = result * 100 + (d0 * 10 + d1);
+                i += 2;
+            } else {
+                break;
+            }
+        }
+        if (i < end && (d = value[i] - '0') >= 0 && d <= 9) {
+            result = result * 10 + d;
+            i += 1;
+        }
+        if (i == end) {
+            if (end == len) {
+                return fc == '-' ? -result : result;
+            }
+            return parseLastDigit(s, result, value[end], fc == '-');
+        }
+        throw NumberFormatException.forInputString(s, 10);
+    }
+
+    // Kept separate to keep parseLong within C2 FreqInlineSize.
+    private static long parseLastDigit(String s, long result, byte c, boolean negative) {
+        int d = c - '0';
+        if (d >= 0 && d <= 9
+                && (result < MAX_VALUE / 10
+                    || (result == MAX_VALUE / 10
+                        && d <= (negative ? -(int) (MIN_VALUE % 10) : (int) (MAX_VALUE % 10))))) {
+            return negative ? -result * 10 - d : result * 10 + d;
+        }
+        throw NumberFormatException.forInputString(s, 10);
     }
 
     /**
@@ -922,7 +984,7 @@ public final /*value*/ class Long extends Number
      */
     public static Long valueOf(String s) throws NumberFormatException
     {
-        return Long.valueOf(parseLong(s, 10));
+        return Long.valueOf(parseLong(s));
     }
 
     // When preview features are enabled, the cache does not affect object
@@ -1133,7 +1195,7 @@ public final /*value*/ class Long extends Number
      */
     @Deprecated(since="9")
     public Long(String s) throws NumberFormatException {
-        this.value = parseLong(s, 10);
+        this.value = parseLong(s);
     }
 
     /**
