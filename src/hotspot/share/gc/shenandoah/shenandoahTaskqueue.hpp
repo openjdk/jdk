@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2016, 2024, Red Hat, Inc. All rights reserved.
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,55 +27,22 @@
 #ifndef SHARE_GC_SHENANDOAH_SHENANDOAHTASKQUEUE_HPP
 #define SHARE_GC_SHENANDOAH_SHENANDOAHTASKQUEUE_HPP
 
-#include "gc/shared/taskqueue.hpp"
-#include "gc/shared/taskTerminator.hpp"
 #include "gc/shenandoah/shenandoahPadding.hpp"
+#include "memory/allocation.hpp"
+#include "memory/reservedSpace.hpp"
 #include "nmt/memTag.hpp"
+#include "oops/oopsHierarchy.hpp"
 #include "runtime/atomic.hpp"
-#include "runtime/atomicAccess.hpp"
-#include "runtime/javaThread.hpp"
 #include "runtime/mutex.hpp"
+#include "utilities/align.hpp"
 #include "utilities/debug.hpp"
+#include "utilities/globalDefinitions.hpp"
+#include "utilities/powerOfTwo.hpp"
 
+class ShenandoahTaskQueueSet;
 class ShenandoahHeap;
 
-template<class E, MemTag MT, unsigned int N = TASKQUEUE_SIZE>
-class BufferedOverflowTaskQueue: public OverflowTaskQueue<E, MT, N>
-{
-public:
-  typedef OverflowTaskQueue<E, MT, N> taskqueue_t;
-
-  BufferedOverflowTaskQueue() : _buf_empty(true) {};
-
-  TASKQUEUE_STATS_ONLY(using taskqueue_t::stats;)
-
-  // Push task t into the queue. Returns true on success.
-  ALWAYSINLINE
-  bool push(E t);
-
-  // Attempt to pop from the queue. Returns true on success.
-  ALWAYSINLINE
-  bool pop(E &t);
-
-  inline void clear();
-
-  inline bool is_empty()        const {
-    return _buf_empty && taskqueue_t::is_empty();
-  }
-
-  NOINLINE
-  void pop_more_overflow();
-
-  inline size_t full_size();
-
-  inline size_t capacity() const;
-
-private:
-  bool _buf_empty;
-  E _elem;
-};
-
-// ShenandoahMarkTask
+// ShenandoahTask
 //
 // Encodes both regular oops, and the array oops plus chunking data for parallel array processing.
 // The design goal is to make the regular oop ops very fast, because that would be the prevailing
@@ -129,10 +97,6 @@ private:
 // In future, these might be rebalanced to favor one degree of freedom against another. For example,
 // if/when Arrays 2.0 bring 2^64-sized arrays, we might need to steal another bit for power. We could regain
 // some bits back if chunks are counted in ObjArrayMarkingStride units.
-//
-// There is also a fallback version that uses plain fields, when we don't have enough space to steal the
-// bits from the native pointer. It is useful to debug the optimized version.
-//
 
 #ifdef _MSC_VER
 #pragma warning(push)
@@ -140,65 +104,56 @@ private:
 #pragma warning( disable:4522 )
 #endif
 
-#ifdef _LP64
-#define SHENANDOAH_OPTIMIZED_MARKTASK 1
-#else
-#define SHENANDOAH_OPTIMIZED_MARKTASK 0
-#endif
-
-#if SHENANDOAH_OPTIMIZED_MARKTASK
-class ShenandoahMarkTask
-{
-private:
+class ShenandoahTask {
   // Everything is encoded into this field...
-  uintptr_t _obj;
+  uint64_t _obj;
 
   // ...with these:
   static const uint8_t chunk_bits  = 10;
   static const uint8_t pow_bits    = 5;
-  static const uint8_t oop_bits    = sizeof(uintptr_t)*8 - chunk_bits - pow_bits;
+  static const uint8_t oop_bits    = sizeof(uintptr_t)*8 LP64_ONLY(- chunk_bits - pow_bits);
 
   static const uint8_t oop_shift   = 0;
   static const uint8_t pow_shift   = oop_bits;
   static const uint8_t chunk_shift = oop_bits + pow_bits;
 
-  static const uintptr_t oop_extract_mask       = right_n_bits(oop_bits) - 3;
-  static const uintptr_t skip_live_extract_mask = 1 << 0;
-  static const uintptr_t weak_extract_mask      = 1 << 1;
-  static const uintptr_t chunk_pow_extract_mask = ~right_n_bits(oop_bits);
+  static const uint64_t oop_extract_mask       = right_n_bits<uint64_t>(oop_bits) - 3;
+  static const uint64_t skip_live_extract_mask = 1 << 0;
+  static const uint64_t weak_extract_mask      = 1 << 1;
+  static const uint64_t chunk_pow_extract_mask = ~right_n_bits<uint64_t>(oop_bits);
 
   static const int chunk_range_mask = right_n_bits<int>(chunk_bits);
   static const int pow_range_mask   = right_n_bits<int>(pow_bits);
 
-  inline oop decode_oop(uintptr_t val) const {
+  oop decode_oop(uint64_t val) const {
     static_assert(oop_shift == 0);
-    return cast_to_oop(val & oop_extract_mask);
+    return cast_to_oop<uintptr_t>(val & oop_extract_mask);
   }
 
-  inline bool decode_not_chunked(uintptr_t val) const {
+  bool decode_not_chunked(uint64_t val) const {
     // No need to shift for a comparison to zero
     return (val & chunk_pow_extract_mask) == 0;
   }
 
-  inline int decode_chunk(uintptr_t val) const {
+  int decode_chunk(uint64_t val) const {
     return (int) ((val >> chunk_shift) & chunk_range_mask);
   }
 
-  inline int decode_pow(uintptr_t val) const {
+  int decode_pow(uint64_t val) const {
     return (int) ((val >> pow_shift) & pow_range_mask);
   }
 
-  inline bool decode_weak(uintptr_t val) const {
+  bool decode_weak(uint64_t val) const {
     return (val & weak_extract_mask) != 0;
   }
 
-  inline bool decode_cnt_live(uintptr_t val) const {
+  bool decode_cnt_live(uint64_t val) const {
     return (val & skip_live_extract_mask) == 0;
   }
 
-  inline uintptr_t encode_oop(oop obj, bool skip_live, bool weak) const {
+  uint64_t encode_oop(oop obj, bool skip_live, bool weak) const {
     static_assert(oop_shift == 0);
-    uintptr_t encoded = cast_from_oop<uintptr_t>(obj);
+    uint64_t encoded = (uint64_t)cast_from_oop<uintptr_t>(obj);
     if (skip_live) {
       encoded |= skip_live_extract_mask;
     }
@@ -208,17 +163,19 @@ private:
     return encoded;
   }
 
-  inline uintptr_t encode_chunk(int chunk) const {
-    return ((uintptr_t) chunk) << chunk_shift;
+  uint64_t encode_chunk(int chunk) const {
+    return ((uint64_t) chunk) << chunk_shift;
   }
 
-  inline uintptr_t encode_pow(int pow) const {
-    return ((uintptr_t) pow) << pow_shift;
+  uint64_t encode_pow(int pow) const {
+    return ((uint64_t) pow) << pow_shift;
   }
 
 public:
-  ShenandoahMarkTask(oop o = nullptr, bool skip_live = false, bool weak = false) {
-    uintptr_t enc = encode_oop(o, skip_live, weak);
+  ShenandoahTask() = default;
+
+  ShenandoahTask(oop o, bool skip_live = false, bool weak = false) {
+    uint64_t enc = encode_oop(o, skip_live, weak);
     assert(decode_oop(enc) == o,     "oop encoding should work: " PTR_FORMAT, p2i(o));
     assert(decode_cnt_live(enc) == !skip_live, "skip_live encoding should work");
     assert(decode_weak(enc) == weak, "weak encoding should work");
@@ -226,11 +183,11 @@ public:
     _obj = enc;
   }
 
-  ShenandoahMarkTask(oop o, bool skip_live, bool weak, int chunk, int pow) {
-    uintptr_t enc_oop = encode_oop(o, skip_live, weak);
-    uintptr_t enc_chunk = encode_chunk(chunk);
-    uintptr_t enc_pow = encode_pow(pow);
-    uintptr_t enc = enc_oop | enc_chunk | enc_pow;
+  ShenandoahTask(oop o, bool skip_live, bool weak, int chunk, int pow) {
+    uint64_t enc_oop = encode_oop(o, skip_live, weak);
+    uint64_t enc_chunk = encode_chunk(chunk);
+    uint64_t enc_pow = encode_pow(pow);
+    uint64_t enc = enc_oop | enc_chunk | enc_pow;
     assert(decode_oop(enc) == o,       "oop encoding should work: " PTR_FORMAT, p2i(o));
     assert(decode_cnt_live(enc) == !skip_live, "skip_live should be true for chunked tasks");
     assert(decode_weak(enc) == weak,   "weak encoding should work");
@@ -243,91 +200,311 @@ public:
   // Trivially copyable.
 
 public:
-  inline oop  obj()            const { return decode_oop(_obj);   }
-  inline int  chunk()          const { return decode_chunk(_obj); }
-  inline int  pow()            const { return decode_pow(_obj);   }
+  oop  obj()            const { return decode_oop(_obj);   }
+  int  chunk()          const { return decode_chunk(_obj); }
+  int  pow()            const { return decode_pow(_obj);   }
 
-  inline bool is_not_chunked() const { return decode_not_chunked(_obj); }
-  inline bool is_weak()        const { return decode_weak(_obj);        }
-  inline bool count_liveness() const { return decode_cnt_live(_obj);    }
-
-  DEBUG_ONLY(bool is_valid() const;) // Tasks to be pushed/popped must be valid.
+  bool is_not_chunked() const { return decode_not_chunked(_obj); }
+  bool is_weak()        const { return decode_weak(_obj);        }
+  bool count_liveness() const { return decode_cnt_live(_obj);    }
 
   static uintptr_t max_addressable() {
-    return nth_bit(oop_bits);
+    return LP64_ONLY(nth_bit(oop_bits)) NOT_LP64(UINTPTR_MAX);
   }
 
   static int chunk_size() {
     return nth_bit<int>(chunk_bits);
   }
 };
-#else
-class ShenandoahMarkTask
-{
-private:
-  static const uint8_t chunk_bits  = 10;
-  static const uint8_t pow_bits    = 5;
-
-  static const int chunk_max       = nth_bit(chunk_bits) - 1;
-  static const int pow_max         = nth_bit(pow_bits) - 1;
-
-  oop _obj;
-  bool _skip_live;
-  bool _weak;
-  int _chunk;
-  int _pow;
-
-public:
-  ShenandoahMarkTask(oop o = nullptr, bool skip_live = false, bool weak = false, int chunk = 0, int pow = 0):
-    _obj(o), _skip_live(skip_live), _weak(weak), _chunk(chunk), _pow(pow) {
-    assert(0 <= chunk && chunk <= chunk_max, "chunk is in range: %d", chunk);
-    assert(0 <= pow && pow <= pow_max, "pow is in range: %d", pow);
-  }
-
-  // Trivially copyable.
-
-  inline oop obj()             const { return _obj; }
-  inline int chunk()           const { return _chunk; }
-  inline int pow()             const { return _pow; }
-  inline bool is_not_chunked() const { return _chunk == 0; }
-  inline bool is_weak()        const { return _weak; }
-  inline bool count_liveness() const { return !_skip_live; }
-
-  DEBUG_ONLY(bool is_valid() const;) // Tasks to be pushed/popped must be valid.
-
-  static size_t max_addressable() {
-    return sizeof(oop);
-  }
-
-  static int chunk_size() {
-    return nth_bit(chunk_bits);
-  }
-};
-#endif // SHENANDOAH_OPTIMIZED_MARKTASK
 
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif
 
-typedef BufferedOverflowTaskQueue<ShenandoahMarkTask, mtGC> ShenandoahBufferedOverflowTaskQueue;
-typedef Padded<ShenandoahBufferedOverflowTaskQueue> ShenandoahObjToScanQueue;
+// The overall architecture of task queues is as follows:
+//
+//   /-----------------------------  queue set -------------------------------  .....
+//  /
+// /
+//
+//   /----------- segment ------------\  ...  /------------ segment ------------\    ...
+//  /                                  \ ... /                                   \   ...
+//   stack
+//  /      \
+// |******--|***-----|***-----|***-----| ... |******--|***-----|***-----|***-----|  ...
+// ^ TaskQueue                ^ TaskQueue                      ^ TaskQueue
+//
+// Stacks are the units of load balancing. Every stack is the collection of tasks,
+// pushes and pops happen into them.
+//
+// Every task queue has the stack "attached" to it, where the all the operations from
+// a single worker are done. When stack is attached, it is in thread-confined state:
+// no other workers can use it.
+//
+// Stack can be "shared", which makes it amenable for atomic attach. This is the major way
+// workers balance work: workers push out stacks to "shared" state when they have excess work,
+// and look for "shared" stacks when they are running short on work. The transitions from and to
+// the "shared" states are atomic, so no two workers can work on the same "shared" stack
+// without attaching it first. This allows for non-synchronized pushes/pops on the hot path.
+//
+// Stacks can also naturally be "free", which makes them amenable for atomic attach as well.
+// Like with "shared", transitions from and to the "free" state are atomic. This effectively
+// maintains the "free" list of stacks that workers can use when they need to "grow" their queue.
+//
+// Segments are the units of allocation. Every segment is a contiguous collection of stacks,
+// plus metadata describing stack state. Implementation takes a great care to avoid false sharing
+// between the stacks. Segments are allocated and deallocated in full, and we expect only a handful
+// of segments for reasonable amount of work. Segments are allocated on-demand and trimmed down
+// when queue set is quiescent. This avoids dealing with a whole class of ABA problems around
+// memory allocation.
+//
+// TaskQueueSet is the overall structure that manages global state of the whole thing.
+//
+// Load balancing is driven by producing workers. When the local stack is full, the worker shares
+// a part of its own work as "shared" stack. This lets others discover the shared work and start
+// working on it. The publishing worker keeps working on the remaining part of its stack.
+// Sharing the non-full stacks also help to mitigate edge effects when a worker taking a "full"
+// shared stack would have no space in it for pushes, prompting it to be "shared" again.
+//
+// Termination is achieved by gaining consensus that all local task queues are empty (attached stacks
+// are empty), plus that there is no shared work. Additionally, work loops check if the whole task
+// queue has shared work, and produce "shared" chunks to feed potentially starving workers otherwise.
+// This proactively balances the queues. Note that proactive queue balancing helps termination.
+// The fact that some worker has entered termination means there is no shared work anywhere, and
+// likely nothing to steal from anyone. Therefore, termination is likely close to completion at
+// the initial attempt, and does not require advanced spinning schemes like OWST.
+//
 
-class ShenandoahObjToScanQueueSet: public GenericTaskQueueSet<ShenandoahObjToScanQueue, mtGC> {
+class ShenandoahTaskQueueSegment;
+class ShenandoahTaskQueueStack;
+class ShenandoahTaskQueueSet;
+
+class ShenandoahTaskQueue {
+  friend class ShenandoahTaskQueueSet;
+
+  // Cached stack fields, used on hot path.
+  size_t _stack_top;
+  ShenandoahTask* _stack_tasks;
+
+  // Current stack
+  ShenandoahTaskQueueStack* _stack;
+
+  // The whole queue set
+  ShenandoahTaskQueueSet* const _qs;
+
+  // Slow paths are not inlined to avoid inflating work loops.
+  NOINLINE void push_slow(ShenandoahTask task);
+  NOINLINE bool pop_slow(ShenandoahTask& task);
+  NOINLINE void share_slow();
+
+  inline void attach(ShenandoahTaskQueueStack* stack);
+  inline void detach();
+
+  ShenandoahTaskQueue(ShenandoahTaskQueueSet* qs);
+  ~ShenandoahTaskQueue();
+
 public:
-  ShenandoahObjToScanQueueSet(int n) : GenericTaskQueueSet<ShenandoahObjToScanQueue, mtGC>(n) {}
+  ALWAYSINLINE
+  void push(ShenandoahTask task);
 
-  void rebalance(size_t target_queues);
+  ALWAYSINLINE
+  bool pop(ShenandoahTask& task);
 
-  bool is_empty();
+  // Share part of the available local work.
+  ALWAYSINLINE
+  bool share();
+
+  // Flush the queue to its default state. Existing work would be shared.
+  void flush();
+
+  // Clear the queue, dropping all elements.
   void clear();
+
+  // Checks if local queue is empty. Does not check the existence of shared work.
+  bool is_empty();
 };
 
-class ShenandoahTerminatorTerminator : public TerminatorTerminator {
-private:
-  ShenandoahHeap* _heap;
+class ShenandoahTaskQueueStack {
+  friend class ShenandoahTaskQueue;
+
+  // Target one 4K page per stack
+  static constexpr size_t TARGET_FOOTPRINT = 4096;
+  static constexpr size_t MAX_SIZE = (TARGET_FOOTPRINT - sizeof(size_t) - sizeof(ShenandoahTaskQueueSegment*)) / sizeof(ShenandoahTask);
+
+  // Minimum size after splits.
+  static constexpr size_t MIN_SIZE = 1;
+
+  // Segment this stack belongs to
+  ShenandoahTaskQueueSegment* _segment;
+
+  // Tasks and the cursor
+  size_t _top;
+  ShenandoahTask _tasks[MAX_SIZE];
+
+  ALWAYSINLINE
+  static bool push(ShenandoahTask* tasks, size_t& top, ShenandoahTask task);
+
+  ALWAYSINLINE
+  static bool pop(ShenandoahTask* tasks, size_t& top, ShenandoahTask& task);
+
+  ALWAYSINLINE
+  static bool can_slice(size_t top) {
+    return top >= MIN_SIZE * 2;
+  }
+
+  void slice_top(ShenandoahTaskQueueStack* to_stack);
+
 public:
-  ShenandoahTerminatorTerminator(ShenandoahHeap* const heap) : _heap(heap) { }
-  virtual bool should_exit_termination();
+  ShenandoahTaskQueueStack() : _segment(nullptr), _top(SIZE_MAX) {}
+  ShenandoahTaskQueueStack(ShenandoahTaskQueueSegment* segment) : _segment(segment), _top(0) {}
+
+  ShenandoahTaskQueueSegment* segment() const {
+    return _segment;
+  }
+
+  // Makes the stack appear clear, drops all tasks.
+  void clear();
+
+  // Checks if stack is empty
+  bool is_empty();
+};
+
+class ShenandoahTaskQueueSegment {
+  friend class ShenandoahTaskQueueSet;
+
+  static constexpr int SEGMENT_SIZE = 64;
+  static_assert(is_power_of_2(sizeof(ShenandoahTaskQueueStack)), "False-sharing avoidance");
+  static_assert(SEGMENT_SIZE <= 64, "Bitmap encoding");
+
+  // Segment is aligned itself, no leading padding is necessary
+  ShenandoahTaskQueueStack _stacks[SEGMENT_SIZE];
+  shenandoah_padding(1);
+
+  // Free/shared bitmaps, likely contended
+  Atomic<uint64_t> _free_bm;
+  shenandoah_padding(2);
+  Atomic<uint64_t> _shared_bm;
+  shenandoah_padding(3);
+
+  // Memory storage and links, seldom updated
+  ShenandoahTaskQueueSegment* _next;
+  ReservedSpace _rs;
+  shenandoah_padding(4);
+
+  static ShenandoahTaskQueueSegment* create();
+  static void destroy(ShenandoahTaskQueueSegment* seg);
+  static size_t size_in_bytes();
+
+  inline ShenandoahTaskQueueStack* pick(Atomic<uint64_t>* bm, bool reverse);
+  inline ShenandoahTaskQueueStack* pick_shared();
+  inline ShenandoahTaskQueueStack* pick_free();
+
+  inline void mark(ShenandoahTaskQueueStack* stack, Atomic<uint64_t>* bm);
+  inline void mark_shared(ShenandoahTaskQueueStack* stack);
+  inline void mark_free(ShenandoahTaskQueueStack* stack);
+
+  bool is_fully_free() const;
+
+  void clear();
+
+  ShenandoahTaskQueueSegment* next() { return _next; }
+  void set_next(ShenandoahTaskQueueSegment* next) { _next = next; }
+
+  ShenandoahTaskQueueSegment(ReservedSpace& rs);
+};
+
+class ShenandoahTaskQueueSet : public CHeapObj<mtGC> {
+  friend class ShenandoahTaskQueue;
+
+  // Queues are only a few, it is safer to over-pad them a little for extra safety.
+  static constexpr size_t TQ_GRANULE = align_up(sizeof(ShenandoahTaskQueue), 2*SHENANDOAH_CACHE_LINE_SIZE);
+  static_assert(is_power_of_2(TQ_GRANULE), "False-sharing avoidance");
+
+  // Try to maintain this many shared stacks per worker, for the sake of better balancing.
+  static constexpr size_t TARGET_STACKS_PER_WORKER = 1;
+
+  shenandoah_padding(0);
+  ReservedSpace _queues_rs;
+  size_t _queue_count;
+  Atomic<uint> _active_workers;
+  shenandoah_padding(1);
+
+  Atomic<ShenandoahTaskQueueSegment*> _segments_head;
+  Atomic<size_t> _num_segments;
+  shenandoah_padding(2);
+
+  Atomic<size_t> _peak_scan_depth;
+  shenandoah_padding(3);
+
+  Atomic<size_t> _shared_count;
+  shenandoah_padding(4);
+
+  inline ShenandoahTaskQueueStack* pick_shared();
+  inline ShenandoahTaskQueueStack* pick_free();
+
+  inline void mark_shared(ShenandoahTaskQueueStack* stack);
+  inline void mark_free(ShenandoahTaskQueueStack* stack);
+
+  inline void try_grow(ShenandoahTaskQueueSegment* seen_head);
+  inline void update_peak(size_t depth);
+
+public:
+  ShenandoahTaskQueueSet(uint queue_count);
+  ~ShenandoahTaskQueueSet();
+
+  ShenandoahTaskQueue* queue(uint i) {
+    assert(i < _queue_count, "OOB");
+    return reinterpret_cast<ShenandoahTaskQueue*>(_queues_rs.base() + i * TQ_GRANULE);
+  }
+
+  // Checks if the entire set is completely empty, including local queues
+  bool is_empty();
+
+  // Checks if we (don't) have any shared work
+  inline bool has_shared_work();
+  inline bool has_no_shared_work();
+  inline bool is_starving();
+  inline size_t shared_count() { return _shared_count.load_relaxed(); }
+
+  // Clears the entire task queue set, dropping work
+  void clear();
+
+  // Rebalance the entire task queue, allow worker count change
+  void rebalance(uint active_workers);
+
+  // Trim memory storage, safe only during quiescence
+  void trim();
+};
+
+class ShenandoahTaskTerminator {
+  static constexpr size_t MAX_SPINS = 1024;
+
+  enum Action {
+    Spin,
+    Resume,
+    Terminate,
+  };
+
+  shenandoah_padding(0);
+
+  ShenandoahHeap* _heap;
+  ShenandoahTaskQueueSet* _queues;
+  shenandoah_padding(1);
+
+  Atomic<uint> _active_workers;
+  shenandoah_padding(2);
+
+  Mutex _lock;
+  shenandoah_padding(3);
+
+  ALWAYSINLINE
+  Action step(bool cancellable);
+
+public:
+  ShenandoahTaskTerminator(uint workers, ShenandoahTaskQueueSet* queues);
+
+  NOINLINE // Method should be reasonably fast. Show it in profiles prominently.
+  bool offer_termination(bool cancellable);
 };
 
 #endif // SHARE_GC_SHENANDOAH_SHENANDOAHTASKQUEUE_HPP
