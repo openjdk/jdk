@@ -307,13 +307,13 @@
           "Uncommit regions that were not used for longer than this time. " \
           "First use after uncommit would incur delays to commit memory. "  \
           "Actively used regions are unlikely to be uncommitted. Time is "  \
-          "in milliseconds. Setting this delay to 0 makes regions eligible "\
-          "for uncommit immediately after they become unused.")             \
+          "in milliseconds.")                                               \
                                                                             \
   product(uintx, ShenandoahUncommitDuration, 5*1000, EXPERIMENTAL,          \
           "When uncommitting eligible regions, try to complete the work "   \
           "in specified time. Larger values make large uncommits happen "   \
           "more gradually. Time is in milliseconds.")                       \
+          range(1, max_uintx)                                               \
                                                                             \
   product(bool, ShenandoahRegionSampling, false, EXPERIMENTAL,              \
           "Provide heap region sampling data via jvmstat.")                 \
