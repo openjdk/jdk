@@ -40,7 +40,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.stream.Collectors;
 
 public class SATestUtils {
     /**
@@ -343,6 +345,26 @@ public class SATestUtils {
             return exists ? debuginfoPath.toString() : null;
         } catch (IOException e) {
             throw new RuntimeException("getDebugInfo() failed due to IOException.", e);
+        }
+    }
+
+    /**
+     * Get debuginfod-related environment variables.
+     * debuginfod client depends on environment variables prifixed with DEBUGINFOD_ set by
+     * /etc/profile.d/debuginfod.sh. This method attempts to collect them.
+     * @return Map of environment variables for debuginfod if available. Otherwise returns
+     *         empty map.
+     */
+    public static Map<String, String> getDebuginfodEnvVars() {
+        var pb = new ProcessBuilder("bash", "-l", "-c", "env | grep DEBUGINFOD");
+        try (var p = pb.start();
+             var in = p.inputReader()) {
+            p.waitFor();
+            return in.lines()
+                     .map(l -> l.split("=", 2))
+                     .collect(Collectors.toMap(a -> a[0], a -> a[1]));
+        } catch (Exception e) {
+            throw new RuntimeException("env|grep failed.", e);
         }
     }
 

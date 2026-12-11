@@ -23,6 +23,11 @@
  */
 
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import jdk.incubator.json.Json;
 
 import jtreg.SkippedException;
 
@@ -37,17 +42,49 @@ import jdk.test.lib.util.CoreUtils;
 
 /**
  * @test
- * @bug 8376269
+ * @bug 8376269 8399452
  * @requires vm.hasSA
  * @requires vm.gc != "Z"
  * @requires os.family == "linux"
  * @requires os.arch == "amd64"
  * @library /test/lib
+ * @modules jdk.incubator.json
  * @run driver TestJhsdbJstackMixedWithVDSOCallCore
  */
 public class TestJhsdbJstackMixedWithVDSOCallCore {
 
-    private static void runJstackMixed(String coreFileName) throws Exception {
+    /**
+     * Checks whether debuginfo for the target binary is available on debuginfod.
+     * TODO: Better to move this method to SATestUtils for other tests in future
+     *       when JSON API is graduated.
+     * @param target path of ELF binary to check.
+     * @return true if debuginfo is available on debuginfod.
+     */
+    public static boolean isDebuginfoAvailableOnDebuginfod(Path target) {
+        boolean result = false;
+        var envvars = SATestUtils.getDebuginfodEnvVars();
+        if (!envvars.isEmpty()) {
+            var pb = new ProcessBuilder("debuginfod-find",
+                                        "metadata",
+                                        "file",
+                                        target.toString());
+            pb.environment().putAll(envvars);
+            pb.redirectErrorStream(true);
+            try (var p = pb.start();
+                 var in = p.inputReader()) {
+                p.waitFor();
+                var root = Json.parse(in.readAllAsString());
+                if (root.get("results").asList().size() > 0) {
+                    result = root.get("complete").asBoolean();
+                }
+            } catch (Exception e) {
+                throw new SkippedException("debuginfod-find failed.", e);
+            }
+        }
+        return result;
+    }
+
+    private static void runJstackMixed(String coreFileName, Map<String, String> envvars) throws Exception {
         JDKToolLauncher launcher = JDKToolLauncher.createUsingTestJDK("jhsdb");
         launcher.addVMArgs(Utils.getTestJavaOpts());
         launcher.addToolArg("jstack");
@@ -58,6 +95,10 @@ public class TestJhsdbJstackMixedWithVDSOCallCore {
         launcher.addToolArg(coreFileName);
 
         ProcessBuilder pb = SATestUtils.createProcessBuilder(launcher);
+        if (!envvars.isEmpty()) {
+            pb.environment().putAll(envvars);
+            pb.environment().put("SA_DEBUGINFOD_ENABLED", "1");
+        }
         Process jhsdb = pb.start();
         OutputAnalyzer out = new OutputAnalyzer(jhsdb);
 
@@ -69,22 +110,22 @@ public class TestJhsdbJstackMixedWithVDSOCallCore {
         out.shouldContain("vdso_gettimeofday");
     }
 
-    private static void checkVDSODebugInfo() {
+    public static void main(String... args) throws Throwable {
+        if (Platform.isMusl()) {
+            throw new SkippedException("This test does not work on musl libc.");
+        }
+
         var kernelVersion = System.getProperty("os.version");
         var vdso = Path.of("/lib", "modules", kernelVersion, "vdso", "vdso64.so");
-        if (SATestUtils.getDebugInfo(vdso.toString()) == null) {
+        var debuginfodEnv = Collections.EMPTY_MAP;
+        if (isDebuginfoAvailableOnDebuginfod(vdso)) {
+            debuginfodEnv = SATestUtils.getDebuginfodEnvVars();
+        } else if (SATestUtils.getDebugInfo(vdso.toString()) == null) {
             // Skip this test if debuginfo of vDSO not found because internal
             // function of gettimeofday() would not be exported, and vDSO
             // binary might be stripped.
             throw new SkippedException("vDSO debuginfo not found (" + vdso.toString() + ")");
         }
-    }
-
-    public static void main(String... args) throws Throwable {
-        if (Platform.isMusl()) {
-            throw new SkippedException("This test does not work on musl libc.");
-        }
-        checkVDSODebugInfo();
 
         var app = new LingeredAppWithVDSOCall();
         app.setForceCrash(true);
@@ -93,6 +134,6 @@ public class TestJhsdbJstackMixedWithVDSOCallCore {
 
         String crashOutput = app.getOutput().getStdout();
         String coreFileName = CoreUtils.getCoreFileLocation(crashOutput, app.getPid());
-        runJstackMixed(coreFileName);
+        runJstackMixed(coreFileName, debuginfodEnv);
     }
 }

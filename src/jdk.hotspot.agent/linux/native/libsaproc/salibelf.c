@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
+#include "debuginfod.h"
 
 extern void print_debug(const char*,...);
 
@@ -301,6 +302,10 @@ static int open_debuginfo_from_build_id(const char *filename, int fd, ELF_EHDR* 
   if (debug_filename != NULL) {
     debug_fd = pathmap_open(debug_filename);
     free(debug_filename);
+  }
+  if (debug_fd < 0 && debuginfod_client_init()) {
+    // Attempts to download from debuginfod server if needs.
+    debug_fd = download_and_open_debuginfo(filename, buildid, buildid_sz);
   }
 
   free(buildid);
