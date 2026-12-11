@@ -3623,33 +3623,30 @@ private:
 
   // Scalar base + immediate index
   void sve_ld_st1(FloatRegister Zt, Register Xn, int imm, PRegister Pg,
-              SIMD_RegVariant T, int op1, int type, int op2) {
+                  int op1, int dtype, int op2) {
     starti;
-    assert_cond(T >= type);
-    f(op1, 31, 25), f(type, 24, 23), f(T, 22, 21);
+    f(op1, 31, 25), f(dtype, 24, 21);
     f(0, 20), sf(imm, 19, 16), f(op2, 15, 13);
     pgrf(Pg, 10), srf(Xn, 5), rf(Zt, 0);
   }
 
   // Scalar base + scalar index
   void sve_ld_st1(FloatRegister Zt, Register Xn, Register Xm, PRegister Pg,
-              SIMD_RegVariant T, int op1, int type, int op2) {
+                  int op1, int dtype, int op2) {
     starti;
-    assert_cond(T >= type);
-    f(op1, 31, 25), f(type, 24, 23), f(T, 22, 21);
+    f(op1, 31, 25), f(dtype, 24, 21);
     rf(Xm, 16), f(op2, 15, 13);
     pgrf(Pg, 10), srf(Xn, 5), rf(Zt, 0);
   }
 
-  void sve_ld_st1(FloatRegister Zt, PRegister Pg,
-              SIMD_RegVariant T, const Address &a,
-              int op1, int type, int imm_op2, int scalar_op2) {
+  void sve_ld_st1(FloatRegister Zt, PRegister Pg, const Address &a,
+                  int op1, int dtype, int imm_op2, int scalar_op2) {
     switch (a.getMode()) {
     case Address::base_plus_offset:
-      sve_ld_st1(Zt, a.base(), checked_cast<int>(a.offset()), Pg, T, op1, type, imm_op2);
+      sve_ld_st1(Zt, a.base(), checked_cast<int>(a.offset()), Pg, op1, dtype, imm_op2);
       break;
     case Address::base_plus_offset_reg:
-      sve_ld_st1(Zt, a.base(), a.index(), Pg, T, op1, type, scalar_op2);
+      sve_ld_st1(Zt, a.base(), a.index(), Pg, op1, dtype, scalar_op2);
       break;
     default:
       ShouldNotReachHere();
@@ -3659,20 +3656,26 @@ private:
 public:
 
 // SVE contiguous load/store
-#define INSN(NAME, op1, type, imm_op2, scalar_op2)                                   \
-  void NAME(FloatRegister Zt, SIMD_RegVariant T, PRegister Pg, const Address &a) {   \
-    assert(T != Q, "invalid register variant");                                      \
-    sve_ld_st1(Zt, Pg, T, a, op1, type, imm_op2, scalar_op2);                        \
+// Signed loads invert the memory and destination size fields.
+#define INSN(NAME, op1, type, imm_op2, scalar_op2, is_signed)                       \
+  void NAME(FloatRegister Zt, SIMD_RegVariant T, PRegister Pg, const Address &a) {  \
+    assert(T <= D && (is_signed ? T > type : T >= type),                            \
+           "invalid register variant");                                             \
+    const int dtype = ((type << 2) | T) ^ (is_signed ? 0b1111 : 0);                 \
+    sve_ld_st1(Zt, Pg, a, op1, dtype, imm_op2, scalar_op2);                         \
   }
 
-  INSN(sve_ld1b, 0b1010010, 0b00, 0b101, 0b010);
-  INSN(sve_st1b, 0b1110010, 0b00, 0b111, 0b010);
-  INSN(sve_ld1h, 0b1010010, 0b01, 0b101, 0b010);
-  INSN(sve_st1h, 0b1110010, 0b01, 0b111, 0b010);
-  INSN(sve_ld1w, 0b1010010, 0b10, 0b101, 0b010);
-  INSN(sve_st1w, 0b1110010, 0b10, 0b111, 0b010);
-  INSN(sve_ld1d, 0b1010010, 0b11, 0b101, 0b010);
-  INSN(sve_st1d, 0b1110010, 0b11, 0b111, 0b010);
+  INSN(sve_ld1b,  0b1010010, 0b00, 0b101, 0b010, false);
+  INSN(sve_st1b,  0b1110010, 0b00, 0b111, 0b010, false);
+  INSN(sve_ld1h,  0b1010010, 0b01, 0b101, 0b010, false);
+  INSN(sve_st1h,  0b1110010, 0b01, 0b111, 0b010, false);
+  INSN(sve_ld1w,  0b1010010, 0b10, 0b101, 0b010, false);
+  INSN(sve_st1w,  0b1110010, 0b10, 0b111, 0b010, false);
+  INSN(sve_ld1d,  0b1010010, 0b11, 0b101, 0b010, false);
+  INSN(sve_st1d,  0b1110010, 0b11, 0b111, 0b010, false);
+  INSN(sve_ld1sb, 0b1010010, 0b00, 0b101, 0b010, true);
+  INSN(sve_ld1sh, 0b1010010, 0b01, 0b101, 0b010, true);
+  INSN(sve_ld1sw, 0b1010010, 0b10, 0b101, 0b010, true);
 #undef INSN
 
 // Gather/scatter load/store (SVE) - scalar plus vector

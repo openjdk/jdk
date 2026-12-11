@@ -69,6 +69,43 @@ OPERAND_VMEMORYA_INDIRECT_OFFSET(L)
 // The indOff of vmemA is valid only when the vector element (load to/store from)
 // size equals to memory element (load from/store to) size.
 opclass vmemA(indirect, vmemA_indOffI4, vmemA_indOffL4);
+dnl
+dnl OPERAND_VMEMORYA_EXTEND_IMMEDIATE_OFFSET(size_ratio, imm_type_abbr, imm_type)
+define(`OPERAND_VMEMORYA_EXTEND_IMMEDIATE_OFFSET', `
+operand vmemA_ext$1`'_imm$2Offset4() %{
+  predicate(UseSVE > 0 &&
+            Address::offset_ok_for_sve_immed(n->get_$3(), 4, MaxVectorSize / $1));
+  match(Con$2);
+  op_cost(0);
+  format %{ %}
+  interface(CONST_INTER);
+%}')dnl
+dnl
+dnl OPERAND_VMEMORYA_EXTEND_INDIRECT_OFFSET(size_ratio, imm_type_abbr)
+define(`OPERAND_VMEMORYA_EXTEND_INDIRECT_OFFSET', `
+operand vmemA_ext$1`'_indOff$2`'4(iRegP reg, vmemA_ext$1`'_imm$2Offset4 off) %{
+  constraint(ALLOC_IN_RC(ptr_reg));
+  match(AddP reg off);
+  op_cost(0);
+  format %{ "[$reg, $off]" %}
+  interface(MEMORY_INTER) %{
+    base($reg);
+    `index'(0xffffffff);
+    scale(0x0);
+    disp($off);
+  %}
+%}')dnl
+dnl
+dnl OPERAND_VMEMORYA_EXTEND(size_ratio)
+define(`OPERAND_VMEMORYA_EXTEND', `
+OPERAND_VMEMORYA_EXTEND_IMMEDIATE_OFFSET($1, I, int)
+OPERAND_VMEMORYA_EXTEND_IMMEDIATE_OFFSET($1, L, long)
+OPERAND_VMEMORYA_EXTEND_INDIRECT_OFFSET($1, I)
+OPERAND_VMEMORYA_EXTEND_INDIRECT_OFFSET($1, L)
+opclass vmemA_ext$1(indirect, vmemA_ext$1`'_indOffI4, vmemA_ext$1`'_indOffL4);')dnl
+dnl
+OPERAND_VMEMORYA_EXTEND(2)
+OPERAND_VMEMORYA_EXTEND(4)
 
 source_hpp %{
   // Assert that the given node is not a variable shift.
@@ -76,6 +113,8 @@ source_hpp %{
 
   Assembler::SIMD_Arrangement get_arrangement(const Node* n);
   Assembler::SIMD_RegVariant get_reg_variant(const Node* n);
+  bool can_fold_sve_widening_load(const Node* n, BasicType src_bt, BasicType dst_bt);
+  uint count_vector_cast_steps(const Node* n, BasicType src_bt);
 %}
 
 source %{
@@ -86,22 +125,28 @@ source %{
   // Predicated load/store, with optional ptrue to all elements of given predicate register.
   static void loadStoreA_predicated(C2_MacroAssembler* masm, bool is_store, FloatRegister reg,
                                     PRegister pg, BasicType mem_elem_bt, BasicType vector_elem_bt,
-                                    int opcode, Register base, int index, int size, int disp) {
+                                    int opcode, Register base, int index, int size, int disp,
+                                    bool is_signed = false) {
     sve_mem_insn_predicate insn;
     int mesize = type2aelembytes(mem_elem_bt);
+    assert(!is_store || !is_signed, "signed mode is only valid for loads");
     if (index == -1) {
       assert(size == 0, "unsupported address mode: scale size = %d", size);
       switch(mesize) {
       case 1:
-        insn = is_store ? &C2_MacroAssembler::sve_st1b : &C2_MacroAssembler::sve_ld1b;
+        insn = is_store ? &C2_MacroAssembler::sve_st1b :
+                          (is_signed ? &C2_MacroAssembler::sve_ld1sb : &C2_MacroAssembler::sve_ld1b);
         break;
       case 2:
-        insn = is_store ? &C2_MacroAssembler::sve_st1h : &C2_MacroAssembler::sve_ld1h;
+        insn = is_store ? &C2_MacroAssembler::sve_st1h :
+                          (is_signed ? &C2_MacroAssembler::sve_ld1sh : &C2_MacroAssembler::sve_ld1h);
         break;
       case 4:
-        insn = is_store ? &C2_MacroAssembler::sve_st1w : &C2_MacroAssembler::sve_ld1w;
+        insn = is_store ? &C2_MacroAssembler::sve_st1w :
+                          (is_signed ? &C2_MacroAssembler::sve_ld1sw : &C2_MacroAssembler::sve_ld1w);
         break;
       case 8:
+        assert(!is_signed, "unsupported signed load size");
         insn = is_store ? &C2_MacroAssembler::sve_st1d : &C2_MacroAssembler::sve_ld1d;
         break;
       default:
@@ -114,6 +159,34 @@ source %{
       assert(false, "unimplemented");
       ShouldNotReachHere();
     }
+  }
+
+  bool can_fold_sve_widening_load(const Node* n, BasicType src_bt, BasicType dst_bt) {
+    if (UseSVE == 0 || Matcher::vector_element_basic_type(n) != dst_bt ||
+        Matcher::vector_length_in_bytes(n) != MaxVectorSize) {
+      return false;
+    }
+
+    const int src_elem_size = type2aelembytes(src_bt);
+    const uint src_size = Matcher::vector_length(n) * src_elem_size;
+    const Node* cast_input = n->in(1);
+    const Node* load = cast_input;
+    if (cast_input->Opcode() == Op_VectorReinterpret) {
+      load = cast_input->in(1);
+    }
+    // Preserve the memory element size to keep the original alignment and atomicity.
+    const int load_elem_size = type2aelembytes(Matcher::vector_element_basic_type(load));
+    return load_elem_size == src_elem_size &&
+           Matcher::vector_length_in_bytes(cast_input) == src_size &&
+           Matcher::vector_length_in_bytes(load) >= src_size;
+  }
+
+  // Calculate how many instructions it takes to complete the conversion.
+  uint count_vector_cast_steps(const Node* n, BasicType src_bt) {
+    const BasicType dst_bt = Matcher::vector_element_basic_type(n);
+    int extend_steps = exact_log2(type2aelembytes(dst_bt)) - exact_log2(type2aelembytes(src_bt));
+    extend_steps += is_floating_point_type(dst_bt) ? 1 : 0;
+    return extend_steps;
   }
 
   bool Matcher::match_rule_supported_auto_vectorization(int opcode, int vlen, BasicType bt) {
@@ -2939,11 +3012,44 @@ instruct reinterpret_resize_gt128b(vReg dst, vReg src, pReg ptmp, rFlagsReg cr) 
 %}
 
 // ---------------------------- Vector zero extend --------------------------------
+dnl SVE_WIDENING_LOAD(name, mem_bt, vector_bt, size_ratio, is_signed, cast)
+define(`SVE_WIDENING_LOAD', `
+instruct $1(vReg dst, vmemA_ext$4 mem) %{
+  predicate(can_fold_sve_widening_load(n, $2, $3));
+  match(Set dst $6);
+  format %{ "$1 $dst, $mem" %}
+  ins_encode %{
+    loadStoreA_predicated(masm, /* is_store */ false, $dst$$FloatRegister, ptrue, $2, $3,
+                          $mem->opcode(),
+                          as_Register($mem$$base), $mem$$index, $mem$$scale, $mem$$disp,
+                          /* is_signed */ $5);
+  %}
+  ins_pipe(pipe_slow);
+%}')dnl
+
+SVE_WIDENING_LOAD(vzeroExtBtoI_load, T_BYTE, T_INT, 4, false,
+               (VectorUCastB2X (LoadVector mem)))
+SVE_WIDENING_LOAD(vzeroExtStoL_load, T_SHORT, T_LONG, 4, false,
+               (VectorUCastS2X (LoadVector mem)))
+SVE_WIDENING_LOAD(vzeroExtBtoS_resize_load, T_BYTE, T_SHORT, 2, false,
+               (VectorUCastB2X (VectorReinterpret (LoadVector mem))))
+SVE_WIDENING_LOAD(vzeroExtBtoI_resize_load, T_BYTE, T_INT, 4, false,
+               (VectorUCastB2X (VectorReinterpret (LoadVector mem))))
+SVE_WIDENING_LOAD(vzeroExtStoI_resize_load, T_SHORT, T_INT, 2, false,
+               (VectorUCastS2X (VectorReinterpret (LoadVector mem))))
+SVE_WIDENING_LOAD(vzeroExtStoL_resize_load, T_SHORT, T_LONG, 4, false,
+               (VectorUCastS2X (VectorReinterpret (LoadVector mem))))
+
+SVE_WIDENING_LOAD(vzeroExtItoL_resize_load, T_INT, T_LONG, 2, false,
+                  (VectorUCastI2X (VectorReinterpret (LoadVector mem))))
+
 dnl VECTOR_ZERO_EXTEND($1,      $2,     $3,       $4,        $5,         )
 dnl VECTOR_ZERO_EXTEND(op_name, src_bt, src_size, assertion, neon_comment)
 define(`VECTOR_ZERO_EXTEND', `
 instruct vzeroExt$1toX(vReg dst, vReg src) %{
   match(Set dst (VectorUCast`$1'2X src));
+ifelse($1, I, `', `  ins_cost(count_vector_cast_steps(n, $2) * INSN_COST);
+')dnl
   format %{ "vzeroExt$1toX $dst, $src" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
@@ -2969,8 +3075,16 @@ VECTOR_ZERO_EXTEND(I, T_INT,   S, bt == T_LONG,                                 
 
 // VectorCastB2X
 
+SVE_WIDENING_LOAD(vcvtBtoI_load, T_BYTE, T_INT, 4, true,
+               (VectorCastB2X (LoadVector mem)))
+SVE_WIDENING_LOAD(vcvtBtoS_resize_load, T_BYTE, T_SHORT, 2, true,
+               (VectorCastB2X (VectorReinterpret (LoadVector mem))))
+SVE_WIDENING_LOAD(vcvtBtoI_resize_load, T_BYTE, T_INT, 4, true,
+               (VectorCastB2X (VectorReinterpret (LoadVector mem))))
+
 instruct vcvtBtoX(vReg dst, vReg src) %{
   match(Set dst (VectorCastB2X src));
+  ins_cost(count_vector_cast_steps(n, T_BYTE) * INSN_COST);
   format %{ "vcvtBtoX $dst, $src" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
@@ -2995,6 +3109,13 @@ instruct vcvtBtoX(vReg dst, vReg src) %{
 %}
 
 // VectorCastS2X
+
+SVE_WIDENING_LOAD(vcvtStoL_load, T_SHORT, T_LONG, 4, true,
+               (VectorCastS2X (LoadVector mem)))
+SVE_WIDENING_LOAD(vcvtStoI_resize_load, T_SHORT, T_INT, 2, true,
+               (VectorCastS2X (VectorReinterpret (LoadVector mem))))
+SVE_WIDENING_LOAD(vcvtStoL_resize_load, T_SHORT, T_LONG, 4, true,
+               (VectorCastS2X (VectorReinterpret (LoadVector mem))))
 
 instruct vcvtStoB_neon(vReg dst, vReg src) %{
   predicate(Matcher::vector_element_basic_type(n) == T_BYTE &&
@@ -3027,6 +3148,7 @@ instruct vcvtStoB_sve(vReg dst, vReg src, vReg tmp) %{
 instruct vcvtStoX_extend(vReg dst, vReg src) %{
   predicate(type2aelembytes(Matcher::vector_element_basic_type(n)) >= 4);
   match(Set dst (VectorCastS2X src));
+  ins_cost(count_vector_cast_steps(n, T_SHORT) * INSN_COST);
   format %{ "vcvtStoX_extend $dst, $src" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
@@ -3055,6 +3177,8 @@ instruct vcvtStoX_extend(vReg dst, vReg src) %{
 %}
 
 // VectorCastI2X
+SVE_WIDENING_LOAD(vcvtItoL_resize_load, T_INT, T_LONG, 2, true,
+                  (VectorCastI2X (VectorReinterpret (LoadVector mem))))
 
 instruct vcvtItoX_narrow_neon(vReg dst, vReg src) %{
   predicate((Matcher::vector_element_basic_type(n) == T_BYTE ||
