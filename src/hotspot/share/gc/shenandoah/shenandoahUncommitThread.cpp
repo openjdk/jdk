@@ -48,9 +48,10 @@ void ShenandoahUncommitThread::run_service() {
   // 10 uncommit epochs. Make sure to sleep for at least 100 ms.
   double min_sleep = MAX2<double>(0.1, double(ShenandoahUncommitDuration) / 10000);
 
-  while (true) {
+  double next_uncommit = min_sleep;
+  bool prompt_request = false;
 
-    bool prompt_request = false;
+  while (true) {
 
     // Sleep loop
     while (true) {
@@ -71,21 +72,9 @@ void ShenandoahUncommitThread::run_service() {
         // Not enough work, already at target. Long sleep until notified about conditions change.
         sleep = DBL_MAX;
       } else {
-        // See how long until the next uncommit candidate. Make sure we do not react
+        // Sleep until the next uncommit candidate. Make sure we do not react
         // on the very first candidate, but instead take at least one uncommit epoch.
-        double next_action = DBL_MAX;
-        for (size_t i = 0; i < _heap->num_regions(); i++) {
-          ShenandoahHeapRegion* r = _heap->get_region(i);
-          if (r->is_empty_committed()) {
-            double uncommit_time = r->uncommit_time();
-            if (uncommit_time == ShenandoahHeapRegion::UNCOMMIT_TIME_BLANK) {
-              next_action = 0;
-              break;
-            }
-            next_action = MIN2(next_action, uncommit_time + min_sleep);
-          }
-        }
-        sleep = next_action - os::elapsedTime();
+        sleep = next_uncommit - os::elapsedTime() + min_sleep;
       }
 
       if (sleep > 0) {
@@ -116,6 +105,7 @@ void ShenandoahUncommitThread::run_service() {
         } else if (uncommit_time == ShenandoahHeapRegion::UNCOMMIT_TIME_BLANK) {
           plan_deferred++;
         }
+        next_uncommit = MIN2(next_uncommit, r->uncommit_time());
       }
     }
 
@@ -146,6 +136,7 @@ void ShenandoahUncommitThread::run_service() {
           r->set_uncommit_time(deferred_base_time + plan_deferred * deferred_per_region_delay);
           plan_deferred = (plan_deferred > 0) ? plan_deferred - 1 : 0;
         }
+        next_uncommit = MIN2(next_uncommit, r->uncommit_time());
       }
     }
 
@@ -155,6 +146,15 @@ void ShenandoahUncommitThread::run_service() {
     }
 
     uncommit();
+
+    // After the uncommit stride, redo the next uncommit estimate.
+    next_uncommit = DBL_MAX;
+    for (size_t i = 0; i < _heap->num_regions(); i++) {
+      ShenandoahHeapRegion* r = _heap->get_region(i);
+      if (r->is_empty_committed()) {
+        next_uncommit = MIN2(next_uncommit, r->uncommit_time());
+      }
+    }
   }
 }
 
