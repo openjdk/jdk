@@ -987,6 +987,15 @@ public:
   }
 };
 
+void G1YoungCollector::make_pending_list_reachable() {
+  oop pll_head = Universe::reference_pending_list();
+  if (pll_head != nullptr) {
+    // Any valid worker id is fine here as we are in the VM thread and
+    // single-threaded.
+    concurrent_mark()->mark_in_bitmap(0 /* worker_id */, pll_head);
+  }
+}
+
 void G1YoungCollector::process_discovered_references(G1ParScanThreadStateSet* per_thread_states) {
   GCTraceTime(Debug, gc, phases) debug("Reference Processing", gc_timer_stw());
   Ticks start = Ticks::now();
@@ -999,8 +1008,6 @@ void G1YoungCollector::process_discovered_references(G1ParScanThreadStateSet* pe
   ReferenceProcessorStats stats = rp->process_discovered_references(task, _g1h->workers(), pt);
 
   gc_tracer_stw()->report_gc_reference_stats(stats);
-
-  _g1h->make_pending_list_reachable();
 
   phase_times()->record_ref_proc_time((Ticks::now() - start).seconds() * MILLIUNITS);
 }
@@ -1066,6 +1073,7 @@ void G1YoungCollector::post_evacuate_collection_set(G1EvacInfo* evacuation_info,
   // not marked through considering they are very likely to be reclaimed soon.
   // They need to be enqueued explicitly compared to survivor regions.
   if (collector_state()->is_in_concurrent_start_gc()) {
+    make_pending_list_reachable();
     enqueue_candidates_as_root_regions();
   }
 
