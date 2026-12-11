@@ -668,11 +668,11 @@ public:
 
   static HeapWord* partial_obj_end(HeapWord* region_start_addr);
 
-  static void fill_region(ParCompactionManager* cm, MoveAndUpdateClosure& closure, size_t region);
-  static void fill_and_update_region(ParCompactionManager* cm, size_t region);
+  static void fill_region(ParCompactionManager* cm, MoveAndUpdateClosure& closure, size_t region_idx);
+  static void fill_and_update_region(ParCompactionManager* cm, size_t region_idx);
 
   static bool steal_unavailable_region(ParCompactionManager* cm, size_t& region_idx);
-  static void fill_and_update_shadow_region(ParCompactionManager* cm, size_t region);
+  static void fill_and_update_shadow_region(ParCompactionManager* cm, size_t region_idx);
   // Copy the content of a shadow region back to its corresponding heap region
   static void copy_back(HeapWord* shadow_addr, HeapWord* region_addr);
   // Collect empty regions as shadow regions and initialize the
@@ -703,7 +703,7 @@ public:
 class MoveAndUpdateClosure: public StackObj {
 private:
   size_t                      _words_remaining; // Words left to copy.
-  static inline size_t calculate_words_remaining(size_t region);
+  static inline size_t calculate_words_remaining(size_t region_idx);
 
 protected:
   HeapWord*               _source;          // Next addr that would be read.
@@ -728,7 +728,7 @@ public:
   // destination, update the interior oops and the start array.
   void do_addr(HeapWord* addr, size_t words, markWord mark);
 
-  inline MoveAndUpdateClosure(size_t region);
+  inline MoveAndUpdateClosure(size_t region_idx);
 
   // Accessors.
   HeapWord* destination() const         { return _destination; }
@@ -747,8 +747,8 @@ inline void MoveAndUpdateClosure::decrement_words_remaining(size_t words) {
   _words_remaining -= words;
 }
 
-inline size_t MoveAndUpdateClosure::calculate_words_remaining(size_t region) {
-  HeapWord* dest_addr = PSParallelCompact::summary_data().region_to_addr(region);
+inline size_t MoveAndUpdateClosure::calculate_words_remaining(size_t region_idx) {
+  HeapWord* dest_addr = PSParallelCompact::summary_data().region_to_addr(region_idx);
   HeapWord* new_top = PSParallelCompact::old_space_new_top();
   return MIN2(pointer_delta(new_top, dest_addr),
               ParallelCompactData::RegionSize);
@@ -775,14 +775,14 @@ inline void MoveAndUpdateClosure::update_state(size_t words)
 }
 
 class MoveAndUpdateShadowClosure: public MoveAndUpdateClosure {
-  inline size_t calculate_shadow_offset(size_t region_idx, size_t shadow_idx);
 public:
-  inline MoveAndUpdateShadowClosure(size_t region, size_t shadow);
+  inline MoveAndUpdateShadowClosure(size_t region_idx, size_t shadow_idx);
 
   virtual void complete_region(HeapWord* dest_addr, PSParallelCompact::RegionData* region_ptr);
 
 private:
-  size_t _shadow;
+  inline size_t calculate_shadow_offset(size_t region_idx, size_t shadow_idx);
+  size_t _shadow_idx;
 };
 
 inline size_t MoveAndUpdateShadowClosure::calculate_shadow_offset(size_t region_idx, size_t shadow_idx) {
@@ -793,10 +793,10 @@ inline size_t MoveAndUpdateShadowClosure::calculate_shadow_offset(size_t region_
 }
 
 inline
-MoveAndUpdateShadowClosure::MoveAndUpdateShadowClosure(size_t region, size_t shadow) :
-  MoveAndUpdateClosure(region),
-  _shadow(shadow) {
-  _offset = calculate_shadow_offset(region, shadow);
+MoveAndUpdateShadowClosure::MoveAndUpdateShadowClosure(size_t region_idx, size_t shadow_idx) :
+  MoveAndUpdateClosure(region_idx),
+  _shadow_idx(shadow_idx) {
+  _offset = calculate_shadow_offset(region_idx, shadow_idx);
 }
 
 void steal_marking_work(TaskTerminator& terminator, uint worker_id);
