@@ -565,20 +565,20 @@ public class Cipher {
             throws NoSuchAlgorithmException, NoSuchPaddingException
     {
         // rejects null, emptry transformation w/ NSAE
-        transformation = trimTransformation(transformation);
+        String trimmed = trimTransformation(transformation);
 
         // throws NoSuchAlgorithmException if java.security disables it
-        if (!CryptoAlgorithmConstraints.permits("Cipher", transformation)) {
+        if (!CryptoAlgorithmConstraints.permits("Cipher", trimmed)) {
             throw new NoSuchAlgorithmException(transformation +
                     " is disabled");
         }
 
-        if (CryptoAlgorithmConstraints.isLegacy("Cipher", transformation)) {
+        if (CryptoAlgorithmConstraints.isLegacy("Cipher", trimmed)) {
             CryptoAlgorithmConstraints.warn("Cipher", transformation,
                     Reflection.getCallerClass());
         }
 
-        List<Transform> transforms = getTransforms(transformation);
+        List<Transform> transforms = getTransforms(trimmed);
         List<ServiceId> cipherServices = new ArrayList<>(transforms.size());
         for (Transform transform : transforms) {
             cipherServices.add(new ServiceId("Cipher", transform.transform));
@@ -806,21 +806,21 @@ public class Cipher {
             throws NoSuchAlgorithmException, NoSuchPaddingException {
 
         // rejects null, emptry transformation w/ NSAE
-        transformation = trimTransformation(transformation);
+        String trimmed = trimTransformation(transformation);
 
         // throws NoSuchAlgorithmException if java.security disables it
-        if (!CryptoAlgorithmConstraints.permits("Cipher", transformation)) {
+        if (!CryptoAlgorithmConstraints.permits("Cipher", trimmed)) {
             throw new NoSuchAlgorithmException(transformation +
                     " is disabled");
         }
 
-        if (CryptoAlgorithmConstraints.isLegacy("Cipher", transformation)) {
+        if (CryptoAlgorithmConstraints.isLegacy("Cipher", trimmed)) {
             CryptoAlgorithmConstraints.warn("Cipher", transformation,
                     callerClass);
         }
 
         Exception failure = null;
-        List<Transform> transforms = getTransforms(transformation);
+        List<Transform> transforms = getTransforms(trimmed);
         boolean providerChecked = false;
         String paddingError = null;
         for (Transform tr : transforms) {
