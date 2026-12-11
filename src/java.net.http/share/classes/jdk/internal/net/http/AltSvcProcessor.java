@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -293,8 +293,14 @@ final class AltSvcProcessor {
             }
             final var deadline = getValidTill(parsed.parameters().get("ma"));
             final var persist = getPersist(parsed.parameters().get("persist"));
-            final AltService.Identity altSvcId = new AltService.Identity(parsed.alpnName(),
-                    parsed.host(), parsed.port());
+            final AltService.Identity altSvcId;
+            try {
+                altSvcId = new AltService.Identity(parsed.alpnName(), parsed.host(), parsed.port());
+            } catch (IllegalArgumentException iae) {
+                // malformed value; skip it
+                debug.log("skipping %s: %s", altSvc, iae);
+                continue;
+            }
             AltService.create(altSvcId, origin, deadline, persist)
                     .ifPresent((altsvc) -> {
                         altServices.add(altsvc);
@@ -441,6 +447,10 @@ final class AltSvcProcessor {
             }
             if (port == -1) {
                 debug.log("Can't parse authority: " + altAuthority);
+                return null;
+            }
+            if (port <= 0 || port > 0xFFFF) {
+                debug.log("Invalid port in authority: " + altAuthority);
                 return null;
             }
             String hostport;
