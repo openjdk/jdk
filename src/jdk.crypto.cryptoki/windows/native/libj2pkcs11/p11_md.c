@@ -238,6 +238,8 @@ setModuleData:
     if (C_GetFunctionList != NULL) {
         rv = (C_GetFunctionList)(&(moduleData->ckFunctionListPtr));
         if (ckAssertReturnValueOK(env, rv) != CK_ASSERT_OK) {
+            free(moduleData);
+            moduleData = NULL;
             goto cleanup;
         }
     } else if (interface != NULL) {
@@ -245,6 +247,8 @@ setModuleData:
     } else {
         // should never happen
         p11ThrowIOException(env, "ERROR: No function list ptr found");
+        free(moduleData);
+        moduleData = NULL;
         goto cleanup;
     }
     if (((CK_VERSION *)moduleData->ckFunctionListPtr)->major == 3 &&
