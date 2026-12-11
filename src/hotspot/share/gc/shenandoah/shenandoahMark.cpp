@@ -32,6 +32,7 @@
 #include "gc/shenandoah/shenandoahReferenceProcessor.hpp"
 #include "gc/shenandoah/shenandoahScanRemembered.inline.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.inline.hpp"
+#include "gc/shenandoah/shenandoahVerifier.hpp"
 #include "runtime/globals.hpp"
 
 void ShenandoahMark::start_mark() {
