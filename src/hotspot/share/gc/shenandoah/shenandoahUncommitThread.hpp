@@ -35,6 +35,9 @@ class ShenandoahUncommitThread : public ConcurrentGCThread {
   // Indicates that something that requires prompt action happened
   ShenandoahSharedFlag _prompt_request;
 
+  // Indicates that something that requires replanning happened
+  ShenandoahSharedFlag _replan_request;
+
   // Indicates whether it is safe to uncommit regions
   ShenandoahSharedFlag _uncommit_allowed;
 

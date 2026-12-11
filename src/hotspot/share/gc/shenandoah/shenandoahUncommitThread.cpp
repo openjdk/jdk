@@ -49,7 +49,6 @@ void ShenandoahUncommitThread::run_service() {
   double min_sleep = MAX2<double>(0.1, double(ShenandoahUncommitDuration) / 10000);
 
   double next_uncommit = min_sleep;
-  bool prompt_request = false;
 
   while (true) {
 
@@ -65,12 +64,14 @@ void ShenandoahUncommitThread::run_service() {
       if (_uncommit_allowed.is_unset()) {
         // GC is in progress. Long sleep until notified at the end of GC.
         sleep = DBL_MAX;
-      } else if ((prompt_request = _prompt_request.try_unset())) {
-        // Prompt request is set, consume it and fall-through to planning.
-        sleep = 0;
       } else if (_heap->committed() <= _heap->min_capacity()) {
         // Not enough work, already at target. Long sleep until notified about conditions change.
+        // Consume the prompt request too, so a stale one does not deep-uncommit much later.
+        _prompt_request.try_unset();
         sleep = DBL_MAX;
+      } else if (_replan_request.try_unset()) {
+        // Replan request is set, fall-through to planning.
+        sleep = 0;
       } else {
         // Sleep until the next uncommit candidate. Make sure we do not react
         // on the very first candidate, but instead take at least one uncommit epoch.
@@ -88,6 +89,7 @@ void ShenandoahUncommitThread::run_service() {
       }
     }
 
+    bool prompt_request = _prompt_request.try_unset();
     double now = os::elapsedTime();
     size_t plan_prompt = 0;
     size_t plan_deferred = 0;
@@ -257,6 +259,7 @@ void ShenandoahUncommitThread::stop_service() {
 
 void ShenandoahUncommitThread::on_heap_change() {
   MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
+  _replan_request.try_set();
   locker.notify_all();
 }
 
@@ -272,6 +275,7 @@ void ShenandoahUncommitThread::on_gc_cycle_start() {
 void ShenandoahUncommitThread::on_gc_cycle_end(bool prompt) {
   MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
   _uncommit_allowed.set();
+  _replan_request.try_set();
   if (prompt) {
     _prompt_request.try_set();
   }
