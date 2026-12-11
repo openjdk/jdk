@@ -577,6 +577,7 @@ CPP := @CPP@
 
 # The linker can be gcc or ld on unix systems, or link.exe on windows systems.
 LD := @LD@
+LD_TYPE := @LD_TYPE@
 
 SYSROOT := @SYSROOT@
 
