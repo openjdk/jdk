@@ -1077,12 +1077,12 @@ address Assembler::locate_operand(address inst, WhichOperand which) {
       case VEX_OPCODE_0F:
         switch (0xFF & *ip) {
         case 0x70: // pshufd r, r/a, #8
-        case 0x71: // ps[rl|ra|ll]w r, #8
-        case 0x72: // ps[rl|ra|ll]d r, #8
-        case 0x73: // ps[rl|ra|ll]q r, #8
+        case 0x71: // ps[rl|ra|ll]w r, r, #8
+        case 0x72: // ps[rl|ra|ll]d r, r, #8
+        case 0x73: // ps[rl|ll]q ps[rl|ll]dq r, r, #8
         case 0xC2: // cmp[ps|pd|ss|sd] r, r, r/a, #8
         case 0xC4: // pinsrw r, r, r/a, #8
-        case 0xC5: // pextrw r/a, r, #8
+        case 0xC5: // pextrw r, r, #8
         case 0xC6: // shufp[s|d] r, r, r/a, #8
           tail_size = 1;  // the imm8
           break;
@@ -1096,31 +1096,87 @@ address Assembler::locate_operand(address inst, WhichOperand which) {
     DEBUG_ONLY(has_disp32 = true); // has both kinds of operands!
     break;
 
-  case 0x62: // EVEX_4bytes
+  case 0x62: { // EVEX_4bytes
     assert(VM_Version::cpu_supports_evex(), "shouldn't have EVEX prefix");
     assert(ip == inst+1, "no prefixes allowed");
     // no EVEX collisions, all instructions that have 0x62 opcodes
     // have EVEX versions and are subopcodes of 0x66
-    ip++; // skip P0 and examine W in P1
+    const int evex_map = 0x07 & *ip; // P0.mmm selects the opcode map
+    ip++; // skip P0 and examine W and pp in P1
     is_64bit = ((VEX_W & *ip) == VEX_W);
+    const int evex_pp = 0x03 & *ip;  // implied SIMD prefix: 66 selects a 16-bit operand size in map 4
     ip++; // move to P2
     ip++; // skip P2, move to opcode
+    const int evex_opcode = 0xFF & *ip;
     // To find the end of instruction (which == end_pc_operand).
-    switch (0xFF & *ip) {
-    case 0x22: // pinsrd r, r/a, #8
-    case 0x61: // pcmpestri r, r/a, #8
-    case 0x70: // pshufd r, r/a, #8
-    case 0x73: // psrldq r, #8
-    case 0x1f: // evpcmpd/evpcmpq
-    case 0x3f: // evpcmpb/evpcmpw
-      tail_size = 1;  // the imm8
+    // An opcode byte only identifies an instruction together with its map.
+    switch (evex_map) {
+    case VEX_OPCODE_0F:
+      switch (evex_opcode) {
+      case 0x70: // pshufd/pshufhw/pshuflw r, r/a, #8
+      case 0x71: // ps[rl|ra|ll]w r, r/a, #8 (psrlw, psraw, psllw)
+      case 0x72: // ps[rl|ll]d, psra[d|q], pro[rl]d/q r, r/a, #8 (psrld, psrad, psraq, pslld, prord, prorq, prold, prolq)
+      case 0x73: // ps[rl|ll]q, ps[rl|ll]dq r, r/a, #8 (psrlq, psllq, psrldq, pslldq)
+      case 0xC2: // cmp[ps|pd|ss|sd] k, r, r/a, #8 (cmpps, cmppd, cmpss, cmpsd)
+      case 0xC4: // pinsrw r, r, r/a, #8
+      case 0xC5: // pextrw r, r, #8
+      case 0xC6: // shufp[s|d] r, r, r/a, #8
+        tail_size = 1;  // the imm8
+        break;
+      default:
+        break;
+      }
+      break;
+    case VEX_OPCODE_0F_38:
+      // no instructions with immediates
+      break;
+    case VEX_OPCODE_0F_3A:
+      // opcode 0x22 pinsr[d|q], opcode 0x1F vpcmp[d|q], opcode 0x3F vpcmp[b|w]
+      tail_size = 1;  // all instructions have an imm8
+      break;
+    case VEX_OPCODE_0F_3C: // APX map 4: promoted legacy instructions
+      switch (evex_opcode) {
+      case 0x24: // shld r/a, r, #8
+      case 0x2C: // shrd r/a, r, #8
+      case 0x6B: // imul r, r/a, #8
+      case 0x80: // add/or/adc/sbb/and/sub/xor/cmp r/a, #8 (byte)
+      case 0x83: // add/or/adc/sbb/and/sub/xor/cmp r/a, #8 (sign-extended)
+      case 0xC0: // rol/ror/rcl/rcr/shl/shr/sar r/a, #8 (byte)
+      case 0xC1: // rol/ror/rcl/rcr/shl/shr/sar r/a, #8
+        tail_size = 1;  // the imm8
+        break;
+      case 0x69: // imul r, r/a, #16/#32
+      case 0x81: // add/or/adc/sbb/and/sub/xor/cmp r/a, #16/#32
+        // W=1 (64-bit operand size) takes precedence over the 66 prefix: imm32
+        tail_size = (evex_pp == VEX_SIMD_66 && !is_64bit) ? 2 : 4;
+        break;
+      case 0xF6: // Group 3 (byte): only ctest (/0 and /1) has an immediate, #8
+      case 0xF7: // Group 3: only ctest (/0 and /1) has an immediate, #16/#32
+        // not/neg/mul/imul/div/idiv (/2../7) have no immediate
+        if (((ip[1] >> 3) & 0x07) <= 1) { // ModRM.reg, the byte after the opcode
+          if (evex_opcode == 0xF6) {
+            tail_size = 1;
+          } else {
+            tail_size = (evex_pp == VEX_SIMD_66 && !is_64bit) ? 2 : 4;
+          }
+        }
+        break;
+      default:
+        break;
+      }
+      break;
+    case VEX_OPCODE_MAP5:
+    case VEX_OPCODE_MAP6:
+      // AVX512-FP16: no instructions with immediates (imm8 forms are in map 0F3A)
       break;
     default:
+      assert(false, "unexpected EVEX opcode map: %d", evex_map);
       break;
     }
     ip++; // skip opcode
     DEBUG_ONLY(has_disp32 = true); // has both kinds of operands!
     break;
+  }
 
   case 0xD1: // sal a, 1; sar a, 1; shl a, 1; shr a, 1
   case 0xD3: // sal a, %cl; sar a, %cl; shl a, %cl; shr a, %cl
@@ -9085,7 +9141,7 @@ void Assembler::evminmaxps(XMMRegister dst, KRegister mask, XMMRegister nds, Add
   }
   vex_prefix(src, nds->encoding(), dst->encoding(), VEX_SIMD_66, VEX_OPCODE_0F_3A, &attributes);
   emit_int8(0x52);
-  emit_operand(dst, src, 0);
+  emit_operand(dst, src, 1);
   emit_int8(imm8);
 }
 
@@ -9119,7 +9175,7 @@ void Assembler::evminmaxpd(XMMRegister dst, KRegister mask, XMMRegister nds, Add
   }
   vex_prefix(src, nds->encoding(), dst->encoding(), VEX_SIMD_66, VEX_OPCODE_0F_3A, &attributes);
   emit_int8(0x52);
-  emit_operand(dst, src, 0);
+  emit_operand(dst, src, 1);
   emit_int8(imm8);
 }
 
@@ -17004,7 +17060,7 @@ void Assembler::evminmaxph(XMMRegister dst, KRegister mask, XMMRegister nds, Add
   attributes.set_address_attributes(/* tuple_type */ EVEX_FV, /* input_size_in_bits */ EVEX_NObit);
   vex_prefix(src, nds->encoding(), dst->encoding(), VEX_SIMD_NONE, VEX_OPCODE_0F_3A, &attributes);
   emit_int8(0x52);
-  emit_operand(dst, src, 0);
+  emit_operand(dst, src, 1);
   emit_int8(imm8);
 }
 
