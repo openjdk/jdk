@@ -546,6 +546,21 @@ void MacroAssembler::safepoint_poll(Label& slow_path, bool at_return, bool in_nm
   }
 }
 
+void MacroAssembler::branch_safepoint_poll(Label& slow_path) {
+  DEBUG_ONLY(int start = offset();)
+  relocate(relocInfo::poll_type);
+  // Not MacroAssembler::ldr, which may merge the load into a preceding one.
+  Assembler::ldr(rscratch1, Address(rthread, JavaThread::polling_word_offset()));
+  tst(rscratch1, SafepointMechanism::poll_bit());
+  br(Assembler::NE, slow_path);
+  assert(offset() - start == branch_safepoint_poll_size(), "unexpected branch poll size");
+}
+
+int MacroAssembler::branch_safepoint_poll_size() {
+  // ldr, tst, b.ne
+  return 3 * NativeInstruction::instruction_size;
+}
+
 void MacroAssembler::rt_call(address dest, Register tmp) {
   CodeBlob *cb = CodeCache::find_blob(dest);
   if (cb) {
@@ -7079,13 +7094,19 @@ void MacroAssembler::verified_entry(Compile* C, int sp_inc, bool do_stack_bang) 
     bind(L_skip_barrier);
   }
 
-  if (C->max_vector_size() > 0) {
+  // The stack bang can take a resumed fault, so with AvoidLosableStateAtTraps the all-true
+  // predicate is set after it, when no SVE state is live at the bang.
+  if (C->max_vector_size() > 0 && !AvoidLosableStateAtTraps) {
     reinitialize_ptrue();
   }
 
   int bangsize = C->output()->bang_size_in_bytes();
   if (do_stack_bang && C->output()->need_stack_bang(bangsize)) {
     generate_stack_overflow_check(bangsize);
+  }
+
+  if (C->max_vector_size() > 0 && AvoidLosableStateAtTraps) {
+    reinitialize_ptrue();
   }
 
   // n.b. frame size includes space for return pc and rfp

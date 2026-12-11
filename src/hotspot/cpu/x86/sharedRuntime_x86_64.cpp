@@ -3201,7 +3201,11 @@ SafepointBlob* SharedRuntime::generate_handler_blob(StubId id, address call_ptr)
   address call_pc = nullptr;
   int frame_size_in_words;
   bool cause_return = (id == StubId::shared_polling_page_return_handler_id);
-  bool save_wide_vectors = (id == StubId::shared_polling_page_vectors_safepoint_handler_id);
+  // A branch poll (see C2LoopPollStub) is taken with losable state live, so it saves the full
+  // vectors. Like a trapping poll, it resumes past the poll.
+  bool branch_poll = (id == StubId::shared_polling_page_branch_safepoint_handler_id);
+  bool save_wide_vectors = (id == StubId::shared_polling_page_vectors_safepoint_handler_id) ||
+                           (branch_poll && UseAVX > 0);
 
   // Make room for return address (or push it again)
   if (!cause_return) {
@@ -3259,7 +3263,24 @@ SafepointBlob* SharedRuntime::generate_handler_blob(StubId id, address call_ptr)
 #ifdef ASSERT
   Label bail;
 #endif
-  if (!cause_return) {
+  if (branch_poll) {
+    // If our stashed return pc was modified by the runtime we avoid touching it
+    __ cmpptr(rbx, Address(rbp, wordSize));
+    __ jcc(Assembler::notEqual, no_adjust);
+
+#ifdef ASSERT
+    // Verify the testb and jcc of the branch poll we're about to skip.
+    __ cmpb(Address(rbx, 1), 0xF6);
+    __ jcc(Assembler::notEqual, bail);
+    __ cmpb(Address(rbx, MacroAssembler::branch_safepoint_poll_size() - 6), 0x0F);
+    __ jcc(Assembler::notEqual, bail);
+#endif
+    // Returning to the poll would retake it at once while the pending operation cannot be
+    // processed yet (a suspend of a thread that disables suspension), so the thread would
+    // never leave that state.
+    __ addptr(rbx, MacroAssembler::branch_safepoint_poll_size());
+    __ movptr(Address(rbp, wordSize), rbx);
+  } else if (!cause_return) {
     Label no_prefix, not_special, check_rex_prefix;
 
     // If our stashed return pc was modified by the runtime we avoid touching it

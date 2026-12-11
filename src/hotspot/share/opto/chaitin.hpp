@@ -471,6 +471,10 @@ class PhaseChaitin : public PhaseRegAlloc {
                             int slidx, uint *lrg2reach, Node **Reachblock, bool walkThru);
   // True if lidx is used before any real register is def'd in the block
   bool prompt_use( Block *b, uint lidx );
+  // Whether merges place live ranges by block frequency (see merges_down())
+  bool merges_by_frequency() const;
+  bool merges_down(Block* b, uint lidx, uint slidx, Node*** Reaches, bool** UP, VectorSet** read_in,
+                   GrowableArray<Block*>** frequent_in);
   Node *get_spillcopy_wide(MachSpillCopyNode::SpillType spill_type, Node *def, Node *use, uint uidx );
   // Insert the spill at chosen location.  Skip over any intervening Proj's or
   // Phis.  Skip over a CatchNode and projs, inserting in the fall-through block

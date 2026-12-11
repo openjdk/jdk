@@ -28,8 +28,11 @@
 #include "memory/universe.hpp"
 #include "oops/compressedOops.hpp"
 #include "opto/ad.hpp"
+#include "opto/c2_MacroAssembler.hpp"
 #include "opto/machnode.hpp"
+#include "opto/matcher.hpp"
 #include "opto/node.hpp"
+#include "opto/noTrap.hpp"
 #include "opto/opcodes.hpp"
 #include "opto/output.hpp"
 #include "opto/regalloc.hpp"
@@ -632,7 +635,25 @@ bool MachNode::rematerialize() const {
     }
   }
 
+  // Don't recompute a value from an input that a resumed unsafe access fault can lose (see
+  // AvoidLosableStateAtTraps): the copy could differ from the value a bounds check tested.
+  if (Compile::current()->has_unsafe_access() && has_losable_input()) {
+    return false;
+  }
   return true;
+}
+
+bool MachNode::has_losable_input() const {
+  const NoTrapPlatform* no_trap = Matcher::no_trap();
+  if (no_trap == nullptr) {
+    return false;
+  }
+  for (uint i = oper_input_base(); i < req(); i++) {
+    if (in(i) != nullptr && no_trap->is_losable_input(in_RegMask(i), in(i)->ideal_reg())) {
+      return true;
+    }
+  }
+  return false;
 }
 
 #ifndef PRODUCT
@@ -717,6 +738,36 @@ const RegMask &MachNullCheckNode::in_RegMask( uint idx ) const {
   } else {
     return in(1)->as_Mach()->out_RegMask();
   }
+}
+
+//=============================================================================
+#ifndef PRODUCT
+void MachExplicitNullCheckNode::format(PhaseRegAlloc* ra, outputStream* st) const {
+  st->print("explicit null check %s\t# branch to the null successor", Matcher::regName[ra->get_reg_first(in(1))]);
+}
+#endif
+
+void MachExplicitNullCheckNode::emit(C2_MacroAssembler* masm, PhaseRegAlloc* ra_) const {
+  // Sizing emits without a target; the code size is the same.
+  Label unbound;
+  // Only created on platforms that support AvoidLosableStateAtTraps.
+  const NoTrapPlatform* platform = Matcher::no_trap();
+  if (platform == nullptr) {
+    ShouldNotReachHere();
+    return;
+  }
+  platform->emit_null_test(masm, ra_->get_reg_first(in(1)), _narrow, _target != nullptr ? *_target : unbound);
+  if (_target == nullptr) {
+    masm->bind(unbound);
+  }
+}
+
+uint MachExplicitNullCheckNode::size(PhaseRegAlloc* ra_) const {
+  return MachNode::size(ra_);
+}
+
+const Pipeline* MachExplicitNullCheckNode::pipeline() const {
+  return MachNode::pipeline_class();
 }
 
 //=============================================================================

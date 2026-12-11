@@ -46,6 +46,7 @@
 #include "opto/locknode.hpp"
 #include "opto/machnode.hpp"
 #include "opto/node.hpp"
+#include "opto/noTrap.hpp"
 #include "opto/optoreg.hpp"
 #include "opto/output.hpp"
 #include "opto/regalloc.hpp"
@@ -224,6 +225,7 @@ PhaseOutput::PhaseOutput()
     _node_bundling_base(nullptr),
     _orig_pc_slot_offset_in_bytes(0),
     _java_callees(nullptr),
+    _has_no_trap_sites(false),
     _buf_sizes(),
     _block(nullptr),
     _index(0) {
@@ -321,6 +323,12 @@ void PhaseOutput::Output() {
     }
   }
 
+  const NoTrapPlatform* no_trap = Matcher::no_trap();
+  if (no_trap != nullptr) {
+    _has_no_trap_sites = NoTrapSites::apply(C, no_trap);
+    if (C->failing()) return;
+  }
+
   // Keeper of sizing aspects
   _buf_sizes = BufferSizingData();
 
@@ -360,7 +368,10 @@ void PhaseOutput::Output() {
     }
   }
 
-  ScheduleAndBundle();
+  // Explicit null checks have no dependences that keep them in place, so don't schedule.
+  if (!_has_no_trap_sites) {
+    ScheduleAndBundle();
+  }
   if (C->failing()) {
     return;
   }
@@ -571,8 +582,9 @@ void PhaseOutput::shorten_branches(uint* blk_starts) {
         }
       }
       blk_size += nj->size(C->regalloc());
-      // Remember end of call offset
-      if (nj->is_MachCall() && !nj->is_MachCallLeaf()) {
+      // Remember end of call offset. fill_buffer() pads a safepoint that directly follows
+      // any call, leaf calls included (a branch poll has no polling page load before it).
+      if (nj->is_MachCall()) {
         last_call_adr = blk_starts[i]+blk_size;
       }
       // Remember end of avoid_back_to_back offset
@@ -1695,7 +1707,15 @@ void PhaseOutput::fill_buffer(C2_MacroAssembler* masm, uint* blk_starts) {
 
           // If this is a null check, then add the start of the previous instruction to the list
         else if( mach->is_MachNullCheck() ) {
-          inct_starts[inct_cnt++] = previous_offset;
+          if (!mach->as_MachNullCheck()->is_explicit()) {
+            inct_starts[inct_cnt++] = previous_offset;
+          }
+        }
+
+        // An explicit null check branches to the null successor, succs[0] of its block
+        else if (mach->is_MachExplicitNullCheck()) {
+          uint block_num = block->non_connector_successor(0)->_pre_order;
+          mach->as_MachExplicitNullCheck()->set_target(&blk_labels[block_num]);
         }
 
           // If this is a branch, then fill in the label with the target BB's label
@@ -2054,6 +2074,9 @@ void PhaseOutput::FillExceptionTables(uint cnt, uint *call_returns, uint *inct_s
     }
 
     // Handle implicit null exception table updates
+    if (n->is_MachNullCheck() && n->as_MachNullCheck()->is_explicit()) {
+      continue; // the memop cannot fault (see MachExplicitNullCheckNode)
+    }
     if (n->is_MachNullCheck()) {
       MachNode* access = n->in(1)->as_Mach();
       assert(access->barrier_data() == 0 ||
@@ -3596,5 +3619,6 @@ void PhaseOutput::dump_asm_on(outputStream* st, int* pcs, uint pc_limit) {
 #ifndef PRODUCT
 void PhaseOutput::print_statistics() {
   Scheduling::print_statistics();
+  NoTrapSites::print_statistics();
 }
 #endif
