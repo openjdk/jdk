@@ -6189,7 +6189,8 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
             movflt(to->as_XMMRegister(), from_addr);
           }
         } else {
-          movq(to->as_Register(), from_addr);
+          bool is_signed = (bt != T_CHAR) && (bt != T_BOOLEAN);
+          load_sized_value(to->as_Register(), from_addr, type2aelembytes(bt), is_signed);
         }
       } else {
         int st_off = to->reg2stack() * VMRegImpl::stack_slot_size + wordSize;
