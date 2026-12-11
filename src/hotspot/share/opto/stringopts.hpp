@@ -98,6 +98,10 @@ class PhaseStringOpts : public Phase {
   void record_dead_node(Node* node);
   void remove_dead_nodes();
 
+#ifdef ASSERT
+  void verify_no_replaced_nodes() const;
+#endif
+
   PhaseGVN* gvn() { return _gvn; }
 
   enum {
