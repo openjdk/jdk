@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 8388373
+ * @bug 8388373 8399286
  * @summary Verify -Xlint works as expected in relation to --enable-preview.
  * @library /tools/lib
  * @modules
@@ -57,6 +57,57 @@ public class PreviewLint extends TestRunner {
 
     protected void runTests() throws Exception {
         runTests(m -> new Object[] { Paths.get(m.getName()) });
+    }
+
+    @Test
+    public void previewEnumConstant(Path base) throws Exception {
+        Path apiSrc = base.resolve("api-src");
+        tb.writeJavaFiles(apiSrc,
+                          """
+                          package preview.api;
+                          public enum PreviewEnum {
+                              @jdk.internal.javac.PreviewFeature(feature=jdk.internal.javac.PreviewFeature.Feature.TEST, reflective=true)
+                              VALUE
+                          }
+                          """);
+        Path apiClasses = base.resolve("api-classes");
+        new JavacTask(tb, Task.Mode.CMDLINE)
+                .outdir(apiClasses)
+                .options("--patch-module", "java.base=" + apiSrc)
+                .files(tb.findJavaFiles(apiSrc))
+                .run();
+
+        Path testSrc = base.resolve("test-src");
+        tb.writeJavaFiles(testSrc,
+                          """
+                          import preview.api.PreviewEnum;
+                          class Test {
+                              int unqualified(PreviewEnum e) {
+                                  return switch (e) {
+                                      case VALUE -> 1;
+                                  };
+                              }
+                              int qualified(PreviewEnum e) {
+                                  return switch (e) {
+                                      case PreviewEnum.VALUE -> 1;
+                                  };
+                              }
+                          }
+                          """);
+
+        List<String> log = new JavacTask(tb, Task.Mode.CMDLINE)
+                .outdir(base.resolve("test-classes"))
+                .options("--patch-module", "java.base=" + apiClasses,
+                         "--add-exports", "java.base/preview.api=ALL-UNNAMED",
+                         "-Xlint:preview", "-XDrawDiagnostics")
+                .files(tb.findJavaFiles(testSrc))
+                .run()
+                .writeAll()
+                .getOutputLines(Task.OutputKind.DIRECT);
+
+        tb.checkEqual(List.of("Test.java:5:18: compiler.warn.is.preview.reflective: VALUE",
+                              "Test.java:10:29: compiler.warn.is.preview.reflective: VALUE",
+                              "2 warnings"), log);
     }
 
     @Test

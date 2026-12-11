@@ -1796,8 +1796,11 @@ public class Attr extends JCTree.Visitor {
                                 } else {
                                     log.error(expr.pos(), Errors.EnumLabelMustBeUnqualifiedEnum);
                                 }
-                            } else if (!constants.add(sym)) {
-                                log.error(label.pos(), Errors.DuplicateCaseLabel);
+                            } else {
+                                chk.checkPreview(expr.pos(), switchEnv.info.scope.owner, seltype, sym);
+                                if (!constants.add(sym)) {
+                                    log.error(label.pos(), Errors.DuplicateCaseLabel);
+                                }
                             }
                         } else if (errorEnumSwitch) {
                             //error recovery: the selector is erroneous, and all the case labels
