@@ -64,36 +64,36 @@
 // Dictionary of types shared among compilations.
 Dict* Type::_shared_type_dict = nullptr;
 
-const Type::Offset Type::Offset::meet(const Type::Offset other) const {
-  // Either is 'TOP' offset?  Return the other offset!
-  if (_offset == OffsetTop) return other;
-  if (other._offset == OffsetTop) return *this;
-  // If either is different, return 'BOTTOM' offset
-  if (_offset != other._offset) return bottom;
+const Type::Offset Type::Offset::join(const Type::Offset other) const {
+  // Either is 'BOTTOM' offset?  Return the other offset!
+  if (_offset == OffsetBot) return other;
+  if (other._offset == OffsetBot) return *this;
+  // If either is different, return 'TOP' offset
+  if (_offset != other._offset) return top;
   return Offset(_offset);
 }
 
-const Type::Offset Type::Offset::join(const Type::Offset other) const {
-  if (*this == bottom) {
+const Type::Offset Type::Offset::meet(const Type::Offset other) const {
+  if (*this == top) {
     return other;
-  } else if (other == bottom) {
+  } else if (other == top) {
     return *this;
   }
   if (*this != other) {
-    return top;
+    return bottom;
   } else {
     return *this;
   }
 }
 
 const Type::Offset Type::Offset::add(intptr_t offset) const {
-  // Adding to 'TOP' offset?  Return 'TOP'!
-  if (_offset == OffsetTop || offset == OffsetTop) return top;
   // Adding to 'BOTTOM' offset?  Return 'BOTTOM'!
   if (_offset == OffsetBot || offset == OffsetBot) return bottom;
-  // Addition overflows or "accidentally" equals to OffsetTop? Return 'BOTTOM'!
+  // Adding to 'TOP' offset?  Return 'TOP'!
+  if (_offset == OffsetTop || offset == OffsetTop) return top;
+  // Addition overflows or "accidentally" equals to OffsetBot? Return 'TOP'!
   offset += (intptr_t)_offset;
-  if (offset != (int)offset || offset == OffsetTop) return bottom;
+  if (offset != (int)offset || offset == OffsetBot) return top;
 
   // assert( _offset >= 0 && _offset+offset >= 0, "" );
   // It is possible to construct a negative offset during PhaseCCP
@@ -104,10 +104,10 @@ const Type::Offset Type::Offset::add(intptr_t offset) const {
 void Type::Offset::dump2(outputStream *st) const {
   if (_offset == 0) {
     return;
-  } else if (_offset == OffsetTop) {
-    st->print("+top");
   } else if (_offset == OffsetBot) {
     st->print("+bot");
+  } else if (_offset == OffsetTop) {
+    st->print("+top");
   } else {
     st->print("+%d", _offset);
   }
@@ -117,7 +117,7 @@ void Type::Offset::dump2(outputStream *st) const {
 const Type::TypeInfo Type::_type_info[Type::lastype] = {
   { T_ILLEGAL,    "bad",           Node::NotAMachineReg},  // Bad
   { T_ILLEGAL,    "control",       0                   },  // Control
-  { T_VOID,       "top",           0                   },  // Top
+  { T_VOID,       "bottom",        0                   },  // Bottom
   { T_INT,        "int:",          Op_RegI             },  // Int
   { T_LONG,       "long:",         Op_RegL             },  // Long
   { T_VOID,       "half",          0                   },  // Half
@@ -165,16 +165,16 @@ const Type::TypeInfo Type::_type_info[Type::lastype] = {
   { T_ILLEGAL,    "abIO",          0                   },  // Abio
   { T_ADDRESS,    "return_address",Op_RegP             },  // Return_Address
   { T_ILLEGAL,    "memory",        0                   },  // Memory
-  { T_SHORT,      "halffloat_top", Op_RegF             },  // HalfFloatTop
+  { T_SHORT,      "halffloat_bot", Op_RegF             },  // HalfFloatBot
   { T_SHORT,      "hfcon:",        Op_RegF             },  // HalfFloatCon
-  { T_SHORT,      "short",         Op_RegF             },  // HalfFloatBot
-  { T_FLOAT,      "float_top",     Op_RegF             },  // FloatTop
+  { T_SHORT,      "short",         Op_RegF             },  // HalfFloatTop
+  { T_FLOAT,      "float_bot",     Op_RegF             },  // FloatBot
   { T_FLOAT,      "ftcon:",        Op_RegF             },  // FloatCon
-  { T_FLOAT,      "float",         Op_RegF             },  // FloatBot
-  { T_DOUBLE,     "double_top",    Op_RegD             },  // DoubleTop
+  { T_FLOAT,      "float",         Op_RegF             },  // FloatTop
+  { T_DOUBLE,     "double_bot",    Op_RegD             },  // DoubleBot
   { T_DOUBLE,     "dblcon:",       Op_RegD             },  // DoubleCon
-  { T_DOUBLE,     "double",        Op_RegD             },  // DoubleBot
-  { T_ILLEGAL,    "bottom",        0                   }   // Bottom
+  { T_DOUBLE,     "double",        Op_RegD             },  // DoubleTop
+  { T_ILLEGAL,    "top",           0                   }   // Top
 };
 
 // Map ideal registers (machine types) to ideal types
@@ -193,16 +193,16 @@ const TypeInterfaces* TypeAryKlassPtr::_array_interfaces = nullptr;
 
 //=============================================================================
 // Convenience common pre-built types.
-const Type *Type::ABIO;         // State-of-machine only
-const Type *Type::BOTTOM;       // All values
-const Type *Type::CONTROL;      // Control only
-const Type *Type::DOUBLE;       // All doubles
-const Type *Type::HALF_FLOAT;   // All half floats
-const Type *Type::FLOAT;        // All floats
-const Type *Type::HALF;         // Placeholder half of doublewide type
-const Type *Type::MEMORY;       // Abstract store only
-const Type *Type::RETURN_ADDRESS;
-const Type *Type::TOP;          // No values in set
+const Type* Type::ABIO;         // State-of-machine only
+const Type* Type::TOP;          // All values
+const Type* Type::CONTROL;      // Control only
+const Type* Type::DOUBLE;       // All doubles
+const Type* Type::HALF_FLOAT;   // All half floats
+const Type* Type::FLOAT;        // All floats
+const Type* Type::HALF;         // Placeholder half of doublewide type
+const Type* Type::MEMORY;       // Abstract store only
+const Type* Type::RETURN_ADDRESS;
+const Type* Type::BOTTOM;       // No values in set
 
 //------------------------------get_const_type---------------------------
 const Type* Type::get_const_type(ciType* type, InterfaceHandling interface_handling) {
@@ -235,13 +235,13 @@ BasicType Type::array_element_basic_type() const {
 const Type* Type::get_typeflow_type(ciType* type) {
   switch (type->basic_type()) {
 
-  case ciTypeFlow::StateVector::T_BOTTOM:
-    assert(type == ciTypeFlow::StateVector::bottom_type(), "");
-    return Type::BOTTOM;
-
   case ciTypeFlow::StateVector::T_TOP:
     assert(type == ciTypeFlow::StateVector::top_type(), "");
     return Type::TOP;
+
+  case ciTypeFlow::StateVector::T_BOTTOM:
+    assert(type == ciTypeFlow::StateVector::bottom_type(), "");
+    return Type::BOTTOM;
 
   case ciTypeFlow::StateVector::T_NULL:
     assert(type == ciTypeFlow::StateVector::null_type(), "");
@@ -251,25 +251,25 @@ const Type* Type::get_typeflow_type(ciType* type) {
     // The ciTypeFlow pass pushes a long, then the half.
     // We do the same.
     assert(type == ciTypeFlow::StateVector::long2_type(), "");
-    return TypeInt::TOP;
+    return TypeInt::BOTTOM;
 
   case ciTypeFlow::StateVector::T_DOUBLE2:
     // The ciTypeFlow pass pushes double, then the half.
     // Our convention is the same.
     assert(type == ciTypeFlow::StateVector::double2_type(), "");
-    return Type::TOP;
+    return Type::BOTTOM;
 
   case T_ADDRESS:
     assert(type->is_return_address(), "");
     return TypeRawPtr::make((address)(intptr_t)type->as_return_address()->bci(), relocInfo::none);
 
   case T_OBJECT:
-    return Type::get_const_type(type->unwrap())->join_speculative(type->is_null_free() ? TypePtr::NOTNULL : TypePtr::BOTTOM);
+    return Type::get_const_type(type->unwrap())->meet_speculative(type->is_null_free() ? TypePtr::NOTNULL : TypePtr::TOP);
 
   default:
     // make sure we did not mix up the cases:
-    assert(type != ciTypeFlow::StateVector::bottom_type(), "");
     assert(type != ciTypeFlow::StateVector::top_type(), "");
+    assert(type != ciTypeFlow::StateVector::bottom_type(), "");
     assert(type != ciTypeFlow::StateVector::null_type(), "");
     assert(type != ciTypeFlow::StateVector::long2_type(), "");
     assert(type != ciTypeFlow::StateVector::double2_type(), "");
@@ -520,14 +520,14 @@ void Type::Initialize_shared(Compile* current) {
 
   // Make shared pre-built types.
   CONTROL = make(Control);      // Control only
-  TOP     = make(Top);          // No values in set
+  BOTTOM  = make(Bottom);       // No values in set
   MEMORY  = make(Memory);       // Abstract store only
   ABIO    = make(Abio);         // State-of-machine only
   RETURN_ADDRESS=make(Return_Address);
-  FLOAT   = make(FloatBot);     // All floats
-  HALF_FLOAT = make(HalfFloatBot); // All half floats
-  DOUBLE  = make(DoubleBot);    // All doubles
-  BOTTOM  = make(Bottom);       // Everything
+  FLOAT   = make(FloatTop);     // All floats
+  HALF_FLOAT = make(HalfFloatTop); // All half floats
+  DOUBLE  = make(DoubleTop);    // All doubles
+  TOP     = make(Top);          // Everything
   HALF    = make(Half);         // Placeholder half of doublewide type
 
   TypeF::ZERO = TypeF::make(0.0); // Float 0 (positive zero)
@@ -555,14 +555,14 @@ void Type::Initialize_shared(Compile* current) {
   TypeInt::CC_LT    = TypeInt::make(-1,-1, WidenMin);  // == TypeInt::MINUS_1
   TypeInt::CC_GT    = TypeInt::make( 1, 1, WidenMin);  // == TypeInt::ONE
   TypeInt::CC_EQ    = TypeInt::make( 0, 0, WidenMin);  // == TypeInt::ZERO
-  TypeInt::CC_NE    = TypeInt::make_or_top(TypeIntPrototype<jint, juint>{{-1, 1}, {1, max_juint}, {0, 1}}, WidenMin)->as_int();
+  TypeInt::CC_NE    = TypeInt::make_or_bottom(TypeIntPrototype<jint, juint>{{-1, 1}, {1, max_juint}, {0, 1}}, WidenMin)->as_int();
   TypeInt::CC_LE    = TypeInt::make(-1, 0, WidenMin);
   TypeInt::CC_GE    = TypeInt::make( 0, 1, WidenMin);  // == TypeInt::BOOL
   TypeInt::BYTE     = TypeInt::make(-128, 127,     WidenMin); // Bytes
   TypeInt::UBYTE    = TypeInt::make(0, 255,        WidenMin); // Unsigned Bytes
   TypeInt::CHAR     = TypeInt::make(0, 65535,      WidenMin); // Java chars
   TypeInt::SHORT    = TypeInt::make(-32768, 32767, WidenMin); // Java shorts
-  TypeInt::NON_ZERO = TypeInt::make_or_top(TypeIntPrototype<jint, juint>{{min_jint, max_jint}, {1, max_juint}, {0, 0}}, WidenMin)->as_int();
+  TypeInt::NON_ZERO = TypeInt::make_or_bottom(TypeIntPrototype<jint, juint>{{min_jint, max_jint}, {1, max_juint}, {0, 0}}, WidenMin)->as_int();
   TypeInt::POS      = TypeInt::make(0, max_jint,   WidenMin); // Non-neg values
   TypeInt::POS1     = TypeInt::make(1, max_jint,   WidenMin); // Positive values
   TypeInt::INT      = TypeInt::make(min_jint, max_jint, WidenMax); // 32-bit integers
@@ -581,7 +581,7 @@ void Type::Initialize_shared(Compile* current) {
   TypeLong::MINUS_1  = TypeLong::make(-1);   // -1
   TypeLong::ZERO     = TypeLong::make( 0);   //  0
   TypeLong::ONE      = TypeLong::make( 1);   //  1
-  TypeLong::NON_ZERO = TypeLong::make_or_top(TypeIntPrototype<jlong, julong>{{min_jlong, max_jlong}, {1, max_julong}, {0, 0}}, WidenMin)->as_long();
+  TypeLong::NON_ZERO = TypeLong::make_or_bottom(TypeIntPrototype<jlong, julong>{{min_jlong, max_jlong}, {1, max_julong}, {0, 0}}, WidenMin)->as_long();
   TypeLong::POS      = TypeLong::make(0, max_jlong, WidenMin); // Non-neg values
   TypeLong::LONG     = TypeLong::make(min_jlong, max_jlong, WidenMax); // 64-bit integers
   TypeLong::INT      = TypeLong::make((jlong)min_jint, (jlong)max_jint,WidenMin);
@@ -598,16 +598,16 @@ void Type::Initialize_shared(Compile* current) {
 
   const Type** ffalse = (const Type**)shared_type_arena->AmallocWords(2*sizeof(Type*));
   ffalse[0] = Type::CONTROL;
-  ffalse[1] = Type::TOP;
+  ffalse[1] = Type::BOTTOM;
   TypeTuple::IFFALSE = TypeTuple::make(2, ffalse);
 
   const Type** fneither = (const Type**)shared_type_arena->AmallocWords(2*sizeof(Type*));
-  fneither[0] = Type::TOP;
-  fneither[1] = Type::TOP;
+  fneither[0] = Type::BOTTOM;
+  fneither[1] = Type::BOTTOM;
   TypeTuple::IFNEITHER = TypeTuple::make(2, fneither);
 
   const Type** ftrue = (const Type**)shared_type_arena->AmallocWords(2*sizeof(Type*));
-  ftrue[0] = Type::TOP;
+  ftrue[0] = Type::BOTTOM;
   ftrue[1] = Type::CONTROL;
   TypeTuple::IFTRUE = TypeTuple::make(2, ftrue);
 
@@ -617,10 +617,10 @@ void Type::Initialize_shared(Compile* current) {
   TypeTuple::LOOPBODY = TypeTuple::make(2, floop);
 
   TypePtr::NULL_PTR= TypePtr::make(AnyPtr, TypePtr::Null, Offset(0));
-  TypePtr::NOTNULL = TypePtr::make(AnyPtr, TypePtr::NotNull, Offset::bottom);
-  TypePtr::BOTTOM  = TypePtr::make(AnyPtr, TypePtr::BotPTR, Offset::bottom);
+  TypePtr::NOTNULL = TypePtr::make(AnyPtr, TypePtr::NotNull, Offset::top);
+  TypePtr::TOP     = TypePtr::make(AnyPtr, TypePtr::TopPTR, Offset::top);
 
-  TypeRawPtr::BOTTOM = TypeRawPtr::make( TypePtr::BotPTR );
+  TypeRawPtr::TOP    = TypeRawPtr::make(TypePtr::TopPTR);
   TypeRawPtr::NOTNULL= TypeRawPtr::make( TypePtr::NotNull );
 
   const Type** fmembar = TypeTuple::fields(0);
@@ -632,26 +632,26 @@ void Type::Initialize_shared(Compile* current) {
   TypeTuple::STORECONDITIONAL = TypeTuple::make(2, fsc);
 
   TypeInstPtr::NOTNULL = TypeInstPtr::make(TypePtr::NotNull, current->env()->Object_klass());
-  TypeInstPtr::BOTTOM  = TypeInstPtr::make(TypePtr::BotPTR,  current->env()->Object_klass());
+  TypeInstPtr::TOP     = TypeInstPtr::make(TypePtr::TopPTR,  current->env()->Object_klass());
   TypeInstPtr::MIRROR  = TypeInstPtr::make(TypePtr::NotNull, current->env()->Class_klass());
-  TypeInstPtr::MARK    = TypeInstPtr::make(TypePtr::BotPTR,  current->env()->Object_klass(),
+  TypeInstPtr::MARK    = TypeInstPtr::make(TypePtr::TopPTR,  current->env()->Object_klass(),
                                            false, nullptr, Offset(oopDesc::mark_offset_in_bytes()));
-  TypeInstPtr::KLASS   = TypeInstPtr::make(TypePtr::BotPTR,  current->env()->Object_klass(),
+  TypeInstPtr::KLASS   = TypeInstPtr::make(TypePtr::TopPTR,  current->env()->Object_klass(),
                                            false, nullptr, Offset(oopDesc::klass_offset_in_bytes()));
-  TypeOopPtr::BOTTOM  = TypeOopPtr::make(TypePtr::BotPTR, Offset::bottom, TypeOopPtr::InstanceBot);
+  TypeOopPtr::TOP      = TypeOopPtr::make(TypePtr::TopPTR, Offset::top, TypeOopPtr::InstanceTop);
 
-  TypeMetadataPtr::BOTTOM = TypeMetadataPtr::make(TypePtr::BotPTR, nullptr, Offset::bottom);
+  TypeMetadataPtr::TOP = TypeMetadataPtr::make(TypePtr::TopPTR, nullptr, Offset::top);
 
   TypeNarrowOop::NULL_PTR = TypeNarrowOop::make( TypePtr::NULL_PTR );
-  TypeNarrowOop::BOTTOM   = TypeNarrowOop::make( TypeInstPtr::BOTTOM );
+  TypeNarrowOop::TOP      = TypeNarrowOop::make(TypeInstPtr::TOP);
 
   TypeNarrowKlass::NULL_PTR = TypeNarrowKlass::make( TypePtr::NULL_PTR );
 
-  mreg2type[Op_Node] = Type::BOTTOM;
+  mreg2type[Op_Node] = Type::TOP;
   mreg2type[Op_Set ] = nullptr;
-  mreg2type[Op_RegN] = TypeNarrowOop::BOTTOM;
+  mreg2type[Op_RegN] = TypeNarrowOop::TOP;
   mreg2type[Op_RegI] = TypeInt::INT;
-  mreg2type[Op_RegP] = TypePtr::BOTTOM;
+  mreg2type[Op_RegP] = TypePtr::TOP;
   mreg2type[Op_RegF] = Type::FLOAT;
   mreg2type[Op_RegD] = Type::DOUBLE;
   mreg2type[Op_RegL] = TypeLong::LONG;
@@ -663,10 +663,10 @@ void Type::Initialize_shared(Compile* current) {
   TypeAryPtr::_array_interfaces = TypeInterfaces::make(&array_interfaces);
   TypeAryKlassPtr::_array_interfaces = TypeAryPtr::_array_interfaces;
 
-  TypeAryPtr::BOTTOM = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(Type::BOTTOM, TypeInt::POS, false, false, false, false, false, false), nullptr, false, Offset::bottom);
-  TypeAryPtr::RANGE   = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(Type::BOTTOM,TypeInt::POS, false, false, false, false, false, false), nullptr /* current->env()->Object_klass() */, false, Offset(arrayOopDesc::length_offset_in_bytes()));
+  TypeAryPtr::TOP = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(Type::TOP, TypeInt::POS, false, false, false, false, false, false), nullptr, false, Offset::top);
+  TypeAryPtr::RANGE   = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(Type::TOP,TypeInt::POS, false, false, false, false, false, false), nullptr /* current->env()->Object_klass() */, false, Offset(arrayOopDesc::length_offset_in_bytes()));
 
-  TypeAryPtr::NARROWOOPS = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(TypeNarrowOop::BOTTOM, TypeInt::POS, false, false, false, false, false, false), nullptr /*ciArrayKlass::make(o)*/,  false,  Offset::bottom);
+  TypeAryPtr::NARROWOOPS = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(TypeNarrowOop::TOP, TypeInt::POS, false, false, false, false, false, false), nullptr /*ciArrayKlass::make(o)*/,  false,  Offset::top);
 
 #ifdef _LP64
   if (UseCompressedOops) {
@@ -676,19 +676,19 @@ void Type::Initialize_shared(Compile* current) {
 #endif
   {
     // There is no shared klass for Object[].  See note in TypeAryPtr::klass().
-    TypeAryPtr::OOPS  = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(TypeInstPtr::BOTTOM,TypeInt::POS, false, false, false, false, false, false), nullptr /*ciArrayKlass::make(o)*/,  false,  Offset::bottom);
+    TypeAryPtr::OOPS  = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(TypeInstPtr::TOP,TypeInt::POS, false, false, false, false, false, false), nullptr /*ciArrayKlass::make(o)*/,  false,  Offset::top);
   }
-  TypeAryPtr::BYTES   = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(TypeInt::BYTE      ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_BYTE),   true,  Offset::bottom);
-  TypeAryPtr::SHORTS  = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(TypeInt::SHORT     ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_SHORT),  true,  Offset::bottom);
-  TypeAryPtr::CHARS   = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(TypeInt::CHAR      ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_CHAR),   true,  Offset::bottom);
-  TypeAryPtr::INTS    = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(TypeInt::INT       ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_INT),    true,  Offset::bottom);
-  TypeAryPtr::LONGS   = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(TypeLong::LONG     ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_LONG),   true,  Offset::bottom);
-  TypeAryPtr::FLOATS  = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(Type::FLOAT        ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_FLOAT),  true,  Offset::bottom);
-  TypeAryPtr::DOUBLES = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(Type::DOUBLE       ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_DOUBLE), true,  Offset::bottom);
-  TypeAryPtr::INLINES    = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(TypeInstPtr::BOTTOM,  TypeInt::POS, false, true, false, false, false, false), nullptr, false, Offset::bottom);
-  TypeAryPtr::REFERENCES = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(TypeInstPtr::BOTTOM,  TypeInt::POS, false, false, true, false, false, true),  nullptr, false, Offset::bottom);
-  TypeAryPtr::NULL_FREES = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(TypeInstPtr::NOTNULL, TypeInt::POS, false, false, false, true, false, false), nullptr, false, Offset::bottom);
-  TypeAryPtr::NULLABLES  = TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(TypeInstPtr::BOTTOM,  TypeInt::POS, false, false, false, false, true, true),  nullptr, false, Offset::bottom);
+  TypeAryPtr::BYTES   = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(TypeInt::BYTE      ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_BYTE),   true,  Offset::top);
+  TypeAryPtr::SHORTS  = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(TypeInt::SHORT     ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_SHORT),  true,  Offset::top);
+  TypeAryPtr::CHARS   = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(TypeInt::CHAR      ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_CHAR),   true,  Offset::top);
+  TypeAryPtr::INTS    = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(TypeInt::INT       ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_INT),    true,  Offset::top);
+  TypeAryPtr::LONGS   = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(TypeLong::LONG     ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_LONG),   true,  Offset::top);
+  TypeAryPtr::FLOATS  = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(Type::FLOAT        ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_FLOAT),  true,  Offset::top);
+  TypeAryPtr::DOUBLES = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(Type::DOUBLE       ,TypeInt::POS, false, false, true, false, true, true), ciTypeArrayKlass::make(T_DOUBLE), true,  Offset::top);
+  TypeAryPtr::INLINES    = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(TypeInstPtr::TOP,  TypeInt::POS, false, true, false, false, false, false), nullptr, false, Offset::top);
+  TypeAryPtr::REFERENCES = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(TypeInstPtr::TOP,  TypeInt::POS, false, false, true, false, false, true),  nullptr, false, Offset::top);
+  TypeAryPtr::NULL_FREES = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(TypeInstPtr::NOTNULL, TypeInt::POS, false, false, false, true, false, false), nullptr, false, Offset::top);
+  TypeAryPtr::NULLABLES  = TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(TypeInstPtr::TOP,  TypeInt::POS, false, false, false, false, true, true),  nullptr, false, Offset::top);
 
   // Nobody should ask _array_body_type[T_NARROWOOP]. Use null as assert.
   TypeAryPtr::_array_body_type[T_NARROWOOP] = nullptr;
@@ -705,14 +705,14 @@ void Type::Initialize_shared(Compile* current) {
   TypeAryPtr::_array_body_type[T_DOUBLE]  = TypeAryPtr::DOUBLES;
 
   TypeInstKlassPtr::OBJECT = TypeInstKlassPtr::make(TypePtr::NotNull, current->env()->Object_klass(), Offset(0));
-  TypeInstKlassPtr::OBJECT_OR_NULL = TypeInstKlassPtr::make(TypePtr::BotPTR, current->env()->Object_klass(), Offset(0));
+  TypeInstKlassPtr::OBJECT_OR_NULL = TypeInstKlassPtr::make(TypePtr::TopPTR, current->env()->Object_klass(), Offset(0));
 
   TypeAryKlassPtr::OBJECT_ARRAY = TypeAryKlassPtr::make(TypePtr::NotNull, TypeInstKlassPtr::OBJECT, nullptr, Offset(0), false, false, false, false, false, false);
-  TypeAryKlassPtr::OBJECT_ARRAY_OR_NULL = TypeAryKlassPtr::make(TypePtr::BotPTR, TypeInstKlassPtr::OBJECT, nullptr, Offset(0), false, false, false, false, false, false);
+  TypeAryKlassPtr::OBJECT_ARRAY_OR_NULL = TypeAryKlassPtr::make(TypePtr::TopPTR, TypeInstKlassPtr::OBJECT, nullptr, Offset(0), false, false, false, false, false, false);
 
   const Type **fi2c = TypeTuple::fields(2);
-  fi2c[TypeFunc::Parms+0] = TypeInstPtr::BOTTOM; // Method*
-  fi2c[TypeFunc::Parms+1] = TypeRawPtr::BOTTOM; // argument pointer
+  fi2c[TypeFunc::Parms+0] = TypeInstPtr::TOP; // Method*
+  fi2c[TypeFunc::Parms+1] = TypeRawPtr::TOP; // argument pointer
   TypeTuple::START_I2C = TypeTuple::make(TypeFunc::Parms+2, fi2c);
 
   const Type **intpair = TypeTuple::fields(2);
@@ -735,8 +735,8 @@ void Type::Initialize_shared(Compile* current) {
   longccpair[1] = TypeInt::CC;
   TypeTuple::LONG_CC_PAIR = TypeTuple::make(2, longccpair);
 
-  _const_basic_type[T_NARROWOOP]   = TypeNarrowOop::BOTTOM;
-  _const_basic_type[T_NARROWKLASS] = Type::BOTTOM;
+  _const_basic_type[T_NARROWOOP]   = TypeNarrowOop::TOP;
+  _const_basic_type[T_NARROWKLASS] = Type::TOP;
   _const_basic_type[T_BOOLEAN]     = TypeInt::BOOL;
   _const_basic_type[T_CHAR]        = TypeInt::CHAR;
   _const_basic_type[T_BYTE]        = TypeInt::BYTE;
@@ -745,12 +745,12 @@ void Type::Initialize_shared(Compile* current) {
   _const_basic_type[T_LONG]        = TypeLong::LONG;
   _const_basic_type[T_FLOAT]       = Type::FLOAT;
   _const_basic_type[T_DOUBLE]      = Type::DOUBLE;
-  _const_basic_type[T_OBJECT]      = TypeInstPtr::BOTTOM;
-  _const_basic_type[T_ARRAY]       = TypeInstPtr::BOTTOM; // there is no separate bottom for arrays
-  _const_basic_type[T_FLAT_ELEMENT] = TypeInstPtr::BOTTOM;
+  _const_basic_type[T_OBJECT]      = TypeInstPtr::TOP;
+  _const_basic_type[T_ARRAY]       = TypeInstPtr::TOP;    // there is no separate top for arrays
+  _const_basic_type[T_FLAT_ELEMENT] = TypeInstPtr::TOP;
   _const_basic_type[T_VOID]        = TypePtr::NULL_PTR;   // reflection represents void this way
-  _const_basic_type[T_ADDRESS]     = TypeRawPtr::BOTTOM;  // both interpreter return addresses & random raw ptrs
-  _const_basic_type[T_CONFLICT]    = Type::BOTTOM;        // why not?
+  _const_basic_type[T_ADDRESS]     = TypeRawPtr::TOP;     // both interpreter return addresses & random raw ptrs
+  _const_basic_type[T_CONFLICT]    = Type::TOP;           // why not?
 
   _zero_type[T_NARROWOOP]   = TypeNarrowOop::NULL_PTR;
   _zero_type[T_NARROWKLASS] = TypeNarrowKlass::NULL_PTR;
@@ -766,7 +766,7 @@ void Type::Initialize_shared(Compile* current) {
   _zero_type[T_ARRAY]       = TypePtr::NULL_PTR; // null array is null oop
   _zero_type[T_FLAT_ELEMENT] = TypePtr::NULL_PTR;
   _zero_type[T_ADDRESS]     = TypePtr::NULL_PTR; // raw pointers use the same null
-  _zero_type[T_VOID]        = Type::TOP;         // the only void value is no value at all
+  _zero_type[T_VOID]        = Type::BOTTOM;      // the only void value is no value at all
 
   // get_zero_type() should not happen for T_CONFLICT
   _zero_type[T_CONFLICT]= nullptr;
@@ -916,52 +916,52 @@ private:
   };
 
   uint _depth;
-  GrowableArray<CacheEntry> _meet_cache;
   GrowableArray<CacheEntry> _join_cache;
+  GrowableArray<CacheEntry> _meet_cache;
 
-  // With verification code, the meet/join of A and B causes the computation of:
-  // 1-  meet(A, B)
-  // 2-  meet(B, A)
-  // 3-  join(A, B)
-  // 4-  join(B, A)
-  // 5-  meet(A, meet(A, B))
-  // 6-  meet(B, meet(A, B))
-  // 7-  join(A, meet(A, B))
-  // 8-  join(B, meet(A, B))
-  // 9-  meet(A, join(A, B))
-  // 10- meet(B, join(A, B))
-  // 11- join(A, join(A, B))
-  // 12- join(B, join(A, B))
+  // With verification code, the join/meet of A and B causes the computation of:
+  // 1-  join(A, B)
+  // 2-  join(B, A)
+  // 3-  meet(A, B)
+  // 4-  meet(B, A)
+  // 5-  join(A, join(A, B))
+  // 6-  join(B, join(A, B))
+  // 7-  meet(A, join(A, B))
+  // 8-  meet(B, join(A, B))
+  // 9-  join(A, meet(A, B))
+  // 10- join(B, meet(A, B))
+  // 11- meet(A, meet(A, B))
+  // 12- meet(B, meet(A, B))
   //
-  // In addition the meet of A[] and B[] requires the computation of the meet of A and B.
+  // In addition the join of A[] and B[] requires the computation of the join of A and B.
   //
-  // The meet of A[] and B[] triggers the computation of:
-  // 1- meet(A[], B[])
-  //   1.1-  meet(A, B)
-  //   1.2-  meet(B, A)
-  //   1.3-  join(A, B)
-  //   1.4-  join(B, A)
-  //   1.5-  meet(A, meet(A, B))
-  //   1.6-  meet(B, meet(A, B))
-  //   1.7-  join(A, meet(A, B))
-  //   1.8-  join(B, meet(A, B))
-  //   1.9-  meet(A, join(A, B))
-  //   1.10- meet(B, join(A, B))
-  //   1.11- join(A, join(A, B))
-  //   1.12- join(B, join(A, B))
-  // 2- meet(B[], A[])
-  //   2.1-  meet(B, A) = 1.2
-  //   2.2-  meet(A, B) = 1.1
-  //   2.3-  join(B, A) = 1.4
-  //   2.4-  join(A, B) = 1.3
-  //   2.5-  meet(B, meet(B, A)) = 1.6
-  //   2.6-  meet(A, meet(B, A)) = 1.5
-  //   2.7-  join(B, meet(B, A)) = 1.8
-  //   2.8-  join(A, meet(B, A)) = 1.7
-  //   2.9-  meet(B, join(B, A)) = 1.10
-  //   2.10- meet(A, join(B, A)) = 1.9
-  //   2.11- join(B, join(B, A)) = 1.12
-  //   2.12- join(A, join(B, A)) = 1.11
+  // The join of A[] and B[] triggers the computation of:
+  // 1- join(A[], B[])
+  //   1.1-  join(A, B)
+  //   1.2-  join(B, A)
+  //   1.3-  meet(A, B)
+  //   1.4-  meet(B, A)
+  //   1.5-  join(A, join(A, B))
+  //   1.6-  join(B, join(A, B))
+  //   1.7-  meet(A, join(A, B))
+  //   1.8-  meet(B, join(A, B))
+  //   1.9-  join(A, meet(A, B))
+  //   1.10- join(B, meet(A, B))
+  //   1.11- meet(A, meet(A, B))
+  //   1.12- meet(B, meet(A, B))
+  // 2- join(B[], A[])
+  //   2.1-  join(B, A) = 1.2
+  //   2.2-  join(A, B) = 1.1
+  //   2.3-  meet(B, A) = 1.4
+  //   2.4-  meet(A, B) = 1.3
+  //   2.5-  join(B, join(B, A)) = 1.6
+  //   2.6-  join(A, join(B, A)) = 1.5
+  //   2.7-  meet(B, join(B, A)) = 1.8
+  //   2.8-  meet(A, join(B, A)) = 1.7
+  //   2.9-  join(B, meet(B, A)) = 1.10
+  //   2.10- join(A, meet(B, A)) = 1.9
+  //   2.11- meet(B, meet(B, A)) = 1.12
+  //   2.12- meet(A, meet(B, A)) = 1.11
   // etc.
   //
   // When the dimensions of the arrays increase, the number of performed operations grows
@@ -985,13 +985,6 @@ private:
     return res;
   }
 
-  const Type* meet(const Type* t1, const Type* t2) {
-    auto op = [](const Type* t1, const Type* t2) {
-      return Type::xmeet(t1, t2);
-    };
-    return meet_join(op, _meet_cache, t1, t2);
-  }
-
   const Type* join(const Type* t1, const Type* t2) {
     auto op = [](const Type* t1, const Type* t2) {
       return Type::xjoin(t1, t2);
@@ -999,14 +992,21 @@ private:
     return meet_join(op, _join_cache, t1, t2);
   }
 
+  const Type* meet(const Type* t1, const Type* t2) {
+    auto op = [](const Type* t1, const Type* t2) {
+      return Type::xmeet(t1, t2);
+    };
+    return meet_join(op, _meet_cache, t1, t2);
+  }
+
   void empty_cache() {
-    _meet_cache.trunc_to(0);
     _join_cache.trunc_to(0);
+    _meet_cache.trunc_to(0);
   }
 public:
   VerifyMeetJoinResult(Compile* C) : _depth(0),
-                                 _meet_cache(C->comp_arena(), 2, 0, CacheEntry()),
-                                 _join_cache(C->comp_arena(), 2, 0, CacheEntry()) {
+                                 _join_cache(C->comp_arena(), 2, 0, CacheEntry()),
+                                 _meet_cache(C->comp_arena(), 2, 0, CacheEntry()) {
   }
 };
 
@@ -1029,29 +1029,16 @@ public:
     }
   }
 
-  const Type* meet(const Type* t1, const Type* t2) {
-    return _C->_type_verify->meet(t1, t2);
-  }
-
   const Type* join(const Type* t1, const Type* t2) {
     return _C->_type_verify->join(t1, t2);
+  }
+
+  const Type* meet(const Type* t1, const Type* t2) {
+    return _C->_type_verify->meet(t1, t2);
   }
 };
 
 void Type::check_fundamental_laws(const Type* t1, const Type* t2, VerifyMeetJoin& verify) {
-  const Type* mt1 = verify.meet(t1, t2);
-  const Type* mt2 = verify.meet(t2, t1);
-  if (mt1 != mt2) {
-    stringStream ss;
-    ss.print_cr("=== Meet Not Commutative ===");
-    ss.print("t1          = ");  t1->dump_on(&ss); ss.cr();
-    ss.print("t2          = ");  t2->dump_on(&ss); ss.cr();
-    ss.print("t1 meets t2 = "); mt1->dump_on(&ss); ss.cr();
-    ss.print("t2 meets t1 = "); mt2->dump_on(&ss); ss.cr();
-    tty->print("%s", ss.as_string());
-    fatal("meet not commutative");
-  }
-
   const Type* jt1 = verify.join(t1, t2);
   const Type* jt2 = verify.join(t2, t1);
   if (jt1 != jt2) {
@@ -1063,6 +1050,19 @@ void Type::check_fundamental_laws(const Type* t1, const Type* t2, VerifyMeetJoin
     ss.print("t2 joins t1 = "); jt2->dump_on(&ss); ss.cr();
     tty->print("%s", ss.as_string());
     fatal("join not commutative");
+  }
+
+  const Type* mt1 = verify.meet(t1, t2);
+  const Type* mt2 = verify.meet(t2, t1);
+  if (mt1 != mt2) {
+    stringStream ss;
+    ss.print_cr("=== Meet Not Commutative ===");
+    ss.print("t1          = ");  t1->dump_on(&ss); ss.cr();
+    ss.print("t2          = ");  t2->dump_on(&ss); ss.cr();
+    ss.print("t1 meets t2 = "); mt1->dump_on(&ss); ss.cr();
+    ss.print("t2 meets t1 = "); mt2->dump_on(&ss); ss.cr();
+    tty->print("%s", ss.as_string());
+    fatal("meet not commutative");
   }
 
   const Type* mt = mt1;
@@ -1152,15 +1152,8 @@ const Type* Type::meet_join_helper(F op, const Type* t1, const Type* t2, bool in
   return rt;
 }
 
-// These methods compute the meet and join of two types. They perform additional verification that
+// These methods compute the join and meet of two types. They perform additional verification that
 // ensures the sanity of the implementation.
-const Type* Type::meet_helper(const Type* t, bool include_speculative) const {
-  auto op = [](const Type* t1, const Type* t2) {
-    return xmeet(t1, t2);
-  };
-  return meet_join_helper(op, this, t, include_speculative);
-}
-
 const Type* Type::join_helper(const Type* t, bool include_speculative) const {
   auto op = [](const Type* t1, const Type* t2) {
     return xjoin(t1, t2);
@@ -1168,111 +1161,58 @@ const Type* Type::join_helper(const Type* t, bool include_speculative) const {
   return meet_join_helper(op, this, t, include_speculative);
 }
 
-const Type* Type::xmeet(const Type* t1, const Type* t2) {
-  if (t1 == t2) {
-    return t1;
-  }
-  if (t1 == Type::TOP) {
-    return t2;
-  } else if (t2 == Type::TOP) {
-    return t1;
-  } else if (t1 == Type::BOTTOM || t2 == Type::BOTTOM) {
-    return Type::BOTTOM;
-  }
-
-  return t1->xmeet(t2);
+const Type* Type::meet_helper(const Type* t, bool include_speculative) const {
+  auto op = [](const Type* t1, const Type* t2) {
+    return xmeet(t1, t2);
+  };
+  return meet_join_helper(op, this, t, include_speculative);
 }
 
 const Type* Type::xjoin(const Type* t1, const Type* t2) {
   if (t1 == t2) {
     return t1;
   }
-  if (t1 == Type::TOP || t2 == Type::TOP) {
-    return Type::TOP;
-  } else if (t1 == Type::BOTTOM) {
+  if (t1 == Type::BOTTOM) {
     return t2;
   } else if (t2 == Type::BOTTOM) {
     return t1;
+  } else if (t1 == Type::TOP || t2 == Type::TOP) {
+    return Type::TOP;
   }
 
   return t1->xjoin(t2);
 }
 
-//------------------------------xmeet------------------------------------------
-// Compute the MEET of two types. It returns a new Type object.
-const Type* Type::xmeet(const Type* t) const {
+const Type* Type::xmeet(const Type* t1, const Type* t2) {
+  if (t1 == t2) {
+    return t1;
+  }
+  if (t1 == Type::BOTTOM || t2 == Type::BOTTOM) {
+    return Type::BOTTOM;
+  } else if (t1 == Type::TOP) {
+    return t2;
+  } else if (t2 == Type::TOP) {
+    return t1;
+  }
+
+  return t1->xmeet(t2);
+}
+
+// Compute the JOIN of two types. It returns a new Type object.
+const Type* Type::xjoin(const Type* t) const {
   // Current "this->_base" is one of: Floatxxx, Doublexxx. For Bad, Multi, Control, Abio, Abstore,
-  // should have been handled by Type::xmeet(const Type* t1, const Type* t2) since their types are
+  // should have been handled by Type::xjoin(const Type* t1, const Type* t2) since their types are
   // singleton and t1 must always be equal to t2.
   switch (base()) {
     default:
       typerr(t);
 
-    case HalfFloatTop:
     case HalfFloatBot:
-    case FloatTop:
-    case FloatBot:
-    case DoubleTop:
-    case DoubleBot:
-      break;
-  }
-
-  switch (t->base()) {  // Switch on original type
-    case HalfFloatCon:
-    case FloatCon:
-    case DoubleCon:
-      return t->xmeet(this);
-
     case HalfFloatTop:
-      if (base() == HalfFloatTop || base() == HalfFloatBot) {
-        return this;
-      }
-      typerr(t);
-    case HalfFloatBot:
-      if (base() == HalfFloatTop || base() == HalfFloatBot) {
-        return t;
-      }
-      typerr(t);
-
-    case FloatTop:
-      if (base() == FloatTop || base() == FloatBot) {
-        return this;
-      }
-      typerr(t);
     case FloatBot:
-      if (base() == FloatTop || base() == FloatBot) {
-        return t;
-      }
-      typerr(t);
-
-    case DoubleTop:
-      if (base() == DoubleTop || base() == DoubleBot) {
-        return this;
-      }
-      typerr(t);
-    case DoubleBot:
-      if (base() == DoubleTop || base() == DoubleBot) {
-        return t;
-      }
-      typerr(t);
-
-    default:
-      typerr(t);
-  }
-}
-
-// Compute the JOIN of two types. This is similar to xmeet above.
-const Type* Type::xjoin(const Type* t) const {
-  switch (base()) {
-    default:
-      typerr(t);
-
-    case HalfFloatTop:
-    case HalfFloatBot:
     case FloatTop:
-    case FloatBot:
-    case DoubleTop:
     case DoubleBot:
+    case DoubleTop:
       break;
   }
 
@@ -1282,35 +1222,94 @@ const Type* Type::xjoin(const Type* t) const {
     case DoubleCon:
       return t->xjoin(this);
 
-    case HalfFloatTop:
-      if (base() == HalfFloatTop || base() == HalfFloatBot) {
-        return t;
-      }
-      typerr(t);
     case HalfFloatBot:
-      if (base() == HalfFloatTop || base() == HalfFloatBot) {
+      if (base() == HalfFloatBot || base() == HalfFloatTop) {
         return this;
       }
       typerr(t);
-
-    case FloatTop:
-      if (base() == FloatTop || base() == FloatBot) {
+    case HalfFloatTop:
+      if (base() == HalfFloatBot || base() == HalfFloatTop) {
         return t;
       }
       typerr(t);
+
     case FloatBot:
-      if (base() == FloatTop || base() == FloatBot) {
+      if (base() == FloatBot || base() == FloatTop) {
+        return this;
+      }
+      typerr(t);
+    case FloatTop:
+      if (base() == FloatBot || base() == FloatTop) {
+        return t;
+      }
+      typerr(t);
+
+    case DoubleBot:
+      if (base() == DoubleBot || base() == DoubleTop) {
+        return this;
+      }
+      typerr(t);
+    case DoubleTop:
+      if (base() == DoubleBot || base() == DoubleTop) {
+        return t;
+      }
+      typerr(t);
+
+    default:
+      typerr(t);
+  }
+}
+
+// Compute the MEET of two types. This is similar to xjoin above.
+const Type* Type::xmeet(const Type* t) const {
+  switch (base()) {
+    default:
+      typerr(t);
+
+    case HalfFloatBot:
+    case HalfFloatTop:
+    case FloatBot:
+    case FloatTop:
+    case DoubleBot:
+    case DoubleTop:
+      break;
+  }
+
+  switch (t->base()) {  // Switch on original type
+    case HalfFloatCon:
+    case FloatCon:
+    case DoubleCon:
+      return t->xmeet(this);
+
+    case HalfFloatBot:
+      if (base() == HalfFloatBot || base() == HalfFloatTop) {
+        return t;
+      }
+      typerr(t);
+    case HalfFloatTop:
+      if (base() == HalfFloatBot || base() == HalfFloatTop) {
         return this;
       }
       typerr(t);
 
-    case DoubleTop:
-      if (base() == DoubleTop || base() == DoubleBot) {
+    case FloatBot:
+      if (base() == FloatBot || base() == FloatTop) {
         return t;
       }
       typerr(t);
+    case FloatTop:
+      if (base() == FloatBot || base() == FloatTop) {
+        return this;
+      }
+      typerr(t);
+
     case DoubleBot:
-      if (base() == DoubleTop || base() == DoubleBot) {
+      if (base() == DoubleBot || base() == DoubleTop) {
+        return t;
+      }
+      typerr(t);
+    case DoubleTop:
+      if (base() == DoubleBot || base() == DoubleTop) {
         return this;
       }
       typerr(t);
@@ -1322,9 +1321,9 @@ const Type* Type::xjoin(const Type* t) const {
 
 //-----------------------------filter------------------------------------------
 const Type *Type::filter_helper(const Type *kills, bool include_speculative) const {
-  const Type* ft = join_helper(kills, include_speculative);
+  const Type* ft = meet_helper(kills, include_speculative);
   if (ft->empty())
-    return Type::TOP;           // Canonical empty value
+    return Type::BOTTOM;           // Canonical empty value
   return ft;
 }
 
@@ -1372,27 +1371,27 @@ const char* Type::str(const Type* t) {
 // TRUE if Type is a singleton type, FALSE otherwise.   Singletons are simple
 // constants (Ldi nodes).  Singletons are integer, float or double constants.
 bool Type::singleton(void) const {
-  return _base == Top || _base == Half;
+  return _base == Bottom || _base == Half;
 }
 
 //------------------------------empty------------------------------------------
 // TRUE if Type is a type with no values, FALSE otherwise.
 bool Type::empty(void) const {
   switch (_base) {
-  case DoubleTop:
-  case FloatTop:
-  case HalfFloatTop:
-  case Top:
+  case DoubleBot:
+  case FloatBot:
+  case HalfFloatBot:
+  case Bottom:
     return true;
 
   case Half:
   case Abio:
   case Return_Address:
   case Memory:
-  case Bottom:
-  case HalfFloatBot:
-  case FloatBot:
-  case DoubleBot:
+  case Top:
+  case HalfFloatTop:
+  case FloatTop:
+  case DoubleTop:
     return false;  // never a singleton, therefore never empty
 
   default:
@@ -1438,23 +1437,23 @@ Type::Category Type::category() const {
     case Type::AryKlassPtr:
     case Type::Function:
     case Type::Return_Address:
-    case Type::HalfFloatTop:
-    case Type::HalfFloatCon:
     case Type::HalfFloatBot:
-    case Type::FloatTop:
-    case Type::FloatCon:
+    case Type::HalfFloatCon:
+    case Type::HalfFloatTop:
     case Type::FloatBot:
-    case Type::DoubleTop:
-    case Type::DoubleCon:
+    case Type::FloatCon:
+    case Type::FloatTop:
     case Type::DoubleBot:
+    case Type::DoubleCon:
+    case Type::DoubleTop:
       return Category::Data;
     case Type::Memory:
       return Category::Memory;
     case Type::Control:
       return Category::Control;
-    case Type::Top:
-    case Type::Abio:
     case Type::Bottom:
+    case Type::Abio:
+    case Type::Top:
       return Category::Other;
     case Type::Bad:
     case Type::lastype:
@@ -1517,25 +1516,25 @@ void Type::verify_meet_join() {
     }
 
     switch (t1->base()) {
-      case Bottom:
       case Top:
+      case Bottom:
         return true;
       case Array:
       case Interfaces:
       case Tuple:
       case Function:
         return false;
-      case DoubleBot:
-      case DoubleCon:
       case DoubleTop:
+      case DoubleCon:
+      case DoubleBot:
         return t2->is_double();
-      case FloatBot:
-      case FloatCon:
       case FloatTop:
+      case FloatCon:
+      case FloatBot:
         return t2->is_float();
-      case HalfFloatBot:
-      case HalfFloatCon:
       case HalfFloatTop:
+      case HalfFloatCon:
+      case HalfFloatBot:
         return t2->is_half_float();
       case AnyPtr:
         return t2->is_ptr();
@@ -1575,7 +1574,7 @@ void Type::verify_meet_join() {
       const Type* t2 = all_types_snapshot.at(j);
       if (should_check(t1, t2)) {
         // This will invoke Type::check_fundamental_laws
-        t1->meet(t2);
+        t1->join(t2);
       }
     }
   }
@@ -1595,30 +1594,30 @@ const TypeF *TypeF::make(float f) {
   return (TypeF*)(new TypeF(f))->hashcons();
 }
 
-const Type* TypeF::xmeet(const Type* t) const {
+const Type* TypeF::xjoin(const Type* t) const {
   // Current "this->_base" is FloatCon
   switch (t->base()) {
-    case FloatTop:
+    case FloatBot:
       return this;
     case FloatCon:
       assert(jint_cast(_f) != jint_cast(t->getf()), "Equivalent instances should not appear here");
       return Type::FLOAT;
-    case FloatBot:
+    case FloatTop:
       return t;
     default:
       typerr(t);
   }
 }
 
-const Type* TypeF::xjoin(const Type* t) const {
+const Type* TypeF::xmeet(const Type* t) const {
   // Current "this->_base" is FloatCon
   switch (t->base()) {
-    case FloatTop:
+    case FloatBot:
       return t;
     case FloatCon:
       assert(jint_cast(_f) != jint_cast(t->getf()), "Equivalent instances should not appear here");
-      return Type::make(FloatTop);
-    case FloatBot:
+      return Type::make(FloatBot);
+    case FloatTop:
       return this;
     default:
       typerr(t);
@@ -1691,30 +1690,30 @@ const TypeH* TypeH::make(float f) {
   return (TypeH*)(new TypeH(hf))->hashcons();
 }
 
-const Type* TypeH::xmeet(const Type* t) const {
+const Type* TypeH::xjoin(const Type* t) const {
   // Current "this->_base" is FloatCon
   switch (t->base()) {
-    case HalfFloatTop:
+    case HalfFloatBot:
       return this;
     case HalfFloatCon:
       assert(_f != t->as_half_float_constant()->_f, "Equivalent instances should not appear here");
       return Type::HALF_FLOAT;
-    case HalfFloatBot:
+    case HalfFloatTop:
       return t;
     default:
       typerr(t);
   }
 }
 
-const Type* TypeH::xjoin(const Type* t) const {
+const Type* TypeH::xmeet(const Type* t) const {
   // Current "this->_base" is FloatCon
   switch (t->base()) {
-    case HalfFloatTop:
+    case HalfFloatBot:
       return t;
     case HalfFloatCon:
       assert(_f != t->as_half_float_constant()->_f, "Equivalent instances should not appear here");
-      return Type::make(HalfFloatTop);
-    case HalfFloatBot:
+      return Type::make(HalfFloatBot);
+    case HalfFloatTop:
       return this;
     default:
       typerr(t);
@@ -1789,30 +1788,30 @@ const TypeD *TypeD::make(double d) {
   return (TypeD*)(new TypeD(d))->hashcons();
 }
 
-const Type* TypeD::xmeet(const Type* t) const {
+const Type* TypeD::xjoin(const Type* t) const {
   // Current "this->_base" is DoubleCon
   switch (t->base()) {
-    case DoubleTop:
+    case DoubleBot:
       return this;
     case DoubleCon:
       assert(jlong_cast(_d) != jlong_cast(t->getd()), "Equivalent instances should not appear here");
       return Type::DOUBLE;
-    case DoubleBot:
+    case DoubleTop:
       return t;
     default:
       typerr(t);
   }
 }
 
-const Type* TypeD::xjoin(const Type* t) const {
+const Type* TypeD::xmeet(const Type* t) const {
   // Current "this->_base" is DoubleCon
   switch (t->base()) {
-    case DoubleTop:
+    case DoubleBot:
       return t;
     case DoubleCon:
       assert(jlong_cast(_d) != jlong_cast(t->getd()), "Equivalent instances should not appear here");
-      return Type::make(DoubleTop);
-    case DoubleBot:
+      return Type::make(DoubleBot);
+    case DoubleTop:
       return this;
     default:
       typerr(t);
@@ -1886,7 +1885,7 @@ jlong TypeInteger::get_con_as_long(BasicType bt) const {
   return as_long()->get_con();
 }
 
-const TypeInteger* TypeInteger::bottom(BasicType bt) {
+const TypeInteger* TypeInteger::top(BasicType bt) {
   if (bt == T_INT) {
     return TypeInt::INT;
   }
@@ -1958,19 +1957,19 @@ const TypeInt* TypeInt::make(jint con) {
 
 const TypeInt* TypeInt::make(jint lo, jint hi, int widen) {
   assert(lo <= hi, "must be legal bounds");
-  return make_or_top(TypeIntPrototype<jint, juint>{{lo, hi}, {0, max_juint}, {0, 0}}, widen)->as_int();
+  return make_or_bottom(TypeIntPrototype<jint, juint>{{lo, hi}, {0, max_juint}, {0, 0}}, widen)->as_int();
 }
 
 const TypeInt* TypeInt::make_unsigned(juint ulo, juint uhi, int widen) {
   assert(ulo <= uhi, "must be legal bounds");
   // By creating the TypeInt with the full signed range and the given unsigned range, the signed bounds are inferred from the unsigned bounds.
-  return make_or_top(TypeIntPrototype<jint, juint>{{min_jint, max_jint}, {ulo, uhi}, {0, 0}}, widen)->as_int();
+  return make_or_bottom(TypeIntPrototype<jint, juint>{{min_jint, max_jint}, {ulo, uhi}, {0, 0}}, widen)->as_int();
 }
 
-const Type* TypeInt::make_or_top(const TypeIntPrototype<jint, juint>& t, int widen) {
+const Type* TypeInt::make_or_bottom(const TypeIntPrototype<jint, juint>& t, int widen) {
   auto canonicalized_t = t.canonicalize_constraints();
   if (canonicalized_t.empty()) {
-    return Type::TOP;
+    return Type::BOTTOM;
   }
   return (new TypeInt(canonicalized_t._data, widen))->hashcons()->as_int();
 }
@@ -1992,18 +1991,18 @@ bool TypeInt::strictly_contains(const TypeInt* t) const {
 }
 #endif // ASSERT
 
-const Type* TypeInt::xmeet(const Type* t) const {
-  if (base() != Int || t->base() != Int) {
-    typerr(t);
-  }
-  return TypeIntHelper::int_type_xmeet(this, t->as_int());
-}
-
 const Type* TypeInt::xjoin(const Type* t) const {
   if (base() != Int || t->base() != Int) {
     typerr(t);
   }
   return TypeIntHelper::int_type_xjoin(this, t->as_int());
+}
+
+const Type* TypeInt::xmeet(const Type* t) const {
+  if (base() != Int || t->base() != Int) {
+    typerr(t);
+  }
+  return TypeIntHelper::int_type_xmeet(this, t->as_int());
 }
 
 const Type* TypeInt::widen(const Type* old, const Type* limit) const {
@@ -2020,9 +2019,9 @@ const Type* TypeInt::narrow(const Type* old) const {
 
 //-----------------------------filter------------------------------------------
 const Type* TypeInt::filter_helper(const Type* kills, bool include_speculative) const {
-  const TypeInt* ft = join_helper(kills, include_speculative)->isa_int();
+  const TypeInt* ft = meet_helper(kills, include_speculative)->isa_int();
   if (ft == nullptr) {
-    return Type::TOP;           // Canonical empty value
+    return Type::BOTTOM;           // Canonical empty value
   }
   if (ft->_widen < this->_widen) {
     // Do not allow the value of kill->_widen to affect the outcome.
@@ -2091,19 +2090,19 @@ const TypeLong* TypeLong::make(jlong con) {
 
 const TypeLong* TypeLong::make(jlong lo, jlong hi, int widen) {
   assert(lo <= hi, "must be legal bounds");
-  return make_or_top(TypeIntPrototype<jlong, julong>{{lo, hi}, {0, max_julong}, {0, 0}}, widen)->as_long();
+  return make_or_bottom(TypeIntPrototype<jlong, julong>{{lo, hi}, {0, max_julong}, {0, 0}}, widen)->as_long();
 }
 
 const TypeLong* TypeLong::make_unsigned(julong ulo, julong uhi, int widen) {
   assert(ulo <= uhi, "must be legal bounds");
   // By creating the TypeLong with the full signed range and the given unsigned range, the signed bounds are inferred from the unsigned bounds.
-  return make_or_top(TypeIntPrototype<jlong, julong>{{min_jlong, max_jlong}, {ulo, uhi}, {0, 0}}, widen)->as_long();
+  return make_or_bottom(TypeIntPrototype<jlong, julong>{{min_jlong, max_jlong}, {ulo, uhi}, {0, 0}}, widen)->as_long();
 }
 
-const Type* TypeLong::make_or_top(const TypeIntPrototype<jlong, julong>& t, int widen) {
+const Type* TypeLong::make_or_bottom(const TypeIntPrototype<jlong, julong>& t, int widen) {
   auto canonicalized_t = t.canonicalize_constraints();
   if (canonicalized_t.empty()) {
-    return Type::TOP;
+    return Type::BOTTOM;
   }
   return (new TypeLong(canonicalized_t._data, widen))->hashcons()->as_long();
 }
@@ -2125,18 +2124,18 @@ bool TypeLong::strictly_contains(const TypeLong* t) const {
 }
 #endif // ASSERT
 
-const Type* TypeLong::xmeet(const Type* t) const {
-  if (base() != Long || t->base() != Long) {
-    typerr(t);
-  }
-  return TypeIntHelper::int_type_xmeet(this, t->as_long());
-}
-
 const Type* TypeLong::xjoin(const Type* t) const {
   if (base() != Long || t->base() != Long) {
     typerr(t);
   }
   return TypeIntHelper::int_type_xjoin(this, t->as_long());
+}
+
+const Type* TypeLong::xmeet(const Type* t) const {
+  if (base() != Long || t->base() != Long) {
+    typerr(t);
+  }
+  return TypeIntHelper::int_type_xmeet(this, t->as_long());
 }
 
 const Type* TypeLong::widen(const Type* old, const Type* limit) const {
@@ -2153,9 +2152,9 @@ const Type* TypeLong::narrow(const Type* old) const {
 
 //-----------------------------filter------------------------------------------
 const Type* TypeLong::filter_helper(const Type* kills, bool include_speculative) const {
-  const TypeLong* ft = join_helper(kills, include_speculative)->isa_long();
+  const TypeLong* ft = meet_helper(kills, include_speculative)->isa_long();
   if (ft == nullptr) {
-    return Type::TOP;           // Canonical empty value
+    return Type::BOTTOM;           // Canonical empty value
   }
   if (ft->_widen < this->_widen) {
     // Do not allow the value of kill->_widen to affect the outcome.
@@ -2287,7 +2286,7 @@ const TypeTuple* TypeTuple::make_range(ciSignature* sig, InterfaceHandling inter
       assert(pos == (TypeFunc::Parms + arg_cnt), "out of bounds");
       break;
     } else {
-      field_array[TypeFunc::Parms] = get_const_type(return_type, interface_handling)->join_speculative(TypePtr::BOTTOM);
+      field_array[TypeFunc::Parms] = get_const_type(return_type, interface_handling)->meet_speculative(TypePtr::TOP);
     }
     break;
   case T_ARRAY:
@@ -2327,7 +2326,7 @@ const TypeTuple *TypeTuple::make_domain(ciMethod* method, InterfaceHandling inte
       field_array[pos++] = get_const_type(recv, interface_handling); // buffer argument
       collect_value_fields(recv->as_value_klass(), field_array, pos);
     } else {
-      field_array[pos++] = get_const_type(recv, interface_handling)->join_speculative(TypePtr::NOTNULL);
+      field_array[pos++] = get_const_type(recv, interface_handling)->meet_speculative(TypePtr::NOTNULL);
     }
   }
 
@@ -2388,30 +2387,29 @@ const Type **TypeTuple::fields( uint arg_cnt ) {
   flds[TypeFunc::Control  ] = Type::CONTROL;
   flds[TypeFunc::I_O      ] = Type::ABIO;
   flds[TypeFunc::Memory   ] = Type::MEMORY;
-  flds[TypeFunc::FramePtr ] = TypeRawPtr::BOTTOM;
+  flds[TypeFunc::FramePtr ] = TypeRawPtr::TOP;
   flds[TypeFunc::ReturnAdr] = Type::RETURN_ADDRESS;
 
   return flds;
 }
 
-//------------------------------meet-------------------------------------------
-// Compute the MEET of two types.  It returns a new Type object.
-const Type* TypeTuple::xmeet(const Type* t) const {
-  const TypeTuple* x = t->as_tuple();
-  assert(_cnt == x->_cnt, "mismatched shape: %d != %d", _cnt, x->_cnt);
-  const Type** fields = static_cast<const Type**>(Compile::current()->type_arena()->AmallocWords(_cnt * sizeof(Type*)));
-  for (uint i = 0; i < _cnt; i++) {
-    fields[i] = field_at(i)->meet_speculative(x->field_at(i));
-  }
-  return TypeTuple::make(_cnt, fields);
-}
-
+// Compute the JOIN of two types.  It returns a new Type object.
 const Type* TypeTuple::xjoin(const Type* t) const {
   const TypeTuple* x = t->as_tuple();
   assert(_cnt == x->_cnt, "mismatched shape: %d != %d", _cnt, x->_cnt);
   const Type** fields = static_cast<const Type**>(Compile::current()->type_arena()->AmallocWords(_cnt * sizeof(Type*)));
   for (uint i = 0; i < _cnt; i++) {
     fields[i] = field_at(i)->join_speculative(x->field_at(i));
+  }
+  return TypeTuple::make(_cnt, fields);
+}
+
+const Type* TypeTuple::xmeet(const Type* t) const {
+  const TypeTuple* x = t->as_tuple();
+  assert(_cnt == x->_cnt, "mismatched shape: %d != %d", _cnt, x->_cnt);
+  const Type** fields = static_cast<const Type**>(Compile::current()->type_arena()->AmallocWords(_cnt * sizeof(Type*)));
+  for (uint i = 0; i < _cnt; i++) {
+    fields[i] = field_at(i)->meet_speculative(x->field_at(i));
   }
   return TypeTuple::make(_cnt, fields);
 }
@@ -2538,7 +2536,7 @@ const Type* TypeAry::cleanup_speculative() const {
 /**
  * Return same type but with a different inline depth (used for speculation)
  *
- * @param depth  depth to meet with
+ * @param depth  new depth to replace the old one with
  */
 const TypePtr* TypePtr::with_inline_depth(int depth) const {
   if (!UseInlineDepthForSpeculativeTypes) {
@@ -2582,11 +2580,11 @@ bool TypeAry::ary_must_be_exact() const {
   // This logic looks at the element type of an array, and returns true
   // if the element type is either a primitive or a final instance class.
   // In such cases, an array built on this ary must have no subclasses.
-  if (_elem == BOTTOM) {
+  if (_elem == TOP) {
     // general array not exact
     return false;
-  } else if (_elem == TOP) {
-    // inverted general array not exact
+  } else if (_elem == BOTTOM) {
+    // uninhabited array not exact
     return false;
   }
 
@@ -2731,25 +2729,25 @@ const TypePVectMask* TypePVectMask::make(const BasicType elem_bt, uint length) {
 // Convenience common pre-built types.
 const TypePtr* TypePtr::NULL_PTR;
 const TypePtr* TypePtr::NOTNULL;
-const TypePtr* TypePtr::BOTTOM;
+const TypePtr* TypePtr::TOP;
 
-// Meet over the PTR enum
-const TypePtr::PTR TypePtr::ptr_meet[TypePtr::lastPTR][TypePtr::lastPTR] = {
-  //              TopPTR,    Constant, Null,   NotNull, BotPTR,
-  { /* TopPTR  */ TopPTR,    Constant, Null,   NotNull, BotPTR,},
-  { /* Constant*/ Constant,  Constant, BotPTR, NotNull, BotPTR,},
-  { /* Null    */ Null,      BotPTR,   Null,   BotPTR,  BotPTR,},
-  { /* NotNull */ NotNull,   NotNull,  BotPTR, NotNull, BotPTR,},
-  { /* BotPTR  */ BotPTR,    BotPTR,   BotPTR, BotPTR,  BotPTR,},
-};
 // Join over the PTR enum
 const TypePtr::PTR TypePtr::ptr_join[TypePtr::lastPTR][TypePtr::lastPTR] = {
-  //              TopPTR,    Constant, Null,   NotNull,  BotPTR,
-  { /* TopPTR  */ TopPTR,    TopPTR,   TopPTR, TopPTR,   TopPTR,  },
-  { /* Constant*/ TopPTR,    Constant, TopPTR, Constant, Constant,},
-  { /* Null    */ TopPTR,    TopPTR,   Null,   TopPTR,   Null,    },
-  { /* NotNull */ TopPTR,    Constant, TopPTR, NotNull,  NotNull, },
-  { /* BotPTR  */ TopPTR,    Constant, Null,   NotNull,  BotPTR,  },
+  //              BotPTR,   Constant, Null,   NotNull, TopPTR,
+  { /* BotPTR  */ BotPTR,   Constant, Null,   NotNull, TopPTR,},
+  { /* Constant*/ Constant, Constant, TopPTR, NotNull, TopPTR,},
+  { /* Null    */ Null,     TopPTR,   Null,   TopPTR,  TopPTR,},
+  { /* NotNull */ NotNull,  NotNull,  TopPTR, NotNull, TopPTR,},
+  { /* TopPTR  */ TopPTR,   TopPTR,   TopPTR, TopPTR,  TopPTR,},
+};
+// Meet over the PTR enum
+const TypePtr::PTR TypePtr::ptr_meet[TypePtr::lastPTR][TypePtr::lastPTR] = {
+  //              BotPTR, Constant, Null,   NotNull,  TopPTR,
+  { /* BotPTR  */ BotPTR, BotPTR,   BotPTR, BotPTR,   BotPTR,  },
+  { /* Constant*/ BotPTR, Constant, BotPTR, Constant, Constant,},
+  { /* Null    */ BotPTR, BotPTR,   Null,   BotPTR,   Null,    },
+  { /* NotNull */ BotPTR, Constant, BotPTR, NotNull,  NotNull, },
+  { /* TopPTR  */ BotPTR, Constant, Null,   NotNull,  TopPTR,  },
 };
 
 //------------------------------make-------------------------------------------
@@ -2772,57 +2770,7 @@ intptr_t TypePtr::get_con() const {
   return offset();
 }
 
-//------------------------------meet-------------------------------------------
-// Compute the MEET of two types.  It returns a new Type object.
-const Type *TypePtr::xmeet(const Type *t) const {
-  const Type* res = xmeet_helper(t);
-  if (!res->is_ptr()) {
-    return res;
-  }
-
-  const TypePtr* res_ptr = res->as_ptr();
-  if (res_ptr->speculative() != nullptr) {
-    // type->speculative() is null means that speculation is no better
-    // than type, i.e. type->speculative() == type. So there are 2
-    // ways to represent the fact that we have no useful speculative
-    // data and we should use a single one to be able to test for
-    // equality between types. Check whether type->speculative() ==
-    // type and set speculative to null if it is the case.
-    if (res_ptr->remove_speculative() == res_ptr->speculative()) {
-      return res_ptr->remove_speculative();
-    }
-  }
-
-  return res;
-}
-
-const Type* TypePtr::xmeet_helper(const Type* t) const {
-  if (base() != AnyPtr) {
-    typerr(t);
-  }
-
-  switch (t->base()) {
-    case AnyPtr: {
-      const TypePtr* tp = t->as_ptr();
-      const TypePtr* speculative = xmeet_speculative(tp);
-      int depth = meet_inline_depth(tp->inline_depth());
-      return make(AnyPtr, meet_ptr(tp->ptr()), meet_offset(tp->offset()), speculative, depth);
-    }
-    case RawPtr:
-    case OopPtr:
-    case InstPtr:
-    case AryPtr:
-    case MetadataPtr:
-    case KlassPtr:
-    case InstKlassPtr:
-    case AryKlassPtr:
-      // Call in reverse direction, delegate to the subtypes to implement the meet
-      return t->as_ptr()->xmeet(this);
-    default:
-      typerr(t);
-  }
-}
-
+// Compute the JOIN of two types.  It returns a new Type object.
 const Type* TypePtr::xjoin(const Type* t) const {
   const Type* res = xjoin_helper(t);
   if (!res->is_ptr()) {
@@ -2853,10 +2801,59 @@ const Type* TypePtr::xjoin_helper(const Type* t) const {
   switch (t->base()) {
     case AnyPtr: {
       const TypePtr* tp = t->as_ptr();
-      Offset offset = join_offset(tp->offset());
-      PTR ptr = offset == Offset::top ? TopPTR : join_ptr(tp->ptr());
       const TypePtr* speculative = xjoin_speculative(tp);
       int depth = join_inline_depth(tp->inline_depth());
+      return make(AnyPtr, join_ptr(tp->ptr()), join_offset(tp->offset()), speculative, depth);
+    }
+    case RawPtr:
+    case OopPtr:
+    case InstPtr:
+    case AryPtr:
+    case MetadataPtr:
+    case KlassPtr:
+    case InstKlassPtr:
+    case AryKlassPtr:
+      // Call in reverse direction, delegate to the subtypes to implement the join
+      return t->as_ptr()->xjoin(this);
+    default:
+      typerr(t);
+  }
+}
+
+const Type* TypePtr::xmeet(const Type* t) const {
+  const Type* res = xmeet_helper(t);
+  if (!res->is_ptr()) {
+    return res;
+  }
+
+  const TypePtr* res_ptr = res->as_ptr();
+  if (res_ptr->speculative() != nullptr) {
+    // type->speculative() is null means that speculation is no better
+    // than type, i.e. type->speculative() == type. So there are 2
+    // ways to represent the fact that we have no useful speculative
+    // data and we should use a single one to be able to test for
+    // equality between types. Check whether type->speculative() ==
+    // type and set speculative to null if it is the case.
+    if (res_ptr->remove_speculative() == res_ptr->speculative()) {
+      return res_ptr->remove_speculative();
+    }
+  }
+
+  return res;
+}
+
+const Type* TypePtr::xmeet_helper(const Type* t) const {
+  if (base() != AnyPtr) {
+    typerr(t);
+  }
+
+  switch (t->base()) {
+    case AnyPtr: {
+      const TypePtr* tp = t->as_ptr();
+      Offset offset = meet_offset(tp->offset());
+      PTR ptr = offset == Offset::bottom ? BotPTR : meet_ptr(tp->ptr());
+      const TypePtr* speculative = xmeet_speculative(tp);
+      int depth = meet_inline_depth(tp->inline_depth());
       return make(AnyPtr, ptr, offset, speculative, depth);
     }
     case RawPtr:
@@ -2868,23 +2865,22 @@ const Type* TypePtr::xjoin_helper(const Type* t) const {
     case InstKlassPtr:
     case AryKlassPtr:
       // Call in reverse direction
-      return t->as_ptr()->xjoin(this);
+      return t->as_ptr()->xmeet(this);
     default:
       typerr(t);
   }
-}
-
-//------------------------------meet_offset------------------------------------
-Type::Offset TypePtr::meet_offset(int offset) const {
-  return _offset.meet(Offset(offset));
 }
 
 Type::Offset TypePtr::join_offset(int offset) const {
   return _offset.join(Offset(offset));
 }
 
+Type::Offset TypePtr::meet_offset(int offset) const {
+  return _offset.meet(Offset(offset));
+}
+
 const char* const TypePtr::flat_in_array_msg[Uninitialized] = {
-  "TOP flat in array", "flat in array", "not flat in array", "maybe flat in array"
+  "BOTTOM flat in array", "flat in array", "not flat in array", "maybe flat in array"
 };
 
 //------------------------------xadd_offset------------------------------------
@@ -2922,7 +2918,7 @@ const TypePtr* TypePtr::remove_speculative() const {
   if (_speculative == nullptr) {
     return this;
   }
-  assert(_inline_depth == InlineDepthTop || _inline_depth == InlineDepthBottom, "non speculative type shouldn't have inline depth");
+  assert(_inline_depth == InlineDepthBottom || _inline_depth == InlineDepthTop, "non speculative type shouldn't have inline depth");
   return make(AnyPtr, _ptr, _offset, nullptr, _inline_depth, _reloc);
 }
 
@@ -2937,11 +2933,11 @@ const Type* TypePtr::cleanup_speculative() const {
   const Type* no_spec = remove_speculative();
   // If this is NULL_PTR then we don't need the speculative type
   // (with_inline_depth in case the current type inline depth is
-  // InlineDepthTop)
+  // InlineDepthBottom)
   if (no_spec == NULL_PTR->with_inline_depth(inline_depth())) {
     return no_spec;
   }
-  if (is_top(speculative()->ptr())) {
+  if (is_bottom(speculative()->ptr())) {
     return no_spec;
   }
   const TypeOopPtr* spec_oopptr = speculative()->isa_oopptr();
@@ -2955,33 +2951,10 @@ const Type* TypePtr::cleanup_speculative() const {
 }
 
 /**
- * meet of the speculative parts of 2 types
+ * join of the speculative parts of 2 types
  *
- * @param other  type to meet with
+ * @param other  type to join with
  */
-const TypePtr* TypePtr::xmeet_speculative(const TypePtr* other) const {
-  bool this_no_spec = speculative() == nullptr;
-  bool other_no_spec = other->speculative() == nullptr;
-
-  if (this_no_spec && other_no_spec) {
-    return nullptr;
-  }
-
-  // Use the static type if speculative() is nullptr
-  const TypePtr* this_spec = speculative();
-  const TypePtr* other_spec = other->speculative();
-
-  if (this_no_spec) {
-    this_spec = this;
-  }
-
-  if (other_no_spec) {
-    other_spec = other;
-  }
-
-  return this_spec->meet(other_spec)->as_ptr();
-}
-
 const TypePtr* TypePtr::xjoin_speculative(const TypePtr* other) const {
   bool this_no_spec = speculative() == nullptr;
   bool other_no_spec = other->speculative() == nullptr;
@@ -3005,16 +2978,39 @@ const TypePtr* TypePtr::xjoin_speculative(const TypePtr* other) const {
   return this_spec->join(other_spec)->as_ptr();
 }
 
+const TypePtr* TypePtr::xmeet_speculative(const TypePtr* other) const {
+  bool this_no_spec = speculative() == nullptr;
+  bool other_no_spec = other->speculative() == nullptr;
+
+  if (this_no_spec && other_no_spec) {
+    return nullptr;
+  }
+
+  // Use the static type if speculative() is nullptr
+  const TypePtr* this_spec = speculative();
+  const TypePtr* other_spec = other->speculative();
+
+  if (this_no_spec) {
+    this_spec = this;
+  }
+
+  if (other_no_spec) {
+    other_spec = other;
+  }
+
+  return this_spec->meet(other_spec)->as_ptr();
+}
+
 /**
- * meet of 2 inline depths (used for speculation)
+ * join of 2 inline depths (used for speculation)
  *
- * @param depth  depth to meet with
+ * @param depth  depth to join with
  */
-int TypePtr::meet_inline_depth(int depth) const {
+int TypePtr::join_inline_depth(int depth) const {
   return MAX2(inline_depth(), depth);
 }
 
-int TypePtr::join_inline_depth(int depth) const {
+int TypePtr::meet_inline_depth(int depth) const {
   return MIN2(inline_depth(), depth);
 }
 
@@ -3070,7 +3066,7 @@ const TypePtr* TypePtr::with_offset_speculative(intptr_t offset) const {
  */
 ciKlass* TypePtr::speculative_type() const {
   if (_speculative != nullptr && _speculative->is_oopptr()) {
-    const TypeOopPtr* speculative = _speculative->join(this)->as_oopptr();
+    const TypeOopPtr* speculative = _speculative->meet(this)->as_oopptr();
     if (speculative->klass_is_exact()) {
       return speculative->exact_klass();
     }
@@ -3083,7 +3079,7 @@ ciKlass* TypePtr::speculative_type() const {
  */
 bool TypePtr::speculative_maybe_null() const {
   if (_speculative != nullptr) {
-    const TypePtr* speculative = _speculative->join(this)->as_ptr();
+    const TypePtr* speculative = _speculative->meet(this)->as_ptr();
     return speculative->maybe_null();
   }
   return true;
@@ -3091,7 +3087,7 @@ bool TypePtr::speculative_maybe_null() const {
 
 bool TypePtr::speculative_always_null() const {
   if (_speculative != nullptr) {
-    const TypePtr* speculative = _speculative->join(this)->as_ptr();
+    const TypePtr* speculative = _speculative->meet(this)->as_ptr();
     return speculative == TypePtr::NULL_PTR;
   }
   return false;
@@ -3132,10 +3128,10 @@ bool TypePtr::would_improve_type(ciKlass* exact_kls, int inline_depth) const {
   // unless it was provided by profiling that is at a deeper
   // inlining level. Profiling at a higher inlining depth is
   // expected to be less accurate.
-  if (_speculative->inline_depth() == InlineDepthBottom) {
+  if (_speculative->inline_depth() == InlineDepthTop) {
     return false;
   }
-  assert(_speculative->inline_depth() != InlineDepthTop, "can't do the comparison");
+  assert(_speculative->inline_depth() != InlineDepthBottom, "can't do the comparison");
   return inline_depth < _speculative->inline_depth();
 }
 
@@ -3206,7 +3202,7 @@ TypePtr::FlatInArray TypePtr::compute_flat_in_array_if_unknown(ciInstanceKlass* 
 
 //------------------------------dump2------------------------------------------
 const char* const TypePtr::ptr_msg[TypePtr::lastPTR] = {
-  "TopPTR", "Constant", "null", "NotNull", "BotPTR"
+  "BotPTR", "Constant", "null", "NotNull", "TopPTR"
 };
 
 #ifndef PRODUCT
@@ -3236,9 +3232,9 @@ void TypePtr::dump_speculative(outputStream *st) const {
  *dump the inline depth of the type
  */
 void TypePtr::dump_inline_depth(outputStream *st) const {
-  if (_inline_depth != InlineDepthBottom) {
-    if (_inline_depth == InlineDepthTop) {
-      st->print(" (inline_depth=InlineDepthTop)");
+  if (_inline_depth != InlineDepthTop) {
+    if (_inline_depth == InlineDepthBottom) {
+      st->print(" (inline_depth=InlineDepthBottom)");
     } else {
       st->print(" (inline_depth=%d)", _inline_depth);
     }
@@ -3252,7 +3248,7 @@ void TypePtr::dump_flat_in_array(FlatInArray flat_in_array, outputStream* st) {
       if (!Verbose) {
         break;
       }
-    case TopFlat:
+    case BottomFlat:
     case Flat:
       st->print(" (%s)", flat_in_array_msg[flat_in_array]);
       break;
@@ -3266,17 +3262,17 @@ void TypePtr::dump_flat_in_array(FlatInArray flat_in_array, outputStream* st) {
 // TRUE if Type is a singleton type, FALSE otherwise.   Singletons are simple
 // constants
 bool TypePtr::singleton(void) const {
-  // TopPTR, Null, Constant are all singletons
-  return (_offset != Offset::bottom) && is_at_most_uniquely_inhabited(_ptr);
+  // BotPTR, Null, Constant are all singletons
+  return (_offset != Offset::top) && is_at_most_uniquely_inhabited(_ptr);
 }
 
 bool TypePtr::empty(void) const {
-  return (_offset == Offset::top) || is_top(_ptr);
+  return (_offset == Offset::bottom) || is_bottom(_ptr);
 }
 
 //=============================================================================
 // Convenience common pre-built types.
-const TypeRawPtr *TypeRawPtr::BOTTOM;
+const TypeRawPtr* TypeRawPtr::TOP;
 const TypeRawPtr *TypeRawPtr::NOTNULL;
 
 //------------------------------make-------------------------------------------
@@ -3306,9 +3302,8 @@ intptr_t TypeRawPtr::get_con() const {
   return (intptr_t)_bits;
 }
 
-//------------------------------meet-------------------------------------------
-// Compute the MEET of two types.  It returns a new Type object.
-const Type* TypeRawPtr::xmeet(const Type* t) const {
+// Compute the JOIN of two types.  It returns a new Type object.
+const Type* TypeRawPtr::xjoin(const Type* t) const {
   if (base() != RawPtr) {
     typerr(t);
   }
@@ -3318,12 +3313,12 @@ const Type* TypeRawPtr::xmeet(const Type* t) const {
     break;
   case RawPtr: {
     PTR tptr = t->as_ptr()->ptr();
-    PTR ptr = meet_ptr(tptr);
+    PTR ptr = join_ptr(tptr);
     if (ptr == Constant) {
-      // Same constant cases have been handled in Type::xmeet(const Type*, const Type*)
+      // Same constant cases have been handled in Type::xjoin(const Type*, const Type*)
       if( tptr == Constant && _ptr != Constant)  return t;
       if( _ptr == Constant && tptr != Constant)  return this;
-      ptr = NotNull;            // Fall down in lattice
+      ptr = NotNull;            // Climb up in lattice
     }
     return make( ptr );
   }
@@ -3335,18 +3330,18 @@ const Type* TypeRawPtr::xmeet(const Type* t) const {
   // Found an AnyPtr type vs self-RawPtr type
   const TypePtr* tp = t->as_ptr();
   switch (tp->ptr()) {
-  case TypePtr::TopPTR:  return this;
-  case TypePtr::BotPTR:  return t;
+  case TypePtr::BotPTR:  return this;
+  case TypePtr::TopPTR:  return t;
   case TypePtr::Null:
-    if( _ptr == TypePtr::TopPTR ) return t;
-    return TypeRawPtr::BOTTOM;
-  case TypePtr::NotNull: return TypePtr::make(AnyPtr, meet_ptr(TypePtr::NotNull), tp->meet_offset(0), tp->speculative(), tp->inline_depth());
+    if (_ptr == TypePtr::BotPTR) return t;
+    return TypeRawPtr::TOP;
+  case TypePtr::NotNull: return TypePtr::make(AnyPtr, join_ptr(TypePtr::NotNull), tp->join_offset(0), tp->speculative(), tp->inline_depth());
   default: ShouldNotReachHere();
   }
   return this;
 }
 
-const Type* TypeRawPtr::xjoin(const Type* t) const {
+const Type* TypeRawPtr::xmeet(const Type* t) const {
   if (base() != RawPtr) {
     typerr(t);
   }
@@ -3354,13 +3349,13 @@ const Type* TypeRawPtr::xjoin(const Type* t) const {
   switch (t->base()) {
     case AnyPtr: {
       const TypePtr* tp = t->as_ptr();
-      PTR ptr = join_ptr(tp->ptr());
+      PTR ptr = meet_ptr(tp->ptr());
       switch (tp->ptr()) {
-        case TopPTR:
+        case BotPTR:
         case Null:
           return TypePtr::make(AnyPtr, ptr, Offset(tp->offset()), tp->speculative(), tp->inline_depth());
         case NotNull:
-        case BotPTR:
+        case TopPTR:
           return this->ptr() == Constant ? this : make(ptr);
         default:
           typerr(t);
@@ -3369,8 +3364,8 @@ const Type* TypeRawPtr::xjoin(const Type* t) const {
 
     case RawPtr: {
       const TypeRawPtr* tp = t->as_rawptr();
-      PTR ptr = join_ptr(tp->ptr());
-      // this->ptr() can only be Constant, NotNull, BotPTR
+      PTR ptr = meet_ptr(tp->ptr());
+      // this->ptr() can only be Constant, NotNull, TopPTR
       if (ptr != Constant) {
         // Neither is a constant
         return make(ptr);
@@ -3378,8 +3373,8 @@ const Type* TypeRawPtr::xjoin(const Type* t) const {
 
       // At least 1 is a constant
       if (this->ptr() == Constant && tp->ptr() == Constant) {
-        assert(this->_bits != tp->_bits, "should have been handled in Type::xjoin");
-        return TypePtr::make(AnyPtr, TopPTR, Offset(0));
+        assert(this->_bits != tp->_bits, "should have been handled in Type::xmeet");
+        return TypePtr::make(AnyPtr, BotPTR, Offset(0));
       } else if (this->ptr() == Constant) {
         return this;
       } else {
@@ -3395,12 +3390,12 @@ const Type* TypeRawPtr::xjoin(const Type* t) const {
 
 //------------------------------add_offset-------------------------------------
 const TypePtr* TypeRawPtr::add_offset(intptr_t offset) const {
-  if( offset == OffsetTop ) return BOTTOM; // Undefined offset-> undefined pointer
-  if( offset == OffsetBot ) return BOTTOM; // Unknown offset-> unknown pointer
+  if (offset == OffsetBot) return TOP; // Undefined offset-> undefined pointer
+  if (offset == OffsetTop) return TOP; // Unknown offset-> unknown pointer
   if( offset == 0 ) return this; // No change
   switch (_ptr) {
-  case TypePtr::TopPTR:
   case TypePtr::BotPTR:
+  case TypePtr::TopPTR:
   case TypePtr::NotNull:
     return this;
   case TypePtr::Constant: {
@@ -3409,7 +3404,7 @@ const TypePtr* TypeRawPtr::add_offset(intptr_t offset) const {
     if (( offset < 0 )
         ? ( sum > bits )        // Underflow?
         : ( sum < bits )) {     // Overflow?
-      return BOTTOM;
+      return TOP;
     } else if ( sum == 0 ) {
       return TypePtr::NULL_PTR;
     } else {
@@ -3446,7 +3441,7 @@ void TypeRawPtr::dump2(Dict& d, uint depth, outputStream* st) const {
 
 //=============================================================================
 // Convenience common pre-built type.
-const TypeOopPtr *TypeOopPtr::BOTTOM;
+const TypeOopPtr* TypeOopPtr::TOP;
 
 TypeInterfaces::TypeInterfaces(ciInstanceKlass** interfaces_base, int nb_interfaces)
         : Type(Interfaces), _interfaces(interfaces_base, nb_interfaces),
@@ -3726,9 +3721,9 @@ TypeOopPtr::TypeOopPtr(TYPES t, PTR ptr, ciKlass* k, const TypeInterfaces* inter
   if (klass() != nullptr && klass()->is_loaded()) {
     interfaces->verify_is_loaded();
   }
-  assert(instance_id != InstanceTop, "must not have top instance_id");
-  assert(xk || instance_id == InstanceBot, "a known instance must have an exact type");
-  assert(ptr != Constant || instance_id == InstanceBot, "a constant cannot have an instance_id");
+  assert(instance_id != InstanceBot, "must not have bottom instance_id");
+  assert(xk || instance_id == InstanceTop, "a known instance must have an exact type");
+  assert(ptr != Constant || instance_id == InstanceTop, "a constant cannot have an instance_id");
 #endif
   if (Compile::current()->eliminate_boxing() && (t == InstPtr) &&
       (offset.get() > 0) && xk && (k != nullptr) && k->is_instance_klass()) {
@@ -3737,7 +3732,7 @@ TypeOopPtr::TypeOopPtr(TYPES t, PTR ptr, ciKlass* k, const TypeInterfaces* inter
   }
 
   if (klass() != nullptr && klass()->is_instance_klass() && klass()->is_loaded() &&
-      this->offset() != Type::OffsetBot && this->offset() != Type::OffsetTop) {
+      this->offset() != Type::OffsetTop && this->offset() != Type::OffsetBot) {
     ciField* field = klass()->as_instance_klass()->get_field_by_offset(this->offset(), false);
     if (field != nullptr && field->is_strict() && field->is_final()) {
       _is_ptr_to_strict_final_field = true;
@@ -3745,7 +3740,7 @@ TypeOopPtr::TypeOopPtr(TYPES t, PTR ptr, ciKlass* k, const TypeInterfaces* inter
   }
 
 #ifdef _LP64
-  if (this->offset() > 0 || this->offset() == Type::OffsetTop || this->offset() == Type::OffsetBot) {
+  if (this->offset() > 0 || this->offset() == Type::OffsetBot || this->offset() == Type::OffsetTop) {
     if (this->offset() == oopDesc::klass_offset_in_bytes()) {
       _is_ptr_to_narrowklass = true;
     } else if (klass() == nullptr) {
@@ -3753,7 +3748,7 @@ TypeOopPtr::TypeOopPtr(TYPES t, PTR ptr, ciKlass* k, const TypeInterfaces* inter
       assert(this->is_aryptr(), "only arrays without klass");
       _is_ptr_to_narrowoop = UseCompressedOops;
     } else if (UseCompressedOops && this->is_aryptr() && this->offset() != arrayOopDesc::length_offset_in_bytes()) {
-      if (klass()->is_flat_array_klass() && field_offset != Offset::top && field_offset != Offset::bottom) {
+      if (klass()->is_flat_array_klass() && field_offset != Offset::bottom && field_offset != Offset::top) {
         // Check if the field of the value type array element contains oops
         ciValueKlass* vk = klass()->as_flat_array_klass()->element_klass()->as_value_klass();
         int foffset = field_offset.get() + vk->payload_offset();
@@ -3772,7 +3767,7 @@ TypeOopPtr::TypeOopPtr(TYPES t, PTR ptr, ciKlass* k, const TypeInterfaces* inter
     } else if (klass()->is_instance_klass()) {
       if (this->is_klassptr()) {
         // Perm objects don't use compressed references
-      } else if (_offset == Offset::bottom || _offset == Offset::top) {
+      } else if (_offset == Offset::top || _offset == Offset::bottom) {
         // unsafe access
         _is_ptr_to_narrowoop = UseCompressedOops;
       } else {
@@ -3826,7 +3821,7 @@ const TypeOopPtr *TypeOopPtr::make(PTR ptr, Offset offset, int instance_id,
   bool      xk = false;
   ciObject* o = nullptr;
   const TypeInterfaces* interfaces = TypeInterfaces::make();
-  return (TypeOopPtr*)(new TypeOopPtr(OopPtr, ptr, k, interfaces, xk, o, offset, Offset::bottom, instance_id, speculative, inline_depth))->hashcons();
+  return (TypeOopPtr*)(new TypeOopPtr(OopPtr, ptr, k, interfaces, xk, o, offset, Offset::top, instance_id, speculative, inline_depth))->hashcons();
 }
 
 
@@ -3859,9 +3854,8 @@ const TypeKlassPtr* TypeOopPtr::as_klass_type(bool try_for_exact) const {
   return nullptr;
 }
 
-//------------------------------meet-------------------------------------------
-// Compute the MEET of two types.  It returns a new Type object.
-const Type* TypeOopPtr::xmeet_helper(const Type *t) const {
+// Compute the JOIN of two types.  It returns a new Type object.
+const Type* TypeOopPtr::xjoin_helper(const Type* t) const {
   if (base() != OopPtr) {
     typerr(t);
   }
@@ -3869,43 +3863,43 @@ const Type* TypeOopPtr::xmeet_helper(const Type *t) const {
   case AnyPtr: {
     // Found an AnyPtr type vs self-OopPtr type
     const TypePtr* tp = t->as_ptr();
-    Offset offset = meet_offset(tp->offset());
-    PTR ptr = meet_ptr(tp->ptr());
-    const TypePtr* speculative = xmeet_speculative(tp);
-    int depth = meet_inline_depth(tp->inline_depth());
+    Offset offset = join_offset(tp->offset());
+    PTR ptr = join_ptr(tp->ptr());
+    const TypePtr* speculative = xjoin_speculative(tp);
+    int depth = join_inline_depth(tp->inline_depth());
     switch (tp->ptr()) {
     case Null:
       if (ptr == Null)  return TypePtr::make(AnyPtr, ptr, offset, speculative, depth);
       // else fall through:
-    case TopPTR: {
-      int instance_id = meet_instance_id(InstanceTop);
+    case BotPTR: {
+      int instance_id = join_instance_id(InstanceBot);
       return make(ptr, offset, instance_id, speculative, depth);
     }
-    case BotPTR:
+    case TopPTR:
     case NotNull:
       return TypePtr::make(AnyPtr, ptr, offset, speculative, depth);
     default: typerr(t);
     }
   }
 
-  case OopPtr: {                 // Meeting to other OopPtrs
+  case OopPtr: {                 // Joining to other OopPtrs
     const TypeOopPtr* tp = t->as_oopptr();
-    int instance_id = meet_instance_id(tp->instance_id());
-    const TypePtr* speculative = xmeet_speculative(tp);
-    int depth = meet_inline_depth(tp->inline_depth());
-    return make(meet_ptr(tp->ptr()), meet_offset(tp->offset()), instance_id, speculative, depth);
+    int instance_id = join_instance_id(tp->instance_id());
+    const TypePtr* speculative = xjoin_speculative(tp);
+    int depth = join_inline_depth(tp->inline_depth());
+    return make(join_ptr(tp->ptr()), join_offset(tp->offset()), instance_id, speculative, depth);
   }
 
   case InstPtr:                  // For these, flip the call around to cut down
   case AryPtr:
-    return t->as_oopptr()->xmeet_helper(this);      // Call in reverse direction
+    return t->as_oopptr()->xjoin_helper(this);      // Call in reverse direction
 
   default:
     typerr(t);
   }
 }
 
-const Type* TypeOopPtr::xjoin_helper(const Type* t) const {
+const Type* TypeOopPtr::xmeet_helper(const Type* t) const {
   if (base() != OopPtr) {
     typerr(t);
   }
@@ -3913,19 +3907,19 @@ const Type* TypeOopPtr::xjoin_helper(const Type* t) const {
   switch (t->base()) {
     case AnyPtr: {
       const TypePtr* tp = t->as_ptr();
-      Offset offset = join_offset(tp->offset());
-      PTR other_ptr = offset == Offset::top ? TopPTR : tp->ptr();
-      PTR ptr = join_ptr(other_ptr);
-      const TypePtr* speculative = xjoin_speculative(tp);
-      int depth = join_inline_depth(tp->inline_depth());
+      Offset offset = meet_offset(tp->offset());
+      PTR other_ptr = offset == Offset::bottom ? BotPTR : tp->ptr();
+      PTR ptr = meet_ptr(other_ptr);
+      const TypePtr* speculative = xmeet_speculative(tp);
+      int depth = meet_inline_depth(tp->inline_depth());
 
       switch (other_ptr) {
         case Null:
-        case TopPTR:
-          return TypePtr::make(AnyPtr, ptr, offset, speculative, depth);
         case BotPTR:
+          return TypePtr::make(AnyPtr, ptr, offset, speculative, depth);
+        case TopPTR:
         case NotNull: {
-          int instance_id = join_instance_id(InstanceBot);
+          int instance_id = meet_instance_id(InstanceTop);
           return make(ptr, offset, instance_id, speculative, depth);
         }
         default:
@@ -3935,21 +3929,21 @@ const Type* TypeOopPtr::xjoin_helper(const Type* t) const {
 
     case OopPtr: {
       const TypeOopPtr* tp = t->as_oopptr();
-      const TypePtr* speculative = xjoin_speculative(tp);
-      int depth = join_inline_depth(tp->inline_depth());
+      const TypePtr* speculative = xmeet_speculative(tp);
+      int depth = meet_inline_depth(tp->inline_depth());
 
-      Offset offset = join_offset(tp->offset());
-      if (offset == Offset::top) {
-        return TypePtr::make(AnyPtr, TopPTR, offset, speculative, depth);
+      Offset offset = meet_offset(tp->offset());
+      if (offset == Offset::bottom) {
+        return TypePtr::make(AnyPtr, BotPTR, offset, speculative, depth);
       }
 
-      int instance_id = join_instance_id(tp->instance_id());
-      return make(join_ptr(tp->ptr()), offset, instance_id, speculative, depth);
+      int instance_id = meet_instance_id(tp->instance_id());
+      return make(meet_ptr(tp->ptr()), offset, instance_id, speculative, depth);
     }
 
     case InstPtr:
     case AryPtr:
-      return t->as_oopptr()->xjoin_helper(this);
+      return t->as_oopptr()->xmeet_helper(this);
 
     default:
       typerr(t);
@@ -3987,7 +3981,7 @@ const TypeOopPtr* TypeOopPtr::make_from_klass_common(ciKlass *klass, bool klass_
     }
     FlatInArray flat_in_array = compute_flat_in_array(ik, klass_is_exact);
     const TypeInterfaces* interfaces = TypePtr::interfaces(klass, true, true, false, interface_handling);
-    return TypeInstPtr::make(TypePtr::BotPTR, klass, interfaces, klass_is_exact, nullptr, Offset(0), flat_in_array);
+    return TypeInstPtr::make(TypePtr::TopPTR, klass, interfaces, klass_is_exact, nullptr, Offset(0), flat_in_array);
   } else if (klass->is_obj_array_klass()) {
     // Element is an object or value type array. Recursively call ourself.
     ciObjArrayKlass* array_klass = klass->as_obj_array_klass();
@@ -4008,7 +4002,7 @@ const TypeOopPtr* TypeOopPtr::make_from_klass_common(ciKlass *klass, bool klass_
       atomic = array_klass->is_elem_atomic();
 
       if (null_free) {
-        etype = etype->join_speculative(NOTNULL)->as_oopptr();
+        etype = etype->meet_speculative(NOTNULL)->as_oopptr();
       }
     } else {
       const TypeOopPtr* exact_etype = etype;
@@ -4029,7 +4023,7 @@ const TypeOopPtr* TypeOopPtr::make_from_klass_common(ciKlass *klass, bool klass_
     // We used to pass NotNull in here, asserting that the sub-arrays
     // are all not-null.  This is not true in generally, as code can
     // slam nullptrs down in the subarrays.
-    const TypeAryPtr* arr = TypeAryPtr::make(TypePtr::BotPTR, arr0, nullptr, xk, Offset(0));
+    const TypeAryPtr* arr = TypeAryPtr::make(TypePtr::TopPTR, arr0, nullptr, xk, Offset(0));
     return arr;
   } else if (klass->is_type_array_klass()) {
     // Element is an typeArray
@@ -4038,7 +4032,7 @@ const TypeOopPtr* TypeOopPtr::make_from_klass_common(ciKlass *klass, bool klass_
                                         /* stable= */ false, /* flat= */ false, /* not_flat= */ true, /*null_free=*/ false, /* not_null_free= */ true, true);
     // We used to pass NotNull in here, asserting that the array pointer
     // is not-null. That was not true in general.
-    const TypeAryPtr* arr = TypeAryPtr::make(TypePtr::BotPTR, arr0, klass, true, Offset(0));
+    const TypeAryPtr* arr = TypeAryPtr::make(TypePtr::TopPTR, arr0, klass, true, Offset(0));
     return arr;
   } else {
     ShouldNotReachHere();
@@ -4067,7 +4061,7 @@ const TypeOopPtr* TypeOopPtr::make_from_constant(ciObject* o, bool require_const
     bool is_flat = o->as_array()->is_flat();
     bool is_null_free = o->as_array()->is_null_free();
     if (is_null_free) {
-      etype = etype->join_speculative(TypePtr::NOTNULL)->as_oopptr();
+      etype = etype->meet_speculative(TypePtr::NOTNULL)->as_oopptr();
     }
     bool is_atomic = o->as_array()->is_atomic();
     const TypeAry* arr0 = TypeAry::make(etype, TypeInt::make(o->as_array()->length()), /* stable= */ false, /* flat= */ is_flat,
@@ -4120,13 +4114,12 @@ intptr_t TypeOopPtr::get_con() const {
 
 
 //-----------------------------filter------------------------------------------
-// Do not allow interface-vs.-noninterface joins to collapse to top.
+// Do not allow interface-vs.-noninterface meets to collapse to bottom.
 const Type *TypeOopPtr::filter_helper(const Type *kills, bool include_speculative) const {
-
-  const Type* ft = join_helper(kills, include_speculative);
+  const Type* ft = meet_helper(kills, include_speculative);
 
   if (ft->empty()) {
-    return Type::TOP;           // Canonical empty value
+    return Type::BOTTOM;           // Canonical empty value
   }
 
   return ft;
@@ -4173,10 +4166,10 @@ void TypeOopPtr::dump2(Dict& d, uint depth, outputStream* st) const {
 }
 
 void TypeOopPtr::dump_instance_id(outputStream* st) const {
-  if (_instance_id == InstanceTop) {
-    st->print(",iid=top");
-  } else if (_instance_id == InstanceBot) {
+  if (_instance_id == InstanceBot) {
     st->print(",iid=bot");
+  } else if (_instance_id == InstanceTop) {
+    st->print(",iid=top");
   } else {
     st->print(",iid=%d", _instance_id);
   }
@@ -4188,7 +4181,7 @@ void TypeOopPtr::dump_instance_id(outputStream* st) const {
 // constants
 bool TypeOopPtr::singleton(void) const {
   // detune optimizer to not generate constant oop + constant offset as a constant!
-  // TopPTR, Null, Constant are all singletons
+  // BotPTR, Null, Constant are all singletons
   return (offset() == 0) && is_at_most_uniquely_inhabited(_ptr);
 }
 
@@ -4208,7 +4201,7 @@ const TypeOopPtr* TypeOopPtr::remove_speculative() const {
   if (_speculative == nullptr) {
     return this;
   }
-  assert(_inline_depth == InlineDepthTop || _inline_depth == InlineDepthBottom, "non speculative type shouldn't have inline depth");
+  assert(_inline_depth == InlineDepthBottom || _inline_depth == InlineDepthTop, "non speculative type shouldn't have inline depth");
   return make(_ptr, _offset, _instance_id, nullptr, _inline_depth);
 }
 
@@ -4228,7 +4221,7 @@ const Type* TypeOopPtr::cleanup_speculative() const {
 /**
  * Return same type but with a different inline depth (used for speculation)
  *
- * @param depth  depth to meet with
+ * @param depth  new depth to replace the old one with
  */
 const TypePtr* TypeOopPtr::with_inline_depth(int depth) const {
   if (!UseInlineDepthForSpeculativeTypes) {
@@ -4243,38 +4236,37 @@ const TypePtr* TypeOopPtr::with_instance_id(int instance_id) const {
   return make(_ptr, _offset, instance_id, _speculative, _inline_depth);
 }
 
-//------------------------------meet_instance_id--------------------------------
-int TypeOopPtr::meet_instance_id( int instance_id ) const {
-  // Either is 'TOP' instance?  Return the other instance!
-  if( _instance_id == InstanceTop ) return  instance_id;
-  if(  instance_id == InstanceTop ) return _instance_id;
-  // If either is different, return 'BOTTOM' instance
-  if( _instance_id != instance_id ) return InstanceBot;
+int TypeOopPtr::join_instance_id(int instance_id) const {
+  // Either is 'BOTTOM' instance?  Return the other instance!
+  if (_instance_id == InstanceBot) return  instance_id;
+  if (instance_id == InstanceBot) return _instance_id;
+  // If either is different, return 'TOP' instance
+  if (_instance_id != instance_id) return InstanceTop;
   return _instance_id;
 }
 
-int TypeOopPtr::join_instance_id(int uid) const {
-  if (_instance_id == InstanceBot) {
+int TypeOopPtr::meet_instance_id(int uid) const {
+  if (_instance_id == InstanceTop) {
     return uid;
-  } else if (uid == InstanceBot) {
+  } else if (uid == InstanceTop) {
     return _instance_id;
   }
   if (_instance_id != uid) {
-    return InstanceTop;
+    return InstanceBot;
   } else {
     return _instance_id;
   }
 }
 
-const TypeInterfaces* TypeOopPtr::meet_interfaces(const TypeOopPtr* other) const {
-  if (is_top(ptr()) || is_top(other->ptr())) {
+const TypeInterfaces* TypeOopPtr::join_interfaces(const TypeOopPtr* other) const {
+  if (is_bottom(ptr()) || is_bottom(other->ptr())) {
     typerr(other);
   }
   return interfaces()->intersection_with(other->interfaces());
 }
 
-const TypeInterfaces* TypeOopPtr::join_interfaces(const TypeOopPtr* other) const {
-  if (is_top(ptr()) || is_top(other->ptr())) {
+const TypeInterfaces* TypeOopPtr::meet_interfaces(const TypeOopPtr* other) const {
+  if (is_bottom(ptr()) || is_bottom(other->ptr())) {
     typerr(other);
   }
   return interfaces()->union_with(other->interfaces());
@@ -4299,7 +4291,7 @@ bool TypeOopPtr::would_improve_type(ciKlass* exact_kls, int inline_depth) const 
 //=============================================================================
 // Convenience common pre-built types.
 const TypeInstPtr *TypeInstPtr::NOTNULL;
-const TypeInstPtr *TypeInstPtr::BOTTOM;
+const TypeInstPtr* TypeInstPtr::TOP;
 const TypeInstPtr *TypeInstPtr::MIRROR;
 const TypeInstPtr *TypeInstPtr::MARK;
 const TypeInstPtr *TypeInstPtr::KLASS;
@@ -4321,7 +4313,7 @@ ciKlass* TypeInstPtr::exact_klass_helper() const {
 //------------------------------TypeInstPtr-------------------------------------
 TypeInstPtr::TypeInstPtr(PTR ptr, ciKlass* k, const TypeInterfaces* interfaces, bool xk, ciObject* o, Offset off,
                          FlatInArray flat_in_array, int instance_id, const TypePtr* speculative, int inline_depth)
-  : TypeOopPtr(InstPtr, ptr, k, interfaces, xk, o, off, Offset::bottom, instance_id, speculative, inline_depth),
+  : TypeOopPtr(InstPtr, ptr, k, interfaces, xk, o, off, Offset::top, instance_id, speculative, inline_depth),
     _flat_in_array(flat_in_array) {
 
   assert(flat_in_array != Uninitialized, "must be set now");
@@ -4431,9 +4423,8 @@ const TypeInstPtr* TypeInstPtr::cast_to_instance_id(int instance_id) const {
   return make(_ptr, klass(), _interfaces, _klass_is_exact, const_oop(), _offset, _flat_in_array, instance_id, _speculative, _inline_depth);
 }
 
-//------------------------------meet-------------------------------------------
-// Compute the MEET of two types.  It returns a new Type object.
-const Type* TypeInstPtr::xmeet_helper(const Type* t) const {
+// Compute the JOIN of two types.  It returns a new Type object.
+const Type* TypeInstPtr::xjoin_helper(const Type* t) const {
   if (base() != InstPtr) {
     typerr(t);
   }
@@ -4443,43 +4434,43 @@ const Type* TypeInstPtr::xmeet_helper(const Type* t) const {
   default:                      // All else is a mistake
     typerr(t);
 
-  case OopPtr: {                // Meeting to OopPtrs
+  case OopPtr: {                // Joining to OopPtrs
     // Found a OopPtr type vs self-InstPtr type
     const TypeOopPtr* tp = t->as_oopptr();
-    Offset offset = meet_offset(tp->offset());
-    PTR ptr = meet_ptr(tp->ptr());
+    Offset offset = join_offset(tp->offset());
+    PTR ptr = join_ptr(tp->ptr());
     switch (tp->ptr()) {
     case NotNull:
-    case BotPTR: {
-      int instance_id = meet_instance_id(tp->instance_id());
-      const TypePtr* speculative = xmeet_speculative(tp);
-      int depth = meet_inline_depth(tp->inline_depth());
+    case TopPTR: {
+      int instance_id = join_instance_id(tp->instance_id());
+      const TypePtr* speculative = xjoin_speculative(tp);
+      int depth = join_inline_depth(tp->inline_depth());
       return TypeOopPtr::make(ptr, offset, instance_id, speculative, depth);
     }
     default: typerr(t);
     }
   }
 
-  case AnyPtr: {                // Meeting to AnyPtrs
+  case AnyPtr: {                // Joining to AnyPtrs
     // Found an AnyPtr type vs self-InstPtr type
     const TypePtr* tp = t->as_ptr();
-    Offset offset = meet_offset(tp->offset());
-    PTR ptr = meet_ptr(tp->ptr());
-    int instance_id = meet_instance_id(InstanceTop);
-    const TypePtr* speculative = xmeet_speculative(tp);
-    int depth = meet_inline_depth(tp->inline_depth());
+    Offset offset = join_offset(tp->offset());
+    PTR ptr = join_ptr(tp->ptr());
+    int instance_id = join_instance_id(InstanceBot);
+    const TypePtr* speculative = xjoin_speculative(tp);
+    int depth = join_inline_depth(tp->inline_depth());
     switch (tp->ptr()) {
     case Null:
       if (ptr == Null) {
         return TypePtr::make(AnyPtr, ptr, offset, speculative, depth);
       }
-      // else fall through to TopPTR
-    case TopPTR: {
+      // else fall through to BotPTR
+    case BotPTR: {
       return make(ptr, klass(), _interfaces, klass_is_exact(),
                   (ptr == Constant ? const_oop() : nullptr), offset, flat_in_array(), instance_id, speculative, depth);
     }
     case NotNull:
-    case BotPTR:
+    case TopPTR:
       return TypePtr::make(AnyPtr, ptr, offset, speculative,depth);
     default: typerr(t);
     }
@@ -4487,11 +4478,11 @@ const Type* TypeInstPtr::xmeet_helper(const Type* t) const {
 
   case InstPtr:
   case AryPtr:
-    return TypeJavaPtrMeetHelper::javaptr_type_xmeet<TypeOopPtr>(this, t->as_oopptr());
+    return TypeJavaPtrJoinHelper::javaptr_type_xjoin<TypeOopPtr>(this, t->as_oopptr());
   } // End of switch
 }
 
-const Type* TypeInstPtr::xjoin_helper(const Type* t) const {
+const Type* TypeInstPtr::xmeet_helper(const Type* t) const {
   if (base() != InstPtr) {
     typerr(t);
   }
@@ -4500,19 +4491,19 @@ const Type* TypeInstPtr::xjoin_helper(const Type* t) const {
     case AnyPtr:
     case OopPtr: {
       const TypePtr* tp = t->as_ptr();
-      Offset offset = join_offset(tp->offset());
-      PTR other_ptr = offset == Offset::top ? TopPTR : tp->ptr();
-      PTR ptr = join_ptr(other_ptr);
-      const TypePtr* speculative = xjoin_speculative(tp);
-      int depth = join_inline_depth(tp->inline_depth());
+      Offset offset = meet_offset(tp->offset());
+      PTR other_ptr = offset == Offset::bottom ? BotPTR : tp->ptr();
+      PTR ptr = meet_ptr(other_ptr);
+      const TypePtr* speculative = xmeet_speculative(tp);
+      int depth = meet_inline_depth(tp->inline_depth());
 
       switch (other_ptr) {
-        case TopPTR:
+        case BotPTR:
         case Null:
           return TypePtr::make(AnyPtr, ptr, offset, speculative, depth);
         case NotNull:
-        case BotPTR: {
-          int instance_id = join_instance_id(InstanceBot);
+        case TopPTR: {
+          int instance_id = meet_instance_id(InstanceTop);
           return make(ptr, klass(), interfaces(), klass_is_exact(), const_oop(), offset, flat_in_array(), instance_id, speculative, depth);
         }
         default:
@@ -4522,7 +4513,7 @@ const Type* TypeInstPtr::xjoin_helper(const Type* t) const {
 
     case InstPtr:
     case AryPtr:
-      return TypeJavaPtrJoinHelper::javaptr_type_xjoin<TypeOopPtr>(this, t->as_oopptr());
+      return TypeJavaPtrMeetHelper::javaptr_type_xmeet<TypeOopPtr>(this, t->as_oopptr());
 
     default:
       typerr(t);
@@ -4608,7 +4599,7 @@ void TypeInstPtr::dump2(Dict &d, uint depth, outputStream* st) const {
 #endif
 
 bool TypeInstPtr::empty() const {
-  if (_flat_in_array == TopFlat) {
+  if (_flat_in_array == BottomFlat) {
     return true;
   }
   return TypeOopPtr::empty();
@@ -4629,7 +4620,7 @@ const TypeInstPtr* TypeInstPtr::remove_speculative() const {
   if (_speculative == nullptr) {
     return this;
   }
-  assert(_inline_depth == InlineDepthTop || _inline_depth == InlineDepthBottom, "non speculative type shouldn't have inline depth");
+  assert(_inline_depth == InlineDepthBottom || _inline_depth == InlineDepthTop, "non speculative type shouldn't have inline depth");
   return make(_ptr, klass(), _interfaces, klass_is_exact(), const_oop(), _offset, _flat_in_array,
               _instance_id, nullptr, _inline_depth);
 }
@@ -4675,7 +4666,7 @@ const TypeKlassPtr* TypeInstPtr::as_klass_type(bool try_for_exact) const {
 
 //=============================================================================
 // Convenience common pre-built types.
-const TypeAryPtr* TypeAryPtr::BOTTOM;
+const TypeAryPtr* TypeAryPtr::TOP;
 const TypeAryPtr* TypeAryPtr::RANGE;
 const TypeAryPtr* TypeAryPtr::OOPS;
 const TypeAryPtr* TypeAryPtr::NARROWOOPS;
@@ -4750,7 +4741,7 @@ jint TypeAryPtr::max_array_length() const {
     if (!is_java_primitive(etype) && !::is_reference_type(etype)) {
       if (etype == T_NARROWOOP) {
         etype = T_OBJECT;
-      } else if (etype == T_ILLEGAL) { // bottom[]
+      } else if (etype == T_ILLEGAL) { // top[]
         etype = T_BYTE; // will produce conservatively high value
       } else {
         fatal("not an element type: %s", type2name(etype));
@@ -4813,7 +4804,7 @@ const TypeAryPtr* TypeAryPtr::cast_to_flat() const {
   }
 
   assert(!is_not_flat(), "inconsistency");
-  return join_speculative(TypeAryPtr::INLINES)->as_aryptr();
+  return meet_speculative(TypeAryPtr::INLINES)->as_aryptr();
 }
 
 const TypeAryPtr* TypeAryPtr::cast_to_not_flat() const {
@@ -4822,7 +4813,7 @@ const TypeAryPtr* TypeAryPtr::cast_to_not_flat() const {
   }
 
   assert(!is_flat(), "inconsistency");
-  return join_speculative(TypeAryPtr::REFERENCES)->as_aryptr();
+  return meet_speculative(TypeAryPtr::REFERENCES)->as_aryptr();
 }
 
 const TypeAryPtr* TypeAryPtr::cast_to_null_free() const {
@@ -4831,7 +4822,7 @@ const TypeAryPtr* TypeAryPtr::cast_to_null_free() const {
   }
 
   assert(!is_not_null_free(), "inconsistency");
-  return join_speculative(TypeAryPtr::NULL_FREES)->as_aryptr();
+  return meet_speculative(TypeAryPtr::NULL_FREES)->as_aryptr();
 }
 
 //-------------------------------cast_to_not_null_free-------------------------
@@ -4841,7 +4832,7 @@ const TypeAryPtr* TypeAryPtr::cast_to_not_null_free() const {
   }
 
   assert(!is_null_free(), "inconsistency");
-  return join_speculative(TypeAryPtr::NULLABLES)->as_aryptr();
+  return meet_speculative(TypeAryPtr::NULLABLES)->as_aryptr();
 }
 
 //---------------------------------update_properties---------------------------
@@ -4944,9 +4935,8 @@ bool TypeAryPtr::is_same_java_type_as_helper(const TypeOopPtr* other) const {
 bool TypeAryPtr::maybe_java_subtype_of_helper(const TypeOopPtr* other, bool this_exact, bool other_exact) const {
   return TypePtr::maybe_java_subtype_of_helper_for_array(this, other, this_exact, other_exact);
 }
-//------------------------------meet-------------------------------------------
-// Compute the MEET of two types.  It returns a new Type object.
-const Type* TypeAryPtr::xmeet_helper(const Type* t) const {
+// Compute the JOIN of two types.  It returns a new Type object.
+const Type* TypeAryPtr::xjoin_helper(const Type* t) const {
   if (base() != AryPtr) {
     typerr(t);
   }
@@ -4956,41 +4946,41 @@ const Type* TypeAryPtr::xmeet_helper(const Type* t) const {
   default:                      // All else is a mistake
     typerr(t);
 
-  case OopPtr: {                // Meeting to OopPtrs
+  case OopPtr: {                // Joining to OopPtrs
     // Found a OopPtr type vs self-AryPtr type
     const TypeOopPtr* tp = t->as_oopptr();
-    Offset offset = meet_offset(tp->offset());
-    PTR ptr = meet_ptr(tp->ptr());
-    int depth = meet_inline_depth(tp->inline_depth());
-    const TypePtr* speculative = xmeet_speculative(tp);
+    Offset offset = join_offset(tp->offset());
+    PTR ptr = join_ptr(tp->ptr());
+    int depth = join_inline_depth(tp->inline_depth());
+    const TypePtr* speculative = xjoin_speculative(tp);
     switch (tp->ptr()) {
-    case BotPTR:
+    case TopPTR:
     case NotNull: {
-      int instance_id = meet_instance_id(tp->instance_id());
+      int instance_id = join_instance_id(tp->instance_id());
       return TypeOopPtr::make(ptr, offset, instance_id, speculative, depth);
     }
     default: ShouldNotReachHere();
     }
   }
 
-  case AnyPtr: {                // Meeting two AnyPtrs
+  case AnyPtr: {                // Joining two AnyPtrs
     // Found an AnyPtr type vs self-AryPtr type
     const TypePtr* tp = t->as_ptr();
-    Offset offset = meet_offset(tp->offset());
-    PTR ptr = meet_ptr(tp->ptr());
-    const TypePtr* speculative = xmeet_speculative(tp);
-    int depth = meet_inline_depth(tp->inline_depth());
+    Offset offset = join_offset(tp->offset());
+    PTR ptr = join_ptr(tp->ptr());
+    const TypePtr* speculative = xjoin_speculative(tp);
+    int depth = join_inline_depth(tp->inline_depth());
     switch (tp->ptr()) {
-    case TopPTR:
-      return make(ptr, const_oop(), ary(), klass(), klass_is_exact(), offset, field_offset(), instance_id(), speculative, depth, is_autobox_cache());
     case BotPTR:
+      return make(ptr, const_oop(), ary(), klass(), klass_is_exact(), offset, field_offset(), instance_id(), speculative, depth, is_autobox_cache());
+    case TopPTR:
     case NotNull:
       return TypePtr::make(AnyPtr, ptr, offset, speculative, depth);
     case Null: {
       if (ptr == Null) {
         return TypePtr::make(AnyPtr, ptr, offset, speculative, depth);
       }
-      int instance_id = meet_instance_id(InstanceTop);
+      int instance_id = join_instance_id(InstanceBot);
       return make(ptr, (ptr == Constant ? const_oop() : nullptr),
                   _ary, _klass, _klass_is_exact, offset, _field_offset, instance_id, speculative, depth);
     }
@@ -5000,11 +4990,11 @@ const Type* TypeAryPtr::xmeet_helper(const Type* t) const {
 
   case AryPtr:
   case InstPtr:
-    return TypeJavaPtrMeetHelper::javaptr_type_xmeet<TypeOopPtr>(this, t->as_oopptr());
+    return TypeJavaPtrJoinHelper::javaptr_type_xjoin<TypeOopPtr>(this, t->as_oopptr());
   }
 }
 
-const Type* TypeAryPtr::xjoin_helper(const Type* t) const {
+const Type* TypeAryPtr::xmeet_helper(const Type* t) const {
   if (base() != AryPtr) {
     typerr(t);
   }
@@ -5013,19 +5003,19 @@ const Type* TypeAryPtr::xjoin_helper(const Type* t) const {
     case AnyPtr:
     case OopPtr: {
       const TypePtr* tp = t->as_ptr();
-      Offset offset = join_offset(tp->offset());
-      PTR other_ptr = offset == Offset::top ? TopPTR : tp->ptr();
-      PTR ptr = join_ptr(other_ptr);
-      const TypePtr* speculative = xjoin_speculative(tp);
-      int depth = join_inline_depth(tp->inline_depth());
+      Offset offset = meet_offset(tp->offset());
+      PTR other_ptr = offset == Offset::bottom ? BotPTR : tp->ptr();
+      PTR ptr = meet_ptr(other_ptr);
+      const TypePtr* speculative = xmeet_speculative(tp);
+      int depth = meet_inline_depth(tp->inline_depth());
 
       switch (other_ptr) {
-        case TopPTR:
+        case BotPTR:
         case Null:
           return TypePtr::make(AnyPtr, ptr, offset, speculative, depth);
         case NotNull:
-        case BotPTR: {
-          int instance_id = join_instance_id(InstanceBot);
+        case TopPTR: {
+          int instance_id = meet_instance_id(InstanceTop);
           return make(ptr, const_oop(), _ary, klass(), klass_is_exact(), offset, field_offset(), instance_id, speculative, depth, is_autobox_cache());
         }
         default:
@@ -5035,7 +5025,7 @@ const Type* TypeAryPtr::xjoin_helper(const Type* t) const {
 
     case InstPtr:
     case AryPtr:
-      return TypeJavaPtrJoinHelper::javaptr_type_xjoin<TypeOopPtr>(this, t->as_oopptr());
+      return TypeJavaPtrMeetHelper::javaptr_type_xmeet<TypeOopPtr>(this, t->as_oopptr());
 
     default:
       typerr(t);
@@ -5083,8 +5073,8 @@ void TypeAryPtr::dump2( Dict &d, uint depth, outputStream *st ) const {
   if (offset() != 0) {
     BasicType basic_elem_type = elem()->basic_type();
     int header_size = arrayOopDesc::base_offset_in_bytes(basic_elem_type);
-    if( _offset == Offset::top )       st->print("+undefined");
-    else if( _offset == Offset::bottom )  st->print("+any");
+    if (_offset == Offset::bottom)       st->print("+undefined");
+    else if (_offset == Offset::top)  st->print("+any");
     else if( offset() < header_size ) st->print("+%d", offset());
     else {
       if (basic_elem_type == T_ILLEGAL) {
@@ -5170,7 +5160,7 @@ const TypeAryPtr* TypeAryPtr::remove_speculative() const {
   if (_speculative == nullptr) {
     return this;
   }
-  assert(_inline_depth == InlineDepthTop || _inline_depth == InlineDepthBottom, "non speculative type shouldn't have inline depth");
+  assert(_inline_depth == InlineDepthBottom || _inline_depth == InlineDepthTop, "non speculative type shouldn't have inline depth");
   return make(_ptr, _const_oop, _ary->remove_speculative()->as_ary(), _klass, _klass_is_exact, _offset, _field_offset, _instance_id, nullptr, _inline_depth, _is_autobox_cache);
 }
 
@@ -5180,7 +5170,7 @@ const Type* TypeAryPtr::cleanup_speculative() const {
   }
   // Keep speculative part if it contains information about flat-/nullability
   const TypeAryPtr* spec_aryptr = speculative()->isa_aryptr();
-  if (spec_aryptr != nullptr && !is_top(spec_aryptr->ptr()) &&
+  if (spec_aryptr != nullptr && !is_bottom(spec_aryptr->ptr()) &&
       (spec_aryptr->is_not_flat() || spec_aryptr->is_not_null_free())) {
     return this;
   }
@@ -5199,20 +5189,20 @@ const TypeAryPtr* TypeAryPtr::with_field_offset(int offset) const {
 }
 
 const TypePtr* TypeAryPtr::add_field_offset_and_offset(intptr_t offset) const {
-  if (!is_flat() || !klass_is_exact() || offset == OffsetBot || offset == OffsetTop) {
+  if (!is_flat() || !klass_is_exact() || offset == OffsetTop || offset == OffsetBot) {
     return add_offset(offset);
   }
 
   // Handle flat concrete value class array with known 'offset' which could refer to an actual field in the flat storage.
   int adj = 0;
-  if (_offset != Offset::bottom && _offset != Offset::top) {
+  if (_offset != Offset::top && _offset != Offset::bottom) {
     adj = _offset.get();
     offset += _offset.get();
   }
   uint header = arrayOopDesc::base_offset_in_bytes(T_FLAT_ELEMENT);
-  if (_field_offset != Offset::bottom && _field_offset != Offset::top) {
+  if (_field_offset != Offset::top && _field_offset != Offset::bottom) {
     offset += _field_offset.get();
-    if (_offset == Offset::bottom || _offset == Offset::top) {
+    if (_offset == Offset::top || _offset == Offset::bottom) {
       offset += header;
     }
   }
@@ -5233,8 +5223,8 @@ const TypePtr* TypeAryPtr::add_field_offset_and_offset(intptr_t offset) const {
 // Return offset incremented by field_offset for flat value type arrays
 int TypeAryPtr::flat_offset() const {
   int offset = _offset.get();
-  if (offset != OffsetBot && offset != OffsetTop &&
-      _field_offset != Offset::bottom && _field_offset != Offset::top) {
+  if (offset != OffsetTop && offset != OffsetBot &&
+      _field_offset != Offset::top && _field_offset != Offset::bottom) {
     offset += _field_offset.get();
   }
   return offset;
@@ -5281,18 +5271,18 @@ const Type *TypeNarrowPtr::filter_helper(const Type *kills, bool include_specula
   if (is_same_narrowptr(kills)) {
     const Type* ft = _ptrtype->filter_helper(as_same_narrowptr(kills)->_ptrtype, include_speculative);
     if (ft->empty())
-      return Type::TOP;           // Canonical empty value
+      return Type::BOTTOM;           // Canonical empty value
     if (ft->is_ptr()) {
       return make_hash_same_narrowptr(ft->as_ptr());
     }
     return ft;
   } else if (kills->is_ptr()) {
-    const Type* ft = _ptrtype->join_helper(kills, include_speculative);
+    const Type* ft = _ptrtype->meet_helper(kills, include_speculative);
     if (ft->empty())
-      return Type::TOP;           // Canonical empty value
+      return Type::BOTTOM;           // Canonical empty value
     return ft;
   } else {
-    return Type::TOP;
+    return Type::BOTTOM;
   }
 }
 
@@ -5302,7 +5292,7 @@ void TypeNarrowPtr::dump2( Dict & d, uint depth, outputStream *st ) const {
 }
 #endif
 
-const TypeNarrowOop *TypeNarrowOop::BOTTOM;
+const TypeNarrowOop* TypeNarrowOop::TOP;
 const TypeNarrowOop *TypeNarrowOop::NULL_PTR;
 
 
@@ -5365,7 +5355,7 @@ uint TypeMetadataPtr::hash(void) const {
 // constants
 bool TypeMetadataPtr::singleton(void) const {
   // detune optimizer to not generate constant metadata + constant offset as a constant!
-  // TopPTR, Null, Constant are all singletons
+  // BotPTR, Null, Constant are all singletons
   return (offset() == 0) && is_at_most_uniquely_inhabited(_ptr);
 }
 
@@ -5375,11 +5365,11 @@ const TypePtr* TypeMetadataPtr::add_offset( intptr_t offset ) const {
 }
 
 //-----------------------------filter------------------------------------------
-// Do not allow interface-vs.-noninterface joins to collapse to top.
+// Do not allow interface-vs.-noninterface meets to collapse to bottom.
 const Type *TypeMetadataPtr::filter_helper(const Type *kills, bool include_speculative) const {
-  const TypeMetadataPtr* ft = join_helper(kills, include_speculative)->isa_metadataptr();
+  const TypeMetadataPtr* ft = meet_helper(kills, include_speculative)->isa_metadataptr();
   if (ft == nullptr || ft->empty())
-    return Type::TOP;           // Canonical empty value
+    return Type::BOTTOM;           // Canonical empty value
   return ft;
 }
 
@@ -5409,9 +5399,8 @@ const TypeMetadataPtr* TypeMetadataPtr::cast_to_ptr_type(PTR ptr) const {
   return make(ptr, metadata(), _offset);
 }
 
-//------------------------------meet-------------------------------------------
-// Compute the MEET of two types.  It returns a new Type object.
-const Type *TypeMetadataPtr::xmeet( const Type *t ) const {
+// Compute the JOIN of two types.  It returns a new Type object.
+const Type* TypeMetadataPtr::xjoin(const Type* t) const {
   if (base() != MetadataPtr) {
     typerr(t);
   }
@@ -5422,17 +5411,17 @@ const Type *TypeMetadataPtr::xmeet( const Type *t ) const {
 
   case AnyPtr: {
     // Found an AnyPtr type vs self-OopPtr type
-    const TypePtr* tp = t->as_ptr();
-    Offset offset = meet_offset(tp->offset());
-    PTR ptr = meet_ptr(tp->ptr());
+    const TypePtr *tp = t->as_ptr();
+    Offset offset = join_offset(tp->offset());
+    PTR ptr = join_ptr(tp->ptr());
     switch (tp->ptr()) {
     case Null:
       if (ptr == Null)  return TypePtr::make(AnyPtr, ptr, offset, tp->speculative(), tp->inline_depth());
       // else fall through:
-    case TopPTR: {
+    case BotPTR: {
       return make(ptr, _metadata, offset);
     }
-    case BotPTR:
+    case TopPTR:
     case NotNull:
       return TypePtr::make(AnyPtr, ptr, offset, tp->speculative(), tp->inline_depth());
     default: typerr(t);
@@ -5440,12 +5429,12 @@ const Type *TypeMetadataPtr::xmeet( const Type *t ) const {
   }
 
   case MetadataPtr: {
-    const TypeMetadataPtr* tp = t->as_metadataptr();
-    Offset offset = meet_offset(tp->offset());
+    const TypeMetadataPtr *tp = t->as_metadataptr();
+    Offset offset = join_offset(tp->offset());
     PTR tptr = tp->ptr();
-    PTR ptr = meet_ptr(tptr);
-    ciMetadata* md = (tptr == TopPTR) ? metadata() : tp->metadata();
-    if (tptr == TopPTR || _ptr == TopPTR ||
+    PTR ptr = join_ptr(tptr);
+    ciMetadata* md = (tptr == BotPTR) ? metadata() : tp->metadata();
+    if (tptr == BotPTR || _ptr == BotPTR ||
         metadata()->equals(tp->metadata())) {
       return make(ptr, md, offset);
     }
@@ -5453,7 +5442,7 @@ const Type *TypeMetadataPtr::xmeet( const Type *t ) const {
     if( ptr == Constant ) {  // Cannot be equal constants, so...
       if( tptr == Constant && _ptr != Constant)  return t;
       if( _ptr == Constant && tptr != Constant)  return this;
-      ptr = NotNull;            // Fall down in lattice
+      ptr = NotNull;            // Climb up in lattice
     }
     return make(ptr, nullptr, offset);
     break;
@@ -5461,7 +5450,7 @@ const Type *TypeMetadataPtr::xmeet( const Type *t ) const {
   } // End of switch
 }
 
-const Type* TypeMetadataPtr::xjoin(const Type* t) const {
+const Type* TypeMetadataPtr::xmeet(const Type* t) const {
   if (base() != MetadataPtr) {
     typerr(t);
   }
@@ -5469,15 +5458,15 @@ const Type* TypeMetadataPtr::xjoin(const Type* t) const {
   switch (t->base()) {
     case AnyPtr: {
       const TypePtr* tp = t->as_ptr();
-      Offset offset = join_offset(tp->offset());
-      PTR other_ptr = offset == Offset::top ? TopPTR : tp->ptr();
-      PTR ptr = join_ptr(other_ptr);
+      Offset offset = meet_offset(tp->offset());
+      PTR other_ptr = offset == Offset::bottom ? BotPTR : tp->ptr();
+      PTR ptr = meet_ptr(other_ptr);
       switch (other_ptr) {
-        case TopPTR:
+        case BotPTR:
         case Null:
           return TypePtr::make(AnyPtr, ptr, offset, tp->speculative(), tp->inline_depth());
         case NotNull:
-        case BotPTR:
+        case TopPTR:
           return make(ptr, _metadata, offset);
         default:
           typerr(t);
@@ -5486,10 +5475,10 @@ const Type* TypeMetadataPtr::xjoin(const Type* t) const {
 
     case MetadataPtr: {
       const TypeMetadataPtr* tp = t->as_metadataptr();
-      PTR ptr = join_ptr(tp->ptr());
-      Offset offset = join_offset(tp->offset());
-      if (offset == Offset::top) {
-        return TypePtr::make(AnyPtr, TopPTR, offset);
+      PTR ptr = meet_ptr(tp->ptr());
+      Offset offset = meet_offset(tp->offset());
+      if (offset == Offset::bottom) {
+        return TypePtr::make(AnyPtr, BotPTR, offset);
       }
 
       ciMetadata* metadata = this->metadata();
@@ -5497,7 +5486,7 @@ const Type* TypeMetadataPtr::xjoin(const Type* t) const {
         if (metadata == nullptr) {
           metadata = meta2;
         } else if (!metadata->equals(meta2)) {
-          return TypePtr::make(AnyPtr, ptr == TypePtr::BotPTR ? Null : TopPTR, offset);
+          return TypePtr::make(AnyPtr, ptr == TypePtr::TopPTR ? Null : BotPTR, offset);
         }
       }
 
@@ -5523,7 +5512,7 @@ void TypeMetadataPtr::dump2( Dict &d, uint depth, outputStream *st ) const {
 
 //=============================================================================
 // Convenience common pre-built type.
-const TypeMetadataPtr *TypeMetadataPtr::BOTTOM;
+const TypeMetadataPtr* TypeMetadataPtr::TOP;
 
 TypeMetadataPtr::TypeMetadataPtr(PTR ptr, ciMetadata* metadata, Offset offset):
   TypePtr(MetadataPtr, ptr, offset, relocInfo::metadata_type), _metadata(metadata) {
@@ -5615,32 +5604,32 @@ uint TypeKlassPtr::hash(void) const {
 // constants
 bool TypeKlassPtr::singleton(void) const {
   // detune optimizer to not generate constant klass + constant offset as a constant!
-  // TopPTR, Null, Constant are all singletons
+  // BotPTR, Null, Constant are all singletons
   return (offset() == 0) && is_at_most_uniquely_inhabited(_ptr);
 }
 
-// Do not allow interface-vs.-noninterface joins to collapse to top.
+// Do not allow interface-vs.-noninterface meets to collapse to bottom.
 const Type *TypeKlassPtr::filter_helper(const Type *kills, bool include_speculative) const {
   // logic here mirrors the one from TypeOopPtr::filter. See comments
   // there.
-  const Type* ft = join_helper(kills, include_speculative);
+  const Type* ft = meet_helper(kills, include_speculative);
 
   if (ft->empty()) {
-    return Type::TOP;           // Canonical empty value
+    return Type::BOTTOM;           // Canonical empty value
   }
 
   return ft;
 }
 
-const TypeInterfaces* TypeKlassPtr::meet_interfaces(const TypeKlassPtr* other) const {
-  if (is_top(ptr()) || is_top(other->ptr())) {
+const TypeInterfaces* TypeKlassPtr::join_interfaces(const TypeKlassPtr* other) const {
+  if (is_bottom(ptr()) || is_bottom(other->ptr())) {
     typerr(other);
   }
   return interfaces()->intersection_with(other->interfaces());
 }
 
-const TypeInterfaces* TypeKlassPtr::join_interfaces(const TypeKlassPtr* other) const {
-  if (is_top(ptr()) || is_top(other->ptr())) {
+const TypeInterfaces* TypeKlassPtr::meet_interfaces(const TypeKlassPtr* other) const {
+  if (is_bottom(ptr()) || is_bottom(other->ptr())) {
     typerr(other);
   }
   return interfaces()->union_with(other->interfaces());
@@ -5671,7 +5660,7 @@ intptr_t TypeKlassPtr::get_con() const {
 //=============================================================================
 // Convenience common pre-built types.
 
-// Not-null object klass or below
+// Any non-null object klass
 const TypeInstKlassPtr *TypeInstKlassPtr::OBJECT;
 const TypeInstKlassPtr *TypeInstKlassPtr::OBJECT_OR_NULL;
 
@@ -5698,7 +5687,7 @@ const TypeInstKlassPtr *TypeInstKlassPtr::make(PTR ptr, ciKlass* k, const TypeIn
 }
 
 bool TypeInstKlassPtr::empty() const {
-  if (_flat_in_array == TopFlat) {
+  if (_flat_in_array == BottomFlat) {
     return true;
   }
   return TypeKlassPtr::empty();
@@ -5769,16 +5758,15 @@ const TypeInstPtr* TypeInstKlassPtr::as_exact_instance_type(bool klass_change) c
   }
 
   FlatInArray flat_in_array = compute_flat_in_array_if_unknown(ik, xk, _flat_in_array);
-  return TypeInstPtr::make(TypePtr::BotPTR, k, interfaces, xk, nullptr, Offset(0), flat_in_array);
+  return TypeInstPtr::make(TypePtr::TopPTR, k, interfaces, xk, nullptr, Offset(0), flat_in_array);
 }
 
 const TypeInstPtr* TypeInstKlassPtr::as_subtype_instance_type(bool klass_change) const {
   return cast_to_exactness(false)->as_exact_instance_type(klass_change);
 }
 
-//------------------------------xmeet------------------------------------------
-// Compute the MEET of two types, return a new Type object.
-const Type* TypeInstKlassPtr::xmeet(const Type* t) const {
+// Compute the JOIN of two types, return a new Type object.
+const Type* TypeInstKlassPtr::xjoin(const Type* t) const {
   if (base() != InstKlassPtr) {
     typerr(t);
   }
@@ -5788,20 +5776,20 @@ const Type* TypeInstKlassPtr::xmeet(const Type* t) const {
   default:                      // All else is a mistake
     typerr(t);
 
-  case AnyPtr: {                // Meeting to AnyPtrs
+  case AnyPtr: {                // Joining to AnyPtrs
     // Found an AnyPtr type vs self-KlassPtr type
     const TypePtr* tp = t->as_ptr();
-    Offset offset = meet_offset(tp->offset());
-    PTR ptr = meet_ptr(tp->ptr());
+    Offset offset = join_offset(tp->offset());
+    PTR ptr = join_ptr(tp->ptr());
     switch (tp->ptr()) {
-    case TopPTR:
+    case BotPTR:
       return make(ptr, instance_klass(), interfaces(), offset, flat_in_array());
     case Null:
       if (ptr == Null) {
         return TypePtr::make(AnyPtr, ptr, offset, tp->speculative(), tp->inline_depth());
       }
       return make(ptr, klass(), _interfaces, offset, _flat_in_array);
-    case BotPTR:
+    case TopPTR:
     case NotNull:
       return TypePtr::make(AnyPtr, ptr, offset, tp->speculative(), tp->inline_depth());
     default: typerr(t);
@@ -5810,13 +5798,13 @@ const Type* TypeInstKlassPtr::xmeet(const Type* t) const {
 
   case InstKlassPtr:
   case AryKlassPtr:
-    return TypeJavaPtrMeetHelper::javaptr_type_xmeet<TypeKlassPtr>(this, t->as_klassptr());
+    return TypeJavaPtrJoinHelper::javaptr_type_xjoin<TypeKlassPtr>(this, t->as_klassptr());
 
   } // End of switch
   return this;                  // Return the double constant
 }
 
-const Type* TypeInstKlassPtr::xjoin(const Type* t) const {
+const Type* TypeInstKlassPtr::xmeet(const Type* t) const {
   if (base() != InstKlassPtr) {
     typerr(t);
   }
@@ -5824,15 +5812,15 @@ const Type* TypeInstKlassPtr::xjoin(const Type* t) const {
   switch (t->base()) {
     case AnyPtr: {
       const TypePtr* tp = t->as_ptr();
-      Offset offset = join_offset(tp->offset());
-      PTR other_ptr = offset == Offset::top ? TopPTR : tp->ptr();
-      PTR ptr = join_ptr(other_ptr);
+      Offset offset = meet_offset(tp->offset());
+      PTR other_ptr = offset == Offset::bottom ? BotPTR : tp->ptr();
+      PTR ptr = meet_ptr(other_ptr);
       switch (other_ptr) {
-        case TopPTR:
+        case BotPTR:
         case Null:
           return TypePtr::make(AnyPtr, ptr, offset, tp->speculative(), tp->inline_depth());
         case NotNull:
-        case BotPTR:
+        case TopPTR:
           return make(ptr, klass(), interfaces(), offset, flat_in_array());
         default:
           typerr(t);
@@ -5841,7 +5829,7 @@ const Type* TypeInstKlassPtr::xjoin(const Type* t) const {
 
     case InstKlassPtr:
     case AryKlassPtr:
-      return TypeJavaPtrJoinHelper::javaptr_type_xjoin<TypeKlassPtr>(this, t->as_klassptr());
+      return TypeJavaPtrMeetHelper::javaptr_type_xmeet<TypeKlassPtr>(this, t->as_klassptr());
 
     default:
       typerr(t);
@@ -5990,7 +5978,7 @@ bool TypeAryKlassPtr::can_be_abstract_flat_array() const {
   const TypeInstKlassPtr* elem_type = elem()->isa_instklassptr();
   if (elem_type == nullptr) {
     // We could have merged a primitive type array with a flat array or an inexact object array. The type system tracks
-    // this as an array pointer with bottom element type for which we don't know whether it's flat or not. We must
+    // this as an array pointer with top element type for which we don't know whether it's flat or not. We must
     // conservatively assume that it could be an abstract flat array.
     return true;
   }
@@ -6005,7 +5993,7 @@ bool TypeAryKlassPtr::maybe_flat_array_with_oops() const {
   const TypeInstKlassPtr* elem_type = elem()->isa_instklassptr();
   if (elem_type == nullptr) {
     // We could have merged a primitive type array with a flat array or an inexact object array. The type system tracks
-    // this as an array pointer with bottom element type for which we don't know whether it's flat or not. We must
+    // this as an array pointer with top element type for which we don't know whether it's flat or not. We must
     // conservatively assume that it could contain embedded oops.
     assert(can_be_abstract_flat_array(), "can be an abstract flat array");
     return true;
@@ -6079,7 +6067,7 @@ bool TypeAryPtr::can_be_abstract_flat_array() const {
   const TypeOopPtr* normalized_elem_type = elem()->make_oopptr();
   if (normalized_elem_type == nullptr) {
     // We could have merged a primitive type array with a flat array or an inexact object array. The type system tracks
-    // this an array pointer with bottom element type for which we don't know whether it's flat or not. We must
+    // this as an array pointer with top element type for which we don't know whether it's flat or not. We must
     // conservatively assume that it could be an abstract flat array.
     return true;
   }
@@ -6096,7 +6084,7 @@ bool TypeAryPtr::maybe_flat_array_with_oops() const {
   const TypeOopPtr* elem_type = elem()->make_oopptr();
   if (elem_type == nullptr) {
     // We could have merged a primitive type array with a flat array or an inexact object array. The type system tracks
-    // this as an array pointer with bottom element type for which we don't know whether it's flat or not. We must
+    // this as an array pointer with top element type for which we don't know whether it's flat or not. We must
     // conservatively assume that it could contain embedded oops.
     assert(can_be_abstract_flat_array(), "can be an abstract flat array");
     return true;
@@ -6202,10 +6190,10 @@ ciKlass* TypeAryPtr::compute_klass() const {
   // Get element klass
   if (el->is_instptr() || el->is_aryptr()) {
     // Leave k_ary at nullptr.
-  } else if ((el->base() == Type::Top) ||
-             (el->base() == Type::Bottom)) {
-    // element type of Bottom occurs from meet of basic type
-    // and object; Top occurs when doing join on Bottom.
+  } else if ((el->base() == Type::Bottom) ||
+             (el->base() == Type::Top)) {
+    // Top can come from joining a primitive type with an object type;
+    // Bottom can come from meeting disjoint types.
     // Leave k_ary at null.
   } else {
     assert(!el->is_int(), "integral arrays must be pre-equipped with a class");
@@ -6293,7 +6281,7 @@ const TypeAryKlassPtr* TypeAryKlassPtr::cast_to_ptr_type(PTR ptr) const {
 
 bool TypeAryKlassPtr::must_be_exact() const {
   assert(klass_is_exact(), "precondition");
-  if (_elem == Type::BOTTOM || _elem == Type::TOP) {
+  if (_elem == Type::TOP || _elem == Type::BOTTOM) {
     return false;
   }
   if (!_elem->is_klassptr()) {
@@ -6351,7 +6339,7 @@ const TypeAryPtr* TypeAryKlassPtr::as_exact_instance_type(bool klass_change) con
   bool flat, not_flat, null_free, not_null_free, atomic;
   if (_refined_type) {
     if (_null_free && el->is_ptr()) {
-      el = el->as_ptr()->join_speculative(TypePtr::NOTNULL);
+      el = el->as_ptr()->meet_speculative(TypePtr::NOTNULL);
     }
     flat = is_flat();
     not_flat = is_not_flat();
@@ -6373,12 +6361,12 @@ const TypeAryPtr* TypeAryKlassPtr::as_exact_instance_type(bool klass_change) con
       FlatInArray elem_flat_in_array = elem()->as_instklassptr()->flat_in_array();
       array_can_be_flat = elem_flat_in_array == MaybeFlat || elem_flat_in_array == Flat;
     } else {
-      array_can_be_flat = elem() == Type::BOTTOM;
+      array_can_be_flat = elem() == Type::TOP;
     }
     not_flat = !array_can_be_flat;
     atomic = !array_can_be_flat;
   }
-  return TypeAryPtr::make(TypePtr::BotPTR, TypeAry::make(el, TypeInt::POS, false, flat, not_flat, null_free, not_null_free, atomic), k, xk, Offset(0));
+  return TypeAryPtr::make(TypePtr::TopPTR, TypeAry::make(el, TypeInt::POS, false, flat, not_flat, null_free, not_null_free, atomic), k, xk, Offset(0));
 }
 
 // Corresponding type for instances that subtype the given class
@@ -6386,9 +6374,8 @@ const TypeAryPtr* TypeAryKlassPtr::as_subtype_instance_type(bool klass_change) c
   return cast_to_exactness(false)->as_exact_instance_type(klass_change);
 }
 
-//------------------------------xmeet------------------------------------------
-// Compute the MEET of two types, return a new Type object.
-const Type* TypeAryKlassPtr::xmeet(const Type* t) const {
+// Compute the JOIN of two types, return a new Type object.
+const Type* TypeAryKlassPtr::xjoin(const Type* t) const {
   if (base() != AryKlassPtr) {
     typerr(t);
   }
@@ -6397,20 +6384,20 @@ const Type* TypeAryKlassPtr::xmeet(const Type* t) const {
   default:                      // All else is a mistake
     typerr(t);
 
-  case AnyPtr: {                // Meeting to AnyPtrs
+  case AnyPtr: {                // Joining to AnyPtrs
     // Found an AnyPtr type vs self-KlassPtr type
     const TypePtr* tp = t->as_ptr();
-    Offset offset = meet_offset(tp->offset());
-    PTR ptr = meet_ptr(tp->ptr());
+    Offset offset = join_offset(tp->offset());
+    PTR ptr = join_ptr(tp->ptr());
     switch (tp->ptr()) {
-    case TopPTR:
+    case BotPTR:
       return make(ptr, elem(), klass(), offset, is_not_flat(), is_not_null_free(), is_flat(), is_null_free(), is_atomic(), is_refined_type());
     case Null:
       if (ptr == Null) {
         return TypePtr::make(AnyPtr, ptr, offset, tp->speculative(), tp->inline_depth());
       }
       return make(ptr, _elem, klass(), offset, is_not_flat(), is_not_null_free(), is_flat(), is_null_free(), is_atomic(), is_refined_type());
-    case BotPTR:
+    case TopPTR:
     case NotNull:
       return TypePtr::make(AnyPtr, ptr, offset, tp->speculative(), tp->inline_depth());
     default: typerr(t);
@@ -6419,13 +6406,13 @@ const Type* TypeAryKlassPtr::xmeet(const Type* t) const {
 
   case AryKlassPtr:
   case InstKlassPtr:
-    return TypeJavaPtrMeetHelper::javaptr_type_xmeet<TypeKlassPtr>(this, t->as_klassptr());
+    return TypeJavaPtrJoinHelper::javaptr_type_xjoin<TypeKlassPtr>(this, t->as_klassptr());
 
   } // End of switch
   return this;                  // Return the double constant
 }
 
-const Type* TypeAryKlassPtr::xjoin(const Type* t) const {
+const Type* TypeAryKlassPtr::xmeet(const Type* t) const {
   if (base() != AryKlassPtr) {
     typerr(t);
   }
@@ -6433,15 +6420,15 @@ const Type* TypeAryKlassPtr::xjoin(const Type* t) const {
   switch (t->base()) {
     case AnyPtr: {
       const TypePtr* tp = t->as_ptr();
-      Offset offset = join_offset(tp->offset());
-      PTR other_ptr = offset == Offset::top ? TopPTR : tp->ptr();
-      PTR ptr = join_ptr(other_ptr);
+      Offset offset = meet_offset(tp->offset());
+      PTR other_ptr = offset == Offset::bottom ? BotPTR : tp->ptr();
+      PTR ptr = meet_ptr(other_ptr);
       switch (other_ptr) {
-        case TopPTR:
+        case BotPTR:
         case Null:
           return TypePtr::make(AnyPtr, ptr, offset, tp->speculative(), tp->inline_depth());
         case NotNull:
-        case BotPTR:
+        case TopPTR:
           return make(ptr, elem(), klass(), offset, is_not_flat(), is_not_null_free(), is_flat(), is_null_free(), is_atomic(), is_refined_type());
         default:
           typerr(t);
@@ -6450,7 +6437,7 @@ const Type* TypeAryKlassPtr::xjoin(const Type* t) const {
 
     case InstKlassPtr:
     case AryKlassPtr:
-      return TypeJavaPtrJoinHelper::javaptr_type_xjoin<TypeKlassPtr>(this, t->as_klassptr());
+      return TypeJavaPtrMeetHelper::javaptr_type_xmeet<TypeKlassPtr>(this, t->as_klassptr());
 
     default:
       typerr(t);
@@ -6465,7 +6452,7 @@ template <class T1, class T2> bool TypePtr::is_java_subtype_of_helper_for_array(
   }
 
   int dummy;
-  bool this_top_or_bottom = (this_one->base_element_type(dummy) == Type::TOP || this_one->base_element_type(dummy) == Type::BOTTOM);
+  bool this_top_or_bottom = (this_one->base_element_type(dummy) == Type::BOTTOM || this_one->base_element_type(dummy) == Type::TOP);
 
   if (!this_one->is_loaded() || !other->is_loaded() || this_top_or_bottom) {
     return false;
@@ -6478,7 +6465,7 @@ template <class T1, class T2> bool TypePtr::is_java_subtype_of_helper_for_array(
 
   assert(T1::is_array_type(other), "");
   const T1* other_ary = T1::as_array_type(other);
-  bool other_top_or_bottom = (other_ary->base_element_type(dummy) == Type::TOP || other_ary->base_element_type(dummy) == Type::BOTTOM);
+  bool other_top_or_bottom = (other_ary->base_element_type(dummy) == Type::BOTTOM || other_ary->base_element_type(dummy) == Type::TOP);
   if (other_top_or_bottom) {
     return false;
   }
@@ -6505,14 +6492,14 @@ template <class T1, class T2> bool TypePtr::is_same_java_type_as_helper_for_arra
   static_assert(std::is_base_of<T2, T1>::value);
 
   int dummy;
-  bool this_top_or_bottom = (this_one->base_element_type(dummy) == Type::TOP || this_one->base_element_type(dummy) == Type::BOTTOM);
+  bool this_top_or_bottom = (this_one->base_element_type(dummy) == Type::BOTTOM || this_one->base_element_type(dummy) == Type::TOP);
 
   if (!T1::is_array_type(other) ||
       !this_one->is_loaded() || !other->is_loaded() || this_top_or_bottom) {
     return false;
   }
   const T1* other_ary = T1::as_array_type(other);
-  bool other_top_or_bottom = (other_ary->base_element_type(dummy) == Type::TOP || other_ary->base_element_type(dummy) == Type::BOTTOM);
+  bool other_top_or_bottom = (other_ary->base_element_type(dummy) == Type::BOTTOM || other_ary->base_element_type(dummy) == Type::TOP);
 
   if (other_top_or_bottom) {
     return false;
@@ -6547,7 +6534,7 @@ template <class T1, class T2> bool TypePtr::maybe_java_subtype_of_helper_for_arr
   }
 
   int dummy;
-  bool this_top_or_bottom = (this_one->base_element_type(dummy) == Type::TOP || this_one->base_element_type(dummy) == Type::BOTTOM);
+  bool this_top_or_bottom = (this_one->base_element_type(dummy) == Type::BOTTOM || this_one->base_element_type(dummy) == Type::TOP);
   if (this_top_or_bottom) {
     return true;
   }
@@ -6555,7 +6542,7 @@ template <class T1, class T2> bool TypePtr::maybe_java_subtype_of_helper_for_arr
   assert(T1::is_array_type(other), "");
 
   const T1* other_ary = T1::as_array_type(other);
-  bool other_top_or_bottom = (other_ary->base_element_type(dummy) == Type::TOP || other_ary->base_element_type(dummy) == Type::BOTTOM);
+  bool other_top_or_bottom = (other_ary->base_element_type(dummy) == Type::BOTTOM || other_ary->base_element_type(dummy) == Type::TOP);
   if (other_top_or_bottom) {
     return true;
   }
@@ -6600,8 +6587,8 @@ ciKlass* TypeAryKlassPtr::klass() const {
   ciKlass* k = nullptr;
   if (elem()->is_klassptr()) {
     // leave null
-  } else if ((elem()->base() == Type::Top) ||
-             (elem()->base() == Type::Bottom)) {
+  } else if ((elem()->base() == Type::Bottom) ||
+             (elem()->base() == Type::Top)) {
   } else {
     k = ciTypeArrayKlass::make(elem()->basic_type());
     ((TypeAryKlassPtr*)this)->_klass = k;
@@ -6656,7 +6643,7 @@ const TypeFunc *TypeFunc::make(const TypeTuple *domain, const TypeTuple *range) 
 //------------------------------osr_domain-----------------------------
 const TypeTuple* osr_domain() {
   const Type **fields = TypeTuple::fields(2);
-  fields[TypeFunc::Parms+0] = TypeRawPtr::BOTTOM;  // address of osr buffer
+  fields[TypeFunc::Parms+0] = TypeRawPtr::TOP;  // address of osr buffer
   return TypeTuple::make(TypeFunc::Parms+1, fields);
 }
 

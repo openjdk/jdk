@@ -24,14 +24,14 @@
 /*
  * @test
  * @bug 8075587
- * @summary meet of 2 constant arrays result in bottom
+ * @summary join of 2 constant arrays results in top
  *
- * @run main/othervm compiler.types.TestMeetExactConstantArrays
+ * @run main/othervm ${test.main.class}
  */
 
 package compiler.types;
 
-public class TestMeetExactConstantArrays {
+public class TestJoinExactConstantArrays {
     public abstract static class NumbersHolder {
         public Number[] getNumbers() {
             return null;
