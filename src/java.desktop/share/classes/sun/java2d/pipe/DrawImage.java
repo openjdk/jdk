@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2001, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2001, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -1040,6 +1040,7 @@ public class DrawImage implements DrawImagePipe
         return true;
     }
 
+    @Override
     public boolean copyImage(SunGraphics2D sg, Image img,
                              int x, int y,
                              Color bgColor,
@@ -1056,6 +1057,7 @@ public class DrawImage implements DrawImagePipe
         }
     }
 
+    @Override
     public boolean copyImage(SunGraphics2D sg, Image img,
                              int dx, int dy, int sx, int sy, int w, int h,
                              Color bgColor,
@@ -1075,6 +1077,7 @@ public class DrawImage implements DrawImagePipe
         }
     }
 
+    @Override
     public boolean scaleImage(SunGraphics2D sg, Image img,
                                 int x, int y,
                                 int width, int height,
@@ -1093,6 +1096,7 @@ public class DrawImage implements DrawImagePipe
         }
     }
 
+    @Override
     public boolean scaleImage(SunGraphics2D sg, Image img,
                               int dx1, int dy1, int dx2, int dy2,
                               int sx1, int sy1, int sx2, int sy2,
@@ -1112,6 +1116,7 @@ public class DrawImage implements DrawImagePipe
         }
     }
 
+    @Override
     public boolean transformImage(SunGraphics2D sg, Image img,
                                   AffineTransform atfm,
                                   ImageObserver observer) {
@@ -1128,6 +1133,7 @@ public class DrawImage implements DrawImagePipe
         }
     }
 
+    @Override
     public void transformImage(SunGraphics2D sg, BufferedImage img,
                                BufferedImageOp op, int x, int y)
     {

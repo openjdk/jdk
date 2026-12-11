@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2018, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -47,43 +47,51 @@ public class PixelToShapeConverter
         outpipe = pipe;
     }
 
+    @Override
     public void drawLine(SunGraphics2D sg,
                          int x1, int y1, int x2, int y2) {
         outpipe.draw(sg, new Line2D.Float(x1, y1, x2, y2));
     }
 
+    @Override
     public void drawRect(SunGraphics2D sg,
                          int x, int y, int w, int h) {
         outpipe.draw(sg, new Rectangle(x, y, w, h));
     }
 
+    @Override
     public void fillRect(SunGraphics2D sg,
                          int x, int y, int w, int h) {
         outpipe.fill(sg, new Rectangle(x, y, w, h));
     }
 
+    @Override
     public void drawRoundRect(SunGraphics2D sg,
                               int x, int y, int w, int h,
                               int aW, int aH) {
         outpipe.draw(sg, new RoundRectangle2D.Float(x, y, w, h, aW, aH));
     }
 
+    @Override
     public void fillRoundRect(SunGraphics2D sg,
                               int x, int y, int w, int h,
                               int aW, int aH) {
         outpipe.fill(sg, new RoundRectangle2D.Float(x, y, w, h, aW, aH));
     }
 
+    @Override
     public void drawOval(SunGraphics2D sg,
                          int x, int y, int w, int h) {
         outpipe.draw(sg, new Ellipse2D.Float(x, y, w, h));
     }
 
+    @Override
     public void fillOval(SunGraphics2D sg,
                          int x, int y, int w, int h) {
         outpipe.fill(sg, new Ellipse2D.Float(x, y, w, h));
     }
 
+    @Override
     public void drawArc(SunGraphics2D sg,
                         int x, int y, int w, int h,
                         int start, int extent) {
@@ -91,6 +99,7 @@ public class PixelToShapeConverter
                                          start, extent, Arc2D.OPEN));
     }
 
+    @Override
     public void fillArc(SunGraphics2D sg,
                         int x, int y, int w, int h,
                         int start, int extent) {
@@ -113,18 +122,21 @@ public class PixelToShapeConverter
         return gp;
     }
 
+    @Override
     public void drawPolyline(SunGraphics2D sg,
                              int[] xPoints, int[] yPoints,
                              int nPoints) {
         outpipe.draw(sg, makePoly(xPoints, yPoints, nPoints, false));
     }
 
+    @Override
     public void drawPolygon(SunGraphics2D sg,
                             int[] xPoints, int[] yPoints,
                             int nPoints) {
         outpipe.draw(sg, makePoly(xPoints, yPoints, nPoints, true));
     }
 
+    @Override
     public void fillPolygon(SunGraphics2D sg,
                             int[] xPoints, int[] yPoints,
                             int nPoints) {
