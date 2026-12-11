@@ -611,23 +611,14 @@ public abstract class HtmlDocletWriter {
         if (c instanceof ContentBuilder cb) {
             var contents = cb.getContents();
             if (!contents.isEmpty()) {
-                var first = contents.get(0);
+                var first = contents.getFirst();
                 if (first instanceof HtmlTree htmlTree && htmlTree.tag.equals(HtmlTag.H1)) {
-                    for (var c2 : htmlTree.getContents()) {
-                        if (c2 instanceof Text t) {
-                            sb.append(t.toString());
-                        } else if (c2 instanceof TextBuilder tb) {
-                            sb.append(tb.toString());
-                        }
-                    }
-                    return sb.toString();
+                    return htmlTree.toPlainText();
                 } else if (first instanceof RawHtml rawHtml) {
                     Pattern h1 = Pattern.compile("<h1[^>]*>(.*)</h1>");
                     Matcher m = h1.matcher(rawHtml.toString());
                     if (m.lookingAt()) {
-                        var heading = m.group(1);
-                        var headingText = heading.replaceAll("</?[^>]+>", "");
-                        return headingText;
+                        return RawHtml.of(m.group(1)).toPlainText();
                     }
                 }
             }
