@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,12 +23,13 @@
 
 package jdk.jfr.jvm;
 
-import java.util.concurrent.Executor;
-import java.util.concurrent.ExecutorService;
+import java.util.HashSet;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
-import java.util.concurrent.CountDownLatch;
+
 import jdk.jfr.consumer.RecordingStream;
+import jdk.test.lib.Asserts;
 import jdk.test.lib.jfr.EventNames;
 
 /**
@@ -64,30 +65,47 @@ import jdk.test.lib.jfr.EventNames;
 
 /**
  * @test
- * @bug 8352696
+ * @bug 8352696 8399378
  * @requires vm.flagless & vm.hasJFR & vm.debug
  * @library /test/lib /test/jdk
  * @run main/othervm -Xbatch jdk.jfr.jvm.TestJvmCommitIntrinsicAndEA
  */
 public final class TestJvmCommitIntrinsicAndEA {
     private static final int NUM_TASKS = 10_000;
+    private static final String THREAD_NAME_PREFIX = "JFR test virtual thread ";
 
     public static void main(String[] args) throws Throwable {
-        CountDownLatch latch = new CountDownLatch(NUM_TASKS);
+        var result = new CompletableFuture<Void>();
+        var seenThreadIds = new HashSet<Long>();
 
         try (RecordingStream rs = new RecordingStream()) {
             rs.enable(EventNames.VirtualThreadStart).withoutStackTrace();
             rs.enable(EventNames.VirtualThreadEnd).withoutStackTrace();
-            rs.onEvent(EventNames.VirtualThreadEnd, e -> latch.countDown());
+            rs.onError(result::completeExceptionally);
+            rs.onEvent(EventNames.VirtualThreadEnd, e -> {
+                long javaThreadId = e.getLong("javaThreadId");
+                var thread = e.getThread();
+                Asserts.assertNotNull(thread, "VirtualThreadEnd for Java thread " + javaThreadId + " has a null eventThread");
+                Asserts.assertEquals(javaThreadId, thread.getJavaThreadId(), "VirtualThreadEnd eventThread ID");
+                Asserts.assertEquals(THREAD_NAME_PREFIX + javaThreadId, thread.getJavaName());
+                Asserts.assertTrue(seenThreadIds.add(javaThreadId), "Duplicate VirtualThreadEnd for Java thread " + javaThreadId);
+                if (seenThreadIds.size() == NUM_TASKS) {
+                    result.complete(null);
+                }
+            });
             rs.startAsync();
             // Execute NUM_TASKS, each in their own virtual thread.
-            ThreadFactory factory = Thread.ofVirtual().factory();
+            ThreadFactory factory = task -> {
+                Thread thread = Thread.ofVirtual().unstarted(task);
+                thread.setName(THREAD_NAME_PREFIX + thread.threadId());
+                return thread;
+            };
             try (var executor = Executors.newThreadPerTaskExecutor(factory)) {
                 for (int i = 0; i < NUM_TASKS; i++) {
                     executor.submit(() -> { });
                 }
             }
-            latch.await();
+            result.get();
         }
     }
 }
