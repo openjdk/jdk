@@ -53,9 +53,10 @@ import sun.security.util.math.intpoly.*;
 public class MontgomeryPolynomialFuzzTest {
     public static void main(String[] args) throws Exception {
         // Note: it might be useful to increase this number during development
-        final int repeat = 1000000;
+        final int repeat = 10000000;
         for (int i = 0; i < repeat; i++) {
-            run();
+            //run();
+            runField(IntegerPolynomial448.ONE);
         }
         System.out.println("Fuzz Success");
     }
@@ -66,7 +67,7 @@ public class MontgomeryPolynomialFuzzTest {
         BigInteger mod = MontgomeryIntegerPolynomialP256.ONE.MODULUS;
         BigInteger ref = BigInteger.ZERO;
         for (int i = 0; i<limbs.length; i++) {
-            ref.add(BigInteger.valueOf(limbs[i]).shiftLeft(i*52));
+            ref.add(BigInteger.valueOf(limbs[i]).shiftLeft(i*56));
         }
         if (ref.compareTo(mod)!=-1) {
             String msg = "Error while " + opMsg + System.lineSeparator()
@@ -85,6 +86,100 @@ public class MontgomeryPolynomialFuzzTest {
                 + System.lineSeparator()+ "To reproduce, set SEED to ["
                 + seed + "L]: ";
             throw new RuntimeException(msg);
+        }
+    }
+
+    public static void runField(IntegerFieldModuloP field) throws Exception {
+        Random rnd = new Random();
+        // To reproduce an error, fix the value of the seed to the value from
+        // the failure
+        long seed = rnd.nextLong();
+        rnd.setSeed(seed);
+
+        BigInteger P = field.getSize();
+        BigInteger aRef = (new BigInteger(P.bitLength(), rnd)).mod(P);
+        BigInteger bRef = (new BigInteger(P.bitLength(), rnd)).mod(P);
+        SmallValue two = field.getSmallValue(2);
+        SmallValue three = field.getSmallValue(3);
+        SmallValue four = field.getSmallValue(4);
+        String msg = "";
+
+        ImmutableIntegerModuloP a = field.getElement(aRef);
+        check(msg, aRef, a, seed);
+        checkOverflow(msg, a, seed);
+
+        ImmutableIntegerModuloP b = field.getElement(bRef);
+        check(msg, bRef, b, seed);
+        checkOverflow(msg, b, seed);
+
+        if (rnd.nextBoolean()) {
+            int count = rnd.nextInt(60);
+            for (int i = 0; i<count; i++) {
+                msg = "adding "+bRef.toString(16)+" witn "+aRef.toString(16);
+                aRef = aRef.add(bRef).mod(P);
+                a = a.mutable().setSum(b).fixed();
+                check(msg, aRef, a, seed);
+            }
+        }
+
+        if (rnd.nextBoolean()) {
+            msg = "squaring "+aRef.toString(16);
+            aRef = aRef.multiply(aRef).mod(P);
+            a = a.multiply(a);
+            check(msg, aRef, a, seed);
+            checkOverflow(msg, a, seed);
+        }
+
+        if (rnd.nextBoolean()) {
+            msg = "doubling "+aRef.toString(16);
+            aRef = aRef.add(aRef).mod(P);
+            a = a.add(a);
+            check(msg, aRef, a, seed);
+        }
+
+        if (rnd.nextBoolean()) {
+            msg = "subtracting "+bRef.toString(16)+" from "+aRef.toString(16);
+            aRef = aRef.subtract(bRef).mod(P);
+            a = a.mutable().setDifference(b).fixed();
+            check(msg, aRef, a, seed);
+        }
+
+        if (rnd.nextBoolean()) {
+            msg = "adding "+bRef.toString(16)+" witn "+aRef.toString(16);
+            aRef = aRef.add(bRef).mod(P);
+            a = a.mutable().setSum(b).fixed();
+            check(msg, aRef, a, seed);
+        }
+
+        if (rnd.nextBoolean()) {
+            msg = "multiplying "+bRef.toString(16)+" with "+aRef.toString(16);
+            aRef = aRef.multiply(bRef).mod(P);
+            a = a.multiply(b);
+            check(msg, aRef, a, seed);
+            checkOverflow(msg, a, seed);
+        }
+
+        if (rnd.nextBoolean()) {
+            msg = "multiplying "+aRef.toString(16)+" with constant 2";
+            aRef = aRef.multiply(BigInteger.valueOf(2)).mod(P);
+            a = a.mutable().setProduct(two).fixed();
+            check(msg, aRef, a, seed);
+        }
+
+        if (rnd.nextBoolean()) {
+            msg = "multiplying "+aRef.toString(16)+" with constant 3";
+            aRef = aRef.multiply(BigInteger.valueOf(3)).mod(P);
+            a = a.mutable().setProduct(three).fixed();
+            check(msg, aRef, a, seed);
+            checkOverflow(msg, a, seed);
+        }
+
+        if (rnd.nextBoolean()) {
+            msg = "multiplying "+aRef.toString(16)+" with constant 4";
+            aRef = aRef.multiply(BigInteger.valueOf(4)).mod(P);
+            a = a.mutable().setProduct(four).fixed();
+            check(msg, aRef, a, seed);
+            checkOverflow(msg, a, seed);
         }
     }
 

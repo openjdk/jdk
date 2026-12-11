@@ -88,6 +88,25 @@ public class IntegerPolynomialTest {
                         "[SEED " + seed + "]: Incorrect assign for " + field);
             }
         }
+
+        for (IntegerPolynomial field : testFields) {
+            ImmutableIntegerModuloP aTmp =
+                field.getElement(new BigInteger(32 * 64, rnd));
+            MutableIntegerModuloP a = aTmp.mutable();
+            BigInteger aRef = a.asBigInteger();
+
+            for (int i = 0; i<256; i++) {
+                BigInteger p = field.getSize();
+                a.setSum(a);
+                aRef = aRef.add(aRef);
+                if (!a.asBigInteger().equals(
+                      aRef.mod(field.getSize()))) {
+                    throw new RuntimeException( "[SEED " + seed + "]: " + 
+                    "Incorrect sum for " + field + " at iteration " + i);
+                }
+            }
+        }
+
         System.out.println("Test Success");
     }
 }
