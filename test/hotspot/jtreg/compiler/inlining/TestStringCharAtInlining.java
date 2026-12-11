@@ -47,6 +47,7 @@ public class TestStringCharAtInlining {
 
     @Test
     @IR(failOn = {IRNode.CALL_OF_METHOD, "java\\.lang\\.String(Latin1|UTF16)?::(charAt|checkIndex)"})
+    @IR(counts = {IRNode.COUNTED_LOOP, ">0"})
     static int sum(String s) {
         int sum = 0;
         for (int i = 0; i < s.length(); i++) {
@@ -64,6 +65,7 @@ public class TestStringCharAtInlining {
 
     @Test
     @IR(failOn = {IRNode.CALL_OF_METHOD, "java\\.lang\\.AbstractStringBuilder::isLatin1"})
+    @IR(counts = {IRNode.COUNTED_LOOP, ">0"})
     static int sumBuilder(StringBuilder sb) {
         int sum = 0;
         for (int i = 0; i < sb.length(); i++) {
