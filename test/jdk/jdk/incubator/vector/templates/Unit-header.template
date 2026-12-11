@@ -547,7 +547,15 @@ relativeError));
             for (; i < a.length; i += vector_len) {
                 for (j = 0; j < vector_len; j++) {
                     idx = i + j;
-                    wrapped_index = Math.floorMod({#if[FP16]?shortBitsToFloat16(order[idx]).intValue():(int)order[idx]}, 2 * vector_len);
+#if[FP16]
+                    wrapped_index = Math.floorMod(shortBitsToFloat16(order[idx]).intValue(), 2 * vector_len);
+#else[FP16]
+#if[FP64]
+                    wrapped_index = (int) Math.floorMod((long) order[idx], (long) (2 * vector_len));
+#else[FP64]
+                    wrapped_index = Math.floorMod((int)order[idx], 2 * vector_len);
+#end[FP64]
+#end[FP16]
                     is_exceptional_idx = wrapped_index >= vector_len;
                     oidx = is_exceptional_idx ? (wrapped_index - vector_len) : wrapped_index;
                     assertEquals(r[idx], (is_exceptional_idx ? b[i + oidx] : a[i + oidx]));
@@ -1692,6 +1700,17 @@ relativeError));
                 collect(Collectors.toList());
 
     static final List<IntFunction<$type$[]>> SELECT_FROM_INDEX_GENERATORS = List.of(
+#if[FP]
+#if[!FP16]
+            withToString("$testtype$ out-of-int-range", (int s) -> {
+                $type$[] oob = { ($type$) 2147483648.0, ($type$) 2147483649.0,
+                                 ($type$) -2147483649.0, ($type$) 4294967301.0,
+                                 ($type$) 1099511627776.0, ($type$) -1099511627779.0 };
+                return fill(s * BUFFER_REPS, i -> oob[Math.floorMod(i, oob.length)]);
+            })
+            ,
+#end[!FP16]
+#end[FP]
             withToString("$testtype$[0..VECLEN*2)", (int s) -> {
                 return fill(s * BUFFER_REPS,
                             i -> ($type$)(RAND.nextInt()));

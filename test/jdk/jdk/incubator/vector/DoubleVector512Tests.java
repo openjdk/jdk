@@ -372,7 +372,7 @@ relativeError));
             for (; i < a.length; i += vector_len) {
                 for (j = 0; j < vector_len; j++) {
                     idx = i + j;
-                    wrapped_index = Math.floorMod((int)order[idx], 2 * vector_len);
+                    wrapped_index = (int) Math.floorMod((long) order[idx], (long) (2 * vector_len));
                     is_exceptional_idx = wrapped_index >= vector_len;
                     oidx = is_exceptional_idx ? (wrapped_index - vector_len) : wrapped_index;
                     assertEquals(r[idx], (is_exceptional_idx ? b[i + oidx] : a[i + oidx]));
@@ -1277,6 +1277,13 @@ relativeError));
                 collect(Collectors.toList());
 
     static final List<IntFunction<double[]>> SELECT_FROM_INDEX_GENERATORS = List.of(
+            withToString("double out-of-int-range", (int s) -> {
+                double[] oob = { (double) 2147483648.0, (double) 2147483649.0,
+                                 (double) -2147483649.0, (double) 4294967301.0,
+                                 (double) 1099511627776.0, (double) -1099511627779.0 };
+                return fill(s * BUFFER_REPS, i -> oob[Math.floorMod(i, oob.length)]);
+            })
+            ,
             withToString("double[0..VECLEN*2)", (int s) -> {
                 return fill(s * BUFFER_REPS,
                             i -> (double)(RAND.nextInt()));
@@ -5537,8 +5544,8 @@ relativeError));
                 DoubleVector idxv = DoubleVector.fromArray(SPECIES, idx, i);
                 idxv.selectFrom(av, bv).intoArray(r, i);
             }
+            assertSelectFromTwoVectorEquals(r, idx, a, b, SPECIES.length());
         }
-        assertSelectFromTwoVectorEquals(r, idx, a, b, SPECIES.length());
     }
 
     @Test(dataProvider = "doubleUnaryOpSelectFromMaskProvider")

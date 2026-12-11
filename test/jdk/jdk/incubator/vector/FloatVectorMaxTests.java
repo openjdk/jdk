@@ -1300,6 +1300,13 @@ relativeError));
                 collect(Collectors.toList());
 
     static final List<IntFunction<float[]>> SELECT_FROM_INDEX_GENERATORS = List.of(
+            withToString("float out-of-int-range", (int s) -> {
+                float[] oob = { (float) 2147483648.0, (float) 2147483649.0,
+                                 (float) -2147483649.0, (float) 4294967301.0,
+                                 (float) 1099511627776.0, (float) -1099511627779.0 };
+                return fill(s * BUFFER_REPS, i -> oob[Math.floorMod(i, oob.length)]);
+            })
+            ,
             withToString("float[0..VECLEN*2)", (int s) -> {
                 return fill(s * BUFFER_REPS,
                             i -> (float)(RAND.nextInt()));
@@ -5528,8 +5535,8 @@ relativeError));
                 FloatVector idxv = FloatVector.fromArray(SPECIES, idx, i);
                 idxv.selectFrom(av, bv).intoArray(r, i);
             }
+            assertSelectFromTwoVectorEquals(r, idx, a, b, SPECIES.length());
         }
-        assertSelectFromTwoVectorEquals(r, idx, a, b, SPECIES.length());
     }
 
     @Test(dataProvider = "floatUnaryOpSelectFromMaskProvider")

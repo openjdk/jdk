@@ -7074,8 +7074,8 @@ public class ShortVectorMaxTests extends AbstractVectorTest {
                 ShortVector idxv = ShortVector.fromArray(SPECIES, idx, i);
                 idxv.selectFrom(av, bv).intoArray(r, i);
             }
+            assertSelectFromTwoVectorEquals(r, idx, a, b, SPECIES.length());
         }
-        assertSelectFromTwoVectorEquals(r, idx, a, b, SPECIES.length());
     }
 
     @Test(dataProvider = "shortUnaryOpSelectFromMaskProvider")
