@@ -2096,7 +2096,7 @@ void ObjectMonitor::quick_notifyAll(JavaThread* current) {
 
 void ObjectMonitor::vthread_wait(JavaThread* current, jlong millis, bool interruptible) {
   oop vthread = current->vthread();
-  ObjectWaiter* node = new ObjectWaiter(vthread, this);
+  ObjectWaiter* node = new ObjectWaiter(vthread, this, current->class_to_be_initialized());
   node->_is_wait = true;
   node->_interruptible = interruptible;
   node->TState = ObjectWaiter::TS_WAIT;
@@ -2448,6 +2448,7 @@ ObjectWaiter::ObjectWaiter(JavaThread* current)
   : _next(nullptr),
     _prev(nullptr),
     _thread(current),
+    _class_to_be_initialized(nullptr),
     _monitor(nullptr),
     _notifier_tid(0),
     _recursions(0),
@@ -2476,9 +2477,11 @@ const char* ObjectWaiter::getTStateName(ObjectWaiter::TStates state) {
   }
 }
 
-ObjectWaiter::ObjectWaiter(oop vthread, ObjectMonitor* mon) : ObjectWaiter(nullptr) {
+ObjectWaiter::ObjectWaiter(oop vthread, ObjectMonitor* mon, InstanceKlass* class_to_be_initialized)
+  : ObjectWaiter(nullptr) {
   assert(oopDesc::is_oop(vthread), "");
   _vthread = OopHandle(JavaThread::thread_oop_storage(), vthread);
+  _class_to_be_initialized = class_to_be_initialized;
   _monitor = mon;
 }
 

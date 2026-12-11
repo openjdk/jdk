@@ -26,12 +26,16 @@
  * @bug 8284161 8287008 8309406 8356870 8365057 8394915
  * @summary Basic test for com.sun.management.HotSpotDiagnosticMXBean.dumpThreads
  * @requires vm.continuations
- * @modules java.base/jdk.internal.vm jdk.management
+ * @modules java.base/java.lang:+open java.base/jdk.internal.vm jdk.management
  * @library /test/lib
- * @run junit/othervm --enable-native-access=ALL-UNNAMED DumpThreads
- * @run junit/othervm --enable-native-access=ALL-UNNAMED -Djdk.trackAllThreads DumpThreads
- * @run junit/othervm --enable-native-access=ALL-UNNAMED -Djdk.trackAllThreads=true DumpThreads
- * @run junit/othervm --enable-native-access=ALL-UNNAMED -Djdk.trackAllThreads=false DumpThreads
+ * @run junit/othervm -XX:CompileCommand=exclude,DumpThreads::lambda$testWaitingOnClassInit*
+ *     --enable-native-access=ALL-UNNAMED DumpThreads
+ * @run junit/othervm -XX:CompileCommand=exclude,DumpThreads::lambda$testWaitingOnClassInit*
+ *     --enable-native-access=ALL-UNNAMED -Djdk.trackAllThreads DumpThreads
+ * @run junit/othervm -XX:CompileCommand=exclude,DumpThreads::lambda$testWaitingOnClassInit*
+ *     --enable-native-access=ALL-UNNAMED -Djdk.trackAllThreads=true DumpThreads
+ * @run junit/othervm -XX:CompileCommand=exclude,DumpThreads::lambda$testWaitingOnClassInit*
+ *     --enable-native-access=ALL-UNNAMED -Djdk.trackAllThreads=false DumpThreads
  */
 
 import java.lang.management.ManagementFactory;
@@ -42,6 +46,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
 import java.time.ZonedDateTime;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -369,6 +374,112 @@ class DumpThreads {
         } finally {
             thread.interrupt();
             thread.join();
+        }
+    }
+
+    /**
+     * Test thread dumps with threads waiting for another thread to initialize a class.
+     */
+    @Test
+    void testWaitingOnClassInit() throws Exception {
+        assumeTrue(trackAllThreads, "This test requires all threads to be tracked");
+        assertFalse(TestClass.Control.ready);
+        assertFalse(TestClass.Control.done);
+
+        // start thread to initialize test class
+        Thread initializerThread = Thread.ofPlatform().start(TestClass::new);
+        var waiterThreads = new ArrayList<Thread>();
+        try {
+            // wait for thread to start executing class initializer
+            while (!TestClass.Control.ready) {
+                Thread.sleep(10);
+            }
+
+            // start 3 threads that should wait for the class to be initialized
+            var started = new CountDownLatch(3);
+            Runnable task = () -> {
+                started.countDown();
+                var _ = new TestClass();
+            };
+            Thread waiterThread1 = Thread.ofPlatform().start(task);
+            Thread waiterThread2 = Thread.ofVirtual().start(task);
+            Thread waiterThread3 = Thread.ofVirtual()
+                    .start(() -> VThreadPinner.runPinned(task::run));  // pinned
+            waiterThreads.add(waiterThread1);
+            waiterThreads.add(waiterThread2);
+            waiterThreads.add(waiterThread3);
+            started.await();
+
+            // thread dump in JSON format until the 3 threads are waiting
+            ThreadDump threadDump = dumpThreadsToJson();
+            while (true) {
+                ThreadDump.ThreadContainer root = threadDump.rootThreadContainer();
+                long found = waiterThreads.stream()
+                        .map(t -> root.findThread(t.threadId())
+                                .orElseGet(() -> fail("thread not found: " + t.threadId())))
+                        .filter(ti -> ti.waitingOnClassInitClass() != null)
+                        .count();
+                if (found >= waiterThreads.size()) {
+                    break;
+                }
+                Thread.sleep(200);
+                threadDump = dumpThreadsToJson();
+            }
+
+            // test JSON format thread dump has waitingOnClassInit member for each thread
+            for (Thread t : waiterThreads) {
+                ThreadDump.ThreadInfo ti = threadDump.rootThreadContainer()
+                        .findThread(t.threadId())
+                        .orElse(null);
+                assertNotNull(ti, "thread not found");
+                //assertEquals("RUNNABLE", ti.state());
+                assertEquals(TestClass.class.getName(), ti.waitingOnClassInitClass());
+
+                // waiterThread3 is pinned so should have a carrier
+                long carrierTid = ti.carrier().orElse(-1L);
+                if (t == waiterThread3) {
+                    assertNotEquals(-1L, carrierTid, "carrier not found");
+                    assertForkJoinWorkerThread(carrierTid);
+                } else {
+                    assertEquals(-1L, carrierTid);
+                }
+            }
+
+            // test plain format thread dump has waiting line for each thread
+            List<String> lines = dumpThreadsToPlainText();
+            String expected = "- waiting for initialization of class " + TestClass.class.getName();
+            for (Thread waiter : waiterThreads) {
+                long tid = waiter.threadId();
+                String header = "#" + tid + " ";
+                lines.stream()
+                        .dropWhile(line -> !line.startsWith(header))
+                        .skip(1)
+                        .takeWhile(line -> !line.isEmpty())
+                        .map(String::stripLeading)
+                        .filter(expected::equals)
+                        .findFirst()
+                        .orElseGet(() -> fail("waiting line missing for thread " + tid));
+            }
+        } finally {
+            TestClass.Control.done = true;
+            LockSupport.unpark(initializerThread);
+            initializerThread.join();
+            for (Thread t : waiterThreads) {
+                t.join();
+            }
+        }
+    }
+
+    private static class TestClass {
+        static class Control {
+            static volatile boolean ready;
+            static volatile boolean done;
+        }
+        static {
+            Control.ready = true;
+            while (!Control.done) {
+                LockSupport.park();
+            }
         }
     }
 
