@@ -792,18 +792,17 @@ public class Cipher {
                                            Provider provider)
             throws NoSuchAlgorithmException, NoSuchPaddingException
     {
-        if (provider == null) {
-            throw new IllegalArgumentException("Missing provider");
-        }
-
+        // rejects null provider w/ IAE
         return getInstance(transformation, provider, Reflection.getCallerClass());
     }
 
-    // Callers ensure that the 'transformation' is non-null and non-empty and
-    // that the 'provider' is non-null.
     private static Cipher getInstance(String transformation, Provider provider,
             Class<?> callerClass)
             throws NoSuchAlgorithmException, NoSuchPaddingException {
+
+        if (provider == null) {
+            throw new IllegalArgumentException("Missing provider");
+        }
 
         // rejects null, emptry transformation w/ NSAE
         String trimmed = trimTransformation(transformation);
