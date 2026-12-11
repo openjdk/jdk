@@ -65,14 +65,14 @@ aarch64_atomic_ops_end:;
 #undef ATOMIC_OPS_END
 
 #define ATOMIC_OPS_START                        \
-        .section ".rodata";                     \
+        .section ".data.rel.ro";                \
         .align 3;                               \
         .global lse_aarch64_atomic_ops;         \
         .type lse_aarch64_atomic_ops, %object;  \
 lse_aarch64_atomic_ops:;
 
 #define ATOMIC_OPS_END                                  \
-        .section ".rodata";                             \
+        .section ".data.rel.ro";                        \
         .global lse_aarch64_atomic_ops_end;             \
         .type lse_aarch64_atomic_ops_end, %object;      \
 lse_aarch64_atomic_ops_end:;

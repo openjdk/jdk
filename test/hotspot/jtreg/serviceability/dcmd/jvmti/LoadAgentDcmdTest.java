@@ -42,11 +42,8 @@ import org.testng.annotations.Test;
  * @bug 8147388
  * @requires !jdk.static
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.instrument
+ * @modules java.instrument
  *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @build SimpleJvmtiAgent
  * @run driver jdk.test.lib.helpers.ClassFileInstaller SimpleJvmtiAgent
  * @run testng/othervm -XX:+EnableDynamicAgentLoading LoadAgentDcmdTest
@@ -126,12 +123,12 @@ public class LoadAgentDcmdTest {
 
             // Test 1: Native agent, no arguments
             output = executor.execute("JVMTI.agent_load " +
-                                          libpath + " agent.jar");
+                                          "\"" + libpath + "\" agent.jar");
             checkWarningsOnly(output);
 
             // Test 2: Native agent, with arguments
             output = executor.execute("JVMTI.agent_load " +
-                                          libpath + " \"agent.jar=foo=bar\"");
+                                          "\"" + libpath + "\" \"agent.jar=foo=bar\"");
             checkWarningsOnly(output);
 
             // Test 3: Java agent, no arguments

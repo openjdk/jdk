@@ -399,10 +399,10 @@ java/net/MulticastSocket/SetGetNetworkInterfaceTest.java        8308807 aix-ppc6
 java/net/MulticastSocket/SetLoopbackMode.java                   7122846,8308807 macosx-all,aix-ppc64
 java/net/MulticastSocket/SetOutgoingIf.java                     8308807 aix-ppc64
 java/net/MulticastSocket/Test.java                              7145658 macosx-all
-java/net/httpclient/ConnectTimeoutTest.java#sync                8393427 macosx-27.0
-java/net/httpclient/ConnectTimeoutTest.java#sync-proxy          8393427 macosx-27.0
-java/net/httpclient/ConnectTimeoutTest.java#async               8393427 macosx-27.0
-java/net/httpclient/ConnectTimeoutTest.java#async-proxy         8393427 macosx-27.0
+java/net/httpclient/ConnectTimeoutTest.java#sync                8393427 macosx-27.0,macosx-27.2
+java/net/httpclient/ConnectTimeoutTest.java#sync-proxy          8393427 macosx-27.0,macosx-27.2
+java/net/httpclient/ConnectTimeoutTest.java#async               8393427 macosx-27.0,macosx-27.2
+java/net/httpclient/ConnectTimeoutTest.java#async-proxy         8393427 macosx-27.0,macosx-27.2
 
 ############################################################################
 
@@ -417,7 +417,7 @@ java/nio/channels/DatagramChannel/MulticastSendReceiveTests.java 8144003 macosx-
 java/nio/channels/DatagramChannel/Promiscuous.java              8144003 macosx-all
 java/nio/channels/SocketChannel/CloseDuringConnect.java         8375658 macosx-all
 java/nio/channels/SocketChannel/OpenLeak.java                   8375658 macosx-all
-java/nio/channels/AsyncCloseAndInterrupt.java                   8393427 macosx-27.0
+java/nio/channels/AsyncCloseAndInterrupt.java                   8393427 macosx-27.0,macosx-27.2
 
 ############################################################################
 
@@ -477,8 +477,6 @@ javax/swing/plaf/basic/BasicTextUI/8001470/bug8001470.java 8233177 linux-all,win
 javax/swing/plaf/basic/BasicDirectoryModel/LoaderThreadCount.java 8333880 windows-all
 
 javax/swing/JFrame/MaximizeWindowTest.java 8321289 linux-all
-javax/swing/JWindow/ShapedAndTranslucentWindows/ShapedTranslucentPerPixelTranslucentGradient.java 8233582 linux-all
-javax/swing/JWindow/ShapedAndTranslucentWindows/ShapedPerPixelTranslucentGradient.java 8233582 linux-all
 javax/swing/JWindow/ShapedAndTranslucentWindows/PerPixelTranslucentSwing.java 8194128 macosx-all
 javax/swing/JWindow/ShapedAndTranslucentWindows/SetShapeAndClickSwing.java 8013450 macosx-all
 javax/swing/JWindow/ShapedAndTranslucentWindows/TranslucentJComboBox.java 8024627 macosx-all
@@ -556,7 +554,6 @@ sun/tools/jstatd/TestJstatdRmiPort.java                         8251259,8293577 
 
 # jdk_other
 
-jdk/incubator/json/TestJsonNumber.java                          8398482 generic-all
 jdk/incubator/vector/ShortMaxVectorTests.java                   8306592 generic-i586
 jdk/incubator/vector/LoadJsvmlTest.java                         8305390 windows-x64
 
@@ -630,6 +627,7 @@ java/awt/Cursor/CursorDragTest/ListDragCursor.java 7177297 macosx-all
 # jdk_since_checks
 
 tools/sincechecker/modules/jdk.management.jfr/JdkManagementJfrCheckSince.java 8354921 generic-all
+tools/sincechecker/modules/java.base/JavaBaseCheckSince.java 8398710 generic-all
 
 #############################################################################
 
