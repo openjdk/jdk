@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -25,17 +25,19 @@
  * @test id=default
  * @bug 8312498
  * @summary Basic test for JVMTI GetThreadState with virtual threads
- * @modules jdk.management
+ * @modules java.base/java.lang:+open jdk.management
  * @library /test/lib
- * @run junit/othervm/native --enable-native-access=ALL-UNNAMED GetThreadStateTest
+ * @run junit/othervm/native -XX:CompileCommand=exclude,GetThreadStateTest::lambda$testWaitingClassInit*
+ *     --enable-native-access=ALL-UNNAMED GetThreadStateTest
  */
 
 /*
  * @test id=no-vmcontinuations
  * @requires vm.continuations
- * @modules jdk.management
+ * @modules java.base/java.lang:+open jdk.management
  * @library /test/lib
- * @run junit/othervm/native -XX:+UnlockExperimentalVMOptions -XX:-VMContinuations --enable-native-access=ALL-UNNAMED GetThreadStateTest
+ * @run junit/othervm/native -XX:+UnlockExperimentalVMOptions -XX:-VMContinuations
+ *     --enable-native-access=ALL-UNNAMED GetThreadStateTest
  */
 
 import java.util.StringJoiner;
@@ -49,6 +51,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class GetThreadStateTest {
 
@@ -335,6 +338,67 @@ class GetThreadStateTest {
     }
 
     /**
+     * Test state of thread when waiting for another thread to initialize a class.
+     */
+    @Test
+    void testWaitingClassInit() throws Exception {
+        assumeTrue(VMContinuations());
+        assertFalse(TestClass.Control.ready);
+        assertFalse(TestClass.Control.done);
+
+        // start vthread to initialize test class
+        Thread thread1 = Thread.ofVirtual().start(TestClass::new);
+        Thread thread2 = null;
+        try {
+            // wait for thread1 to start executing class initializer
+            while (!TestClass.Control.ready) {
+                Thread.sleep(10);
+            }
+
+            // start vthread2 and wait until it is waiting for vthread1 to init class
+            var ready2 = new AtomicBoolean();
+            thread2 = Thread.ofVirtual().start(() -> {
+                ready2.set(true);
+                var _ = new TestClass();
+            });
+            awaitTrue(ready2);
+            VThreadRunner.awaitClassInitWait(thread2);
+
+            // thread2 should be runnable
+            int expected = JVMTI_THREAD_STATE_ALIVE | JVMTI_THREAD_STATE_RUNNABLE;
+            check(thread2, expected);
+
+            // re-test with interrupted status set
+            thread2.interrupt();
+            await(thread2, expected | JVMTI_THREAD_STATE_INTERRUPTED);
+
+        } finally {
+            TestClass.Control.done = true;
+            LockSupport.unpark(thread1);
+            thread1.join();
+            if (thread2 != null) {
+                thread2.join();
+            }
+        }
+    }
+
+    /**
+     * Supporting class for testWaitingClassInit.
+     */
+    private static class TestClass {
+        static class Control {
+            static volatile boolean ready;
+            static volatile boolean done;
+        }
+        static {
+            Control.ready = true;
+            while (!Control.done) {
+                LockSupport.park();
+            }
+        }
+    }
+
+    /**
      * Waits for the boolean value to become true.
      */
     private static void awaitTrue(AtomicBoolean ref) throws Exception {
@@ -413,5 +477,13 @@ class GetThreadStateTest {
             sj.add("JVMTI_THREAD_STATE_IN_NATIVE");
         String s = sj.toString();
         return s.isEmpty() ? "<empty>" : s;
+    }
+
+    /**
+     * Return true if VM continuations are enabled.
+     */
+    private static boolean VMContinuations() {
+        Thread thread = Thread.ofVirtual().unstarted(() -> {});
+        return thread.getClass().getName().equals("java.lang.VirtualThread");
     }
 }
