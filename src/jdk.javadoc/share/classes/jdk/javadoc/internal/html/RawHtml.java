@@ -405,6 +405,6 @@ public class RawHtml extends Content {
     }
 
     private static boolean isTagNamePart(char c) {
-        return isTagNameStart(c) || c >= '0' && c <= '9' || c == ':' || c == '-';
+        return Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == '.' || c == ':';
     }
 }

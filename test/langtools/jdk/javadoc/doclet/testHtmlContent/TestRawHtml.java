@@ -136,6 +136,11 @@ public class TestRawHtml extends JavadocTester {
                 """.formatted(" x ".repeat(100_000)), """
                 before inside after
                 """);
+        testPlainText("custom tag names",
+                "<x-foo_bar title='>'>one</x-foo_bar> "
+                        + "<x-\u00e9lement>two</x-\u00e9lement> "
+                        + "<\u00e9lement>three<\u00e9lement>",
+                "one two <\u00e9lement>three<\u00e9lement>");
     }
 
     private void testPlainText(String name, String html, String expected) {
