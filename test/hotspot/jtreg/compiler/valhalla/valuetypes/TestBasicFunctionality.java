@@ -793,12 +793,11 @@ static MyValue1 tmp = null;
         }
     }
 
-    // Verify that C2 recognizes value class loads and re-uses the oop to avoid allocations
+    // Verify that C2 recognizes value class loads
     @Test
     @IR(applyIf = {"UseArrayFlattening", "true"},
-        failOn = {ALLOC_OF_MYVALUE_KLASS, ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
+        failOn = {ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
     public MyValue3 test30() {
-        // C2 can re-use the oop of staticVal3 because staticVal3 is equal to copy
         MyValue3[] va = (MyValue3[])ValueClass.newNullRestrictedNonAtomicArray(MyValue3.class, 1, MyValue3.DEFAULT);
         MyValue3 copy = MyValue3.copy(staticVal3);
         va[0] = copy;
@@ -815,13 +814,11 @@ static MyValue1 tmp = null;
         staticVal3.verify(vt);
     }
 
-    // Verify that C2 recognizes value class loads and re-uses the oop to avoid allocations
+    // Verify that C2 recognizes value class loads
     @Test
     @IR(applyIf = {"ValueTypeReturnedAsFields", "false"},
-        failOn = {ALLOC_OF_MYVALUE_KLASS, ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
+        failOn = {ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
     public MyValue3 test31() {
-        // C2 can re-use the oop returned by createDontInline()
-        // because the corresponding value object is equal to 'copy'.
         MyValue3[] va = (MyValue3[])ValueClass.newNullRestrictedNonAtomicArray(MyValue3.class, 1, MyValue3.DEFAULT);
         MyValue3 copy = MyValue3.copy(MyValue3.createDontInline());
         va[0] = copy;
@@ -837,12 +834,11 @@ static MyValue1 tmp = null;
         staticVal3.verify(vt);
     }
 
-    // Verify that C2 recognizes value class loads and re-uses the oop to avoid allocations
+    // Verify that C2 recognizes value class loads
     @Test
     @IR(applyIf = {"ValueTypePassFieldsAsArgs", "false"},
-        failOn = {ALLOC_OF_MYVALUE_KLASS, ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
+        failOn = {ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
     public MyValue3 test32(MyValue3 vt) {
-        // C2 can re-use the oop of vt because vt is equal to 'copy'.
         MyValue3[] va = (MyValue3[])ValueClass.newNullRestrictedNonAtomicArray(MyValue3.class, 1, MyValue3.DEFAULT);
         MyValue3 copy = MyValue3.copy(vt);
         va[0] = copy;
@@ -1123,10 +1119,10 @@ static MyValue1 tmp = null;
 
     static MyValue41 field41;
 
-    // Test detection of value object copies and removal of the MemBarRelease following the value buffer initialization
+    // Test that a copied argument can be stored in a static field.
     @Test
     @IR(applyIf = {"ValueTypePassFieldsAsArgs", "false"},
-        failOn = {ALLOC_OF_MYVALUE_KLASS, ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
+        failOn = {ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
     public void test41(MyValue41 val) {
         field41 = new MyValue41(val.x);
     }
@@ -1143,10 +1139,10 @@ static MyValue1 tmp = null;
         Asserts.assertEQ(val, new MyValue41(rI));
     }
 
-    // Same as test41 but with call argument requiring buffering
+    // Same as test41 but with call argument
     @Test
     @IR(applyIf = {"ValueTypePassFieldsAsArgs", "false"},
-        failOn = {ALLOC_OF_MYVALUE_KLASS, ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
+        failOn = {ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
     public void test42(MyValue41 val) {
         test42_helper(new MyValue41(val.x));
     }
@@ -1332,5 +1328,21 @@ static MyValue1 tmp = null;
     public void test48_verifier() {
         MyValue47Holder v = new MyValue47Holder(rI);
         Asserts.assertEQ(test48(), v);
+    }
+
+    // Verify that the non-escaping copy reuses the existing oop.
+    @Test
+    @IR(failOn = {ALLOC_OF_MYVALUE_KLASS})
+    public int test49(int index) {
+        MyValue41 copy = new MyValue41(field41.x);
+        Object[] array = {field41, copy};
+        return ((MyValue41)array[index & 1]).x;
+    }
+
+    @Run(test = "test49")
+    public void test49_verifier() {
+        field41 = new MyValue41(rI);
+        Asserts.assertEQ(test49(0), rI);
+        Asserts.assertEQ(test49(1), rI);
     }
 }

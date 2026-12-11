@@ -27,8 +27,9 @@ import compiler.lib.ir_framework.*;
 
 /*
  * @test
- * @bug 8392155
- * @summary C2 must preserve MemBarStoreStore barrier when buffering a returned value
+ * @bug 8392155 8399605
+ * @summary C2 must preserve MemBarStoreStore barriers when buffering escaping
+ *          values
  * @requires vm.compiler2.enabled
  * @library /test/lib /
  * @enablePreview
@@ -42,7 +43,15 @@ public class TestValueBufferEscapeState {
     }
 
     static value class Value {
-        int field = 42;
+        int field;
+
+        Value() {
+            this(42);
+        }
+
+        Value(int field) {
+            this.field = field;
+        }
     }
 
     @Test
@@ -60,5 +69,25 @@ public class TestValueBufferEscapeState {
         // its barrier removed by an earlier optimization. The barrier is
         // necessary for the returned buffer (as it escapes, by definition).
         return new Value();
+    }
+
+    @Test
+    @Arguments(values = Argument.RANDOM_EACH)
+    @IR(counts = {IRNode.MEMBAR_STORESTORE, "> 0"})
+    public static Object testIsLoaded(int index) {
+        Value first = new Value();
+
+        // Prevent C2 from trivial scalar replacement and delay the problematic
+        // optimization until after escape analysis.
+        Object[] array = {first, first};
+        int field = 0;
+        for (int i = 0; i < 3; i++) {
+            if (i == 2) {
+                field = ((Value)array[index & 1]).field;
+            }
+        }
+
+        // We must return a pointer to a buffer marked as GlobalEscape.
+        return new Value(field);
     }
 }
