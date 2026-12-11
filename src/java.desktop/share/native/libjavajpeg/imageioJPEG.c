@@ -1799,7 +1799,8 @@ Java_com_sun_imageio_plugins_jpeg_JPEGImageReader_readImage
      jobjectArray ACHuffmanTables,
      jint minProgressivePass,  // Counts from 0
      jint maxProgressivePass,
-     jboolean wantUpdates) {
+     jboolean wantUpdates,
+     jboolean wantPixUpdates) {
 
 
     struct jpeg_source_mgr *src;
@@ -1988,6 +1989,19 @@ Java_com_sun_imageio_plugins_jpeg_JPEGImageReader_readImage
     done = FALSE;
     while (!done) {
         if (progressive) {
+            if (!wantPixUpdates) {
+                // if no listener is waiting for pixel updates, then skip
+                // directly to the last (highest-res) image
+                while (!jpeg_input_complete(cinfo) &&
+                        data->abortFlag == JNI_FALSE) {
+                    int consumeResult = jpeg_consume_input(cinfo);
+                    if ((consumeResult == JPEG_SCAN_COMPLETED &&
+                            cinfo->input_scan_number >= maxProgressivePass) ||
+                                consumeResult == JPEG_SUSPENDED) {
+                        break;
+                    }
+                }
+            }
             // initialize the next pass.  Note that this skips up to
             // the first interesting pass.
             jpeg_start_output(cinfo, cinfo->input_scan_number);
@@ -2066,7 +2080,7 @@ Java_com_sun_imageio_plugins_jpeg_JPEGImageReader_readImage
                                    this,
                                    JPEGImageReader_acceptPixelsID,
                                    targetLine++,
-                                   progressive);
+                                   progressive && wantPixUpdates);
             if ((*env)->ExceptionCheck(env)) {
                 cinfo->err->error_exit((j_common_ptr) cinfo);
             }
