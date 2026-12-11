@@ -556,7 +556,9 @@ public class Types {
             public Type visitClassType(ClassType t, Symbol sym) {
                 if (t.tsym == sym)
                     return t;
-                Type base = asSuper(sym.type, t.tsym);
+                List<Type> newparams = newInstances(sym.type.allparams());
+                Type sub = subst(sym.type, sym.type.allparams(), newparams);
+                Type base = asSuper(sub, t.tsym);
                 if (base == null)
                     return null;
                 ListBuffer<Type> from = new ListBuffer<>();
@@ -566,11 +568,11 @@ public class Types {
                 } catch (AdaptFailure ex) {
                     return null;
                 }
-                Type res = subst(sym.type, from.toList(), to.toList());
+                Type res = subst(sub, from.toList(), to.toList());
                 if (!isSubtype(res, t))
                     return null;
                 ListBuffer<Type> openVars = new ListBuffer<>();
-                for (List<Type> l = sym.type.allparams();
+                for (List<Type> l = sub.allparams();
                      l.nonEmpty(); l = l.tail)
                     if (res.contains(l.head) && !t.contains(l.head))
                         openVars.append(l.head);
