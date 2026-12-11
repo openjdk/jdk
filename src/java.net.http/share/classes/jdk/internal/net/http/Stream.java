@@ -393,7 +393,7 @@ class Stream<T> extends ExchangeImpl<T> {
         try {
             Log.logTrace("Reading body on stream {0}", streamid);
             debug.log("Getting BodySubscriber for: " + response);
-            Http2StreamResponseSubscriber<T> bodySubscriber =
+            Http2StreamResponseSubscriber bodySubscriber =
                     createResponseSubscriber(handler, new ResponseInfoImpl(response));
             CompletableFuture<T> cf = receiveData(bodySubscriber, executor);
 
@@ -411,21 +411,21 @@ class Stream<T> extends ExchangeImpl<T> {
     }
 
     @Override
-    Http2StreamResponseSubscriber<T> createResponseSubscriber(BodyHandler<T> handler, ResponseInfo response) {
+    Http2StreamResponseSubscriber createResponseSubscriber(BodyHandler<T> handler, ResponseInfo response) {
         var cancelTimerOnTermination =
                 cancelTimerOnResponseBodySubscriberTermination(
                         exchange.request().isWebSocket(), response.statusCode());
-        return new Http2StreamResponseSubscriber<>(handler.apply(response), cancelTimerOnTermination);
+        return new Http2StreamResponseSubscriber(handler.apply(response), cancelTimerOnTermination);
     }
 
     // The Http2StreamResponseSubscriber is registered with the HttpClient
     // to ensure that it gets completed if the SelectorManager aborts due
     // to unexpected exceptions.
-    private boolean registerResponseSubscriber(Http2StreamResponseSubscriber<?> subscriber) {
+    private boolean registerResponseSubscriber(Http2StreamResponseSubscriber subscriber) {
         return client().registerSubscriber(subscriber);
     }
 
-    private boolean unregisterResponseSubscriber(Http2StreamResponseSubscriber<?> subscriber) {
+    private boolean unregisterResponseSubscriber(Http2StreamResponseSubscriber subscriber) {
         return client().unregisterSubscriber(subscriber);
     }
 
@@ -1600,7 +1600,7 @@ class Stream<T> extends ExchangeImpl<T> {
                 if (debug.on())
                     debug.log("stream %s closing due to %s", streamid, (Object)errorRef.get());
                 sched.runOrSchedule();
-                if (subscriber instanceof Http2StreamResponseSubscriber<?> rs) {
+                if (subscriber instanceof Stream<?>.Http2StreamResponseSubscriber rs) {
                     // make sure the subscriber is stopped.
                     if (debug.on()) debug.log("closing response subscriber stream %s", streamid);
                     rs.complete(errorRef.get());
@@ -1670,7 +1670,7 @@ class Stream<T> extends ExchangeImpl<T> {
                 ? pendingResponseSubscriber
                 : responseSubscriber;
         if (debug.on()) debug.log("subscriber is %s", s);
-        if (s instanceof Http2StreamResponseSubscriber<?> sw) {
+        if (s instanceof Stream<?>.Http2StreamResponseSubscriber sw) {
             if (debug.on()) debug.log("closing response subscriber stream %s", streamid);
             // if the subscriber has already completed,
             // there is nothing to do...
@@ -1758,8 +1758,8 @@ class Stream<T> extends ExchangeImpl<T> {
         }
 
         @Override
-        Http2StreamResponseSubscriber<T> createResponseSubscriber(BodyHandler<T> handler, ResponseInfo response) {
-            return new Http2StreamResponseSubscriber<T>(handler.apply(response), false);
+        Http2StreamResponseSubscriber createResponseSubscriber(BodyHandler<T> handler, ResponseInfo response) {
+            return new Http2StreamResponseSubscriber(handler.apply(response), false);
         }
 
         @Override
@@ -2011,11 +2011,11 @@ class Stream<T> extends ExchangeImpl<T> {
         }
     }
 
-    final class Http2StreamResponseSubscriber<U> extends HttpBodySubscriberWrapper<U> {
+    final class Http2StreamResponseSubscriber extends HttpBodySubscriberWrapper<T> {
 
         private final boolean cancelTimerOnTermination;
 
-        Http2StreamResponseSubscriber(BodySubscriber<U> subscriber, boolean cancelTimerOnTermination) {
+        Http2StreamResponseSubscriber(BodySubscriber<T> subscriber, boolean cancelTimerOnTermination) {
             super(subscriber);
             this.cancelTimerOnTermination = cancelTimerOnTermination;
         }

@@ -542,7 +542,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
     // The Http3StreamResponseSubscriber is registered with the HttpClient
     // to ensure that it gets completed if the SelectorManager aborts due
     // to unexpected exceptions.
-    private void registerResponseSubscriber(Http3StreamResponseSubscriber<?> subscriber) {
+    private void registerResponseSubscriber(Http3StreamResponseSubscriber subscriber) {
         if (client().registerSubscriber(subscriber)) {
             if (debug.on()) {
                 debug.log("Reference response body for h3 stream: " + streamId());
@@ -551,7 +551,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
         }
     }
 
-    private void unregisterResponseSubscriber(Http3StreamResponseSubscriber<?> subscriber) {
+    private void unregisterResponseSubscriber(Http3StreamResponseSubscriber subscriber) {
         if (client().unregisterSubscriber(subscriber)) {
             if (debug.on()) {
                 debug.log("Unreference response body for h3 stream: " + streamId());
@@ -560,11 +560,11 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
         }
     }
 
-    final class Http3StreamResponseSubscriber<U> extends HttpBodySubscriberWrapper<U> {
+    final class Http3StreamResponseSubscriber extends HttpBodySubscriberWrapper<T> {
 
         private final boolean cancelTimerOnTermination;
 
-        Http3StreamResponseSubscriber(BodySubscriber<U> subscriber, boolean cancelTimerOnTermination) {
+        Http3StreamResponseSubscriber(BodySubscriber<T> subscriber, boolean cancelTimerOnTermination) {
             super(subscriber);
             this.cancelTimerOnTermination = cancelTimerOnTermination;
         }
@@ -605,13 +605,13 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
 
 
     @Override
-    Http3StreamResponseSubscriber<T> createResponseSubscriber(BodyHandler<T> handler,
+    Http3StreamResponseSubscriber createResponseSubscriber(BodyHandler<T> handler,
                                                               ResponseInfo response) {
         if (debug.on()) debug.log("Creating body subscriber");
         var cancelTimerOnTermination =
                 cancelTimerOnResponseBodySubscriberTermination(
                         exchange.request().isWebSocket(), response.statusCode());
-        return new Http3StreamResponseSubscriber<>(handler.apply(response), cancelTimerOnTermination);
+        return new Http3StreamResponseSubscriber(handler.apply(response), cancelTimerOnTermination);
     }
 
     @Override
@@ -623,7 +623,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
                 Log.logTrace("Reading body on stream {0}", streamId());
             }
             if (debug.on()) debug.log("Getting BodySubscriber for: " + response);
-            Http3StreamResponseSubscriber<T> bodySubscriber =
+            Http3StreamResponseSubscriber bodySubscriber =
                     createResponseSubscriber(handler, new ResponseInfoImpl(response));
             CompletableFuture<T> cf = receiveResponseBody(bodySubscriber, executor);
 
@@ -1014,7 +1014,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
 
         BodySubscriber<T> subscriber = responseSubscriber;
         if (subscriber == null) subscriber = pendingResponseSubscriber;
-        if (subscriber instanceof Http3StreamResponseSubscriber<?> h3srs) {
+        if (subscriber instanceof Http3StreamResponseSubscriber h3srs) {
             // ensure subscriber is unregistered
             h3srs.complete(error);
         }
