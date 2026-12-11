@@ -405,7 +405,7 @@ public class JdepsDependencyClosure {
             if (t instanceof TextFormatException) {
                 System.err.print(((TextFormatException)t).actual);
             } else {
-                com.sun.tools.jdeps.Main.run(args, new PrintWriter(System.err));
+                com.sun.tools.jdeps.Main.run(args, new PrintWriter(System.err), null);
                 if (closure) System.err.println("... (closure not available) ...");
             }
             System.err.println("=============================");
@@ -434,7 +434,7 @@ public class JdepsDependencyClosure {
                     alldeps.computeIfAbsent(args[1], (k) -> new HashMap<>());
             OutputStreamParser parser = new OutputStreamParser(deps);
             PrintWriter writer = new PrintWriter(parser);
-            com.sun.tools.jdeps.Main.run(args, writer);
+            com.sun.tools.jdeps.Main.run(args, writer, null);
             if (VERBOSE) {
                 System.out.println("Found: " + deps.values().stream()
                         .flatMap(s -> s.stream()).collect(Collectors.toSet()));

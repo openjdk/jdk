@@ -38,7 +38,6 @@
 import java.io.File;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -108,9 +107,9 @@ public class ListModuleDeps {
         JdepsRunner jdeps = JdepsRunner.run(
             "--list-deps", "-m", moduleName
         );
-        String[] output = Arrays.stream(jdeps.output())
-                                .map(s -> s.trim())
-                                .toArray(String[]::new);
+        String[] output = jdeps.out().lines()
+                                     .map(s -> s.trim())
+                                     .toArray(String[]::new);
         assertEquals(output, expected);
     }
 
@@ -120,9 +119,9 @@ public class ListModuleDeps {
             "--class-path", LIB_DIR.toString() + File.pathSeparator + LIB2_DIR.toString(),
             "--list-deps", classes.toString()
         );
-        String[] output = Arrays.stream(jdeps.output())
-                                .map(s -> s.trim())
-                                .toArray(String[]::new);
+        String[] output = jdeps.out().lines()
+                                     .map(s -> s.trim())
+                                     .toArray(String[]::new);
         assertEquals(output, expected);
     }
 
@@ -132,9 +131,9 @@ public class ListModuleDeps {
             "--class-path", LIB_DIR.toString() + File.pathSeparator + LIB2_DIR.toString(),
             "--list-reduced-deps", classes.toString()
         );
-        String[] output = Arrays.stream(jdeps.output())
-                                .map(s -> s.trim())
-                                .toArray(String[]::new);
+        String[] output = jdeps.out().lines()
+                                     .map(s -> s.trim())
+                                     .toArray(String[]::new);
         assertEquals(output, expected);
     }
 
@@ -228,7 +227,7 @@ public class ListModuleDeps {
             "--class-path", LIB_DIR.toString() + File.pathSeparator + LIB2_DIR.toString(),
             "--print-module-deps", classes.toString()
         );
-        String output = Arrays.stream(jdeps.output())
+        String output = jdeps.out().lines()
             .map(s -> s.trim())
             .collect(Collectors.joining(","));
         assertEquals(output, expected);
@@ -255,7 +254,7 @@ public class ListModuleDeps {
             "--class-path", LIB_DIR.toString() + File.pathSeparator + LIB2_DIR.toString(),
             "--print-module-deps", "--no-recursive", classes.toString()
         );
-        String output = Arrays.stream(jdeps.output())
+        String output = jdeps.out().lines()
             .map(s -> s.trim())
             .collect(Collectors.joining(","));
         assertEquals(output, expected);
@@ -312,9 +311,9 @@ public class ListModuleDeps {
     @Test(dataProvider = "recursiveDeps")
     public void testRecursiveDeps(List<String> options, String[] expected) {
         JdepsRunner jdeps = JdepsRunner.run(options.toArray(new String[0]));
-        String[] output = Arrays.stream(jdeps.output())
-                                .map(s -> s.trim())
-                                .toArray(String[]::new);
+        String[] output = jdeps.out().lines()
+                                     .map(s -> s.trim())
+                                     .toArray(String[]::new);
         assertEquals(output, expected);
     }
 }
