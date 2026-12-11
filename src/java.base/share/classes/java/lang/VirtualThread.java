@@ -92,18 +92,15 @@ final class VirtualThread extends BaseVirtualThread {
      *  PARKING -> PARKED          // cont.yield successful, parked indefinitely
      *   PARKED -> UNPARKED        // unparked, may be scheduled to continue
      * UNPARKED -> RUNNING         // continue execution after park
-     *
      *  PARKING -> RUNNING         // cont.yield failed, need to park on carrier
-     *  RUNNING -> PINNED          // park on carrier
-     *   PINNED -> RUNNING         // unparked, continue execution on same carrier
      *
      *       RUNNING -> TIMED_PARKING   // Thread parking with LockSupport.parkNanos
      * TIMED_PARKING -> TIMED_PARKED    // cont.yield successful, timed-parked
      *  TIMED_PARKED -> UNPARKED        // unparked, may be scheduled to continue
-     *
      * TIMED_PARKING -> RUNNING         // cont.yield failed, need to park on carrier
-     *       RUNNING -> TIMED_PINNED    // park on carrier
-     *  TIMED_PINNED -> RUNNING         // unparked, continue execution on same carrier
+     *
+     *  RUNNING -> PINNED          // prepare to park on carrier, timed or untimed
+     *   PINNED -> RUNNING         // unparked, continue execution on same carrier
      *
      *   RUNNING -> BLOCKING       // blocking on monitor enter
      *  BLOCKING -> BLOCKED        // blocked on monitor enter
@@ -135,7 +132,6 @@ final class VirtualThread extends BaseVirtualThread {
     private static final int PINNED        = 5;     // mounted
     private static final int TIMED_PARKING = 6;
     private static final int TIMED_PARKED  = 7;     // unmounted
-    private static final int TIMED_PINNED  = 8;     // mounted
     private static final int UNPARKED      = 9;     // unmounted but runnable
 
     // Thread.yield
@@ -850,7 +846,7 @@ final class VirtualThread extends BaseVirtualThread {
     private void parkOnCarrierThread(boolean timed, long nanos) {
         assert state() == RUNNING;
 
-        setState(timed ? TIMED_PINNED : PINNED);
+        setState(PINNED);
         try {
             if (!parkPermit) {
                 if (!timed) {
@@ -900,13 +896,13 @@ final class VirtualThread extends BaseVirtualThread {
             }
 
             // unparked while parked when pinned
-            if (s == PINNED || s == TIMED_PINNED) {
+            if (s == PINNED) {
                 // unpark carrier thread when pinned
                 disableSuspendAndPreempt();
                 try {
                     synchronized (carrierThreadAccessLock()) {
                         Thread carrier = carrierThread;
-                        if (carrier != null && ((s = state()) == PINNED || s == TIMED_PINNED)) {
+                        if (carrier != null && state() == PINNED) {
                             U.unpark(carrier);
                         }
                     }
@@ -1100,7 +1096,43 @@ final class VirtualThread extends BaseVirtualThread {
 
     @Override
     Thread.State threadState() {
-        switch (state()) {
+        // special case current thread
+        if (Thread.currentThread() == this) {
+            return Thread.State.RUNNABLE;
+        }
+
+        int s = state();
+
+        // special case states that require accessing the carrier
+        if (s == RUNNING || s == PINNED) {
+            disableSuspendAndPreempt();
+            try {
+                synchronized (carrierThreadAccessLock()) {
+                    s = state();  // re-read after acquiring lock
+
+                    if (s == RUNNING) {
+                        // return carrier state if still mounted
+                        Thread carrier = this.carrierThread;
+                        return carrier != null
+                                ? carrier.threadState()
+                                : Thread.State.RUNNABLE;
+                    }
+
+                    if (s == PINNED) {
+                        // mounted but thread may have continued execution
+                        assert carrierThread != null;
+                        Thread.State carrierState = carrierThread.threadState();
+                        return state() == PINNED   // re-read after sampling carrier
+                                ? carrierState
+                                : Thread.State.RUNNABLE;
+                    }
+                }
+            } finally {
+                enableSuspendAndPreempt();
+            }
+        }
+
+        switch (s) {
             case NEW:
                 return Thread.State.NEW;
             case STARTED:
@@ -1115,23 +1147,6 @@ final class VirtualThread extends BaseVirtualThread {
             case YIELDED:
                 // runnable, not mounted
                 return Thread.State.RUNNABLE;
-            case RUNNING:
-                // if mounted then return state of carrier thread
-                if (Thread.currentThread() != this) {
-                    disableSuspendAndPreempt();
-                    try {
-                        synchronized (carrierThreadAccessLock()) {
-                            Thread carrierThread = this.carrierThread;
-                            if (carrierThread != null) {
-                                return carrierThread.threadState();
-                            }
-                        }
-                    } finally {
-                        enableSuspendAndPreempt();
-                    }
-                }
-                // runnable, mounted
-                return Thread.State.RUNNABLE;
             case PARKING:
             case TIMED_PARKING:
             case WAITING:
@@ -1140,11 +1155,9 @@ final class VirtualThread extends BaseVirtualThread {
                 // runnable, in transition
                 return Thread.State.RUNNABLE;
             case PARKED:
-            case PINNED:
             case WAIT:
                 return Thread.State.WAITING;
             case TIMED_PARKED:
-            case TIMED_PINNED:
             case TIMED_WAIT:
                 return Thread.State.TIMED_WAITING;
             case BLOCKING:
@@ -1153,7 +1166,7 @@ final class VirtualThread extends BaseVirtualThread {
             case TERMINATED:
                 return Thread.State.TERMINATED;
             default:
-                throw new InternalError();
+                throw new InternalError("Unexpected state: " + s);
         }
     }
 

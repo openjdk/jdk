@@ -1316,8 +1316,7 @@ public:
       }
     } else {
       // unmounted vthread
-      int vt_state = java_lang_VirtualThread::state(_thread_h());
-      _thread_status = java_lang_VirtualThread::map_state_to_thread_status(vt_state);
+      _thread_status = java_lang_VirtualThread::get_thread_status(_thread_h());
     }
     _thread_name = OopHandle(oop_storage(), java_lang_Thread::name(_thread_h()));
 
