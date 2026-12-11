@@ -53,7 +53,16 @@ TOOLCHAIN_MINIMUM_VERSION_clang="13.0"
 TOOLCHAIN_MINIMUM_VERSION_gcc="10.0"
 TOOLCHAIN_MINIMUM_VERSION_microsoft="19.28.0.0" # VS2019 16.8, aka MSVC 14.28
 
-# Minimum supported binutils (bfd/gold) linker version
+# With GCC on Linux there are several linker options
+VALID_TOOLCHAIN_LINKERS_linux_gcc="default bfd gold mold"
+
+# Linker descriptions
+TOOLCHAIN_LINKER_DESCRIPTION_default="Default linker for the toolchain"
+TOOLCHAIN_LINKER_DESCRIPTION_bfd="Binutils ld"
+TOOLCHAIN_LINKER_DESCRIPTION_gold="Binutils gold"
+TOOLCHAIN_LINKER_DESCRIPTION_mold="mold"
+
+# Minimum supported linker versions, empty means unspecified
 TOOLCHAIN_LINKER_MINIMUM_VERSION_binutils="2.18"
 
 # Create a normalized version that can be used for comparisons.
@@ -216,6 +225,8 @@ AC_DEFUN_ONCE([TOOLCHAIN_DETERMINE_TOOLCHAIN_TYPE],
   else
     AC_MSG_NOTICE([Using user selected toolchain $TOOLCHAIN_TYPE ($TOOLCHAIN_DESCRIPTION). Default toolchain is $DEFAULT_TOOLCHAIN.])
   fi
+
+  TOOLCHAIN_DETERMINE_LINKER_TYPE
 ])
 
 # Before we start detecting the toolchain executables, we might need some
@@ -436,8 +447,61 @@ AC_DEFUN([TOOLCHAIN_FIND_COMPILER],
 ])
 
 # Setup the linker
+AC_DEFUN([TOOLCHAIN_DETERMINE_LINKER_TYPE],
+[
+  AC_ARG_WITH(linker-type, [AS_HELP_STRING([--with-linker-type],
+      [the linker type to use, use 'list' to show possible values @<:@platform dependent@:>@])])
+
+  if test "x$OPENJDK_TARGET_OS+$TOOLCHAIN_TYPE" = xlinux+gcc; then
+    VALID_TOOLCHAIN_LINKERS=$VALID_TOOLCHAIN_LINKERS_linux_gcc
+  else
+    VALID_TOOLCHAIN_LINKERS=default
+  fi
+
+  if test "x$with_linker_type" = xlist; then
+    AC_MSG_NOTICE([The following linkers are valid on this platform:])
+    for linker in $VALID_TOOLCHAIN_LINKERS; do
+      toolchain_linker_description_var_name=TOOLCHAIN_LINKER_DESCRIPTION_$linker
+      TOOLCHAIN_LINKER_DESCRIPTION=${!toolchain_linker_description_var_name}
+      $PRINTF "  %-10s  %s\n" $linker "$TOOLCHAIN_LINKER_DESCRIPTION"
+    done
+
+    exit 0
+  elif test "x$with_linker_type" != x; then
+    # User override; check that it is valid
+    valid_linker=false
+    for linker in $VALID_TOOLCHAIN_LINKERS; do
+      if test "x$linker" = "x$with_linker_type"; then
+        valid_linker=true
+        break
+      fi
+    done
+    if test "x$valid_linker" = xfalse; then
+      AC_MSG_NOTICE([Linker type $with_linker_type is not valid on this platform.])
+      AC_MSG_NOTICE([Valid linkers: $VALID_TOOLCHAIN_LINKERS.])
+      AC_MSG_ERROR([Cannot continue.])
+    fi
+
+    linker_type=$with_linker_type
+  else
+    linker_type=default
+  fi
+
+  LINKER_TYPE_FLAGS=""
+  if test "x$OPENJDK_TARGET_OS+$TOOLCHAIN_TYPE" = xlinux+gcc && \
+     test "x$linker_type" != x"default"; then
+     LINKER_TYPE_FLAGS="-fuse-ld=$linker_type"
+  fi
+])
+
+# Setup the linker
 AC_DEFUN([TOOLCHAIN_SETUP_LINKER],
 [
+  if test "x$TOOLCHAIN_TYPE+$OPENJDK_TARGET_OS" = xclang+linux; then
+    # Force use of lld, since that is what we expect when setting flags later on
+    linker_type=lld
+  fi
+
   #
   # Setup the linker (LD)
   #
@@ -450,14 +514,13 @@ AC_DEFUN([TOOLCHAIN_SETUP_LINKER],
     # All other toolchains use the compiler to link.
     LD="$CC"
     LDCXX="$CXX"
-    # Force use of lld, since that is what we expect when setting flags later on
-    if test "x$TOOLCHAIN_TYPE" = xclang; then
-      if test "x$OPENJDK_TARGET_OS" = xlinux; then
-        LD="$LD -fuse-ld=lld"
-        LDCXX="$LDCXX -fuse-ld=lld"
-      fi
+
+    if test "x$linker_type" != xdefault; then
+      LD="$LD -fuse-ld=$linker_type"
+      LDCXX="$LDCXX -fuse-ld=$linker_type"
     fi
   fi
+  AC_SUBST(LD_TYPE)
   AC_SUBST(LD)
   # FIXME: it should be CXXLD, according to standard (cf CXXCPP)
   AC_SUBST(LDCXX)
@@ -505,6 +568,8 @@ AC_DEFUN([TOOLCHAIN_EXTRACT_LD_VERSION],
     #   This program is free software; [...]
     # If using gold it will look like:
     #   GNU gold (GNU Binutils 2.30) 1.15
+    # If using mold it will look like:
+    #   mold 3.0.0 (compatible with GNU ld)
     LINKER_VERSION_OUTPUT=`$LINKER -Wl,--version 2>&AS_MESSAGE_LOG_FD`
     if test $? -ne 0; then
       AC_MSG_ERROR([Failed to run linker version test. See config.log for details.])
@@ -520,6 +585,10 @@ AC_DEFUN([TOOLCHAIN_EXTRACT_LD_VERSION],
       [ LINKER_VERSION_NUMBER=`$ECHO $LINKER_VERSION_STRING | \
           $SED -e 's/.* \([0-9][0-9]*\(\.[0-9][0-9]*\)*\).*/\1/'` ]
       $1_TYPE=bfd
+    elif [ [[ "$LINKER_VERSION_STRING" == "mold "[0-9]* ]] ]; then
+      [ LINKER_VERSION_NUMBER=`$ECHO $LINKER_VERSION_STRING | \
+          $SED -e 's/mold \([0-9\.]*\).*/\1/'` ]
+      $1_TYPE=mold
     else
       LINKER_VERSION_NUMBER=""
     fi
@@ -895,6 +964,7 @@ AC_DEFUN_ONCE([TOOLCHAIN_SETUP_BUILD_COMPILERS],
     BUILD_CC="$CC"
     BUILD_CXX="$CXX"
     BUILD_LD="$LD"
+    BUILD_LD_TYPE="$LD_TYPE"
     BUILD_LDCXX="$LDCXX"
     BUILD_NM="$NM"
     BUILD_AS="$AS"
@@ -908,6 +978,7 @@ AC_DEFUN_ONCE([TOOLCHAIN_SETUP_BUILD_COMPILERS],
   AC_SUBST(BUILD_CC)
   AC_SUBST(BUILD_CXX)
   AC_SUBST(BUILD_LD)
+  AC_SUBST(BUILD_LD_TYPE)
   AC_SUBST(BUILD_LDCXX)
   AC_SUBST(BUILD_NM)
   AC_SUBST(BUILD_AS)
