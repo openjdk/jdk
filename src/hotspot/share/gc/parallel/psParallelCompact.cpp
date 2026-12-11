@@ -2178,16 +2178,16 @@ void PSParallelCompact::fill_and_update_shadow_region(ParCompactionManager* cm, 
   // Get a shadow region first
   ParallelCompactData& sd = summary_data();
   RegionData* const region_ptr = sd.region(region_idx);
-  size_t shadow_region = ParCompactionManager::pop_shadow_region_mt_safe(region_ptr);
+  size_t shadow_idx = ParCompactionManager::pop_shadow_region_mt_safe(region_ptr);
   // The InvalidShadow return value indicates the corresponding heap region is available,
   // so use MoveAndUpdateClosure to fill the normal region. Otherwise, use
   // MoveAndUpdateShadowClosure to fill the acquired shadow region.
-  if (shadow_region == ParCompactionManager::InvalidShadow) {
+  if (shadow_idx == ParCompactionManager::InvalidShadow) {
     MoveAndUpdateClosure cl(region_idx);
     region_ptr->shadow_to_normal();
     return fill_region(cm, cl, region_idx);
   } else {
-    MoveAndUpdateShadowClosure cl(region_idx, shadow_region);
+    MoveAndUpdateShadowClosure cl(region_idx, shadow_idx);
     return fill_region(cm, cl, region_idx);
   }
 }
@@ -2298,7 +2298,7 @@ void MoveAndUpdateClosure::do_addr(HeapWord* addr, size_t words, markWord mark) 
 void MoveAndUpdateShadowClosure::complete_region(HeapWord* dest_addr, PSParallelCompact::RegionData* region_ptr) {
   assert(region_ptr->is_shadow(), "Region should be shadow");
   // Record the shadow region index
-  region_ptr->set_shadow_region(_shadow);
+  region_ptr->set_shadow_region(_shadow_idx);
   // Finish shadow filling and determine whether this worker must copy back immediately.
   bool copy_now = region_ptr->finish_shadow_fill();
   // Try to copy the content of the shadow region back to its corresponding
@@ -2306,7 +2306,7 @@ void MoveAndUpdateShadowClosure::complete_region(HeapWord* dest_addr, PSParallel
   // count to zero will do the copying otherwise (see
   // PSParallelCompact::decrement_destination_counts).
   if (copy_now) {
-    PSParallelCompact::copy_back(PSParallelCompact::summary_data().region_to_addr(_shadow), dest_addr);
-    ParCompactionManager::push_shadow_region_mt_safe(_shadow);
+    PSParallelCompact::copy_back(PSParallelCompact::summary_data().region_to_addr(_shadow_idx), dest_addr);
+    ParCompactionManager::push_shadow_region_mt_safe(_shadow_idx);
   }
 }
