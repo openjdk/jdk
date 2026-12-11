@@ -52,6 +52,8 @@ void ShenandoahUncommitThread::run_service() {
 
   while (true) {
 
+    bool replan_only = false;
+
     // Sleep loop
     while (true) {
       MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
@@ -72,6 +74,7 @@ void ShenandoahUncommitThread::run_service() {
       } else if (_replan_request.try_unset()) {
         // Replan request is set, fall-through to planning.
         sleep = 0;
+        replan_only = true;
       } else {
         // Sleep until the next uncommit candidate. Make sure we do not react
         // on the very first candidate, but instead take at least one uncommit epoch.
@@ -143,7 +146,7 @@ void ShenandoahUncommitThread::run_service() {
       }
     }
 
-    if (plan_uncommit == 0) {
+    if (replan_only || plan_uncommit == 0) {
       // Nothing planned.
       continue;
     }
