@@ -38,7 +38,6 @@ import java.util.stream.StreamSupport;
 import jdk.internal.lang.CaseFolding;
 import jdk.internal.misc.Unsafe;
 import jdk.internal.util.ArraysSupport;
-import jdk.internal.util.Preconditions;
 import jdk.internal.vm.annotation.ForceInline;
 import jdk.internal.vm.annotation.IntrinsicCandidate;
 
@@ -1945,7 +1944,7 @@ final class StringUTF16 {
 
     @ForceInline
     static char charAt(byte[] value, int index) {
-        Preconditions.checkIndex(index, value.length >> 1, Preconditions.SIOOBE_FORMATTER);
+        checkIndex(index, value);
         return getChar(value, index);
     }
 
@@ -2037,6 +2036,7 @@ final class StringUTF16 {
 
     private static final int MAX_LENGTH = Integer.MAX_VALUE >> 1;
 
+    @ForceInline
     private static void checkIndex(int off, byte[] val) {
         String.checkIndex(off, length(val));
     }
