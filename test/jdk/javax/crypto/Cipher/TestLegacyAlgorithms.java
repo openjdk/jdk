@@ -54,11 +54,16 @@ public class TestLegacyAlgorithms {
 
     private static final String PROP_NAME = "jdk.crypto.legacyAlgorithms";
 
-    private static final List<String> ALG_LIST = List.of(
-            "Rsa/ECB/PKCS1Padding", "rSA");
+    private record Transformation(String input, String warningName) {}
 
-    private static final List<String> WHITESPACE_ALG_LIST = List.of(
-            " \tRsa \t/ ECB / \tPKCS1Padding\t ", "\t rSA \t");
+    private static final List<Transformation> ALG_LIST = List.of(
+            new Transformation("Rsa/ECB/PKCS1Padding", "Rsa/ECB/PKCS1Padding"),
+            new Transformation("rSA", "rSA"));
+
+    private static final List<Transformation> WHITESPACE_ALG_LIST = List.of(
+            new Transformation(" \tRsa \t/ ECB / \tPKCS1Padding\t ",
+                    "Rsa/ECB/PKCS1Padding"),
+            new Transformation("\t rSA \t", "rSA"));
 
     private static String saveWarn(ThrowingRunnable action) throws Exception {
         PrintStream origErr = System.err;
@@ -133,11 +138,13 @@ public class TestLegacyAlgorithms {
                 });
     }
 
-    private static void runTests(boolean shouldWarn, List<String> algList)
-            throws Exception {
-        for (String a : algList) {
-            checkWarn("default provider: alg " + a, a, shouldWarn,
-                    () -> DefaultCipher.run(a));
+    private static void runTests(boolean shouldWarn,
+            List<Transformation> algList) throws Exception {
+        for (Transformation tran : algList) {
+            String in = tran.input();
+            checkWarn("default provider: alg " + in,
+                    tran.warningName(), shouldWarn,
+                    () -> DefaultCipher.run(in));
         }
 
         Provider provider = null;
@@ -152,13 +159,15 @@ public class TestLegacyAlgorithms {
         }
         if (provider != null) {
             final Provider fp = provider;
-            for (String a : algList) {
+            for (Transformation tran : algList) {
+                String in = tran.input();
+                String warningName = tran.warningName();
                 checkWarn("provider object " + fp.getName() +
-                        ": alg " + a, a, shouldWarn,
-                        () -> ProvObjCipher.run(a, fp));
+                        ": alg " + in, warningName, shouldWarn,
+                        () -> ProvObjCipher.run(in, fp));
                 checkWarn("provider name " + fp.getName() +
-                        ": alg " + a, a, shouldWarn,
-                        () -> ProvNameCipher.run(a, fp));
+                        ": alg " + in, warningName, shouldWarn,
+                        () -> ProvNameCipher.run(in, fp));
             }
         }
     }

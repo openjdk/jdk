@@ -574,7 +574,7 @@ public class Cipher {
         }
 
         if (CryptoAlgorithmConstraints.isLegacy("Cipher", trimmed)) {
-            CryptoAlgorithmConstraints.warn("Cipher", transformation,
+            CryptoAlgorithmConstraints.warn("Cipher", trimmed,
                     Reflection.getCallerClass());
         }
 
@@ -815,7 +815,7 @@ public class Cipher {
         }
 
         if (CryptoAlgorithmConstraints.isLegacy("Cipher", trimmed)) {
-            CryptoAlgorithmConstraints.warn("Cipher", transformation,
+            CryptoAlgorithmConstraints.warn("Cipher", trimmed,
                     callerClass);
         }
 
