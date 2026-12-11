@@ -2146,7 +2146,7 @@ Node* LoadNode::Ideal_load_common(PhaseGVN* phase, bool can_reshape) {
   Node* ctrl = in(MemNode::Control);
   Node* address = in(MemNode::Address);
 
-  bool addr_mark = (phase->type(address)->is_oopptr() || phase->type(address)->is_narrowoop()) &&
+  bool addr_mark = phase->type(address)->is_oopptr() &&
                    phase->type(address)->as_ptr()->offset() == oopDesc::mark_offset_in_bytes();
 
   // Skip up past a SafePoint control.  Cannot do this for Stores because
