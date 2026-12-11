@@ -32,10 +32,14 @@
 package compiler.inlining;
 
 import compiler.lib.ir_framework.*;
+import jdk.test.lib.Asserts;
 
 public class TestStringCharAtInlining {
     private static final String LATIN1 = "abcdefghij".repeat(100);
     private static final String UTF16 = "\u20ac";
+    private static final int LATIN1_SUM = LATIN1.chars().sum();
+    private static final int UTF16_SUM = UTF16.chars().sum();
+    private static final StringBuilder BUILDER = new StringBuilder("a");
 
     public static void main(String[] args) {
         TestFramework.run();
@@ -52,8 +56,31 @@ public class TestStringCharAtInlining {
     }
 
     @Run(test = "sum")
+    @Warmup(10000)
     static void run() {
-        sum(LATIN1);
-        sum(UTF16);
+        Asserts.assertEQ(LATIN1_SUM, sum(LATIN1));
+        Asserts.assertEQ(UTF16_SUM, sum(UTF16));
+    }
+
+    @Test
+    @IR(failOn = {IRNode.CALL_OF_METHOD, "java\\.lang\\.AbstractStringBuilder::isLatin1"})
+    static int sumBuilder(StringBuilder sb) {
+        int sum = 0;
+        for (int i = 0; i < sb.length(); i++) {
+            sum += sb.charAt(i);
+        }
+        return sum;
+    }
+
+    @Run(test = "sumBuilder")
+    @Warmup(1000)
+    static void runBuilder() {
+        Asserts.assertEQ((int) 'a', sumBuilder(BUILDER));
+        for (int i = 0; i < 200; i++) {
+            try {
+                BUILDER.charAt(1);
+                throw new RuntimeException();
+            } catch (IndexOutOfBoundsException _) {}
+        }
     }
 }

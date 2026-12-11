@@ -36,6 +36,7 @@ import java.util.stream.StreamSupport;
 
 import jdk.internal.lang.CaseFolding;
 import jdk.internal.util.ArraysSupport;
+import jdk.internal.vm.annotation.ForceInline;
 import jdk.internal.vm.annotation.IntrinsicCandidate;
 
 import static java.lang.String.LATIN1;
@@ -54,6 +55,7 @@ import static java.lang.String.UTF16;
  * </ul>
  */
 final class StringLatin1 {
+    @ForceInline
     static char charAt(byte[] value, int index) {
         String.checkIndex(index, value.length);
         return (char)(value[index] & 0xff);
