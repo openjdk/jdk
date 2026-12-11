@@ -4214,6 +4214,14 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
     break;
   }
 
+  // Drop control dependency. No node sharing is possible anymore.
+  // Cmp nodes benefit from lack of control when it comes to scheduling.
+  case Op_FastLock:
+  case Op_FastUnlock: {
+    n->set_req(0, nullptr);
+    break;
+  }
+
   // Mem nodes need explicit cases to satisfy assert(!n->is_Mem()) in default.
   case Op_StoreF:
   case Op_LoadF:
@@ -4224,7 +4232,7 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
   case Op_StoreC:
   case Op_StoreI:
   case Op_StoreL:
-  case Op_StoreLSpecial:
+  case Op_StoreLWithNarrowOops:
   case Op_CompareAndSwapB:
   case Op_CompareAndSwapS:
   case Op_CompareAndSwapI:
@@ -4264,7 +4272,7 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
   case Op_LoadNKlass:
   case Op_LoadL:
   case Op_LoadL_unaligned:
-  case Op_LoadLSpecial:
+  case Op_LoadLWithNarrowOops:
   case Op_LoadP:
   case Op_LoadN:
   case Op_LoadRange:
@@ -4814,6 +4822,9 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
     assert(nop != Op_ProfileBoolean, "should be eliminated during IGVN");
     break;
   }
+
+  // Ensure Cmp nodes aren't pinned. They benefit from being freely clonable during matching.
+  assert(!n->is_Cmp() || n->in(0) == nullptr, "pinned Cmp node: %s", n->Name());
 }
 
 //------------------------------final_graph_reshaping_walk---------------------

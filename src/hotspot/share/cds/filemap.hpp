@@ -143,7 +143,7 @@ public:
 
   void init();
   bool runtime_check() const;
-  void print(outputStream* st) const;
+  void print(outputStream* st, bool actual_jvm_setting = false) const;
 
   int obj_alignment() const { return _v_ObjectAlignmentInBytes; }
   bool compact_strings() const { return _v_CompactStrings; }
@@ -298,7 +298,7 @@ public:
     _mapped_base_address = nullptr;
   }
 
-  bool validate();
+  bool validate_settings();
   int compute_crc();
 
   FileMapRegion* region_at(int i) {
@@ -313,7 +313,7 @@ public:
     return (0 <= region && region < NUM_CDS_REGIONS);
   }
 
-  void print(outputStream* st);
+  void print(outputStream* st, bool output_for_diff = false, bool actual_jvm_setting = false);
 };
 
 class FileMapInfo : public CHeapObj<mtInternal> {
@@ -360,7 +360,7 @@ public:
   void   set_header_crc(int crc)     { header()->set_crc(crc); }
   int    region_crc(int i)     const { return region_at(i)->crc(); }
   void   populate_header(size_t core_region_alignment);
-  bool   validate_header();
+  bool   validate_aot_cache_settings();
   void   invalidate();
   int    crc()                 const { return header()->crc(); }
   int    version()             const { return header()->version(); }
@@ -502,9 +502,9 @@ public:
   BitMapView oopmap_view(int region_index);
   BitMapView ptrmap_view(int region_index);
 
-  void print(outputStream* st) const;
+  void print(outputStream* st, bool output_for_diff = false, bool actual_jvm_settig = false) const;
 
-  const char* vm_version() {
+  const char* jvm_ident() {
     return header()->jvm_ident();
   }
   bool  can_use_heap_region();

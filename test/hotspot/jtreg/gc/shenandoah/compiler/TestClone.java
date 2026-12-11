@@ -51,33 +51,33 @@
  */
 
 /*
- * @test id=default-verify
+ * @test id=satb-verify
  * @key randomness
  * @summary Test clone barriers work correctly
  * @library /test/lib
  * @requires vm.gc.Shenandoah
  *
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:+ShenandoahVerify
  *                   TestClone
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:+ShenandoahVerify
  *                   -Xint
  *                   TestClone
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:+ShenandoahVerify
  *                   -XX:-TieredCompilation
  *                   TestClone
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:+ShenandoahVerify
  *                   -XX:TieredStopAtLevel=1
  *                   TestClone
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:+ShenandoahVerify
  *                   -XX:TieredStopAtLevel=4
  *                   TestClone
@@ -216,7 +216,7 @@
  */
 
 /*
- * @test id=no-coops
+ * @test id=satb-no-coops
  * @key randomness
  * @summary Test clone barriers work correctly
  * @library /test/lib
@@ -225,32 +225,32 @@
  *
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
  *                   -XX:-UseCompressedOops
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   TestClone
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
  *                   -XX:-UseCompressedOops
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -Xint
  *                   TestClone
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
  *                   -XX:-UseCompressedOops
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:-TieredCompilation
  *                   TestClone
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
  *                   -XX:-UseCompressedOops
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:TieredStopAtLevel=1
  *                   TestClone
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
  *                   -XX:-UseCompressedOops
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:TieredStopAtLevel=4
  *                   TestClone
  */
 
 /*
- * @test id=no-coops-verify
+ * @test id=satb-no-coops-verify
  * @key randomness
  * @summary Test clone barriers work correctly
  * @library /test/lib
@@ -259,30 +259,30 @@
  *
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
  *                   -XX:-UseCompressedOops
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:+ShenandoahVerify
  *                   TestClone
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
  *                   -XX:-UseCompressedOops
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:+ShenandoahVerify
  *                   -Xint
  *                   TestClone
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
  *                   -XX:-UseCompressedOops
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:+ShenandoahVerify
  *                   -XX:-TieredCompilation
  *                   TestClone
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
  *                   -XX:-UseCompressedOops
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:+ShenandoahVerify
  *                   -XX:TieredStopAtLevel=1
  *                   TestClone
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xms1g -Xmx1g
  *                   -XX:-UseCompressedOops
- *                   -XX:+UseShenandoahGC
+ *                   -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *                   -XX:+ShenandoahVerify
  *                   -XX:TieredStopAtLevel=4
  *                   TestClone
