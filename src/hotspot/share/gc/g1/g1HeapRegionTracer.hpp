@@ -25,15 +25,15 @@
 #ifndef SHARE_GC_G1_G1HEAPREGIONTRACER_HPP
 #define SHARE_GC_G1_G1HEAPREGIONTRACER_HPP
 
-#include "gc/g1/g1HeapRegionTraceType.hpp"
+#include "gc/g1/g1HeapRegionType.hpp"
 #include "memory/allStatic.hpp"
 #include "utilities/globalDefinitions.hpp"
 
 class G1HeapRegionTracer : AllStatic {
   public:
     static void send_region_type_change(uint index,
-                                        G1HeapRegionTraceType::Type from,
-                                        G1HeapRegionTraceType::Type to,
+                                        G1HeapRegionType::Tag from,
+                                        G1HeapRegionType::Tag to,
                                         uintptr_t start,
                                         size_t used);
 };

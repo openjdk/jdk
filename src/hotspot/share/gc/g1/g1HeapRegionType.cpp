@@ -22,7 +22,6 @@
  *
  */
 
-#include "gc/g1/g1HeapRegionTraceType.hpp"
 #include "gc/g1/g1HeapRegionType.hpp"
 
 const G1HeapRegionType G1HeapRegionType::Eden      = G1HeapRegionType(EdenTag);
@@ -69,19 +68,5 @@ const char* G1HeapRegionType::get_short_str() const {
     default:
       ShouldNotReachHere();
       return nullptr; // keep some compilers happy
-  }
-}
-
-G1HeapRegionTraceType::Type G1HeapRegionType::get_trace_type() {
-  switch (get()) {
-    case FreeTag:               return G1HeapRegionTraceType::Free;
-    case EdenTag:               return G1HeapRegionTraceType::Eden;
-    case SurvTag:               return G1HeapRegionTraceType::Survivor;
-    case StartsHumongousTag:    return G1HeapRegionTraceType::StartsHumongous;
-    case ContinuesHumongousTag: return G1HeapRegionTraceType::ContinuesHumongous;
-    case OldTag:                return G1HeapRegionTraceType::Old;
-    default:
-      ShouldNotReachHere();
-      return G1HeapRegionTraceType::Free; // keep some compilers happy
   }
 }
