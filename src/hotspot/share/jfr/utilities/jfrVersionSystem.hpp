@@ -69,7 +69,7 @@ class JfrVersionSystem : public JfrCHeapObj {
   class Node : public JfrCHeapObj {
     friend class JfrVersionSystem;
     template <typename>
-    friend class RefCountHandle;
+    friend class ::RefCountHandle;
    private:
     JfrVersionSystem* const _system;
     Node* _next;
