@@ -216,6 +216,7 @@ class MulVLNode;
 class ExpandVNode;
 class CompressVNode;
 class CompressMNode;
+class MinMaxVNode;
 class C2_MacroAssembler;
 
 
@@ -781,6 +782,7 @@ public:
         DEFINE_CLASS_ID(NegV, Vector, 8)
         DEFINE_CLASS_ID(SaturatingVector, Vector, 9)
         DEFINE_CLASS_ID(MulVL, Vector, 10)
+        DEFINE_CLASS_ID(MinMaxV, Vector, 11)
       DEFINE_CLASS_ID(ValueType, Type, 8)
       DEFINE_CLASS_ID(Con, Type, 9)
           DEFINE_CLASS_ID(ConI, Con, 0)
@@ -1079,6 +1081,7 @@ public:
   do_node(StoreVectorMasked) \
   do_node(StoreVectorScatterMasked) \
   do_node(SaturatingVector) \
+  do_node(MinMaxV) \
   do_node(ShiftV) \
   do_node(Unlock) \
 
