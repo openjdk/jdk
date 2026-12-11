@@ -798,7 +798,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
 
                 // if we find a cf here it should be already completed.
                 // finding a non completed cf should not happen. just assert it.
-                assert cf.isDone() || request.expectContinue && expectTimeoutRaised()
+                assert cf.isDone()
                         : "Removing uncompleted response: could cause code to hang!";
             } else {
                 // getResponseAsync() is called first. Create a CompletableFuture
@@ -832,6 +832,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
      */
     void completeResponse(Response resp) {
         if (debug.on()) debug.log("completeResponse: %s", resp);
+        CompletableFuture<Response> toComplete = null;
         response_cfs_lock.lock();
         try {
             CompletableFuture<Response> cf;
@@ -846,7 +847,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
                     if (debug.on())
                         debug.log("Completing responseCF(%d) with response headers", i);
                     response_cfs.remove(cf);
-                    cf.complete(resp);
+                    toComplete = cf;
                     return;
                 } // else we found the previous response: just leave it alone.
             }
@@ -860,6 +861,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
             response_cfs.add(cf);
         } finally {
             response_cfs_lock.unlock();
+            if (toComplete != null) toComplete.complete(resp);
         }
     }
 
@@ -920,6 +922,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
      * Same as {@link #completeResponse(Response)} above but for errors
      */
     void completeResponseExceptionally(Throwable t) {
+        CompletableFuture<Response> toComplete = null;
         response_cfs_lock.lock();
         try {
             // use index to avoid ConcurrentModificationException
@@ -928,13 +931,14 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
                 CompletableFuture<Response> cf = response_cfs.get(i);
                 if (!cf.isDone()) {
                     response_cfs.remove(i);
-                    cf.completeExceptionally(t);
+                    toComplete = cf;
                     return;
                 }
             }
             response_cfs.add(MinimalFuture.failedFuture(t));
         } finally {
             response_cfs_lock.unlock();
+            if (toComplete != null) toComplete.completeExceptionally(t);
         }
     }
 

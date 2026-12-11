@@ -29,7 +29,7 @@
  * @library /test/lib
  *
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xmx256m -Xms256m
- *      -XX:+UseShenandoahGC -XX:ShenandoahGCHeuristics=aggressive
+ *      -XX:+UseShenandoahGC -XX:ShenandoahGCHeuristics=aggressive -XX:ShenandoahGCMode=satb
  *      TestLargeArrayInitGCStress
  */
 
@@ -52,7 +52,6 @@
  *
  * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xmx256m -Xms256m
  *      -XX:+UseShenandoahGC -XX:ShenandoahGCHeuristics=aggressive
-
  *      -XX:+UseCompactObjectHeaders
  *      TestLargeArrayInitGCStress
  */

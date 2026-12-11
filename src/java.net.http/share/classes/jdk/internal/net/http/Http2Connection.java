@@ -394,7 +394,7 @@ class Http2Connection implements Closeable {
     private final Http2ClientImpl client2;
     private final ConcurrentHashMap<Integer,Stream<?>> streams = new ConcurrentHashMap<>();
     private int nextstreamid;
-    private int nextPushStream = 2;
+    private int lastPushStream;
     // actual stream ids are not allocated until the Headers frame is ready
     // to be sent. The following two fields are updated as soon as a stream
     // is created and assigned to a connection. They are checked before
@@ -991,20 +991,38 @@ class Http2Connection implements Closeable {
         if (streamid == 0) {
             handleConnectionFrame(frame);
         } else {
-            if (frame instanceof PushPromiseFrame && !serverPushEnabled()) {
-                String protocolError = "received a PUSH_PROMISE when SETTINGS_ENABLE_PUSH is 0";
-                protocolError(ErrorFrame.PROTOCOL_ERROR, protocolError);
-                return;
+            if (frame instanceof PushPromiseFrame ppf) {
+                if (!serverPushEnabled()) {
+                    String protocolError = "received a PUSH_PROMISE when SETTINGS_ENABLE_PUSH is 0";
+                    protocolError(ErrorFrame.PROTOCOL_ERROR, protocolError);
+                    return;
+                }
+                int pushId = ppf.getPromisedStream();
+                if (pushId <= lastPushStream) {
+                    // From RFC 9113 section 5.1.1:
+                    // The identifier of a newly established stream MUST be numerically
+                    // greater than all streams that the initiating endpoint has
+                    // opened or reserved.
+                    protocolError(ErrorFrame.PROTOCOL_ERROR, String.format(
+                            "Received a push promise for a non-idle stream: %s <= %s",
+                            pushId, lastPushStream));
+                    return;
+                }
+                lastPushStream = pushId;
             }
 
             Stream<?> stream = getStream(streamid);
-            var nextstreamid = this.nextstreamid;
-            if (stream == null && isClientInitiatedStream(streamid) && streamid >= nextstreamid) {
-                String protocolError = String.format(
-                        "received a frame for a non existing streamid(%s) >= nextstreamid(%s)",
-                        streamid, nextstreamid);
-                protocolError(ResetFrame.PROTOCOL_ERROR, protocolError);
-                return;
+            if (stream == null) {
+                int highestid = isServerInitiatedStream(streamid)
+                        ? lastPushStream
+                        : nextstreamid - 2;
+                if (streamid > highestid) {
+                    String protocolError = String.format(
+                            "received a frame for a non existing streamid(%s) > %s",
+                            streamid, highestid);
+                    protocolError(ResetFrame.PROTOCOL_ERROR, protocolError);
+                    return;
+                }
             }
             PushContinuationState pcs = pushContinuationState;
             if (stream == null && pcs == null) {
@@ -1036,13 +1054,9 @@ class Http2Connection implements Closeable {
                         dropDataFrame(df);
                     }
                     if (isServerInitiatedStream(streamid)) {
-                        if (streamid < nextPushStream) {
-                            // trailing data on a cancelled push promise stream,
-                            // reset will already have been sent, ignore
-                            Log.logTrace("Ignoring cancelled push promise frame " + frame);
-                        } else {
-                            resetStream(streamid, ResetFrame.PROTOCOL_ERROR);
-                        }
+                        // trailing data on a cancelled push promise stream,
+                        // reset will already have been sent, ignore
+                        Log.logTrace("Ignoring cancelled push promise frame " + frame);
                     }
                 }
                 return;
@@ -1171,15 +1185,8 @@ class Http2Connection implements Closeable {
         throws IOException
     {
         int promisedStreamid = pp.getPromisedStream();
-        if (!isServerInitiatedStream(promisedStreamid)) {
-            // the promised stream must be server-initiated
-            throw new ProtocolException("Received PUSH_PROMISE for stream " + promisedStreamid);
-        }
-        int streamId = pp.streamid();
-        if (!isClientInitiatedStream(streamId)) {
-            // the push promise must be sent on a client-initiated stream
-            throw new ProtocolException("Received PUSH_PROMISE on stream " + streamId);
-        }
+        assert isServerInitiatedStream(promisedStreamid);
+        assert isClientInitiatedStream(pp.streamid());
         // always decode the headers as they may affect connection-level HPACK
         // decoding state
         assert pushContinuationState == null;
@@ -1217,24 +1224,9 @@ class Http2Connection implements Closeable {
             return;
         }
         HttpRequestImpl parentReq = parent.request;
-        if (promisedStreamid < nextPushStream) {
-            // From RFC 9113 section 5.1.1:
-            // The identifier of a newly established stream MUST be numerically
-            // greater than all streams that the initiating endpoint has
-            // opened or reserved.
-            protocolError(ResetFrame.PROTOCOL_ERROR, String.format(
-                    "Unexpected stream identifier: %s < %s", promisedStreamid, nextPushStream));
-            return;
-        }
-        if (promisedStreamid != nextPushStream) {
-            // we don't support skipping stream ids;
-            resetStream(promisedStreamid, ResetFrame.PROTOCOL_ERROR);
-            return;
-        } else if (!reserveStream(false, true)) {
+        if (!reserveStream(false, true)) {
             resetStream(promisedStreamid, ResetFrame.REFUSED_STREAM);
             return;
-        } else {
-            nextPushStream += 2;
         }
 
         HttpRequestImpl pushReq;

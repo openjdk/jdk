@@ -40,7 +40,8 @@ import java.util.stream.Stream;
  * @summary Check that AQS-based locks, conditions, and CountDownLatches do not fail when encountering OOME
  * @requires vm.gc.G1
  * @requires test.thread.factory == null
- * @run main/othervm -XX:+UseG1GC -XX:-UseGCOverheadLimit -Xmx48M -XX:-UseTLAB OOMEInAQS
+ * @run main/othervm -XX:+UseG1GC -XX:-UseGCOverheadLimit -Xmx48M -XX:-UseTLAB
+ *                   -XX:+IgnoreUnrecognizedVMOptions -XX:-EliminateAllocations OOMEInAQS
  */
 
 public class OOMEInAQS extends Thread {

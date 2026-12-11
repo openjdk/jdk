@@ -475,6 +475,7 @@ void ZBarrierSetAssembler::store_barrier_fast(MacroAssembler* masm,
 static void store_barrier_buffer_add(MacroAssembler* masm,
                                      Address ref_addr,
                                      Register tmp1,
+                                     bool is_nokeepalive,
                                      Label& slow_path) {
   Address buffer(r15_thread, ZThreadLocalData::store_barrier_buffer_offset());
 
@@ -499,9 +500,13 @@ static void store_barrier_buffer_add(MacroAssembler* masm,
   __ lea(tmp1, ref_addr);
   __ movptr(Address(tmp2, in_bytes(ZStoreBarrierEntry::p_offset())), tmp1);
 
-  // Load and log the prev value
-  __ movptr(tmp1, Address(tmp1, 0));
-  __ movptr(Address(tmp2, in_bytes(ZStoreBarrierEntry::prev_offset())), tmp1);
+  // No-keepalive stores only need to record the field address.
+  if (is_nokeepalive) {
+    __ movptr(Address(tmp2, in_bytes(ZStoreBarrierEntry::prev_offset())), 0);
+  } else {
+    __ movptr(tmp1, Address(tmp1, 0));
+    __ movptr(Address(tmp2, in_bytes(ZStoreBarrierEntry::prev_offset())), tmp1);
+  }
 
   __ pop_ppx(tmp2);
 }
@@ -511,6 +516,7 @@ void ZBarrierSetAssembler::store_barrier_medium(MacroAssembler* masm,
                                                 Register tmp,
                                                 bool is_native,
                                                 bool is_atomic,
+                                                bool is_nokeepalive,
                                                 Label& medium_path_continuation,
                                                 Label& slow_path,
                                                 Label& slow_path_continuation) const {
@@ -557,6 +563,7 @@ void ZBarrierSetAssembler::store_barrier_medium(MacroAssembler* masm,
     store_barrier_buffer_add(masm,
                              ref_addr,
                              tmp,
+                             is_nokeepalive,
                              slow_path);
     __ bind(slow_path_continuation);
     __ jmp(medium_path_continuation);
@@ -604,6 +611,7 @@ void ZBarrierSetAssembler::store_at(MacroAssembler* masm,
                            tmp1,
                            false /* is_native */,
                            false /* is_atomic */,
+                           false /* is_nokeepalive */,
                            medium_continuation,
                            slow,
                            slow_continuation);
@@ -728,7 +736,7 @@ void ZBarrierSetAssembler::copy_store_at(MacroAssembler* masm,
     _store_bad_relocations.append(__ code_section()->end());
     __ jcc(Assembler::zero, store);
 
-    store_barrier_buffer_add(masm, dst, tmp, store_bad);
+    store_barrier_buffer_add(masm, dst, tmp, false /* is_nokeepalive */, store_bad);
     __ jmp(store);
 
     __ bind(store_bad);
@@ -1149,6 +1157,7 @@ void ZBarrierSetAssembler::generate_c1_store_barrier_stub(LIR_Assembler* ce,
                        rscratch1,
                        false /* is_native */,
                        stub->is_atomic(),
+                       false /* is_nokeepalive */,
                        *stub->continuation(),
                        slow,
                        slow_continuation);
@@ -1305,6 +1314,7 @@ void ZBarrierSetAssembler::generate_c2_store_barrier_stub(MacroAssembler* masm, 
                        stub->new_zpointer(),
                        stub->is_native(),
                        stub->is_atomic(),
+                       stub->is_nokeepalive(),
                        *stub->continuation(),
                        slow,
                        slow_continuation);
@@ -1474,11 +1484,11 @@ void ZBarrierSetAssembler::register_reloc_addresses(GrowableArray<address> &entr
 
 void ZBarrierSetAssembler::retrieve_reloc_addresses(address start, address end, GrowableArray<address> &entries) {
   assert(start != nullptr, "start address must not be null");
-  assert(end != nullptr, "start address must not be null");
+  assert(end != nullptr, "end address must not be null");
   assert(start < end, "stub range must not be empty");
   for (int i = 0; i < _load_bad_relocations.length(); i++) {
     address addr = _load_bad_relocations.at(i);
-    assert(addr != nullptr, "load bad reloc address shoudl not be null!");
+    assert(addr != nullptr, "load bad reloc address should not be null!");
     if (start <= addr && addr < end) {
       entries.append(addr);
     }
@@ -1486,7 +1496,7 @@ void ZBarrierSetAssembler::retrieve_reloc_addresses(address start, address end, 
   entries.append(nullptr);
   for (int i = 0; i < _store_bad_relocations.length(); i++) {
     address addr = _store_bad_relocations.at(i);
-    assert(addr != nullptr, "store bad reloc address shoudl not be null!");
+    assert(addr != nullptr, "store bad reloc address should not be null!");
     if (start <= addr && addr < end) {
       entries.append(addr);
     }
@@ -1494,7 +1504,7 @@ void ZBarrierSetAssembler::retrieve_reloc_addresses(address start, address end, 
   entries.append(nullptr);
   for (int i = 0; i < _store_good_relocations.length(); i++) {
     address addr = _store_good_relocations.at(i);
-    assert(addr != nullptr, "store good reloc address shoudl not be null!");
+    assert(addr != nullptr, "store good reloc address should not be null!");
     if (start <= addr && addr < end) {
       entries.append(addr);
     }
@@ -1502,12 +1512,13 @@ void ZBarrierSetAssembler::retrieve_reloc_addresses(address start, address end, 
   entries.append(nullptr);
 }
 
-// Add indirection for AOT code patching
+// Provide an externally visible indirection to ZPointerLoadShiftTable
+// for AOT code relocation.
 address ZPointerLoadShiftTableAddr = (address)&ZPointerLoadShiftTable;
 
 void ZBarrierSetAssembler::check_oop(MacroAssembler* masm, Register obj, Register tmp1, Register tmp2, Label& error) {
   assert_different_registers(obj, tmp1, tmp2);
-  // C1 calls verfy_oop in the middle of barriers, before they have been uncolored
+  // C1 calls verify_oop in the middle of barriers, before they have been uncolored
   // and after being colored. Therefore, we must deal with colored oops as well.
   Label done;
   Label check_oop;
@@ -1538,7 +1549,7 @@ void ZBarrierSetAssembler::check_oop(MacroAssembler* masm, Register obj, Registe
   __ shrq(tmp1, ZPointerRemappedShift);
   __ andq(tmp1, (1 << ZPointerRemappedBits) - 1);
   // This code is not critical - it is used only for VerifyOops in debug VM.
-  // Use inderection by defult without AOT specific code.
+  // Always use indirection to avoid a separate AOT-specific code path.
   __ lea(tmp2, ExternalAddress((address)&ZPointerLoadShiftTableAddr));
   __ movptr(tmp2, Address(tmp2));
   // Uncolor presumed zpointer

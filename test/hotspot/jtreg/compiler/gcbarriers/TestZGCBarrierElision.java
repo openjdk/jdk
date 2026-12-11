@@ -43,7 +43,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * @summary Test that the ZGC barrier elision optimization elides unnecessary
  *          barriers following simple allocation and domination rules.
  * @library /test/lib /
- * @requires vm.gc.Z & (vm.simpleArch == "x64" | vm.simpleArch == "aarch64")
+ * @requires vm.gc.Z & (vm.simpleArch == "x64" | vm.simpleArch == "aarch64" | vm.simpleArch == "ppc64le")
  * @run driver compiler.gcbarriers.TestZGCBarrierElision test-effectiveness
  */
 
@@ -252,7 +252,9 @@ class TestZGCEffectiveBarrierElision {
 
     @Test
     // C2 does not emit a field load during parsing, so it also does not emit any barriers.
-    @IR(failOn = { IRNode.Z_LOAD_P_WITH_BARRIER_FLAG, Common.ELIDED }, phase = CompilePhase.FINAL_CODE)
+    // Excluded on PPC64: PPC64 inserts a MemBarVolatileNode in front of a volatile load,
+    // and the barrier elision analysis does not step over it.
+    @IR(failOn = { IRNode.Z_LOAD_P_WITH_BARRIER_FLAG, Common.ELIDED }, applyIfPlatform = {"ppc", "false"}, phase = CompilePhase.FINAL_CODE)
     static void testAllocateThenLoad() {
         Outer o1 = new Outer();
         Common.blackhole(o1);
@@ -323,6 +325,15 @@ class TestZGCEffectiveBarrierElision {
     }
 
     @Test
+    @IR(counts = { IRNode.Z_STORE_P_WITH_BARRIER_FLAG, Common.ELIDED, "1" }, phase = CompilePhase.FINAL_CODE)
+    static Outer[] testAllocateArrayThenPlainStoreAtUnknownIndex(Outer o, int index) {
+        Outer[] a = new Outer[42];
+        Common.blackhole(a);
+        a[index] = o;
+        return a;
+    }
+
+    @Test
     @IR(counts = { IRNode.Z_LOAD_P_WITH_BARRIER_FLAG, Common.REMAINING, "1" }, phase = CompilePhase.FINAL_CODE)
     @IR(counts = { IRNode.Z_LOAD_P_WITH_BARRIER_FLAG, Common.ELIDED, "1" }, phase = CompilePhase.FINAL_CODE)
     static void testArrayLoadThenLoad(Outer[] a) {
@@ -348,12 +359,14 @@ class TestZGCEffectiveBarrierElision {
 
     @Run(test = {"testAllocateArrayThenStoreAtKnownIndex",
                  "testAllocateArrayThenStoreAtUnknownIndex",
+                 "testAllocateArrayThenPlainStoreAtUnknownIndex",
                  "testArrayLoadThenLoad",
                  "testArrayStoreThenStore",
                  "testArrayStoreThenLoad"})
     void runArrayTests() {
         testAllocateArrayThenStoreAtKnownIndex(Common.outer);
         testAllocateArrayThenStoreAtUnknownIndex(Common.outer, 10);
+        testAllocateArrayThenPlainStoreAtUnknownIndex(Common.outer, 10);
         testArrayLoadThenLoad(Common.outerArray);
         testArrayStoreThenStore(Common.outerArray, Common.outer);
         testArrayStoreThenLoad(Common.outerArray, Common.outer);
