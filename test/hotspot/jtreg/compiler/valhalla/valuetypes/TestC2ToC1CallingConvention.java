@@ -45,7 +45,7 @@ public class TestC2ToC1CallingConvention {
     // An out of line call to a compiled version of this method passes the last two arguments
     // on the stack
     static long fillStack(long l0, long l1, long l2, long l3, long l4, long l5, long l6, long l7) {
-	    return l0 + l1 + l2 + l3 + l4 + l5 + l6 + l7;
+        return l0 + l1 + l2 + l3 + l4 + l5 + l6 + l7;
     }
 
     // C1 compiled method having to extract an argument from the stack when
@@ -56,13 +56,13 @@ public class TestC2ToC1CallingConvention {
     // If extraction is not performed with the right instruction, some
     // leftover from the fillStack() call can corrupt the value of the argument
     static long badCall(Val4Slots val, int idx) {
-	    return readArray(idx);
+        return readArray(idx);
     }
 
     // C2 compiled method consuming the argument extracted by the C1 method
     // (this is where the crash happened if the argument was corrupted)
     static long readArray(int idx) {
-	    return ARRAY[idx];
+        return ARRAY[idx];
     }
 
     static void main(String[] args) {
