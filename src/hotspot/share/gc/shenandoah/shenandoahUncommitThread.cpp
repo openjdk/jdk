@@ -52,7 +52,7 @@ void ShenandoahUncommitThread::run_service() {
 
   while (true) {
 
-    bool replan_only = false;
+    bool replan_request = false;
 
     // Sleep loop
     while (true) {
@@ -74,7 +74,7 @@ void ShenandoahUncommitThread::run_service() {
       } else if (_replan_request.try_unset()) {
         // Replan request is set, fall-through to planning.
         sleep = 0;
-        replan_only = true;
+        replan_request = true;
       } else {
         // Sleep until the next uncommit candidate. Make sure we do not react
         // on the very first candidate, but instead take at least one uncommit epoch.
@@ -146,8 +146,8 @@ void ShenandoahUncommitThread::run_service() {
       }
     }
 
-    if (replan_only || plan_uncommit == 0) {
-      // Nothing planned.
+    if (plan_uncommit == 0 || (replan_request && (now < next_uncommit + min_sleep))) {
+      // Nothing planned, or replan arrived too early.
       continue;
     }
 
