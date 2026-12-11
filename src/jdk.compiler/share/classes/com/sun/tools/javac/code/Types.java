@@ -49,7 +49,6 @@ import com.sun.tools.javac.comp.AttrContext;
 import com.sun.tools.javac.comp.Check;
 import com.sun.tools.javac.comp.Enter;
 import com.sun.tools.javac.comp.Env;
-import com.sun.tools.javac.comp.Infer;
 import com.sun.tools.javac.jvm.ClassFile;
 import com.sun.tools.javac.util.*;
 
@@ -96,7 +95,6 @@ public class Types {
     final Names names;
     final Check chk;
     final Enter enter;
-    final Infer infer;
     JCDiagnostic.Factory diags;
     List<Warner> warnStack = List.nil();
     final Name capturedName;
@@ -120,7 +118,6 @@ public class Types {
         Source source = Source.instance(context);
         chk = Check.instance(context);
         enter = Enter.instance(context);
-        infer = Infer.instance(context);
         capturedName = names.fromString("<captured wildcard>");
         messages = JavacMessages.instance(context);
         diags = JCDiagnostic.Factory.instance(context);
@@ -270,7 +267,7 @@ public class Types {
                 ListBuffer<Type> typarams1 = new ListBuffer<>();
                 boolean changed = false;
                 for (Type actual : typarams) {
-                    Type t2 = mapTypeArgument(t, (TypeVar)formals.head, actual, pkind);
+                    Type t2 = mapTypeArgument(t, formals.head.getUpperBound(), actual, pkind);
                     if (t2.hasTag(BOT)) {
                         //not defined
                         return syms.botType;
@@ -341,20 +338,20 @@ public class Types {
             }
         }
 
-        private Type mapTypeArgument(Type site, TypeVar tvar, Type t, ProjectionKind pkind) {
+        private Type mapTypeArgument(Type site, Type declaredBound, Type t, ProjectionKind pkind) {
             return t.containsAny(vars) ?
-                    t.map(new TypeArgumentProjection(site, tvar), pkind) :
+                    t.map(new TypeArgumentProjection(site, declaredBound), pkind) :
                     t;
         }
 
         class TypeArgumentProjection extends TypeMapping<ProjectionKind> {
 
             Type site;
-            TypeVar tvar;
+            Type declaredBound;
 
-            TypeArgumentProjection(Type site, TypeVar tvar) {
+            TypeArgumentProjection(Type site, Type declaredBound) {
                 this.site = site;
-                this.tvar = tvar;
+                this.declaredBound = declaredBound;
             }
 
             @Override
@@ -369,7 +366,6 @@ public class Types {
                 List<Type> formals = site.tsym.type.getTypeArguments();
                 BoundKind bk;
                 Type bound;
-                Type declaredBound = tvar.getUpperBound();
                 if (!isSameType(upper, syms.objectType) &&
                         (declaredBound.containsAny(formals) ||
                          !isSubtype(declaredBound, upper))) {
@@ -409,7 +405,7 @@ public class Types {
             }
 
             private Type makeWildcard(Type bound, BoundKind bk) {
-                return new WildcardType(bound, bk, syms.boundClass, tvar) {
+                return new WildcardType(bound, bk, syms.boundClass) {
                     @Override
                     protected boolean needsStripping() {
                         return true;
@@ -538,14 +534,69 @@ public class Types {
     /**
      * Return the least specific subtype of t that starts with symbol
      * sym.  If none exists, return null.  The least specific subtype
-     * is determined using JLS 18.5.5, see {@link Infer#instantiatePatternType(Type, TypeSymbol)}.
+     * is determined as follows:
+     *
+     * <p>If there is exactly one parameterized instance of sym that is a
+     * subtype of t, that parameterized instance is returned.<br>
+     * Otherwise, if the plain type or raw type `sym' is a subtype of
+     * type t, the type `sym' itself is returned.  Otherwise, null is
+     * returned.
      */
-    public Type asSub(Type t, TypeSymbol sym) {
-        // if types are unrelated, fail fast
-        return isSubtype(erasure(sym.type), erasure(t)) ?
-                infer.instantiatePatternType(t, sym) :
-                null;
+    public Type asSub(Type t, Symbol sym) {
+        return asSub.visit(t, sym);
     }
+    // where
+        private final SimpleVisitor<Type,Symbol> asSub = new SimpleVisitor<Type,Symbol>() {
+
+            public Type visitType(Type t, Symbol sym) {
+                return null;
+            }
+
+            @Override
+            public Type visitClassType(ClassType t, Symbol sym) {
+                if (t.tsym == sym)
+                    return t;
+                Type base = asSuper(sym.type, t.tsym);
+                if (base == null)
+                    return null;
+                ListBuffer<Type> from = new ListBuffer<>();
+                ListBuffer<Type> to = new ListBuffer<>();
+                try {
+                    adapt(base, t, from, to);
+                } catch (AdaptFailure ex) {
+                    return null;
+                }
+                Type res = subst(sym.type, from.toList(), to.toList());
+                if (!isSubtype(res, t))
+                    return null;
+                ListBuffer<Type> openVars = new ListBuffer<>();
+                for (List<Type> l = sym.type.allparams();
+                     l.nonEmpty(); l = l.tail)
+                    if (res.contains(l.head) && !t.contains(l.head))
+                        openVars.append(l.head);
+                if (openVars.nonEmpty()) {
+                    if (t.isRaw()) {
+                        // The subtype of a raw type is raw
+                        res = erasure(res);
+                    } else {
+                        // Unbound type arguments default to ?
+                        List<Type> opens = openVars.toList();
+                        ListBuffer<Type> qs = new ListBuffer<>();
+                        for (List<Type> iter = opens; iter.nonEmpty(); iter = iter.tail) {
+                            qs.append(new WildcardType(syms.objectType, BoundKind.UNBOUND,
+                                                       syms.boundClass, (TypeVar) iter.head));
+                        }
+                        res = subst(res, opens, qs.toList());
+                    }
+                }
+                return res;
+            }
+
+            @Override
+            public Type visitErrorType(ErrorType t, Symbol sym) {
+                return t;
+            }
+        };
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="isConvertible">
@@ -1106,15 +1157,14 @@ public class Types {
             private Type rewriteSupers(Type t) {
                 if (!t.isParameterized())
                     return t;
-                List<Type> from = t.tsym.type.allparams();
-                List<Type> to = t.allparams();
-                if (from.isEmpty() ||
-                        (from.length() != to.length())) {
+                ListBuffer<Type> from = new ListBuffer<>();
+                ListBuffer<Type> to = new ListBuffer<>();
+                adaptSelf(t, from, to);
+                if (from.isEmpty())
                     return t;
-                }
                 ListBuffer<Type> rewrite = new ListBuffer<>();
                 boolean changed = false;
-                for (Type orig : to) {
+                for (Type orig : to.toList()) {
                     Type s = rewriteSupers(orig);
                     if (s.isSuperBound() && !s.isExtendsBound()) {
                         s = new WildcardType(syms.objectType,
@@ -1132,7 +1182,7 @@ public class Types {
                     rewrite.append(s);
                 }
                 if (changed)
-                    return subst(t.tsym.type, from, rewrite.toList());
+                    return subst(t.tsym.type, from.toList(), rewrite.toList());
                 else
                     return t;
             }
@@ -4623,6 +4673,143 @@ public class Types {
         return isSameType(t, s) || // shortcut
             containsType(t, s) && containsType(s, t);
     }
+
+    // <editor-fold defaultstate="collapsed" desc="adapt">
+    /**
+     * Adapt a type by computing a substitution which maps a source
+     * type to a target type.
+     *
+     * @param source    the source type
+     * @param target    the target type
+     * @param from      the type variables of the computed substitution
+     * @param to        the types of the computed substitution.
+     */
+    public void adapt(Type source,
+                       Type target,
+                       ListBuffer<Type> from,
+                       ListBuffer<Type> to) throws AdaptFailure {
+        new Adapter(from, to).adapt(source, target);
+    }
+
+    class Adapter extends SimpleVisitor<Void, Type> {
+
+        ListBuffer<Type> from;
+        ListBuffer<Type> to;
+        Map<Symbol,Type> mapping;
+
+        Adapter(ListBuffer<Type> from, ListBuffer<Type> to) {
+            this.from = from;
+            this.to = to;
+            mapping = new HashMap<>();
+        }
+
+        public void adapt(Type source, Type target) throws AdaptFailure {
+            visit(source, target);
+            List<Type> fromList = from.toList();
+            List<Type> toList = to.toList();
+            while (!fromList.isEmpty()) {
+                Type val = mapping.get(fromList.head.tsym);
+                if (toList.head != val)
+                    toList.head = val;
+                fromList = fromList.tail;
+                toList = toList.tail;
+            }
+        }
+
+        @Override
+        public Void visitClassType(ClassType source, Type target) throws AdaptFailure {
+            if (target.hasTag(CLASS))
+                adaptRecursive(source.allparams(), target.allparams());
+            return null;
+        }
+
+        @Override
+        public Void visitArrayType(ArrayType source, Type target) throws AdaptFailure {
+            if (target.hasTag(ARRAY))
+                adaptRecursive(elemtype(source), elemtype(target));
+            return null;
+        }
+
+        @Override
+        public Void visitWildcardType(WildcardType source, Type target) throws AdaptFailure {
+            if (source.isExtendsBound())
+                adaptRecursive(wildUpperBound(source), wildUpperBound(target));
+            else if (source.isSuperBound())
+                adaptRecursive(wildLowerBound(source), wildLowerBound(target));
+            return null;
+        }
+
+        @Override
+        public Void visitTypeVar(TypeVar source, Type target) throws AdaptFailure {
+            // Check to see if there is
+            // already a mapping for $source$, in which case
+            // the old mapping will be merged with the new
+            Type val = mapping.get(source.tsym);
+            if (val != null) {
+                if (val.isSuperBound() && target.isSuperBound()) {
+                    val = isSubtype(wildLowerBound(val), wildLowerBound(target))
+                        ? target : val;
+                } else if (val.isExtendsBound() && target.isExtendsBound()) {
+                    val = isSubtype(wildUpperBound(val), wildUpperBound(target))
+                        ? val : target;
+                } else if (!isSameType(val, target)) {
+                    throw new AdaptFailure();
+                }
+            } else {
+                val = target;
+                from.append(source);
+                to.append(target);
+            }
+            mapping.put(source.tsym, val);
+            return null;
+        }
+
+        @Override
+        public Void visitType(Type source, Type target) {
+            return null;
+        }
+
+        private Set<TypePair> cache = new HashSet<>();
+
+        private void adaptRecursive(Type source, Type target) {
+            TypePair pair = new TypePair(source, target);
+            if (cache.add(pair)) {
+                try {
+                    visit(source, target);
+                } finally {
+                    cache.remove(pair);
+                }
+            }
+        }
+
+        private void adaptRecursive(List<Type> source, List<Type> target) {
+            if (source.length() == target.length()) {
+                while (source.nonEmpty()) {
+                    adaptRecursive(source.head, target.head);
+                    source = source.tail;
+                    target = target.tail;
+                }
+            }
+        }
+    }
+
+    public static class AdaptFailure extends RuntimeException {
+        static final long serialVersionUID = -7490231548272701566L;
+    }
+
+    private void adaptSelf(Type t,
+                           ListBuffer<Type> from,
+                           ListBuffer<Type> to) {
+        try {
+            //if (t.tsym.type != t)
+                adapt(t.tsym.type, t, from, to);
+        } catch (AdaptFailure ex) {
+            // Adapt should never fail calculating a mapping from
+            // t.tsym.type to t as there can be no merge problem.
+            throw new AssertionError(ex);
+        }
+    }
+    // </editor-fold>
 
     /**
      * Rewrite all type variables (universal quantifiers) in the given
