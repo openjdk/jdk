@@ -1353,9 +1353,9 @@ int MacroAssembler::patch_load_narrow_oop(address pos, oop o) {
   return patch_load_const_32to64(pos, CompressedOops::narrow_oop_value(o));
 }
 
-// Patching the immediate value of CPU version dependent load_narrow_klass sequence.
+// Patching the immediate value of CPU version dependent load_narrow_klass_const sequence.
 // The passed ptr must NOT be in compressed format!
-int MacroAssembler::patch_load_narrow_klass(address pos, Klass* k) {
+int MacroAssembler::patch_load_narrow_klass_const(address pos, Klass* k) {
   narrowKlass nk = CompressedKlassPointers::encode(k);
   return patch_load_const_32to64(pos, nk);
 }
@@ -4196,10 +4196,10 @@ void MacroAssembler::load_klass(Register klass, Address mem) {
   decode_klass_not_null(klass);
 }
 
-// Loads the obj's Klass* into dst.
+// Loads the obj's narrow Klass from a compact object header (+COH) into dst.
 // Input:
 // src - the oop we want to load the klass from.
-// dst - output nklass.
+// dst - output narrow klass.
 void MacroAssembler::load_narrow_klass_compact(Register dst, Register src) {
   BLOCK_COMMENT("load_narrow_klass_compact {");
   assert(UseCompactObjectHeaders, "expects UseCompactObjectHeaders");
