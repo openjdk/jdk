@@ -962,11 +962,18 @@ public:
     return Compile::current()->eliminate_boxing() && (method() != nullptr) && method()->is_unboxing_method();
   }
 
+  bool is_native_downcall() const {
+    return method() != nullptr && method()->intrinsic_id() == vmIntrinsics::_linkToNative;
+  }
+
   // Boxing and unboxing calls may not have a safepoint on the fast path.
   // Since the macro flag is cleared before matching, it has no effect on PcDesc emission.
+  // A downcall stub for a critical function (Linker.Option.critical) makes no thread state
+  // transition and polls for no safepoint, so a native downcall guarantees none. The matcher
+  // still gives its call site an oop map and debug info (see Matcher::match_sfpt).
   virtual bool guaranteed_safepoint() {
     assert(!Compile::current()->post_macro_expand_phase() || !is_macro(), "not expanded");
-    return !(is_boxing_or_unboxing_call() && is_macro());
+    return !(is_boxing_or_unboxing_call() && is_macro()) && !is_native_downcall();
   }
 
   // Late inlining modifies the JVMState, so we need to deep clone it

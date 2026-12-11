@@ -1265,7 +1265,11 @@ MachNode* Matcher::match_sfpt(SafePointNode* sfpt) {
     mcall->set_tf(                  call->tf());
     mcall->set_entry_point(         call->entry_point());
     mcall->set_cnt(                 call->cnt());
-    mcall->set_guaranteed_safepoint(call->guaranteed_safepoint());
+    // A native downcall guarantees no safepoint, but its call site is first resolved through
+    // SharedRuntime::resolve_static_call_C, which can stop at a safepoint and reads this
+    // frame's debug info, so it still needs an oop map and a PcDesc.
+    mcall->set_guaranteed_safepoint(call->guaranteed_safepoint() ||
+                                    (call->is_CallStaticJava() && call->as_CallStaticJava()->is_native_downcall()));
 
     if( mcall->is_MachCallJava() ) {
       MachCallJavaNode *mcall_java  = mcall->as_MachCallJava();
