@@ -132,12 +132,12 @@ public:
     bool completed() const { return state_status(state()) == status_completed; }
     const char* status_name() const {
       switch (state_status(state())) {
-        case status_init:          return "init";
-        case status_normal:        return "normal";
-        case status_shadow:        return "shadow";
-        case status_filled_shadow: return "filled_shadow";
-        case status_completed:     return "completed";
-        default:                   return "unknown";
+        case status_init:           return "init";
+        case status_normal:         return "normal";
+        case status_shadow_claimed: return "shadow_claimed";
+        case status_shadow_filled:  return "shadow_filled";
+        case status_completed:      return "completed";
+        default:                    return "unknown";
       }
     }
 
@@ -164,15 +164,15 @@ public:
     bool try_mark_normal();
     bool try_complete_filled_shadow();
 
-    // Mark the current region as shadow to enter the shadow processing path.
-    bool try_mark_shadow();
+    // Claim this target region for filling via a shadow region.
+    bool try_mark_shadow_claimed();
     // Finish shadow filling. Returns true if the caller must copy back immediately.
     bool finish_shadow_fill();
     // Special case: see PSParallelCompact::fill_and_update_unavailable_region.
-    void shadow_to_normal();
+    void shadow_claimed_to_normal();
     bool is_init() const { return state_status(state()) == status_init; }
     bool is_normal() const { return state_status(state()) == status_normal; }
-    bool is_shadow() const { return state_status(state()) == status_shadow; }
+    bool is_shadow_claimed() const { return state_status(state()) == status_shadow_claimed; }
 
     bool is_clear();
 
@@ -201,16 +201,15 @@ public:
     //     status_init -> status_normal -> status_completed
     //     The first transition happens during initial task setup or when dest_count reaches 0.
     //
-    //   2. Shadow selected, but no shadow region is available when dest_count reaches 0:
-    //     status_init -> status_shadow -> status_normal -> status_completed
-    //     status_shadow with dest_count 0 can fall back to normal filling.
+    //   2. The shadow-region lookup finds the target available:
+    //     status_init -> status_shadow_claimed -> status_normal -> status_completed
     //
     //   3. Shadow fill completes before dest_count reaches 0:
-    //     status_init -> status_shadow -> status_filled_shadow -> status_completed
+    //     status_init -> status_shadow_claimed -> status_shadow_filled -> status_completed
     //     The last transition claims copy-back when dest_count reaches 0.
     //
     //   4. Dest_count reaches 0 before shadow fill completes:
-    //     status_init -> status_shadow -> status_completed
+    //     status_init -> status_shadow_claimed -> status_completed
     //     The last transition claims immediate copy-back when shadow fill completes.
     enum StateBits : state_t {
       max_destination_count = 2,
@@ -218,11 +217,11 @@ public:
       status_shift = 2,
       status_mask = 0x7 << status_shift,
 
-      status_init = 0 << status_shift,          // Not yet selected for filling.
-      status_normal = 1 << status_shift,        // Selected for direct filling.
-      status_shadow = 2 << status_shift,        // Selected for filling via a shadow region.
-      status_filled_shadow = 3 << status_shift, // Shadow filled, waiting for destination dependencies.
-      status_completed = 4 << status_shift      // Direct fill done, or shadow copy-back exclusively claimed.
+      status_init = 0 << status_shift,           // Not yet selected for filling.
+      status_normal = 1 << status_shift,         // Selected for direct filling.
+      status_shadow_claimed = 2 << status_shift, // Target claimed; no filled shadow region published yet.
+      status_shadow_filled = 3 << status_shift,  // Shadow region filled; copy-back not yet claimed.
+      status_completed = 4 << status_shift       // Direct fill done, or shadow copy-back exclusively claimed.
     };
 
     // The destination count occupies the low status_shift bits, so decrementing the whole
@@ -660,7 +659,8 @@ public:
 
   // Decrement the destination count for each non-empty source region in the
   // range [beg_region, region(region_align_up(end_addr))).  If the destination
-  // count for a region goes to 0 and it needs to be filled, enqueue it.
+  // count for a target region goes to 0, enqueue it for direct filling or
+  // copy back its shadow region if already filled, as applicable.
   static void decrement_destination_counts(ParCompactionManager* cm,
                                            SpaceId src_space_id,
                                            size_t beg_region,
