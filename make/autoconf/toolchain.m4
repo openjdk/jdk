@@ -102,33 +102,30 @@ AC_DEFUN([TOOLCHAIN_CHECK_MATCHING_COMPILER_VERSIONS],
 # Compare tool versions
 #
 # Arguments:
-# $1 - The reference version
-# $2 - The actual/found version
-# $3 - human readable description of the tool
-# $4 - optional block to run if the tool is at least this version (>=)
-# $5 - optional block to run if the tool is older than this version (<)
-AC_DEFUN([TOOLCHAIN_CHECK_VERSION],
+#   REFERENCE_VERSION: The reference version
+#   ACTUAL_VERSION: The actual/found version
+#   DESCRIPTION: Human readable description of the tool
+#   IF_SAME_OR_NEWER: Optional block to run if the actual version is at least the reference version (>=)
+#   IF_OLDER: Optional block to run if the actual version is older than the reference version (<)
+UTIL_DEFUN_NAMED([TOOLCHAIN_CHECK_VERSION],
+    [*REFERENCE_VERSION *ACTUAL_VERSION *DESCRIPTION IF_SAME_OR_NEWER IF_OLDER], [$@],
 [
-  REFERENCE_VERSION=$1
-  ACTUAL_VERSION=$2
-  DESCRIPTION=$3
-
-  TOOLCHAIN_NORMALIZE_VERSION([$REFERENCE_VERSION],
+  TOOLCHAIN_NORMALIZE_VERSION([ARG_REFERENCE_VERSION],
     [COMPARABLE_REFERENCE_VERSION],
-    [$DESCRIPTION]
+    [ARG_DESCRIPTION]
   )
 
-  TOOLCHAIN_NORMALIZE_VERSION([$ACTUAL_VERSION],
+  TOOLCHAIN_NORMALIZE_VERSION([ARG_ACTUAL_VERSION],
     [COMPARABLE_ACTUAL_VERSION],
-    [$DESCRIPTION]
+    [ARG_DESCRIPTION]
   )
 
   if test $COMPARABLE_ACTUAL_VERSION -ge $COMPARABLE_REFERENCE_VERSION ; then
     :
-    $4
+    ARG_IF_SAME_OR_NEWER
   else
     :
-    $5
+    ARG_IF_OLDER
   fi
 ])
 
@@ -488,7 +485,10 @@ AC_DEFUN([TOOLCHAIN_DETERMINE_LINKER_TYPE],
   fi
 
   LINKER_TYPE_FLAGS=""
-  if test "x$OPENJDK_TARGET_OS+$TOOLCHAIN_TYPE" = xlinux+gcc && \
+  if test "x$TOOLCHAIN_TYPE+$OPENJDK_TARGET_OS" = xclang+linux; then
+    # Force use of lld, since that is what we expect when setting flags later on
+    LINKER_TYPE_FLAGS="-fuse-ld=lld"
+  elif test "x$OPENJDK_TARGET_OS+$TOOLCHAIN_TYPE" = xlinux+gcc && \
      test "x$linker_type" != x"default"; then
      LINKER_TYPE_FLAGS="-fuse-ld=$linker_type"
   fi
@@ -497,11 +497,6 @@ AC_DEFUN([TOOLCHAIN_DETERMINE_LINKER_TYPE],
 # Setup the linker
 AC_DEFUN([TOOLCHAIN_SETUP_LINKER],
 [
-  if test "x$TOOLCHAIN_TYPE+$OPENJDK_TARGET_OS" = xclang+linux; then
-    # Force use of lld, since that is what we expect when setting flags later on
-    linker_type=lld
-  fi
-
   #
   # Setup the linker (LD)
   #
@@ -515,9 +510,9 @@ AC_DEFUN([TOOLCHAIN_SETUP_LINKER],
     LD="$CC"
     LDCXX="$CXX"
 
-    if test "x$linker_type" != xdefault; then
-      LD="$LD -fuse-ld=$linker_type"
-      LDCXX="$LDCXX -fuse-ld=$linker_type"
+    if test -n "$LINKER_TYPE_FLAGS"; then
+      LD="$LD $LINKER_TYPE_FLAGS"
+      LDCXX="$LDCXX $LINKER_TYPE_FLAGS"
     fi
   fi
   AC_SUBST(LD_TYPE)
@@ -531,11 +526,10 @@ AC_DEFUN([TOOLCHAIN_SETUP_LINKER],
     LD_MINIMUM_VERSION=$TOOLCHAIN_LINKER_MINIMUM_VERSION_binutils
 
     AC_MSG_NOTICE([comparing linker version to minimum version $LD_MINIMUM_VERSION])
-    TOOLCHAIN_CHECK_VERSION([$LD_MINIMUM_VERSION],
-        [$LD_VERSION_NUMBER],
-        [linker],
-        [],
-        [
+    TOOLCHAIN_CHECK_VERSION(REFERENCE_VERSION: [$LD_MINIMUM_VERSION],
+        ACTUAL_VERSION: [$LD_VERSION_NUMBER],
+        DESCRIPTION: [linker],
+        IF_OLDER: [
           AC_MSG_ERROR([You are using a linker older than $LD_MINIMUM_VERSION. This is not a supported configuration.])
         ]
     )
@@ -662,11 +656,10 @@ AC_DEFUN_ONCE([TOOLCHAIN_DETECT_TOOLCHAIN_CORE],
   TOOLCHAIN_CHECK_MATCHING_COMPILER_VERSIONS
 
   if test "x$TOOLCHAIN_MINIMUM_VERSION" != x; then
-    TOOLCHAIN_CHECK_VERSION([$TOOLCHAIN_MINIMUM_VERSION],
-        [$CC_VERSION_NUMBER],
-        [compiler],
-        [],
-        [
+    TOOLCHAIN_CHECK_VERSION(REFERENCE_VERSION: [$TOOLCHAIN_MINIMUM_VERSION],
+        ACTUAL_VERSION: [$CC_VERSION_NUMBER],
+        DESCRIPTION: [compiler],
+        IF_OLDER: [
           AC_MSG_WARN([You are using $TOOLCHAIN_TYPE $CC_VERSION_NUMBER which is older than $TOOLCHAIN_MINIMUM_VERSION. This is not a supported configuration.])
         ]
     )
@@ -709,11 +702,10 @@ AC_DEFUN_ONCE([TOOLCHAIN_DETECT_TOOLCHAIN_CORE],
         # Extract version number
         [ ASSEMBLER_VERSION_NUMBER=`$ECHO $ASSEMBLER_VERSION_STRING | \
             $SED -e 's/.* \([0-9][0-9]*\(\.[0-9][0-9]*\)*\).*/\1/'` ]
-        TOOLCHAIN_CHECK_VERSION([$TOOLCHAIN_BINUTILS_ASSEMBLER_MINIMUM_VERSION],
-            [$ASSEMBLER_VERSION_NUMBER],
-            [assembler],
-            [],
-            [
+        TOOLCHAIN_CHECK_VERSION(REFERENCE_VERSION: [$TOOLCHAIN_BINUTILS_ASSEMBLER_MINIMUM_VERSION],
+            ACTUAL_VERSION: [$ASSEMBLER_VERSION_NUMBER],
+            DESCRIPTION: [assembler],
+            IF_OLDER: [
               AC_MSG_ERROR([You are using GNU assembler $ASSEMBLER_VERSION_NUMBER which is older than $TOOLCHAIN_BINUTILS_ASSEMBLER_MINIMUM_VERSION. This is not a supported configuration.])
             ]
         )
