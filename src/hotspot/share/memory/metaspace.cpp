@@ -457,12 +457,21 @@ void MetaspaceGC::compute_new_size() {
     // If we have less capacity below the metaspace HWM, then
     // increment the HWM.
     size_t expand_bytes = minimum_desired_capacity - capacity_until_GC;
+    size_t saved_expand_bytes = expand_bytes;
     expand_bytes = align_up(expand_bytes, Metaspace::commit_alignment());
+    if (capacity_until_GC + expand_bytes > MaxMetaspaceSize) {
+      // The new aligned expand_bytes exceeds MaxMetaspaceSize
+      // so we have to align_down at this point.
+      expand_bytes = align_down(saved_expand_bytes, Metaspace::commit_alignment());
+    }
     // Don't expand unless it's significant
     if (expand_bytes >= MinMetaspaceExpansion) {
       size_t new_capacity_until_GC = 0;
       bool succeeded = MetaspaceGC::inc_capacity_until_GC(expand_bytes, &new_capacity_until_GC);
-      assert(succeeded, "Should always successfully increment HWM when at safepoint");
+      assert(succeeded, "Should always successfully increment HWM "
+             "when at safepoint: MaxMetaspaceSize=%zu, "
+             "capacity_until_GC=%zu, expand_bytes=%zu",
+             MaxMetaspaceSize, capacity_until_GC, expand_bytes);
 
       Metaspace::tracer()->report_gc_threshold(capacity_until_GC,
                                                new_capacity_until_GC,
