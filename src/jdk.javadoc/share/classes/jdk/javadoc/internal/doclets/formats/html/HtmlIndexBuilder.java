@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1998, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1998, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -216,7 +216,7 @@ public class HtmlIndexBuilder extends IndexBuilder {
                 } else {
                     wr.write(",");
                 }
-                wr.write(item.toJSON());
+                wr.write(item.toJSON(configuration.getOptions().docEncoding()));
             }
             wr.write("];");
             wr.write("updateSearchResults();");
