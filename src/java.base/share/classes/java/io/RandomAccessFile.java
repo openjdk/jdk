@@ -271,6 +271,15 @@ public class RandomAccessFile implements DataOutput, DataInput, Closeable {
     }
 
     /**
+     * {@return a string identifying this {@code RandomAccessFile}, for debugging}
+     */
+    @Override
+    public String toString() {
+        return "[name=" + new File(path).getName()
+                + "]@" + Integer.toHexString(System.identityHashCode(this));
+    }
+
+    /**
      * Returns the unique {@link java.nio.channels.FileChannel FileChannel}
      * object associated with this file.
      *
