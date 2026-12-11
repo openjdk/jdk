@@ -25,9 +25,10 @@
 #ifndef SHARE_GC_SHENANDOAH_SHENANDOAHHEAPREGIONCLOSURES_HPP
 #define SHARE_GC_SHENANDOAH_SHENANDOAHHEAPREGIONCLOSURES_HPP
 
-
+#include "gc/shenandoah/shenandoahAffiliation.hpp"
 #include "gc/shenandoah/shenandoahHeap.hpp"
-#include "gc/shenandoah/shenandoahHeapRegion.inline.hpp"
+#include "gc/shenandoah/shenandoahHeapRegion.hpp"
+#include "utilities/globalDefinitions.hpp"
 
 // Applies the given closure to all regions with the given affiliation
 template<ShenandoahAffiliation AFFILIATION>
@@ -38,11 +39,7 @@ private:
 public:
   explicit ShenandoahIncludeRegionClosure(ShenandoahHeapRegionClosure* closure): _closure(closure) {}
 
-  void heap_region_do(ShenandoahHeapRegion* r) override {
-    if (r->affiliation() == AFFILIATION) {
-      _closure->heap_region_do(r);
-    }
-  }
+  void heap_region_do(ShenandoahHeapRegion* r) override;
 
   size_t parallel_region_stride() override {
     return _closure->parallel_region_stride();
@@ -62,11 +59,7 @@ private:
 public:
   explicit ShenandoahExcludeRegionClosure(ShenandoahHeapRegionClosure* closure): _closure(closure) {}
 
-  void heap_region_do(ShenandoahHeapRegion* r) override {
-    if (r->affiliation() != AFFILIATION) {
-      _closure->heap_region_do(r);
-    }
-  }
+  void heap_region_do(ShenandoahHeapRegion* r) override;
 
   size_t parallel_region_stride() override {
     return _closure->parallel_region_stride();
@@ -93,8 +86,8 @@ public:
   void synchronize_pin_count(ShenandoahHeapRegion* r);
 };
 
-class ShenandoahMarkingContext;
 class ShenandoahGeneration;
+class ShenandoahMarkingContext;
 
 // Synchronizes region pinned status, sets update watermark and adjusts live data tally for regions.
 // Live data tally is only adjusted for regions in the given generation.
