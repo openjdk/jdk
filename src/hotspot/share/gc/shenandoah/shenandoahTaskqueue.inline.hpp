@@ -29,6 +29,10 @@
 
 #include "gc/shenandoah/shenandoahTaskqueue.hpp"
 
+#include "utilities/checkedCast.hpp"
+#include "utilities/count_leading_zeros.hpp"
+#include "utilities/count_trailing_zeros.hpp"
+
 inline void ShenandoahTaskQueueStack::slice_top(ShenandoahTaskQueueStack* to_stack) {
   assert(to_stack->is_empty(), "Must be empty");
   size_t slice = _top / 2;
@@ -131,7 +135,7 @@ inline bool ShenandoahTaskQueueSet::has_no_shared_work() {
 }
 
 inline bool ShenandoahTaskQueueSet::is_starving() {
-  return _shared_count.load_relaxed() < _active_workers.load_relaxed();
+  return _shared_count.load_relaxed() < _active_workers.load_relaxed() * TARGET_STACKS_PER_WORKER;
 }
 
 inline ShenandoahTaskQueueStack* ShenandoahTaskQueueSet::pick_shared() {
@@ -170,8 +174,8 @@ inline ShenandoahTaskQueueStack* ShenandoahTaskQueueSet::pick_free() {
 
 inline void ShenandoahTaskQueueSet::update_peak(size_t depth) {
   size_t current_peak;
-  while (depth > (current_peak = _peak_segments.load_relaxed())) {
-    _peak_segments.compare_set(current_peak, depth, memory_order_relaxed);
+  while (depth > (current_peak = _peak_scan_depth.load_relaxed())) {
+    _peak_scan_depth.compare_set(current_peak, depth, memory_order_relaxed);
   }
 }
 
@@ -206,6 +210,24 @@ void ShenandoahTaskQueueSet::try_grow(ShenandoahTaskQueueSegment* seen_head) {
       break;
     }
   }
+}
+
+ShenandoahTaskTerminator::Action ShenandoahTaskTerminator::step(bool cancellable) {
+  if (_active_workers.load_acquire() == 0) {
+    // Consensus: everyone terminated
+    assert(_queues->has_no_shared_work(), "No more shared work");
+    return Terminate;
+  }
+  if (cancellable && _heap->cancelled_gc()) {
+    // Requested cancellation
+    return Terminate;
+  }
+  if (_queues->has_shared_work()) {
+    // New work appeared, no termination
+    _active_workers.fetch_then_add(1u, memory_order_seq_cst);
+    return Resume;
+  }
+  return Spin;
 }
 
 #endif // SHARE_GC_SHENANDOAH_SHENANDOAHTASKQUEUE_INLINE_HPP

@@ -1935,11 +1935,13 @@ public:
         _init_ready(false),
         _aux_bit_map(bitmap),
         _heap(ShenandoahHeap::heap()),
-        _task_queues(new ShenandoahTaskQueueSet(_num_workers)) {
+        _task_queues(nullptr) {
     // Initialize bitmap
     if (!_heap->prepare_aux_bitmap_for_iteration()) {
       return;
     }
+
+    _task_queues = new ShenandoahTaskQueueSet(_num_workers);
 
     ObjectIterateScanRootClosure oops(_aux_bit_map, nullptr, _task_queues->queue(0));
     _heap->scan_roots_for_iteration(&oops, _num_workers);
@@ -1983,19 +1985,31 @@ private:
     ShenandoahTask t;
     ShenandoahObjectIterateParScanClosure oops(_aux_bit_map, q);
 
-    // Work through the queue to traverse heap.
-    int stride = 0;
-    while (q->pop(t)) {
-      oop obj = t.obj();
-      assert(oopDesc::is_oop(obj), "must be a valid oop");
-      cl->do_object(obj);
-      obj->oop_iterate(&oops);
-      if (stride++ > 1000) {
-        stride = 0;
-        while (_task_queues->is_starving() && q->share());
+    // Let the workers leave only after all queues are empty.
+    while (!_task_queues->is_empty()) {
+      // Work through the local queue.
+      uint stride = 0;
+      while (q->pop(t)) {
+        oop obj = t.obj();
+        assert(oopDesc::is_oop(obj), "must be a valid oop");
+        cl->do_object(obj);
+        obj->oop_iterate(&oops);
+        if (stride++ > ShenandoahMarkLoopStride) {
+          stride = 0;
+          while (_task_queues->is_starving() && q->share());
+        }
+      }
+
+      // No local/shared work, wait a little.
+      // This avoids contending over global queue status.
+      constexpr int SPINS = 1000;
+      for (int s = 0; s < SPINS; s++) {
+        if (_task_queues->has_shared_work()) {
+          break;
+        }
+        SpinPause();
       }
     }
-    assert(q->is_empty(), "should be empty");
   }
 };
 

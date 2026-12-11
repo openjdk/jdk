@@ -31,6 +31,7 @@
 #include "memory/memoryReserver.hpp"
 #include "runtime/os.hpp"
 #include "utilities/align.hpp"
+#include "utilities/spinYield.hpp"
 
 bool ShenandoahTaskQueueStack::is_empty() {
   return _top == 0;
@@ -148,7 +149,7 @@ bool ShenandoahTaskQueueSegment::is_fully_free() const {
 }
 
 ShenandoahTaskQueueSet::ShenandoahTaskQueueSet(uint queue_count) :
-  _queue_count(queue_count), _num_segments(0), _peak_segments(0), _shared_count(0) {
+  _queue_count(queue_count), _num_segments(0), _peak_scan_depth(0), _shared_count(0) {
   assert(queue_count > 0, "At least one queue");
   _active_workers.store_relaxed(queue_count);
 
@@ -202,6 +203,7 @@ void ShenandoahTaskQueueSet::clear() {
     cur = cur->next();
   }
   _shared_count.store_relaxed(0);
+  _peak_scan_depth.store_relaxed(0);
 }
 
 void ShenandoahTaskQueueSet::trim() {
@@ -219,9 +221,9 @@ void ShenandoahTaskQueueSet::trim() {
 
   // Simple hysteresis: trim to half the excess segments.
   size_t min_for_queues = _queue_count / ShenandoahTaskQueueSegment::SEGMENT_SIZE + 1;
-  size_t peak = _peak_segments.load_relaxed();
+  size_t peak = _peak_scan_depth.load_relaxed();
   size_t keep = MAX2((peak + num_segments) / 2, min_for_queues);
-  _peak_segments.store_relaxed(0);
+  _peak_scan_depth.store_relaxed(0);
 
   // Delete free segments.
   ShenandoahTaskQueueSegment* prev = nullptr;
@@ -249,6 +251,7 @@ void ShenandoahTaskQueueSet::trim() {
 }
 
 void ShenandoahTaskQueueSet::rebalance(uint active_workers) {
+  assert(active_workers > 0 && active_workers <= _queue_count, "Must be");
   for (uint i = 0; i < _queue_count; i++) {
     ShenandoahTaskQueue* q = queue(i);
     assert(q != nullptr, "Sanity");
@@ -257,36 +260,39 @@ void ShenandoahTaskQueueSet::rebalance(uint active_workers) {
   _active_workers.store_relaxed(active_workers);
 }
 
-ShenandoahTaskTerminator::ShenandoahTaskTerminator(int workers, ShenandoahTaskQueueSet *queues) :
-  _heap(ShenandoahHeap::heap()), _queues(queues), _active_workers(workers) {}
+ShenandoahTaskTerminator::ShenandoahTaskTerminator(uint workers, ShenandoahTaskQueueSet *queues) :
+  _heap(ShenandoahHeap::heap()), _queues(queues), _active_workers(workers),
+  _lock(Mutex::nosafepoint, "ShenandoahTaskTerminator_lock") {}
 
 bool ShenandoahTaskTerminator::offer_termination(bool cancellable) {
-  _active_workers.fetch_then_sub((size_t)1, memory_order_seq_cst);
+  assert(_active_workers.load_relaxed() > 0, "Sanity");
+  _active_workers.fetch_then_sub(1u, memory_order_seq_cst);
 
-  size_t spins = 0;
-  size_t sleep_ns = 1;
+  // Optimistic: Try to spin a little before taking a lock.
+  for (size_t s = 0; s < MAX_SPINS; s++) {
+    switch (step(cancellable)) {
+      case Terminate: return true;
+      case Resume:    return false;
+      case Spin:      break;
+    }
+    SpinPause();
+  }
+
+  // Need to leave the STS here otherwise it might block safepoints.
+  // Do it after the spins to avoid trashing the global STS lock,
+  // especially in very short final mark. This delays TTSP a bit.
+  SuspendibleThreadSetLeaver stsl(cancellable);
+
+  // Pessimistic: take a lock and spin hard inside of it. It naturally
+  // allows a single spinner to check the conditions for everyone parked.
+  MutexLocker ml(&_lock, Mutex::_no_safepoint_check_flag);
+  SpinYield sw;
   while (true) {
-    if (_active_workers.load_acquire() == 0) {
-      // Consensus: everyone terminated
-      assert(_queues->has_no_shared_work(), "No more shared work");
-      return true;
+    switch (step(cancellable)) {
+      case Terminate: return true;
+      case Resume:    return false;
+      case Spin:      break;
     }
-    if (cancellable && _heap->cancelled_gc()) {
-      // Requested cancellation
-      return true;
-    }
-    if (_queues->has_shared_work()) {
-      // New work appeared, no termination
-      _active_workers.fetch_then_add((size_t)1, memory_order_seq_cst);
-      return false;
-    }
-    if (++spins > MAX_SPINS) {
-      // Need to leave the STS here otherwise it might block safepoints
-      SuspendibleThreadSetLeaver stsl(cancellable);
-      os::naked_short_nanosleep(sleep_ns);
-      sleep_ns = MIN2(sleep_ns * 2, MAX_SLEEP_NS);
-    } else {
-      SpinPause();
-    }
+    sw.wait();
   }
 }

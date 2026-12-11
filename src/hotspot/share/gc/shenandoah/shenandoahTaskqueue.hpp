@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2016, 2024, Red Hat, Inc. All rights reserved.
  * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -32,7 +33,11 @@
 #include "nmt/memTag.hpp"
 #include "oops/oopsHierarchy.hpp"
 #include "runtime/atomic.hpp"
+#include "runtime/mutex.hpp"
+#include "utilities/align.hpp"
 #include "utilities/debug.hpp"
+#include "utilities/globalDefinitions.hpp"
+#include "utilities/powerOfTwo.hpp"
 
 class ShenandoahTaskQueueSet;
 class ShenandoahHeap;
@@ -122,7 +127,7 @@ class ShenandoahTask {
 
   oop decode_oop(uint64_t val) const {
     static_assert(oop_shift == 0);
-    return cast_to_oop(val & oop_extract_mask);
+    return cast_to_oop<uintptr_t>(val & oop_extract_mask);
   }
 
   bool decode_not_chunked(uint64_t val) const {
@@ -323,11 +328,11 @@ class ShenandoahTaskQueueStack {
   friend class ShenandoahTaskQueue;
 
   // Target one 4K page per stack
-  static constexpr int TARGET_FOOTPRINT = 4096;
-  static constexpr int MAX_SIZE = (TARGET_FOOTPRINT - sizeof(size_t) - sizeof(ShenandoahTaskQueueSegment*)) / sizeof(ShenandoahTask);
+  static constexpr size_t TARGET_FOOTPRINT = 4096;
+  static constexpr size_t MAX_SIZE = (TARGET_FOOTPRINT - sizeof(size_t) - sizeof(ShenandoahTaskQueueSegment*)) / sizeof(ShenandoahTask);
 
   // Minimum size after splits.
-  static constexpr int MIN_SIZE = 1;
+  static constexpr size_t MIN_SIZE = 1;
 
   // Segment this stack belongs to
   ShenandoahTaskQueueSegment* _segment;
@@ -415,6 +420,9 @@ class ShenandoahTaskQueueSet : public CHeapObj<mtGC> {
   static constexpr size_t TQ_GRANULE = align_up(sizeof(ShenandoahTaskQueue), 2*SHENANDOAH_CACHE_LINE_SIZE);
   static_assert(is_power_of_2(TQ_GRANULE), "False-sharing avoidance");
 
+  // Try to maintain this many shared stacks per worker, for the sake of better balancing.
+  static constexpr size_t TARGET_STACKS_PER_WORKER = 1;
+
   shenandoah_padding(0);
   ReservedSpace _queues_rs;
   size_t _queue_count;
@@ -425,7 +433,7 @@ class ShenandoahTaskQueueSet : public CHeapObj<mtGC> {
   Atomic<size_t> _num_segments;
   shenandoah_padding(2);
 
-  Atomic<size_t> _peak_segments;
+  Atomic<size_t> _peak_scan_depth;
   shenandoah_padding(3);
 
   Atomic<size_t> _shared_count;
@@ -456,6 +464,7 @@ public:
   inline bool has_shared_work();
   inline bool has_no_shared_work();
   inline bool is_starving();
+  inline size_t shared_count() { return _shared_count.load_relaxed(); }
 
   // Clears the entire task queue set, dropping work
   void clear();
@@ -469,7 +478,12 @@ public:
 
 class ShenandoahTaskTerminator {
   static constexpr size_t MAX_SPINS = 1024;
-  static constexpr size_t MAX_SLEEP_NS = 1000*1000;
+
+  enum Action {
+    Spin,
+    Resume,
+    Terminate,
+  };
 
   shenandoah_padding(0);
 
@@ -477,12 +491,19 @@ class ShenandoahTaskTerminator {
   ShenandoahTaskQueueSet* _queues;
   shenandoah_padding(1);
 
-  Atomic<size_t> _active_workers;
+  Atomic<uint> _active_workers;
   shenandoah_padding(2);
 
-public:
-  ShenandoahTaskTerminator(int workers, ShenandoahTaskQueueSet* queues);
+  Mutex _lock;
+  shenandoah_padding(3);
 
+  ALWAYSINLINE
+  Action step(bool cancellable);
+
+public:
+  ShenandoahTaskTerminator(uint workers, ShenandoahTaskQueueSet* queues);
+
+  NOINLINE // Method should be reasonably fast. Show it in profiles prominently.
   bool offer_termination(bool cancellable);
 };
 

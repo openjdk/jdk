@@ -379,7 +379,7 @@ void ShenandoahMark::mark_through_ref<narrowOop, NON_GEN, false>(narrowOop *p, S
 
 template<class T>
 void ShenandoahMark::mark_non_generational_ref(T* p, ShenandoahTaskQueue* q,
-                                                      ShenandoahMarkingContext* const mark_context, bool weak) {
+                                               ShenandoahMarkingContext* const mark_context, bool weak) {
   oop o = RawAccess<>::oop_load(p);
   if (!CompressedOops::is_null(o)) {
     oop obj = CompressedOops::decode_not_null(o);

@@ -26,7 +26,6 @@
 
 #include "code/codeCache.hpp"
 #include "code/nmethod.hpp"
-#include "gc/shared/taskTerminator.hpp"
 #include "gc/shared/workerThread.hpp"
 #include "gc/shenandoah/shenandoahClosures.inline.hpp"
 #include "gc/shenandoah/shenandoahGeneration.hpp"

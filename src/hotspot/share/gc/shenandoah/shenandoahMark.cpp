@@ -107,7 +107,6 @@ void ShenandoahMark::mark_loop_work(uint worker_id, ShenandoahTaskTerminator* te
 
   const uintx stride = ShenandoahMarkLoopStride;
 
-  ShenandoahHeap* heap = ShenandoahHeap::heap();
   ShenandoahTaskQueueSet* qs = task_queues();
   ShenandoahTaskQueue* q = get_queue(worker_id);
 
@@ -128,7 +127,7 @@ void ShenandoahMark::mark_loop_work(uint worker_id, ShenandoahTaskTerminator* te
   ShenandoahTask t;
 
   while (true) {
-    if (CANCELLABLE && heap->check_cancelled_gc_and_yield()) {
+    if (CANCELLABLE && _heap->check_cancelled_gc_and_yield()) {
       break;
     }
 
