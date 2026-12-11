@@ -38,7 +38,7 @@
  * @summary Tests that control flow in LIR is recognized by the register allocator
  * @library /test/lib /
  * @requires vm.compiler1.enabled
- * @requires vm.gc.Parallel
+ * @requires vm.gc == null & vm.gc.Parallel
  * @comment StressC1Spilling will fail with G1 and Shenandoah due to control flow in barriers
  * @enablePreview
  * @run main/othervm -XX:+UseParallelGC -XX:+IgnoreUnrecognizedVMOptions -XX:+StressC1Spilling
