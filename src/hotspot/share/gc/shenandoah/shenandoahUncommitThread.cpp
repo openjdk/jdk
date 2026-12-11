@@ -50,6 +50,8 @@ void ShenandoahUncommitThread::run_service() {
 
   while (true) {
 
+    bool prompt_request = false;
+
     // Sleep loop
     while (true) {
       MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
@@ -62,10 +64,11 @@ void ShenandoahUncommitThread::run_service() {
       if (_uncommit_allowed.is_unset()) {
         // GC is in progress. Long sleep until notified at the end of GC.
         sleep = DBL_MAX;
+      } else if ((prompt_request = _prompt_request.try_unset())) {
+        // Prompt request is set, consume it and fall-through to planning.
+        sleep = 0;
       } else if (_heap->committed() <= _heap->min_capacity()) {
         // Not enough work, already at target. Long sleep until notified about conditions change.
-        // This also consumes prompt request, so it would not deep-uncommit much later.
-        _prompt_request.try_unset();
         sleep = DBL_MAX;
       } else {
         // See how long until the next uncommit candidate. Make sure we do not react
@@ -95,8 +98,6 @@ void ShenandoahUncommitThread::run_service() {
         break;
       }
     }
-
-    bool prompt_request = _prompt_request.try_unset();
 
     double now = os::elapsedTime();
     size_t plan_prompt = 0;
