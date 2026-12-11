@@ -7083,8 +7083,8 @@ public class ByteVector256Tests extends AbstractVectorTest {
                 ByteVector idxv = ByteVector.fromArray(SPECIES, idx, i);
                 idxv.selectFrom(av, bv).intoArray(r, i);
             }
+            assertSelectFromTwoVectorEquals(r, idx, a, b, SPECIES.length());
         }
-        assertSelectFromTwoVectorEquals(r, idx, a, b, SPECIES.length());
     }
 
     @Test(dataProvider = "byteUnaryOpSelectFromMaskProvider")

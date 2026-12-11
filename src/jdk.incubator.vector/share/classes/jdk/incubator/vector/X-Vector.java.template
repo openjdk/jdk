@@ -691,7 +691,19 @@ public abstract sealed class $abstractvectortype$ extends AbstractVector<$Boxtyp
             int index = shortBitsToFloat16(vecPayload1[i]).intValue();
             int wrapped_index = VectorIntrinsics.wrapToRange(index, 2 * vlen);
 #else[FP16]
+#if[FP64]
+            // Per the selectFrom(v1, v2) spec, wrapIndex computes
+            // Math.floorMod(convert(E), 2 * VLENGTH), where convert maps the value
+            // to an integral value with the same number of representational bits:
+            // for double that is (long) doubleVal. A direct (int) cast (d2i)
+            // saturates out-of-range values to Integer.MAX_VALUE/MIN_VALUE; the
+            // spec instead requires two conversions, double -> long (d2l) then a
+            // narrowing long -> int (l2i), which preserves the low bits the mask
+            // uses.
+            int wrapped_index = VectorIntrinsics.wrapToRange((int)(long)vecPayload1[i], 2 * vlen);
+#else[FP64]
             int wrapped_index = VectorIntrinsics.wrapToRange((int)vecPayload1[i], 2 * vlen);
+#end[FP64]
 #end[FP16]
             res[i] = wrapped_index >= vlen ? vecPayload3[wrapped_index - vlen] : vecPayload2[wrapped_index];
         }

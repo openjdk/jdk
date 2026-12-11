@@ -7122,8 +7122,8 @@ public class IntVectorMaxTests extends AbstractVectorTest {
                 IntVector idxv = IntVector.fromArray(SPECIES, idx, i);
                 idxv.selectFrom(av, bv).intoArray(r, i);
             }
+            assertSelectFromTwoVectorEquals(r, idx, a, b, SPECIES.length());
         }
-        assertSelectFromTwoVectorEquals(r, idx, a, b, SPECIES.length());
     }
 
     @Test(dataProvider = "intUnaryOpShuffleMaskProvider")
