@@ -694,7 +694,7 @@ void ShenandoahHeap::initialize_generations() {
 void ShenandoahHeap::post_initialize() {
   CollectedHeap::post_initialize();
 
-  check_soft_max_changed();
+  consume_soft_max_change();
 
   // Schedule periodic task to report on gc thread CPU utilization
   _mmu_tracker.initialize();
@@ -802,19 +802,7 @@ bool ShenandoahHeap::is_in(const void* p) const {
   return r->is_trash() && is_concurrent_weak_root_in_progress();
 }
 
-void ShenandoahHeap::notify_soft_max_changed() {
-  if (_uncommit_thread != nullptr) {
-    _uncommit_thread->notify_soft_max_changed();
-  }
-}
-
-void ShenandoahHeap::notify_explicit_gc_requested() {
-  if (_uncommit_thread != nullptr) {
-    _uncommit_thread->notify_explicit_gc_requested();
-  }
-}
-
-bool ShenandoahHeap::check_soft_max_changed() {
+void ShenandoahHeap::consume_soft_max_change() {
   size_t new_soft_max = AtomicAccess::load(&SoftMaxHeapSize);
   size_t old_soft_max = soft_max_capacity();
   if (new_soft_max != old_soft_max) {
@@ -825,10 +813,14 @@ bool ShenandoahHeap::check_soft_max_changed() {
                    byte_size_in_proper_unit(new_soft_max), proper_unit_for_byte_size(new_soft_max)
       );
       set_soft_max_capacity(new_soft_max);
-      return true;
     }
   }
-  return false;
+}
+
+void ShenandoahHeap::handle_heap_changed() {
+  if (_uncommit_thread != nullptr) {
+    _uncommit_thread->on_heap_change();
+  }
 }
 
 void ShenandoahHeap::notify_heap_changed() {
@@ -1745,6 +1737,10 @@ void ShenandoahHeap::on_cycle_start(GCCause::Cause cause, ShenandoahGeneration* 
 
   set_gc_cause(cause);
 
+  if (_uncommit_thread != nullptr) {
+    _uncommit_thread->on_gc_cycle_start();
+  }
+
   generation->heuristics()->record_cycle_start();
   if (mode()->is_generational() && generation->is_global()) {
     // We are starting a global cycle, for heuristic's purposes, inform young and old too
@@ -1753,14 +1749,18 @@ void ShenandoahHeap::on_cycle_start(GCCause::Cause cause, ShenandoahGeneration* 
   }
 }
 
-void ShenandoahHeap::on_cycle_end(ShenandoahGeneration* generation) {
-  assert(gc_cause() != GCCause::_no_gc, "cause wasn't set");
+void ShenandoahHeap::on_cycle_end(GCCause::Cause cause, ShenandoahGeneration* generation) {
+  assert(cause != GCCause::_no_gc, "cause wasn't set");
 
   generation->heuristics()->record_cycle_end();
   if (mode()->is_generational() && generation->is_global()) {
     // If we just completed a GLOBAL GC, claim credit for completion of young-gen and old-gen GC as well
     young_generation()->heuristics()->record_cycle_end();
     old_generation()->heuristics()->record_cycle_end();
+  }
+
+  if (_uncommit_thread != nullptr) {
+    _uncommit_thread->on_gc_cycle_end(ShenandoahCollectorPolicy::is_explicit_gc(cause));
   }
 
   set_gc_cause(GCCause::_no_gc);
@@ -2651,22 +2651,10 @@ void ShenandoahHeap::uncommit_bitmap_slice(ShenandoahHeapRegion *r) {
   os::uncommit_memory(addr, len);
 }
 
-void ShenandoahHeap::forbid_uncommit() {
-  if (_uncommit_thread != nullptr) {
-    _uncommit_thread->forbid_uncommit();
-  }
-}
-
-void ShenandoahHeap::allow_uncommit() {
-  if (_uncommit_thread != nullptr) {
-    _uncommit_thread->allow_uncommit();
-  }
-}
-
 #ifdef ASSERT
-bool ShenandoahHeap::is_uncommit_in_progress() {
+bool ShenandoahHeap::is_uncommit_allowed() {
   if (_uncommit_thread != nullptr) {
-    return _uncommit_thread->is_uncommit_in_progress();
+    return _uncommit_thread->is_uncommit_allowed();
   }
   return false;
 }

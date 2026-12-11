@@ -24,10 +24,12 @@
 
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahHeapRegion.hpp"
+#include "gc/shenandoah/shenandoahMonitoringSupport.hpp"
 #include "gc/shenandoah/shenandoahUncommitThread.hpp"
 #include "logging/log.hpp"
 #include "runtime/mutexLocker.hpp"
-#include "utilities/events.hpp"
+
+#include <cfloat>
 
 ShenandoahUncommitThread::ShenandoahUncommitThread(ShenandoahHeap* heap)
   : _heap(heap),
@@ -42,173 +44,243 @@ ShenandoahUncommitThread::ShenandoahUncommitThread(ShenandoahHeap* heap)
 void ShenandoahUncommitThread::run_service() {
   assert(ShenandoahUncommit, "Thread should only run when uncommit is enabled");
 
-  // poll_interval avoids constantly polling regions for shrinking.
-  // Having an interval 10x lower than the delay would mean we hit the
-  // shrinking with lag of less than 1/10-th of true delay.
-  // ShenandoahUncommitDelay is in millis, but shrink_period is in seconds.
-  const int64_t poll_interval = int64_t(ShenandoahUncommitDelay) / 10;
-  const double shrink_period = double(ShenandoahUncommitDelay) / 1000;
-  bool timed_out = false;
-  while (!should_terminate()) {
-    bool soft_max_changed = _soft_max_changed.try_unset();
-    bool explicit_gc_requested = _explicit_gc_requested.try_unset();
+  // Sleep at about 1/10-th of uncommit duration, which would roughly give
+  // 10 uncommit epochs. Make sure to sleep for at least 100 ms.
+  double min_sleep = MAX2<double>(0.1, double(ShenandoahUncommitDuration) / 10000);
 
-    if (soft_max_changed || explicit_gc_requested || timed_out) {
-      double current = os::elapsedTime();
-      size_t shrink_until = soft_max_changed ? _heap->soft_max_capacity() : _heap->min_capacity();
-      double shrink_before = (soft_max_changed || explicit_gc_requested) ?
-              current :
-              current - shrink_period;
+  double next_uncommit = min_sleep;
 
-      // Explicit GC tries to uncommit everything down to min capacity.
-      // Soft max change tries to uncommit everything down to target capacity.
-      // Periodic uncommit tries to uncommit suitable regions down to min capacity.
-      if (should_uncommit(shrink_before, shrink_until)) {
-        uncommit(shrink_before, shrink_until);
+  while (true) {
+
+    bool replan_request = false;
+
+    // Sleep loop
+    while (true) {
+      MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
+      if (should_terminate() || _terminated.is_set()) {
+        // Wake up for terminating, exit.
+        return;
+      }
+
+      double sleep;
+      if (_uncommit_allowed.is_unset()) {
+        // GC is in progress. Long sleep until notified at the end of GC.
+        sleep = DBL_MAX;
+      } else if (_heap->committed() <= _heap->min_capacity()) {
+        // Not enough work, already at target. Long sleep until notified about conditions change.
+        // Consume the prompt request too, so a stale one does not deep-uncommit much later.
+        _prompt_request.try_unset();
+        sleep = DBL_MAX;
+      } else if (_replan_request.try_unset()) {
+        // Replan request is set, fall-through to planning.
+        sleep = 0;
+        replan_request = true;
+      } else {
+        // Sleep until the next uncommit candidate. Make sure we do not react
+        // on the very first candidate, but instead take at least one uncommit epoch.
+        sleep = next_uncommit - os::elapsedTime() + min_sleep;
+      }
+
+      if (sleep > 0) {
+        // Still need to sleep. Bracket sleeps in sensible range.
+        sleep = MAX2<double>(sleep, min_sleep);
+        sleep = MIN2<double>(sleep, 5*60);
+        locker.wait((int64_t)(sleep * 1000));
+      } else {
+        // Time to go and reconsider the plan / uncommit.
+        break;
       }
     }
 
-    if (!should_terminate()) {
-      MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
-      timed_out = locker.wait(poll_interval);
+    bool prompt_request = _prompt_request.try_unset();
+    double now = os::elapsedTime();
+    size_t plan_prompt = 0;
+    size_t plan_deferred = 0;
+    size_t plan_uncommit = 0;
+
+    // Categorise the regions, figure out whether we have work, and when is the next time to wake up.
+    next_uncommit = DBL_MAX;
+    for (size_t i = 0; i < _heap->num_regions(); i++) {
+      ShenandoahHeapRegion* r = _heap->get_region(i);
+      if (r->is_empty_committed()) {
+        double uncommit_time = r->uncommit_time();
+        if (uncommit_time <= now) {
+          plan_uncommit++;
+        } else if (prompt_request) {
+          plan_prompt++;
+        } else if (uncommit_time == ShenandoahHeapRegion::UNCOMMIT_TIME_BLANK) {
+          plan_deferred++;
+        }
+        next_uncommit = MIN2(next_uncommit, uncommit_time);
+      }
+    }
+
+    if (plan_uncommit == 0 && plan_prompt == 0 && plan_deferred == 0) {
+      // No work at all, skip the rest.
+      continue;
+    }
+
+    // Stamp new uncommit targets, if needed.
+    // Prefer to uncommit regions from the back, since allocation likely allocates from the front.
+    // Balance the uncommits to avoid large uncommit/commit spikes.
+    const double deferred_base_time = now + double(ShenandoahUncommitDelay) / 1000;
+    const double prompt_per_region_delay   = double(ShenandoahUncommitDuration) / 1000 / (plan_prompt == 0 ? 1 : plan_prompt);
+    const double deferred_per_region_delay = double(ShenandoahUncommitDuration) / 1000 / (plan_deferred == 0 ? 1 : plan_deferred);
+
+    for (size_t i = 0; i < _heap->num_regions(); i++) {
+      ShenandoahHeapRegion* r = _heap->get_region(i);
+      if (r->is_empty_committed()) {
+        double uncommit_time = r->uncommit_time();
+        if (uncommit_time <= now) {
+          // Do nothing, already planned for uncommit.
+        } else if (prompt_request) {
+          // Non-matching regions under prompt request get the earliest deadline.
+          r->set_uncommit_time(MIN2(uncommit_time, now + plan_prompt * prompt_per_region_delay));
+          plan_prompt = (plan_prompt > 0) ? plan_prompt - 1 : 0;
+        } else if (uncommit_time == ShenandoahHeapRegion::UNCOMMIT_TIME_BLANK) {
+          // Newly empty regions get the later deadline.
+          r->set_uncommit_time(deferred_base_time + plan_deferred * deferred_per_region_delay);
+          plan_deferred = (plan_deferred > 0) ? plan_deferred - 1 : 0;
+        }
+        next_uncommit = MIN2(next_uncommit, r->uncommit_time());
+      }
+    }
+
+    if (plan_uncommit == 0 || (replan_request && (now < next_uncommit + min_sleep))) {
+      // Nothing planned, or replan arrived too early.
+      continue;
+    }
+
+    uncommit();
+
+    // After the uncommit stride, redo the next uncommit estimate.
+    next_uncommit = DBL_MAX;
+    for (size_t i = 0; i < _heap->num_regions(); i++) {
+      ShenandoahHeapRegion* r = _heap->get_region(i);
+      if (r->is_empty_committed()) {
+        next_uncommit = MIN2(next_uncommit, r->uncommit_time());
+      }
     }
   }
 }
 
-bool ShenandoahUncommitThread::should_uncommit(double shrink_before, size_t shrink_until) const {
-  // Only start uncommit if the GC is idle, is not trying to run and there is work to do.
-  return _heap->is_idle() && is_uncommit_allowed() && has_work(shrink_before, shrink_until);
-}
-
-bool ShenandoahUncommitThread::has_work(double shrink_before, size_t shrink_until) const {
-  // Determine if there is work to do. This avoids locking the heap if there is
-  // no work available, avoids spamming logs with superfluous logging messages,
-  // and minimises the amount of work while locks are held.
-
-  if (_heap->committed() <= shrink_until) {
-    return false;
-  }
-
-  for (size_t i = 0; i < _heap->num_regions(); i++) {
-    ShenandoahHeapRegion *r = _heap->get_region(i);
-    if (r->is_empty_committed() && (r->empty_time() < shrink_before)) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-void ShenandoahUncommitThread::notify_soft_max_changed() {
-  assert(is_uncommit_allowed(), "Only notify if uncommit is allowed");
-  if (_soft_max_changed.try_set()) {
-    MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
-    locker.notify_all();
-  }
-}
-
-void ShenandoahUncommitThread::notify_explicit_gc_requested() {
-  assert(is_uncommit_allowed(), "Only notify if uncommit is allowed");
-  if (_explicit_gc_requested.try_set()) {
-    MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
-    locker.notify_all();
-  }
-}
-
-bool ShenandoahUncommitThread::is_uncommit_allowed() const {
-  return _uncommit_allowed.is_set();
-}
-
-void ShenandoahUncommitThread::uncommit(double shrink_before, size_t shrink_until) {
-  assert(ShenandoahUncommit, "should be enabled");
+void ShenandoahUncommitThread::uncommit() {
+  assert(ShenandoahUncommit, "Should be enabled");
   assert(_uncommit_in_progress.is_unset(), "Uncommit should not be in progress");
 
-  {
-    // Final check, under the lock, if uncommit is allowed.
-    MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
-    if (is_uncommit_allowed()) {
-      _uncommit_in_progress.set();
-    }
-  }
+  double start = os::elapsedTime();
 
-  // If not allowed to start, do nothing.
-  if (!_uncommit_in_progress.is_set()) {
-    return;
-  }
-
-  // From here on, uncommit is in progress. Attempts to stop the uncommit must wait
-  // until the cancellation request is acknowledged and uncommit is no longer in progress.
-  const char* msg = "Concurrent uncommit";
-  const double start = os::elapsedTime();
-  EventMark em("%s", msg);
-  log_info(gc, start)("%s", msg);
-
-  // This is the number of regions uncommitted during this increment of uncommit work.
-  const size_t uncommitted_region_count = do_uncommit_work(shrink_before, shrink_until);
-
-  {
-    MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
-    _uncommit_in_progress.unset();
-    locker.notify_all();
-  }
-
-  if (uncommitted_region_count > 0) {
-    _heap->notify_heap_changed();
-  }
-
-  const double elapsed = os::elapsedTime() - start;
-  log_info(gc)("%s " PROPERFMT " (" PROPERFMT ") %.3fms",
-               msg, PROPERFMTARGS(uncommitted_region_count * ShenandoahHeapRegion::region_size_bytes()), PROPERFMTARGS(_heap->capacity()),
-               elapsed * MILLIUNITS);
-}
-
-size_t ShenandoahUncommitThread::do_uncommit_work(double shrink_before, size_t shrink_until) const {
-  size_t count = 0;
-  // Application allocates from the beginning of the heap, and GC allocates at
-  // the end of it. It is more efficient to uncommit from the end, so that applications
-  // could enjoy the near committed regions. GC allocations are much less frequent,
-  // and therefore can accept the committing costs.
+  // Uncommit from the end, allowing the allocation path that takes the regions from
+  // the beginning to flip the regions back to use. We are not in a hurry to uncommit,
+  // otherwise we will just trip through uncommit-commit wastefully.
+  size_t uncommitted_count = 0;
   for (size_t i = _heap->num_regions(); i > 0; i--) {
-    if (!is_uncommit_allowed()) {
-      // GC wants to start, so the uncommit operation must stop
+    if (_heap->committed() < _heap->min_capacity() + ShenandoahHeapRegion::region_size_bytes()) {
+      // Do not uncommit below the target.
       break;
     }
 
     ShenandoahHeapRegion* r = _heap->get_region(i - 1);
-    if (r->is_empty_committed() && (r->empty_time() < shrink_before)) {
+    if (!r->is_empty_committed()) {
+      // Not a candidate, try again.
+      continue;
+    }
+
+    double now = os::elapsedTime();
+    if (r->uncommit_time() > now) {
+      // Not a candidate, try again.
+      continue;
+    }
+
+    // Try to claim progress, gracefully waiting.
+    if (!try_set_progress()) {
+      // Requested to terminate
+      break;
+    }
+
+    // Go for uncommit!
+    {
       SuspendibleThreadSetJoiner sts_joiner;
       ShenandoahHeapLocker heap_locker(_heap->lock());
-      if (r->is_empty_committed()) {
-        if (_heap->committed() < shrink_until + ShenandoahHeapRegion::region_size_bytes()) {
-          // We have uncommitted enough regions to hit the target heap committed size
-          break;
-        }
-
+      if (r->is_empty_committed() && (r->uncommit_time() <= now)) {
+        log_trace(gc)("Uncommitting region %zu", r->index());
         r->make_uncommitted();
-        count++;
+        uncommitted_count++;
       }
     }
-    SpinPause(); // allow allocators to take the lock
+
+    // All done, turn the flag down.
+    unset_progress();
   }
-  return count;
+
+  double elapsed = os::elapsedTime() - start;
+
+  if (uncommitted_count > 0) {
+    _heap->monitoring_support()->notify_heap_changed();
+
+    log_info(gc)("Concurrent uncommit " PROPERFMT " (%zuM) %.3fms",
+                 PROPERFMTARGS(uncommitted_count * ShenandoahHeapRegion::region_size_bytes()),
+                 _heap->capacity() / M,
+                 elapsed * MILLIUNITS);
+  }
+
+  assert(_uncommit_in_progress.is_unset(), "Uncommit should not be in progress");
 }
 
+bool ShenandoahUncommitThread::try_set_progress() {
+  MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
+  assert(_uncommit_in_progress.is_unset(), "Should be unset before checks");
+
+  // Uncommits are disallowed. Wait until allowed again.
+  while (_uncommit_allowed.is_unset() && _terminated.is_unset()) {
+    locker.wait();
+  }
+
+  if (_terminated.is_set()) {
+    // Exit if termination is requested.
+    assert(_uncommit_in_progress.is_unset(), "Should remain unset");
+    return false;
+  }
+
+  // We are good to enable uncommits.
+  _uncommit_in_progress.set();
+  return true;
+}
+
+void ShenandoahUncommitThread::unset_progress() {
+  MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
+  _uncommit_in_progress.unset();
+  locker.notify_all();
+}
 
 void ShenandoahUncommitThread::stop_service() {
   MonitorLocker locker(&_uncommit_lock, Mutex::_safepoint_check_flag);
   _uncommit_allowed.unset();
+  _terminated.set();
   locker.notify_all();
 }
 
-void ShenandoahUncommitThread::forbid_uncommit() {
+void ShenandoahUncommitThread::on_heap_change() {
+  MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
+  _replan_request.try_set();
+  locker.notify_all();
+}
+
+void ShenandoahUncommitThread::on_gc_cycle_start() {
   MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
   _uncommit_allowed.unset();
+  locker.notify_all();
   while (_uncommit_in_progress.is_set()) {
     locker.wait();
   }
 }
 
-void ShenandoahUncommitThread::allow_uncommit() {
+void ShenandoahUncommitThread::on_gc_cycle_end(bool prompt) {
   MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
   _uncommit_allowed.set();
+  _replan_request.try_set();
+  if (prompt) {
+    _prompt_request.try_set();
+  }
+  locker.notify_all();
 }

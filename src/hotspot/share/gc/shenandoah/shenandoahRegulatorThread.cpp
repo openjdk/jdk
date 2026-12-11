@@ -109,17 +109,24 @@ void ShenandoahRegulatorThread::regulate_young_and_global_cycles() {
 }
 
 void ShenandoahRegulatorThread::regulator_sleep() {
+  SuspendibleThreadSetLeaver leaver;
+
+  // See if we need to do additional actions if heap was changed.
+  const bool has_changed = _heap->consume_has_changed();
+  if (has_changed) {
+    _heap->handle_heap_changed();
+  }
+
   // Wait before performing the next action. If allocation happened during this wait,
   // we exit sooner, to let heuristics re-evaluate new conditions. If we are at idle,
   // back off exponentially.
-  if (ShenandoahHeap::heap()->has_changed()) {
+  if (has_changed) {
     _sleep = ShenandoahControlIntervalMin;
   } else if ((_most_recent_wake_time - _last_sleep_adjust_time) * 1000 > ShenandoahControlIntervalAdjustPeriod){
     _sleep = MIN2<uint>(ShenandoahControlIntervalMax, MAX2(1u, _sleep * 2));
     _last_sleep_adjust_time = _most_recent_wake_time;
   }
 
-  SuspendibleThreadSetLeaver leaver;
   const double before_sleep_time = os::elapsedTime();
   os::naked_short_sleep(_sleep);
   _most_recent_wake_time = os::elapsedTime();

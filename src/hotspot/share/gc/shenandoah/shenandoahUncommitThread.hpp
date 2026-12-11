@@ -32,11 +32,11 @@ class ShenandoahHeap;
 class ShenandoahUncommitThread : public ConcurrentGCThread {
   ShenandoahHeap* const _heap;
 
-  // Indicates that `SoftMaxHeapSize` has changed
-  ShenandoahSharedFlag _soft_max_changed;
+  // Indicates that something that requires prompt action happened
+  ShenandoahSharedFlag _prompt_request;
 
-  // Indicates that an explicit gc has been requested
-  ShenandoahSharedFlag _explicit_gc_requested;
+  // Indicates that something that requires replanning happened
+  ShenandoahSharedFlag _replan_request;
 
   // Indicates whether it is safe to uncommit regions
   ShenandoahSharedFlag _uncommit_allowed;
@@ -44,49 +44,42 @@ class ShenandoahUncommitThread : public ConcurrentGCThread {
   // Indicates that regions are being actively uncommitted
   ShenandoahSharedFlag _uncommit_in_progress;
 
+  // Indicates that current stride needs to be terminated
+  ShenandoahSharedFlag _terminated;
+
   // This lock is used to coordinate allowing or forbidding regions to be uncommitted
   Monitor _uncommit_lock;
 
-  // True if there are regions to uncommit and uncommits are allowed
-  bool should_uncommit(double shrink_before, size_t shrink_until) const;
-
-  // True if there are regions that have been empty for longer than ShenandoahUncommitDelay and the committed
-  // memory is higher than soft max capacity or minimum capacity
-  bool has_work(double shrink_before, size_t shrink_until) const;
-
   // Perform the work of uncommitting empty regions
-  void uncommit(double shrink_before, size_t shrink_until);
+  void uncommit();
 
-  // True if the control thread has allowed this thread to uncommit regions
-  bool is_uncommit_allowed() const;
+  // Try to set progress, potentially stalling until uncommits are allowed
+  bool try_set_progress();
 
-  // Iterate over and uncommit eligible regions until committed heap falls below
-  // `shrink_until` bytes. A region is eligible for uncommit if the timestamp at which
-  // it was last made empty is before `shrink_before` seconds since jvm start.
-  // Returns the number of regions uncommitted. May be interrupted by `forbid_uncommit`.
-  size_t do_uncommit_work(double shrink_before, size_t shrink_until) const;
+  // Unset progress
+  void unset_progress();
 
 public:
   explicit ShenandoahUncommitThread(ShenandoahHeap* heap);
 
+  // Permanent thread, no cleanup
+  ~ShenandoahUncommitThread() override { ShouldNotReachHere(); }
+
   // Periodically check for regions to uncommit
   void run_service() override;
 
-  // Wake up this thread and try to uncommit for changed soft max size
-  void notify_soft_max_changed();
-
-  // Wake up this thread and try to uncommit for min heap size
-  void notify_explicit_gc_requested();
-
   // Wait for uncommit operations to stop, returns immediately if uncommit thread is idle
-  void forbid_uncommit();
+  void on_gc_cycle_start();
 
   // Allows uncommit operations to happen, does not block
-  void allow_uncommit();
+  void on_gc_cycle_end(bool prompt);
 
-  // True if uncommit is in progress
-  bool is_uncommit_in_progress() const {
-    return _uncommit_in_progress.is_set();
+  // Notify that heap have changed and need re-evaluation
+  void on_heap_change();
+
+  // True if uncommit is allowed
+  bool is_uncommit_allowed() const {
+    return _uncommit_allowed.is_set();
   }
 protected:
   // Interrupt and stop this thread

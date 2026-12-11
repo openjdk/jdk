@@ -268,6 +268,9 @@ public:
   // Notify heuristics and region state change logger that the state of the heap has changed
   void notify_heap_changed();
 
+  // Handle the detected heap change.
+  void handle_heap_changed();
+
   // Force counters to update
   void set_forced_counters_update(bool value);
 
@@ -406,9 +409,9 @@ public:
   // a safepoint and that any changes were propagated to threads after the safepoint.
   bool has_gc_state_changed() const { return _gc_state_changed; }
 
-  // Returns true if allocations have occurred in new regions or if regions have been
-  // uncommitted since the previous calls. This call will reset the flag to false.
-  bool has_changed() {
+  // Returns true if allocations have occurred in new regions since the previous calls.
+  // This call will consume the flag and reset it to false.
+  bool consume_has_changed() {
     return _heap_changed.try_unset();
   }
 
@@ -470,8 +473,8 @@ public:
   // Returns true if and only if this call caused a gc to be cancelled.
   bool cancel_gc(GCCause::Cause cause);
 
-  // Returns true if the soft maximum heap has been changed using management APIs.
-  bool check_soft_max_changed();
+  // Checks and consumes any soft max heap change.
+  void consume_soft_max_change();
 
   // True if self forwarded objects exist in the heap
   bool has_self_forwarded_objects() const {
@@ -526,12 +529,6 @@ public:
   void notify_gc_no_progress();
   size_t get_gc_no_progress_count() const;
 
-  // The uncommit thread targets soft max heap, notify this thread when that value has changed.
-  void notify_soft_max_changed();
-
-  // An explicit GC request may have freed regions, notify the uncommit thread.
-  void notify_explicit_gc_requested();
-
 private:
   ShenandoahGeneration*  _global_generation;
 
@@ -584,7 +581,7 @@ public:
   }
 
   void on_cycle_start(GCCause::Cause cause, ShenandoahGeneration* generation);
-  void on_cycle_end(ShenandoahGeneration* generation);
+  void on_cycle_end(GCCause::Cause cause, ShenandoahGeneration* generation);
 
   ShenandoahVerifier*        verifier();
 
@@ -800,18 +797,8 @@ public:
   bool is_bitmap_region_special() { return _bitmap_region_special; }
   bool is_bitmap_slice_committed(ShenandoahHeapRegion* r, bool skip_self = false);
 
-  // During concurrent reset, the control thread will zero out the mark bitmaps for committed regions.
-  // This cannot happen when the uncommit thread is simultaneously trying to uncommit regions and their bitmaps.
-  // To prevent these threads from working at the same time, we provide these methods for the control thread to
-  // prevent the uncommit thread from working while a collection cycle is in progress.
-
-  // Forbid uncommits (will stop and wait if regions are being uncommitted)
-  void forbid_uncommit();
-
-  // Allow the uncommit thread to process regions
-  void allow_uncommit();
 #ifdef ASSERT
-  bool is_uncommit_in_progress();
+  bool is_uncommit_allowed();
 #endif
 
   // Liveness caching support
