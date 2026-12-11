@@ -488,7 +488,7 @@ ValueKlass* ValueKlass::returned_value_klass(const RegisterMap& map, bool* retur
   if (return_oop != nullptr && o != nullptr && o->is_value_type()) {
     // Check if value type is also returned in scalarized form
     ValueKlass* vk_val = ValueKlass::cast(o->klass());
-    ValueKlass* vk_sig = method->returns_value_type();
+    ValueKlass* vk_sig = method->returned_value_klass();
     if (vk_val->can_be_returned_as_fields() && vk_sig != nullptr) {
       assert(vk_val == vk_sig, "Unexpected return value");
       return vk_val;
