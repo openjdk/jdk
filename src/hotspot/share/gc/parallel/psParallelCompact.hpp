@@ -702,7 +702,6 @@ public:
 
 class MoveAndUpdateClosure: public StackObj {
 private:
-  ParMarkBitMap* const        _bitmap;
   size_t                      _words_remaining; // Words left to copy.
   static inline size_t calculate_words_remaining(size_t region);
 
@@ -717,8 +716,6 @@ protected:
   inline void update_state(size_t words);
 
 public:
-  ParMarkBitMap*        bitmap() const { return _bitmap; }
-
   size_t    words_remaining()    const { return _words_remaining; }
   bool      is_full()            const { return _words_remaining == 0; }
   HeapWord* source()             const { return _source; }
@@ -731,7 +728,7 @@ public:
   // destination, update the interior oops and the start array.
   void do_addr(HeapWord* addr, size_t words, markWord mark);
 
-  inline MoveAndUpdateClosure(ParMarkBitMap* bitmap, size_t region);
+  inline MoveAndUpdateClosure(size_t region);
 
   // Accessors.
   HeapWord* destination() const         { return _destination; }
@@ -763,8 +760,7 @@ static ObjectStartArray* start_array_for_addr(void* addr) {
 }
 
 inline
-MoveAndUpdateClosure::MoveAndUpdateClosure(ParMarkBitMap* bitmap, size_t region_idx) :
-  _bitmap(bitmap),
+MoveAndUpdateClosure::MoveAndUpdateClosure(size_t region_idx) :
   _words_remaining(calculate_words_remaining(region_idx)),
   _source(nullptr),
   _destination(PSParallelCompact::summary_data().region_to_addr(region_idx)),
@@ -781,7 +777,7 @@ inline void MoveAndUpdateClosure::update_state(size_t words)
 class MoveAndUpdateShadowClosure: public MoveAndUpdateClosure {
   inline size_t calculate_shadow_offset(size_t region_idx, size_t shadow_idx);
 public:
-  inline MoveAndUpdateShadowClosure(ParMarkBitMap* bitmap, size_t region, size_t shadow);
+  inline MoveAndUpdateShadowClosure(size_t region, size_t shadow);
 
   virtual void complete_region(HeapWord* dest_addr, PSParallelCompact::RegionData* region_ptr);
 
@@ -797,8 +793,8 @@ inline size_t MoveAndUpdateShadowClosure::calculate_shadow_offset(size_t region_
 }
 
 inline
-MoveAndUpdateShadowClosure::MoveAndUpdateShadowClosure(ParMarkBitMap* bitmap, size_t region, size_t shadow) :
-  MoveAndUpdateClosure(bitmap, region),
+MoveAndUpdateShadowClosure::MoveAndUpdateShadowClosure(size_t region, size_t shadow) :
+  MoveAndUpdateClosure(region),
   _shadow(shadow) {
   _offset = calculate_shadow_offset(region, shadow);
 }
