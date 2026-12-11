@@ -34,12 +34,9 @@
 
 import java.io.File;
 import java.io.IOException;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.nio.file.*;
 import java.util.*;
 import java.util.regex.*;
-import java.util.stream.Collectors;
 
 public class APIDeps {
     public static void main(String... args) throws Exception {

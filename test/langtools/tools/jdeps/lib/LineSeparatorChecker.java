@@ -34,14 +34,14 @@ public class LineSeparatorChecker {
     private static final Set<Pattern> BAD_SEPARATORS;
 
     static {
-        Set<String> stings = switch (System.lineSeparator()) {
-            case "\n" -> Set.of("\r", "\r\n");
+        Set<String> strings = switch (System.lineSeparator()) {
+            case "\n" -> Set.of("\r");
             // use lookahead and lookbehind to match freestanding \r or \n
             case "\r\n" -> Set.of("(?<!\r)\n", "\r(?!\n)");
             default -> throw new AssertionError("Unexpected platform line separator: "
                     + codePoints(System.lineSeparator()));
         };
-        BAD_SEPARATORS = stings.stream().map(Pattern::compile)
+        BAD_SEPARATORS = strings.stream().map(Pattern::compile)
                 .collect(Collectors.toSet());
     }
 

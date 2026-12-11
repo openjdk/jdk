@@ -77,12 +77,12 @@ public class JdepsRunner {
         try (PrintWriter pwout = new PrintWriter(stdout);
              PrintWriter pwerr = new PrintWriter(stderr)) {
             int rc = JDEPS_TOOL.run(pwout, pwerr, args);
-            if (checkLineSeparators) {
-                checkLineSeparators();
-            }
             if (showOutput) {
                 printStdout(System.out);
                 printStderr(System.out);
+            }
+            if (checkLineSeparators) {
+                checkLineSeparators();
             }
             return rc;
         }
@@ -91,12 +91,13 @@ public class JdepsRunner {
     private void checkLineSeparators() {
         // 8399540: check that output and any generated files do not
         // contain incorrect line separators, such as standalone
-        // \r on \n on Windows or \r\n on Linux or macOS
+        // \r or \n on Windows or \r\n on Linux or macOS
         LineSeparatorChecker.check(stdout.toString());
         LineSeparatorChecker.check(stderr.toString());
-        // check any generated module-info.java files, assume arguments
-        // are well-formed
+        // check any generated module-info.java and *.dot files,
+        // assume arguments are well-formed
         for (int i = 0; i < args.length; ) {
+            // note: this switch doesn't consider option=val
             switch (args[i]) {
                 case "--generate-module-info", "--generate-open-module" -> {
                     checkFiles(Paths.get(args[i + 1]), MODULE_INFO);

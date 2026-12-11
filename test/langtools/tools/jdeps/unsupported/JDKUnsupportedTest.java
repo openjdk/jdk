@@ -32,8 +32,6 @@
  * @run testng JDKUnsupportedTest
  */
 
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
