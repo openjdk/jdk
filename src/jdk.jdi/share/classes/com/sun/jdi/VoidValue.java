@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1998, 2013, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1998, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,8 +26,13 @@
 package com.sun.jdi;
 
 /**
- * Provides access to a primitive <code>void</code> value in
- * the target VM.
+ * Provides access to a {@code void} value in the target VM.
+ * A {@code void} value represents the return value of a method whose
+ * return type is {@code void}; in that case {@link Method#returnType()}
+ * returns a {@link VoidType}.
+ *
+ * @see VoidType
+ * @see Method#returnType()
  *
  * @author Robert Field
  * @since  1.3
