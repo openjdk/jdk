@@ -32,7 +32,10 @@ import jdk.test.lib.Asserts;
  * @library /test/lib
  * @enablePreview
  * @run main ${test.main.class}
- * @run main/othervm -Xcomp -XX:TieredStopAtLevel=1
+ * @run main/othervm -Xcomp -Xbatch -XX:TieredStopAtLevel=1
+ *                   -XX:CompileCommand=compileonly,${test.main.class}::test*
+ *                   ${test.main.class}
+ * @run main/othervm -Xbatch -Xcomp -XX:-TieredCompilation
  *                   -XX:CompileCommand=compileonly,${test.main.class}::test*
  *                   ${test.main.class}
  */
