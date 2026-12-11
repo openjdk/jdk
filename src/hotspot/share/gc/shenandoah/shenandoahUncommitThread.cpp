@@ -94,6 +94,7 @@ void ShenandoahUncommitThread::run_service() {
     size_t plan_uncommit = 0;
 
     // Categorise the regions, figure out whether we have work, and when is the next time to wake up.
+    next_uncommit = DBL_MAX;
     for (size_t i = 0; i < _heap->num_regions(); i++) {
       ShenandoahHeapRegion* r = _heap->get_region(i);
       if (r->is_empty_committed()) {
@@ -105,7 +106,7 @@ void ShenandoahUncommitThread::run_service() {
         } else if (uncommit_time == ShenandoahHeapRegion::UNCOMMIT_TIME_BLANK) {
           plan_deferred++;
         }
-        next_uncommit = MIN2(next_uncommit, r->uncommit_time());
+        next_uncommit = MIN2(next_uncommit, uncommit_time);
       }
     }
 
