@@ -8194,7 +8194,7 @@ int MacroAssembler::scalarized_entry(const CompiledEntrySignature* ces, int fram
                      0, val_array);
 
   // Create the real frame. Below jump will then skip over the stack banging and frame
-  // setup code in the verified_value_entry (which has a different real_frame_size).
+  // setup code in the verified_value_entry.
   if (for_native_wrapper) {
     enter();
     sub(sp, sp, frame_size_in_bytes - 2*wordSize);
