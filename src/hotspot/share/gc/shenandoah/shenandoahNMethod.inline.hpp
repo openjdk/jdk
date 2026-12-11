@@ -108,6 +108,11 @@ ShenandoahNMethodLock* ShenandoahNMethod::ic_lock_for_nmethod(nmethod* nm) {
   return gc_data(nm)->ic_lock();
 }
 
+bool ShenandoahNMethodTable::is_full() const {
+  assert(_index <= _list->size(), "Sanity");
+  return _index == _list->size();
+}
+
 bool ShenandoahNMethodTable::iteration_in_progress() const {
   return _itr_cnt > 0;
 }

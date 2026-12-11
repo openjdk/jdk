@@ -22,6 +22,7 @@
  *
  */
 
+#include "classfile/javaClasses.hpp"
 #include "classfile/vmClasses.hpp"
 #include "gc/shenandoah/shenandoahAsserts.hpp"
 #include "gc/shenandoah/shenandoahForwarding.inline.hpp"

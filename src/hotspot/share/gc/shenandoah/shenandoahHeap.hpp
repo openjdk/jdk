@@ -31,6 +31,7 @@
 #include "gc/shared/gc_globals.hpp"
 #include "gc/shared/gcCause.hpp"
 #include "gc/shared/markBitMap.hpp"
+#include "gc/shared/verifyOption.hpp"
 #include "gc/shared/workerThread.hpp"
 #include "gc/shenandoah/mode/shenandoahMode.hpp"
 #include "gc/shenandoah/shenandoahAffiliation.hpp"
@@ -52,7 +53,6 @@
 #include "oops/oopsHierarchy.hpp"
 #include "runtime/atomic.hpp"
 #include "services/memoryManager.hpp"
-#include "services/memoryPool.hpp"
 #include "services/memoryUsage.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/exceptions.hpp"
@@ -63,6 +63,7 @@
 
 class ConcurrentGCTimer;
 class Klass;
+class MemoryPool;
 class ObjectIterateScanRootClosure;
 class ShenandoahAllocator;
 class ShenandoahCollectionSet;

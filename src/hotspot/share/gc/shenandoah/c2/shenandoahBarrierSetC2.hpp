@@ -25,20 +25,19 @@
 #ifndef SHARE_GC_SHENANDOAH_C2_SHENANDOAHBARRIERSETC2_HPP
 #define SHARE_GC_SHENANDOAH_C2_SHENANDOAHBARRIERSETC2_HPP
 
+#include "asm/assembler.hpp"
 #include "asm/register.hpp"
 #include "gc/shared/c2/barrierSetC2.hpp"
-#include "opto/machnode.hpp"
 #include "utilities/debug.hpp"
 
 class Arena;
 class ArrayCopyNode;
-class CodeBuffer;
+class GraphKit;
 template <typename> class GrowableArray;
-class Label;
-class MacroAssembler;
+class MachNode;
 class outputStream;
 class PhaseIterGVN;
-class Register;
+class PhaseMacroExpand;
 class TypeOopPtr;
 
 static const uint8_t ShenandoahBitStrong    = 1 << 0; // Barrier: LRB, strong
