@@ -24,13 +24,16 @@
 /* @test
  * @summary Basic tests for lazy map methods
  * @enablePreview
+ * @bug 8398559
  * @modules java.base/java.util:+open
  * @run junit LazyMapTest
  */
 
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.io.Serializable;
@@ -725,6 +728,36 @@ final class LazyMapTest {
         assertEquals(MyEnum.BAR.ordinal(), mapEnum.get(MyEnum.BAR));
         // Make sure class is checked, not just `ordinal()`
         assertNull(mapEnum.get(MySecondEnum.QUX));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3})
+    void getUsesStoredKey(int size) {
+        record Candidate(int ordinal) {}
+
+        Candidate candidate = new Candidate(0);
+        Set<Candidate> set = new HashSet<>();
+        set.add(candidate);
+        for (int i = 1; i < size; i++) {
+            set.add(new Candidate(i));
+        }
+
+        Map<Candidate, Candidate> map = Map.ofLazy(
+                set,
+                c -> c
+        );
+
+        Candidate lookup = new Candidate(0);
+        assertSame(candidate, map.get(lookup));
+    }
+
+    @Test
+    void getAndForEachUseSameKeyInstance() {
+        var inner = Map.ofLazy(Set.of(KEY), Function.identity()).entrySet();
+        var outer = Map.ofLazy(inner, Function.identity());
+
+        outer.get(Map.entry(KEY, KEY));
+        outer.forEach(Assertions::assertSame);
     }
 
     // Support constructs
