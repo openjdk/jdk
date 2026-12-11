@@ -205,7 +205,7 @@ public class Asserts {
      */
     public static void assertEquals(Object lhs, Object rhs, String msg) {
         if ((lhs != rhs) && ((lhs == null) || !(lhs.equals(rhs)))) {
-            fail((msg == null ? "assertEquals" : msg) + " expected: " + lhs + " but was: " + rhs);
+            fail((msg == null ? "assertEquals" : msg) + " expected " + lhs + " to equal " + rhs);
         }
     }
 
