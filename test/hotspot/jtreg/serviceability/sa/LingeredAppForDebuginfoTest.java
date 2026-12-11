@@ -1,9 +1,6 @@
 /*
  * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
-<<<<<<<< HEAD:test/hotspot/jtreg/compiler/lib/template_framework/InternalTemplateFrameworkException.java
-========
  * Copyright (c) 2026, NTT DATA
->>>>>>>> jdk/master:test/hotspot/jtreg/serviceability/sa/LingeredAppForDebuginfoTest.java
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -25,18 +22,6 @@
  * questions.
  */
 
-<<<<<<<< HEAD:test/hotspot/jtreg/compiler/lib/template_framework/InternalTemplateFrameworkException.java
-package compiler.lib.template_framework;
-
-/**
- * This exception is thrown when there is an internal error in the Template
- * Framework.
- */
-@SuppressWarnings("serial")
-public class InternalTemplateFrameworkException extends RuntimeException {
-    public InternalTemplateFrameworkException(String message) {
-        super("Internal exception in Template Framework, please file a bug:" + System.lineSeparator() + message);
-========
 import jdk.test.lib.apps.LingeredApp;
 
 
@@ -51,6 +36,5 @@ public class LingeredAppForDebuginfoTest extends LingeredApp {
     public static void main(String[] args) {
         Thread.ofPlatform().start(LingeredAppForDebuginfoTest::callSleep);
         LingeredApp.main(args);
->>>>>>>> jdk/master:test/hotspot/jtreg/serviceability/sa/LingeredAppForDebuginfoTest.java
     }
 }

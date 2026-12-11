@@ -21,25 +21,6 @@
  * questions.
  */
 
-<<<<<<<< HEAD:test/hotspot/jtreg/runtime/verifier/UninitThisTop.jasm
-identity class UninitThisTop version 72:0
-{
-  Method       "<init>":"()V"
-    stack 2  locals 2
-  {
-         try               T0;
-         aload_0;
-         invokespecial     Method java/lang/Object."<init>":"()V";
-         endtry            T0;
-         return;
-
-         catch             T0 java/lang/Throwable;
-         stack_frame_type  full;
-           locals_map      this;
-           stack_map       class java/lang/Throwable;
-         athrow;
-  }
-========
 package compiler.lib.template_framework;
 
 /**
@@ -51,5 +32,4 @@ public class InternalTemplateFrameworkException extends RuntimeException {
     public InternalTemplateFrameworkException(String message) {
         super("Internal exception in Template Framework, please file a bug:" + System.lineSeparator() + message);
     }
->>>>>>>> jdk/master:test/hotspot/jtreg/compiler/lib/template_framework/InternalTemplateFrameworkException.java
 }

@@ -181,20 +181,24 @@ public:
 
 // Shim to convert LogTag templates to LogTargetHandle
 template <LogLevelType level, LogTagType T0, LogTagType T1, LogTagType T2, LogTagType T3, LogTagType T4, LogTagType GuardTag>
-GCTraceTimeWrapper<level, T0, T1, T2, T3, T4, GuardTag>::GCTraceTimeWrapper(
-    const char* title,
-    GCTimer* timer,
-    GCCause::Cause gc_cause,
-    bool log_heap_usage) :
-    _impl(title,
-          LogTargetHandle::create<level, T0, INJECT_START_TAG(T1, T2, T3, T4), GuardTag>(),
-          LogTargetHandle::create<level, T0, T1, T2, T3, T4, GuardTag>(),
-          timer,
-          gc_cause,
-          log_heap_usage) {
-  static_assert(T0 != LogTag::__NO_TAG); // Need some tag to log on.
-  static_assert(T4 == LogTag::__NO_TAG); // Need to leave at least the last tag for the "start" tag in log_start()
-}
+class GCTraceTimeWrapper : public StackObj {
+  GCTraceTimeImpl _impl;
+public:
+  GCTraceTimeWrapper(
+      const char* title,
+      GCTimer* timer = nullptr,
+      GCCause::Cause gc_cause = GCCause::_no_gc,
+      bool log_heap_usage = false) :
+          _impl(title,
+                LogTargetHandle::create<level, T0, INJECT_START_TAG(T1, T2, T3, T4), GuardTag>(),
+                LogTargetHandle::create<level, T0, T1, T2, T3, T4, GuardTag>(),
+                timer,
+                gc_cause,
+                log_heap_usage) {
+    static_assert(T0 != LogTag::__NO_TAG); // Need some tag to log on.
+    static_assert(T4 == LogTag::__NO_TAG); // Need to leave at least the last tag for the "start" tag in log_start()
+  }
+};
 
 #undef INJECT_START_TAG
 

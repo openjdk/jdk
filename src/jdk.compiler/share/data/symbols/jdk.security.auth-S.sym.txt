@@ -35,3 +35,4 @@ innerclass innerClass java/lang/foreign/Linker$Option outerClass java/lang/forei
 innerclass innerClass java/lang/foreign/MemoryLayout$PathElement outerClass java/lang/foreign/MemoryLayout innerClassName PathElement flags 609
 innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
 innerclass innerClass java/lang/invoke/MethodHandles$Lookup outerClass java/lang/invoke/MethodHandles innerClassName Lookup flags 19
+

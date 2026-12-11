@@ -155,19 +155,6 @@ public:
                   bool log_heap_usage);
 };
 
-// Shim to convert LogTag templates to LogTargetHandle. The complete layout is
-// declared here so clients can store the wrapper by value without including an
-// implementation header.
-template <LogLevelType level, LogTagType T0, LogTagType T1, LogTagType T2, LogTagType T3, LogTagType T4, LogTagType GuardTag>
-class GCTraceTimeWrapper : public StackObj {
-  GCTraceTimeImpl _impl;
-public:
-  GCTraceTimeWrapper(const char* title,
-                     GCTimer* timer = nullptr,
-                     GCCause::Cause gc_cause = GCCause::_no_gc,
-                     bool log_heap_usage = false);
-};
-
 // Similar to GCTraceTimeImpl but is intended for concurrent phase logging,
 // which is a bit simpler and should always print the start line, i.e. not add the "start" tag.
 template <LogLevelType Level, LogTagType T0, LogTagType T1 = LogTag::__NO_TAG, LogTagType T2 = LogTag::__NO_TAG, LogTagType T3 = LogTag::__NO_TAG,
