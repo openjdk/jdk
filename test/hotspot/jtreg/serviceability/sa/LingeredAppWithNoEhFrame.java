@@ -30,21 +30,14 @@ public class LingeredAppWithNoEhFrame extends LingeredApp {
 
     static int TIMEOUT = (int)(5_000 * Utils.TIMEOUT_FACTOR); // ms
 
-    static {
-        // JNI library compiled with no .eh_frame
-        System.loadLibrary("NoEhFrame");
-    }
-
     public native void waitInNative();
 
     public native boolean hasEnteredNative();
 
     public static void main(String[] args) {
+        System.loadLibrary(System.getProperty("test.noehframe.library"));
         LingeredAppWithNoEhFrame app = new LingeredAppWithNoEhFrame();
-        Thread t = new Thread(() -> {
-            app.waitInNative();
-        });
-        t.setName(THREAD_NAME);
+        Thread t = new Thread(app::waitInNative, THREAD_NAME);
         t.start();
         if (Utils.waitForCondition(() -> app.hasEnteredNative(), TIMEOUT)) {
             LingeredApp.main(args);
