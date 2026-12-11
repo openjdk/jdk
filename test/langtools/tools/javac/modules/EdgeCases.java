@@ -23,8 +23,8 @@
 
 /*
  * @test
- * @bug 8154283 8167320 8171098 8172809 8173068 8173117 8176045 8177311 8241519 8297988 8387377
- * @summary tests for multi-module mode compilation
+ * @bug 8154283 8167320 8171098 8172809 8173068 8173117 8176045 8177311 8241519 8297988 8387377 8399456
+ * @summary tests for edge cases in modular compilations
  * @library /tools/lib
  * @modules
  *      jdk.compiler/com.sun.tools.javac.api
@@ -33,7 +33,7 @@
  *      jdk.compiler/com.sun.tools.javac.processing
  *      jdk.compiler/com.sun.tools.javac.util
  * @build toolbox.ToolBox toolbox.JarTask toolbox.JavacTask ModuleTestBase
- * @run main EdgeCases
+ * @run main/othervm -Xss256k EdgeCases
  */
 
 import java.io.BufferedWriter;
@@ -1251,12 +1251,11 @@ public class EdgeCases extends ModuleTestBase {
                 };
         }
 
+    //note: this test requires reduced stack size to verify restricted recursion
+    //in Modules.completeModule
     @Test //JDK-8387377
     public void testLargeNumberOfAutomaticModules(Path base) throws Exception {
         final int moduleCount = 1_000;
-        Path lib = base.resolve("lib");
-
-        tb.createDirectories(lib);
 
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         try (StandardJavaFileManager fm = compiler.getStandardFileManager(null, null, null)) {
@@ -1305,7 +1304,9 @@ public class EdgeCases extends ModuleTestBase {
                                      null,
                                      List.of(SimpleJavaFileObject.forSource(URI.create("mem://Test.java"),
                                                                             "")));
-            task.call();
+            if (!task.call()) {
+                throw new AssertionError("Compilation didn't succeed!");
+            }
         }
     }
 }
