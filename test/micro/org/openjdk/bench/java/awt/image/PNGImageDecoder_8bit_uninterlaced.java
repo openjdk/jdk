@@ -38,12 +38,12 @@ import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Image;
+import java.awt.RenderingHints;
 import java.awt.Toolkit;
 import java.awt.image.BufferedImage;
 import java.awt.image.ColorModel;
 import java.awt.image.ImageConsumer;
 import java.awt.image.IndexColorModel;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.util.Hashtable;
 import java.util.Random;
@@ -59,16 +59,50 @@ import java.util.concurrent.TimeUnit;
 @State(Scope.Thread)
 public class PNGImageDecoder_8bit_uninterlaced {
 
-    byte[] pngImageData;
+    byte[] pngImageData_aliased_circles;
+    byte[] pngImageData_antialiased_circles;
+    byte[] pngImageData_static_noise;
+    enum ImageContent { ALIASED_CIRCLES,
+        ANTIALIASED_CIRCLES,
+        STATIC_NOISE}
 
     @Setup
     public void setup() throws Exception {
-        pngImageData = createImageData(2_500);
+        pngImageData_aliased_circles = createImageData(2_500,
+                ImageContent.ALIASED_CIRCLES);
+        pngImageData_antialiased_circles = createImageData(2_500,
+                ImageContent.ANTIALIASED_CIRCLES);
+        pngImageData_static_noise = createImageData(2_500,
+                ImageContent.STATIC_NOISE);
     }
 
+    // used for 8374377 and 8399155
     @Benchmark
     public void measurePNGImageDecoder(Blackhole bh) throws Exception {
-        Image img = Toolkit.getDefaultToolkit().createImage(pngImageData);
+        Image img = Toolkit.getDefaultToolkit().createImage(
+                pngImageData_aliased_circles);
+        BufferedImage bi = createBufferedImage(img);
+        bi.flush();
+        bh.consume(bi);
+    }
+
+    // added for 8399155
+    @Benchmark
+    public void measurePNGImageDecoder_antialiased_circles(Blackhole bh)
+            throws Exception {
+        Image img = Toolkit.getDefaultToolkit().createImage(
+                pngImageData_antialiased_circles);
+        BufferedImage bi = createBufferedImage(img);
+        bi.flush();
+        bh.consume(bi);
+    }
+
+    // added for 8399155
+    @Benchmark
+    public void measurePNGImageDecoder_static_noise(Blackhole bh)
+            throws Exception {
+        Image img = Toolkit.getDefaultToolkit().createImage(
+                pngImageData_static_noise);
         BufferedImage bi = createBufferedImage(img);
         bi.flush();
         bh.consume(bi);
@@ -79,18 +113,37 @@ public class PNGImageDecoder_8bit_uninterlaced {
      *
      * @return the byte representation of the PNG image.
      */
-    private static byte[] createImageData(int squareSize) throws Exception {
+    private static byte[] createImageData(int squareSize,
+                                          ImageContent content)
+            throws Exception {
         BufferedImage bi = new BufferedImage(squareSize, squareSize,
                 BufferedImage.TYPE_BYTE_INDEXED);
         Random r = new Random(0);
-        Graphics2D g = bi.createGraphics();
-        for (int a = 0; a < 20000; a++) {
-            g.setColor(new Color(r.nextInt(0xffffff)));
-            int radius = 10 + r.nextInt(90);
-            g.fillOval(r.nextInt(bi.getWidth()), r.nextInt(bi.getHeight()),
-                    radius, radius);
+        if (content == ImageContent.ANTIALIASED_CIRCLES ||
+                content == ImageContent.ALIASED_CIRCLES) {
+            Graphics2D g = bi.createGraphics();
+            // antialiasing gently reduces the compression ratio
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                content == ImageContent.ANTIALIASED_CIRCLES ?
+                    RenderingHints.VALUE_ANTIALIAS_ON :
+                    RenderingHints.VALUE_ANTIALIAS_OFF);
+            for (int a = 0; a < 20000; a++) {
+                g.setColor(new Color(r.nextInt(0xffffff)));
+                int radius = 10 + r.nextInt(90);
+                g.fillOval(r.nextInt(bi.getWidth()), r.nextInt(bi.getHeight()),
+                        radius, radius);
+            }
+            g.dispose();
+        } else if (content == ImageContent.STATIC_NOISE) {
+            IndexColorModel icm = (IndexColorModel) bi.getColorModel();
+            for (int x = 0; x < squareSize; x++) {
+                for (int y = 0; y < squareSize; y++) {
+                    bi.setRGB(x, y, icm.getRGB(r.nextInt(0xff)));
+                }
+            }
+        } else {
+            throw new IllegalArgumentException("content = " + content);
         }
-        g.dispose();
 
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             ImageIO.write(bi, "png", out);
