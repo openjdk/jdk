@@ -61,6 +61,7 @@ ShenandoahHeapRegion::ShenandoahHeapRegion(HeapWord* start, size_t index, bool c
   _bottom(start),
   _end(start + RegionSizeWords),
   _index(checked_cast<uint32_t>(index)),
+  _alloc_region_type(_not_alloc_region),
   _humongous_start_region_index(UndefinedRegionIndex),
   _state(committed ? _empty_committed : _empty_uncommitted),
   _has_self_forwards(false),
@@ -80,7 +81,9 @@ ShenandoahHeapRegion::ShenandoahHeapRegion(HeapWord* start, size_t index, bool c
   _tlab_allocs(0),
   _gclab_allocs(0),
   _plab_allocs(0),
-  _recycling(false)
+  _recycling(false),
+  _top_at_alloc_region_activation(nullptr),
+  _shared_cas_alloc_words(0)
 {
   assert(Universe::on_page_boundary(_bottom) && Universe::on_page_boundary(_end),
          "invalid space boundaries");
@@ -380,13 +383,18 @@ void ShenandoahHeapRegion::make_committed_bypass() {
 }
 
 void ShenandoahHeapRegion::reset_alloc_metadata() {
+  assert(!is_atomic_alloc_region(), "Must not reset an active alloc region");
   _tlab_allocs = 0;
   _gclab_allocs = 0;
   _plab_allocs = 0;
 }
 
 size_t ShenandoahHeapRegion::get_shared_allocs() const {
-  return used() - (_tlab_allocs + _gclab_allocs + _plab_allocs) * HeapWordSize;
+  // Lab counters lag top during active CAS allocation, so the lab total can momentarily exceed
+  // used(). Clamp to avoid unsigned underflow.
+  size_t lab_allocs = (_tlab_allocs + _gclab_allocs + _plab_allocs) * HeapWordSize;
+  size_t u = used();
+  return u > lab_allocs ? u - lab_allocs : 0;
 }
 
 size_t ShenandoahHeapRegion::get_tlab_allocs() const {
@@ -579,6 +587,7 @@ void ShenandoahHeapRegion::oop_iterate_humongous_slice_all(OopIterateClosure* cl
 
 void ShenandoahHeapRegion::recycle_internal() {
   assert(_recycling.load_acquire() && is_trash(), "Wrong state");
+  assert(!is_atomic_alloc_region(), "Must not be atomic alloc region");
   ShenandoahHeap* heap = ShenandoahHeap::heap();
 
   _top_at_evac_start = _bottom;
