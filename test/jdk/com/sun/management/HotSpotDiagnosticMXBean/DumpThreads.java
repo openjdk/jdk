@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 8284161 8287008 8309406 8356870 8365057 8394915
+ * @bug 8284161 8287008 8309406 8356870 8365057 8394915 8399622
  * @summary Basic test for com.sun.management.HotSpotDiagnosticMXBean.dumpThreads
  * @requires vm.continuations
  * @modules java.base/jdk.internal.vm jdk.management
@@ -330,20 +330,18 @@ class DumpThreads {
             await(thread, Thread.State.WAITING);
             long tid = thread.threadId();
 
-            // Must take the lock ourselves to ensure the wait() has actually
-            // released it.
-            List<String> lines;
-            ThreadDump.ThreadInfo ti;
+            // Take the lock to ensure the wait() has actually released it
             synchronized (lock) {
                 // thread dump in plain text should include thread
-                lines = dumpThreadsToPlainText();
+                List<String> lines = dumpThreadsToPlainText();
                 ThreadFields fields = findThread(tid, lines);
                 assertNotNull(fields, "thread not found");
                 assertEquals("WAITING", fields.state());
+                assertTrue(contains(lines, "- waiting on <" + lockAsString + ">"));
 
                 // thread dump in JSON format should include thread in root container
                 ThreadDump threadDump = dumpThreadsToJson();
-                ti = threadDump.rootThreadContainer()
+                ThreadDump.ThreadInfo ti = threadDump.rootThreadContainer()
                                .findThread(thread.threadId())
                                .orElse(null);
                 assertNotNull(ti, "thread not found");
@@ -353,19 +351,35 @@ class DumpThreads {
                               .flatMap(List::stream)
                               .anyMatch(lockAsString::equals),
                             "Waiting thread should not own the monitor");
+                assertNull(ti.blockedOn());
+                assertEquals(lockAsString, ti.waitingOn());
                 if (pinned) {
                     long carrierTid = ti.carrier().orElse(-1L);
                     assertNotEquals(-1L, carrierTid, "carrier not found");
                     assertForkJoinWorkerThread(carrierTid);
                 }
+
+                // notify the waiter while holding the monitor so it blocks on reenter
+                lock.notifyAll();
+                await(thread, Thread.State.BLOCKED);
+
+                // check plain text thread dump has thread in BLOCKED state
+                lines = dumpThreadsToPlainText();
+                fields = findThread(tid, lines);
+                assertNotNull(fields, "thread not found");
+                assertEquals("BLOCKED", fields.state());
+                assertTrue(contains(lines, "- waiting to lock <" + lockAsString + ">"));
+
+                // thread dump in JSON format should include thread in BLOCKED state
+                threadDump = dumpThreadsToJson();
+                ti = threadDump.rootThreadContainer()
+                        .findThread(thread.threadId())
+                        .orElse(null);
+                assertNotNull(ti, "thread not found");
+                assertEquals("BLOCKED", ti.state());
+                assertEquals(lockAsString, ti.blockedOn());
+                assertNull(ti.waitingOn());
             }
-
-            // plain text dump should have "waiting on" line
-            assertTrue(contains(lines, "- waiting on <" + lockAsString + ">"));
-
-            // JSON thread dump should have waitingOn property
-            assertEquals(lockAsString, ti.waitingOn());
-
         } finally {
             thread.interrupt();
             thread.join();
