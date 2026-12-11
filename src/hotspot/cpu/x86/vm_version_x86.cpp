@@ -132,7 +132,7 @@ class VM_Version_StubGenerator: public StubCodeGenerator {
     const uint32_t CPU_FAMILY_486 = (4 << CPU_FAMILY_SHIFT);
     bool use_evex = FLAG_IS_DEFAULT(UseAVX) || (UseAVX > 2);
 
-    Label detect_486, cpu486, detect_586, std_cpuid1, std_cpuid4, std_cpuid24, std_cpuid29;
+    Label detect_486, cpu486, detect_586, std_cpuid1, std_cpuid4, std_cpuid24, std_cpuid29, l3_cpuid;
     Label sef_cpuid, sefsl1_cpuid, ext_cpuid, ext_cpuid1, ext_cpuid5, ext_cpuid7;
     Label ext_cpuid8, done, wrapup, vector_save_restore, apx_save_restore_warning, apx_xstate;
     Label legacy_setup, save_restore_except, legacy_save_restore, start_simd_check;
@@ -259,7 +259,7 @@ class VM_Version_StubGenerator: public StubCodeGenerator {
     __ bind(std_cpuid4);
     __ movl(rax, 4);
     __ cmpl(rax, Address(rbp, in_bytes(VM_Version::std_cpuid0_offset()))); // Is cpuid(0x4) supported?
-    __ jccb(Assembler::greater, std_cpuid1);
+    __ jcc(Assembler::greater, l3_cpuid);
 
     __ xorl(rcx, rcx);   // L1 cache
     __ cpuid();
@@ -267,13 +267,75 @@ class VM_Version_StubGenerator: public StubCodeGenerator {
     __ andl(rax, 0x1f);  // Determine if valid cache parameters used
     __ orl(rax, rax);    // eax[4:0] == 0 indicates invalid cache
     __ pop(rax);
-    __ jccb(Assembler::equal, std_cpuid1);
+    __ jcc(Assembler::equal, l3_cpuid);
 
     __ lea(rsi, Address(rbp, in_bytes(VM_Version::dcp_cpuid4_offset())));
     __ movl(Address(rsi, 0), rax);
     __ movl(Address(rsi, 4), rbx);
     __ movl(Address(rsi, 8), rcx);
     __ movl(Address(rsi,12), rdx);
+
+    // AMD/Hygon report the local L3 in leaf 0x8000001D; legacy leaf
+    // 0x80000006 can instead report the sum of multiple CCX caches.
+    __ bind(l3_cpuid);
+    Label L_extended_cache, L_cache_leaf, L_cache_done;
+    __ movl(rax, Address(rbp, in_bytes(VM_Version::std_cpuid0_offset()) + 4));
+    __ cmpl(rax, 0x68747541); // AuthenticAMD
+    __ jcc(Assembler::equal, L_extended_cache);
+    __ cmpl(rax, 0x6F677948); // HygonGenuine
+    __ jcc(Assembler::equal, L_extended_cache);
+    __ movl(rax, Address(rbp, in_bytes(VM_Version::std_cpuid0_offset())));
+    __ cmpl(rax, 4);
+    __ jcc(Assembler::below, L_cache_done);
+    __ movl(rax, 4);
+    __ jmp(L_cache_leaf);
+
+    __ bind(L_extended_cache);
+    __ movl(rax, 0x80000000);
+    __ cpuid();
+    __ cmpl(rax, 0x8000001D);
+    __ jcc(Assembler::below, L_cache_done);
+    __ movl(rax, 0x80000001);
+    __ cpuid();
+    __ testl(rcx, 1 << 22); // TopologyExtensions enables leaf 0x8000001D.
+    __ jcc(Assembler::zero, L_cache_done);
+    __ movl(rax, 0x8000001D);
+
+    // Both deterministic cache leaves use the same format.
+    __ bind(L_cache_leaf);
+    __ push(rax); // CPUID clobbers the selected leaf.
+    // Enumerate subleaves instead of assuming a fixed L3 index.
+    // RSI is preserved by CPUID and was saved on entry to this stub.
+    Label L_cache_loop, L_cache_level, L_next_cache, L_cache_cleanup;
+    __ xorl(rsi, rsi);
+    __ bind(L_cache_loop);
+    __ movl(rcx, rsi);
+    __ movl(rax, Address(rsp, 0));
+    __ cpuid();
+    __ movl(rdx, rax);
+    __ andl(rdx, 0x1f); // Cache type zero terminates enumeration.
+    __ jcc(Assembler::zero, L_cache_cleanup);
+    __ cmpl(rdx, 1); // Data cache.
+    __ jcc(Assembler::equal, L_cache_level);
+    __ cmpl(rdx, 3); // Unified cache.
+    __ jcc(Assembler::notEqual, L_next_cache);
+    __ bind(L_cache_level);
+    __ movl(rdx, rax);
+    __ andl(rdx, 0xe0); // EAX[7:5] is the cache level.
+    __ cmpl(rdx, 3 << 5);
+    __ jcc(Assembler::notEqual, L_next_cache);
+    __ movl(Address(rbp, in_bytes(VM_Version::l3_dcp_offset())), rax);
+    __ movl(Address(rbp, in_bytes(VM_Version::l3_dcp_offset()) + 4), rbx);
+    __ movl(Address(rbp, in_bytes(VM_Version::l3_dcp_offset()) + 8), rcx);
+    __ jmp(L_cache_cleanup);
+    __ bind(L_next_cache);
+    __ incrementl(rsi);
+    // A malformed virtual cache description must not loop forever at startup.
+    __ cmpl(rsi, 32);
+    __ jcc(Assembler::below, L_cache_loop);
+    __ bind(L_cache_cleanup);
+    __ pop(rax);
+    __ bind(L_cache_done);
 
     //
     // Standard cpuid(0x1)
@@ -366,8 +428,6 @@ class VM_Version_StubGenerator: public StubCodeGenerator {
     __ jccb(Assembler::belowEqual, ext_cpuid5);
     __ cmpl(rax, 0x80000007);     // Is cpuid(0x80000008) supported?
     __ jccb(Assembler::belowEqual, ext_cpuid7);
-    __ cmpl(rax, 0x80000008);     // Is cpuid(0x80000009 and above) supported?
-    __ jccb(Assembler::belowEqual, ext_cpuid8);
     __ cmpl(rax, 0x8000001E);     // Is cpuid(0x8000001E) supported?
     __ jccb(Assembler::below, ext_cpuid8);
     //
@@ -1873,6 +1933,31 @@ void VM_Version::get_processor_features() {
   if (FLAG_IS_DEFAULT(AllocatePrefetchStepSize) &&
       (cache_line_size > AllocatePrefetchStepSize)) {
     FLAG_SET_DEFAULT(AllocatePrefetchStepSize, cache_line_size);
+  }
+
+  // Use a fraction of the local sharing domain, not the socket's total L3.
+  // Leave NT stores disabled if deterministic cache information is unavailable.
+  if (FLAG_IS_DEFAULT(ArrayCopyNonTemporalThreshold) &&
+      _cpuid_info.l3_dcp_eax.bits.cache_type != 0) {
+    const DcpCpuid4Ebx& cache = _cpuid_info.l3_dcp_ebx;
+    uint64_t size = ((uint64_t)cache.bits.L1_line_size + 1) *
+                    (cache.bits.partitions + 1) * (cache.bits.associativity + 1);
+    uint64_t sets = (uint64_t)_cpuid_info.l3_dcp_ecx + 1;
+    // Reserve room for multiplying the cache size by three below.
+    if (size <= max_julong / sets / 3) {
+      uint64_t l3_size = size * sets;
+      uint64_t threshold = l3_size;
+      if (is_hygon()) {
+        threshold = l3_size * 3 / 8;
+      } else if (is_intel()) {
+        threshold = l3_size / 4;
+      } else if (is_amd()) {
+        threshold = l3_size * 3 / 4;
+      }
+      if (threshold > 0 && threshold <= max_juint) {
+        FLAG_SET_DEFAULT(ArrayCopyNonTemporalThreshold, (uint)threshold);
+      }
+    }
   }
 
   if ((AllocatePrefetchDistance == 0) && (AllocatePrefetchStyle != 0)) {
