@@ -384,12 +384,23 @@ Node* PhaseMacroExpand::value_from_mem_phi(Node* mem, BasicType ft, const Type* 
   int offset = adr_t->flat_offset();
   int instance_id = adr_t->instance_id();
 
+  // Use the same BasicType that split_through_phi() records for the load
+  // (its value_basic_type()), so that phis created by either path can match.
+  BasicType load_bt;
+  if (ft == T_BOOLEAN) {
+    load_bt = T_BYTE;
+  } else if (is_reference_type(ft)) {
+    load_bt = T_ADDRESS;
+  } else {
+    load_bt = ft;
+  }
+
   // Check if an appropriate value phi already exists.
   Node* region = mem->in(0);
   for (DUIterator_Fast kmax, k = region->fast_outs(kmax); k < kmax; k++) {
     Node* phi = region->fast_out(k);
     if (phi->is_Phi() && phi != mem &&
-        phi->as_Phi()->is_same_inst_field(phi_type, (int)mem->_idx, instance_id, alias_idx, offset)) {
+        phi->as_Phi()->is_same_inst_field(phi_type, (int)mem->_idx, instance_id, alias_idx, offset, load_bt)) {
       return phi;
     }
   }
@@ -409,7 +420,7 @@ Node* PhaseMacroExpand::value_from_mem_phi(Node* mem, BasicType ft, const Type* 
   GrowableArray <Node *> values(length, length, nullptr);
 
   // create a new Phi for the value
-  PhiNode *phi = new PhiNode(mem->in(0), phi_type, nullptr, mem->_idx, instance_id, alias_idx, offset);
+  PhiNode *phi = new PhiNode(mem->in(0), phi_type, nullptr, mem->_idx, instance_id, alias_idx, offset, load_bt);
   transform_later(phi);
   value_phis->push(phi, mem->_idx);
 
