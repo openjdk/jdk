@@ -172,17 +172,17 @@ bool ParallelCompactData::RegionData::try_mark_normal()
 bool ParallelCompactData::RegionData::try_complete_filled_shadow()
 {
   assert(available(), "region must have no remaining destination dependencies");
-  return _state.compare_set(make_state(0, status_filled_shadow), make_state(0, status_completed));
+  return _state.compare_set(make_state(0, status_shadow_filled), make_state(0, status_completed));
 }
 
-bool ParallelCompactData::RegionData::try_mark_shadow() {
+bool ParallelCompactData::RegionData::try_mark_shadow_claimed() {
   state_t old_state = state();
   while (true) {
     if (state_dest_count(old_state) == 0 ||
         state_status(old_state) != status_init) {
       return false;
     }
-    const state_t new_state = with_status(old_state, status_shadow);
+    const state_t new_state = with_status(old_state, status_shadow_claimed);
     if (_state.compare_set(old_state, new_state)) {
       return true;
     }
@@ -195,12 +195,12 @@ bool ParallelCompactData::RegionData::finish_shadow_fill() {
   while (true) {
     state_t new_state;
     bool copy_now = false;
-    assert(state_status(old_state) == status_shadow, "must be shadow");
+    assert(state_status(old_state) == status_shadow_claimed, "must be claimed for shadow filling");
     if (state_dest_count(old_state) == 0) {
       new_state = with_status(old_state, status_completed);
       copy_now = true;
     } else {
-      new_state = with_status(old_state, status_filled_shadow);
+      new_state = with_status(old_state, status_shadow_filled);
     }
     if (_state.compare_set(old_state, new_state)) {
       return copy_now;
@@ -209,9 +209,9 @@ bool ParallelCompactData::RegionData::finish_shadow_fill() {
   }
 }
 
-void ParallelCompactData::RegionData::shadow_to_normal() {
+void ParallelCompactData::RegionData::shadow_claimed_to_normal() {
   assert(available(), "region must have no remaining destination dependencies");
-  const state_t old_state = make_state(0, status_shadow);
+  const state_t old_state = make_state(0, status_shadow_claimed);
   const state_t new_state = make_state(0, status_normal);
   bool result = _state.compare_set(old_state, new_state);
   assert(result, "Fail to mark the region as normal");
@@ -1600,9 +1600,8 @@ static void compaction_with_stealing_work(TaskTerminator* terminator, uint worke
     if (ParCompactionManager::steal(worker_id, region_index)) {
       PSParallelCompact::fill_and_update_region(cm, region_index);
       cm->drain_region_stacks();
-    } else if (PSParallelCompact::steal_unavailable_region(cm, region_index)) {
-      // Fill and update an unavailable region with the help of a shadow region
-      PSParallelCompact::fill_and_update_shadow_region(cm, region_index);
+    } else if (PSParallelCompact::try_claim_unavailable_region(cm, region_index)) {
+      PSParallelCompact::fill_and_update_unavailable_region(cm, region_index);
       cm->drain_region_stacks();
     } else {
       if (terminator->offer_termination()) {
@@ -1923,15 +1922,12 @@ void PSParallelCompact::decrement_destination_counts(ParCompactionManager* cm,
       if (cur->try_mark_normal()) {
         cm->push_region(sd.region(cur));
       } else if (cur->try_complete_filled_shadow()) {
-        // Try to copy the content of the shadow region back to its corresponding
-        // heap region if the shadow region is filled. Otherwise, the GC thread
-        // fills the shadow region will copy the data back (see
-        // MoveAndUpdateShadowClosure::complete_region).
+        // The target region is available; copy back the content of the shadow region.
         copy_back(sd.region_to_addr(cur->shadow_region()), sd.region_to_addr(cur));
         ParCompactionManager::push_shadow_region_mt_safe(cur->shadow_region());
-      } else if (cur->is_shadow()) {
-        // A shadow worker owns the region, but hasn't published a filled scratch copy.
-        // It may still be waiting for scratch space, so notify.
+      } else if (cur->is_shadow_claimed()) {
+        // A worker has claimed the target region but hasn't published a filled
+        // shadow region. Notify it in case it's still waiting for one.
         ParCompactionManager::notify_shadow_region_waiters();
       }
     }
@@ -2173,22 +2169,19 @@ void PSParallelCompact::fill_and_update_region(ParCompactionManager* cm, size_t 
   fill_region(cm, cl, region_idx);
 }
 
-void PSParallelCompact::fill_and_update_shadow_region(ParCompactionManager* cm, size_t region_idx)
+void PSParallelCompact::fill_and_update_unavailable_region(ParCompactionManager* cm, size_t target_region_idx)
 {
-  // Get a shadow region first
   ParallelCompactData& sd = summary_data();
-  RegionData* const region_ptr = sd.region(region_idx);
-  size_t shadow_region = ParCompactionManager::pop_shadow_region_mt_safe(region_ptr);
-  // The InvalidShadow return value indicates the corresponding heap region is available,
-  // so use MoveAndUpdateClosure to fill the normal region. Otherwise, use
-  // MoveAndUpdateShadowClosure to fill the acquired shadow region.
-  if (shadow_region == ParCompactionManager::InvalidShadow) {
-    MoveAndUpdateClosure cl(mark_bitmap(), region_idx);
-    region_ptr->shadow_to_normal();
-    return fill_region(cm, cl, region_idx);
+  RegionData* const target = sd.region(target_region_idx);
+  size_t shadow_region_idx = ParCompactionManager::pop_shadow_region_mt_safe(target);
+  // InvalidShadow means the target region can now be filled directly.
+  if (shadow_region_idx == ParCompactionManager::InvalidShadow) {
+    MoveAndUpdateClosure cl(mark_bitmap(), target_region_idx);
+    target->shadow_claimed_to_normal();
+    return fill_region(cm, cl, target_region_idx);
   } else {
-    MoveAndUpdateShadowClosure cl(mark_bitmap(), region_idx, shadow_region);
-    return fill_region(cm, cl, region_idx);
+    MoveAndUpdateShadowClosure cl(mark_bitmap(), target_region_idx, shadow_region_idx);
+    return fill_region(cm, cl, target_region_idx);
   }
 }
 
@@ -2197,28 +2190,27 @@ void PSParallelCompact::copy_back(HeapWord *shadow_addr, HeapWord *region_addr)
   Copy::aligned_conjoint_words(shadow_addr, region_addr, _summary_data.RegionSize);
 }
 
-bool PSParallelCompact::steal_unavailable_region(ParCompactionManager* cm, size_t &region_idx)
+bool PSParallelCompact::try_claim_unavailable_region(ParCompactionManager* cm, size_t &region_idx)
 {
-  size_t next = cm->next_shadow_region();
+  size_t next = cm->region_scan_cursor();
   ParallelCompactData& sd = summary_data();
   size_t old_new_top = sd.addr_to_region_idx(_old_space_new_top);
   uint active_gc_threads = ParallelScavengeHeap::heap()->workers().active_workers();
 
   while (next < old_new_top) {
-    if (sd.region(next)->try_mark_shadow()) {
+    if (sd.region(next)->try_mark_shadow_claimed()) {
       region_idx = next;
       return true;
     }
-    next = cm->move_next_shadow_region_by(active_gc_threads);
+    next = cm->advance_region_scan_cursor(active_gc_threads);
   }
 
   return false;
 }
 
-// The shadow region is an optimization to address region dependencies in full GC. The basic
-// idea is making more regions available by temporally storing their live objects in empty
-// shadow regions to resolve dependencies between them and the destination regions. Therefore,
-// GC threads need not wait destination regions to be available before processing sources.
+// A shadow region temporarily holds live objects destined for an unavailable
+// target region. This lets workers process source regions without waiting for
+// the target region to become available.
 //
 // A typical workflow would be:
 // After draining its own stack and failing to steal from others, a GC worker would pick an
@@ -2248,7 +2240,7 @@ void PSParallelCompact::initialize_shadow_regions(uint parallel_gc_threads)
   size_t beg_region = sd.addr_to_region_idx(_old_space_dense_prefix);
   for (uint i = 0; i < parallel_gc_threads; i++) {
     ParCompactionManager *cm = ParCompactionManager::gc_thread_compaction_manager(i);
-    cm->set_next_shadow_region(beg_region + i);
+    cm->set_region_scan_cursor(beg_region + i);
   }
 }
 
@@ -2296,7 +2288,7 @@ void MoveAndUpdateClosure::do_addr(HeapWord* addr, size_t words, markWord mark) 
 }
 
 void MoveAndUpdateShadowClosure::complete_region(HeapWord* dest_addr, PSParallelCompact::RegionData* region_ptr) {
-  assert(region_ptr->is_shadow(), "Region should be shadow");
+  assert(region_ptr->is_shadow_claimed(), "target must be claimed for shadow filling");
   // Record the shadow region index
   region_ptr->set_shadow_region(_shadow);
   // Finish shadow filling and determine whether this worker must copy back immediately.
