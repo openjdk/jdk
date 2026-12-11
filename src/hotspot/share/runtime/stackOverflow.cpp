@@ -164,11 +164,9 @@ void StackOverflow::disable_stack_reserved_zone() {
   // We need to adjust it to work correctly with guard_memory()
   address base = stack_reserved_zone_base() - stack_reserved_zone_size();
 
-  if (os::unguard_memory((char *)base, stack_reserved_zone_size())) {
-    _stack_guard_state = stack_guard_reserved_disabled;
-  } else {
-    warning("Attempt to unguard stack reserved zone failed.");
-  }
+  guarantee(os::unguard_memory((char *)base, stack_reserved_zone_size()),
+            "Error unguarding reserved zone memory");
+  _stack_guard_state = stack_guard_reserved_disabled;
 }
 
 void StackOverflow::enable_stack_yellow_reserved_zone() {
@@ -200,11 +198,9 @@ void StackOverflow::disable_stack_yellow_reserved_zone() {
   // We need to adjust it to work correctly with guard_memory()
   address base = stack_red_zone_base();
 
-  if (os::unguard_memory((char *)base, stack_yellow_reserved_zone_size())) {
-    _stack_guard_state = stack_guard_yellow_reserved_disabled;
-  } else {
-    warning("Attempt to unguard stack yellow zone failed.");
-  }
+  guarantee(os::unguard_memory((char *)base, stack_yellow_reserved_zone_size()),
+            "Error unguarding yellow reserved zone memory");
+  _stack_guard_state = stack_guard_yellow_reserved_disabled;
 }
 
 void StackOverflow::disable_stack_red_zone() {
@@ -212,9 +208,8 @@ void StackOverflow::disable_stack_red_zone() {
   // We need to adjust it to work correctly with guard_memory()
   assert(_stack_guard_state != stack_guard_unused, "must be using guard pages.");
   address base = stack_red_zone_base() - stack_red_zone_size();
-  if (!os::unguard_memory((char *)base, stack_red_zone_size())) {
-    warning("Attempt to unguard stack red zone failed.");
-  }
+  guarantee(os::unguard_memory((char *)base, stack_red_zone_size()),
+            "Error unguarding red zone memory");
 }
 
 bool StackOverflow::reguard_stack(address cur_sp) {
