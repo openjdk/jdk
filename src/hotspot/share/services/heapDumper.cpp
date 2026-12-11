@@ -2795,8 +2795,8 @@ void VM_HeapDumper::write_segment_records(int dumper_id, uint worker_id, Abstrac
     // HPROF_GC_ROOT_STICKY_CLASS
     // These should be classes in the null class loader data, and not all classes
     // if !ClassUnloading
-    StickyClassDumper stiky_class_dumper(segment_writer);
-    ClassLoaderData::the_null_class_loader_data()->classes_do(&stiky_class_dumper);
+    StickyClassDumper sticky_class_dumper(segment_writer);
+    ClassLoaderData::the_null_class_loader_data()->classes_do(&sticky_class_dumper);
   }
 
   // Heap iteration.
