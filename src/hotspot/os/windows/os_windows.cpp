@@ -2806,6 +2806,17 @@ LONG WINAPI topLevelExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo) {
 
     // Handle potential stack overflows up front.
     if (exception_code == EXCEPTION_STACK_OVERFLOW) {
+      StackOverflow* overflow_state = thread->stack_overflow_state();
+      if (overflow_state->stack_guards_enabled()) {
+        if (in_java) {
+          frame fr;
+          if (os::win32::get_frame_at_stack_banging_point(thread, exceptionInfo, pc, &fr)) {
+            assert(fr.is_java_frame(), "Must be a Java frame");
+            SharedRuntime::look_for_reserved_stack_annotated_method(thread, fr);
+          }
+        }
+      }
+
       // After reporting a stack overflow exception, Windows makes the terminal
       // growth guard page, the stack guarantee pages, and the bottom page both
       // readable and writable, effectively unguarding HotSpot's Red zone.  We
