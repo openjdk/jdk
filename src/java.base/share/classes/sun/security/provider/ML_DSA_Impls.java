@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -27,11 +27,16 @@ package sun.security.provider;
 
 import sun.security.jca.JCAUtil;
 import sun.security.pkcs.NamedPKCS8Key;
+import sun.security.util.DerOutputStream;
+import sun.security.util.InternalSignatureParameterSpec;
 import sun.security.util.KeyChoices;
+import sun.security.util.KnownOIDs;
+import sun.security.util.ObjectIdentifier;
 import sun.security.x509.NamedX509Key;
 
 import java.security.*;
 import java.security.SecureRandom;
+import java.security.spec.AlgorithmParameterSpec;
 import java.util.Arrays;
 
 public class ML_DSA_Impls {
@@ -54,17 +59,6 @@ public class ML_DSA_Impls {
                 npk.getParams().getName(),
                 dsa.pkEncode(dsa.privKeyToPubKey(dsa.skDecode(npk.getExpanded()))));
     }
-
-    public enum Version {
-        DRAFT, FINAL
-    }
-
-    // This implementation works in FIPS 204 final. If for some reason
-    // (for example, interop with an old version, or running an old test),
-    // set the version to an older one. The following VM option is required:
-    //
-    // --add-exports java.base/sun.security.provider=ALL-UNNAMED
-    public static Version version = Version.FINAL;
 
     static int name2int(String pname) {
         if (pname.endsWith("44")) {
@@ -192,47 +186,112 @@ public class ML_DSA_Impls {
         }
     }
 
-    public sealed static class SIG extends NamedSignature permits SIG2, SIG3, SIG5 {
+    public sealed static class SIG extends NamedSignature
+            permits SIG2, SIG3, SIG5 {
+
+        private static final byte[] EMPTY = new byte[0];
+
+        private byte[] context = EMPTY;
+        private byte[] oid = EMPTY;
+        private boolean deterministic = false;
+        private boolean internal = false;
+        private boolean externalMu = false;
+
         public SIG() {
-            super("ML-DSA", new KF());
+            super(new KF());
         }
+
         public SIG(String pname) {
-            super("ML-DSA", new KF(pname));
+            super(new KF(pname));
         }
 
         @Override
-        protected byte[] implSign(String pname, byte[] skBytes,
-                                  Object sk2, byte[] msg, SecureRandom sr) {
-            var size = name2int(pname);
-            var r = sr != null ? sr : JCAUtil.getDefSecureRandom();
-            byte[] rnd = new byte[32];
-            r.nextBytes(rnd);
-            var mlDsa = new ML_DSA(size);
-            if (version == Version.FINAL) {
-                // FIPS 204 Algorithm 2 ML-DSA.Sign prepend {0, len(ctx)}
-                // to message before passing it to Sign_internal.
-                var m = new byte[msg.length + 2];
-                System.arraycopy(msg, 0, m, 2, msg.length); // len(ctx) = 0
-                msg = m;
+        protected void implSetParameter(AlgorithmParameterSpec params)
+                throws InvalidAlgorithmParameterException {
+            if (params instanceof InternalSignatureParameterSpec sps) {
+                // There is no consistency check on sps. Basically:
+                // 1. externalMu and internal ignore everything else except for deterministic
+                // 2. externalMu implies internal
+                // 3. Unknown features are ignored
+                String preHash = sps.preHash();
+                boolean isInternal = sps.hasFeature("externalMu") || sps.hasFeature("internal");
+                if (preHash == null || isInternal) {
+                    accu = new SignatureMessageAccumulator.MemoryAccumulator();
+                    oid = EMPTY;
+                } else {
+                    try {
+                        KnownOIDs koid = KnownOIDs.findMatch(preHash);
+                        if (koid == null) {
+                            throw new InvalidAlgorithmParameterException("Unknown pre-hash");
+                        }
+                        // Only the very first assignment might throw an exception.
+                        // This makes sure the internal state will not be corrupted.
+                        accu = new SignatureMessageAccumulator.DigestAccumulator(
+                                MessageDigest.getInstance(preHash));
+                        oid = new DerOutputStream().putOID(ObjectIdentifier.of(koid))
+                                .toByteArray();
+                    } catch (NoSuchAlgorithmException e) {
+                        throw new InvalidAlgorithmParameterException("Unsupported pre-hash");
+                    }
+                }
+                this.internal = isInternal;
+                this.deterministic = sps.hasFeature("deterministic");
+                this.externalMu = sps.hasFeature("externalMu");
+                this.context = sps.context();
+            } else {
+                throw new InvalidAlgorithmParameterException(
+                        "Unsupported parameters: " + params.getClass());
             }
-            ML_DSA.ML_DSA_Signature sig = mlDsa.signInternal(msg, rnd, skBytes);
+        }
+
+        private byte[] m(byte[] msg) {
+            var ctxLen = context.length;
+            var m = new byte[msg.length + 2 + ctxLen + oid.length];
+            m[0] = oid.length > 0 ? (byte)1 : (byte)0;
+            m[1] = (byte) ctxLen;
+            if (ctxLen > 0) {
+                System.arraycopy(context, 0, m, 2, ctxLen);
+            }
+            if (oid.length > 0) {
+                System.arraycopy(oid, 0, m, ctxLen + 2, oid.length);
+            }
+            System.arraycopy(msg, 0, m, ctxLen + 2 + oid.length, msg.length);
+            return m;
+        }
+
+        @Override
+        protected byte[] implSign(String pname, byte[] skBytes, Object sk2,
+                byte[] msg, SecureRandom sr) throws SignatureException {
+            byte[] rnd = new byte[32];
+            if (!deterministic) {
+                var r = sr != null ? sr : JCAUtil.getDefSecureRandom();
+                r.nextBytes(rnd);
+            }
+            if (externalMu && msg.length != 64) {
+                throw new SignatureException(
+                        "input must be 64 bytes in externalMu mode");
+            }
+            var size = name2int(pname);
+            var mlDsa = new ML_DSA(size);
+            ML_DSA.ML_DSA_Signature sig = mlDsa.signInternal(
+                    externalMu,
+                    internal ? msg : m(msg), rnd, skBytes);
             return mlDsa.sigEncode(sig);
         }
 
         @Override
         protected boolean implVerify(String pname, byte[] pkBytes,
-                                     Object pk2, byte[] msg, byte[] sigBytes)
+                Object pk2, byte[] msg, byte[] sigBytes)
                 throws SignatureException {
+            if (externalMu && msg.length != 64) {
+                throw new SignatureException(
+                        "input must be 64 bytes in externalMu mode");
+            }
             var size = name2int(pname);
             var mlDsa = new ML_DSA(size);
-            if (version == Version.FINAL) {
-                // FIPS 204 Algorithm 3 ML-DSA.Verify prepend {0, len(ctx)}
-                // to message before passing it to Verify_internal.
-                var m = new byte[msg.length + 2];
-                System.arraycopy(msg, 0, m, 2, msg.length); // len(ctx) = 0
-                msg = m;
-            }
-            return mlDsa.verifyInternal(pkBytes, msg, sigBytes);
+            return mlDsa.verifyInternal(
+                    pkBytes, externalMu,
+                    internal ? msg : m(msg), sigBytes);
         }
 
         @Override
