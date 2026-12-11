@@ -49,8 +49,8 @@ protected:
   ShenandoahRegionChunkIterator _remembered_set_scanner;
   bool const _string_dedup;
   bool const _bootstrapping;
+  Atomic<size_t> _workers_watermark;
 
-protected:
   ShenandoahMark(ShenandoahGeneration* generation, bool bootstrapping);
 
 public:
@@ -72,6 +72,10 @@ public:
   inline ShenandoahObjToScanQueue* get_old_queue(uint index) const;
 
   ShenandoahGeneration* generation() const { return _generation; };
+
+  void set_eligible_workers(uint workers) {
+    _workers_watermark.store_relaxed(workers);
+  }
 
 private:
 // ---------- Marking loop and tasks
@@ -113,11 +117,11 @@ private:
 
   template <class OT, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
   NOINLINE // Main hot loop, start inlining from here
-  void mark_loop_work(uint worker_id, TaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req);
+  bool mark_loop_work(uint worker_id, ShenandoahTaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req);
 
 protected:
   template<ShenandoahGenerationType GENERATION, bool CANCELLABLE>
-  void mark_loop(uint worker_id, TaskTerminator* terminator);
+  void mark_loop(uint worker_id, ShenandoahTaskTerminator* terminator);
 };
 
 #endif // SHARE_GC_SHENANDOAH_SHENANDOAHMARK_HPP

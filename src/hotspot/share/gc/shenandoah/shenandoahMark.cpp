@@ -24,9 +24,9 @@
  */
 
 
-
 #include "gc/shenandoah/shenandoahBarrierSet.hpp"
 #include "gc/shenandoah/shenandoahClosures.inline.hpp"
+#include "gc/shenandoah/shenandoahElasticTask.inline.hpp"
 #include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahMark.inline.hpp"
 #include "gc/shenandoah/shenandoahReferenceProcessor.hpp"
@@ -55,40 +55,44 @@ ShenandoahMark::ShenandoahMark(ShenandoahGeneration* generation, bool bootstrapp
   _old_gen_task_queues(generation->old_gen_task_queues()),
   _remembered_set_scanner(ShenandoahHeap::heap()),
   _string_dedup(StringDedup::is_enabled()),
-  _bootstrapping(bootstrapping) {
+  _bootstrapping(bootstrapping),
+  _workers_watermark(0) {
 }
 
 template<ShenandoahGenerationType GENERATION, bool CANCELLABLE>
-void ShenandoahMark::mark_loop(uint worker_id, TaskTerminator* terminator) {
+void ShenandoahMark::mark_loop(uint worker_id, ShenandoahTaskTerminator* terminator) {
   ShenandoahLiveData* ld = _heap->get_liveness_cache(worker_id);
 
+  bool thread_did_work = false;
   if (_string_dedup) {
     StringDedup::Requests req;
     if (UseCompressedOops) {
-      mark_loop_work<narrowOop, GENERATION, CANCELLABLE, true>(worker_id, terminator, ld, &req);
+      thread_did_work = mark_loop_work<narrowOop, GENERATION, CANCELLABLE, true>(worker_id, terminator, ld, &req);
     } else {
-      mark_loop_work<oop, GENERATION, CANCELLABLE, true>(worker_id, terminator, ld, &req);
+      thread_did_work = mark_loop_work<oop, GENERATION, CANCELLABLE, true>(worker_id, terminator, ld, &req);
     }
   } else {
     if (UseCompressedOops) {
-      mark_loop_work<narrowOop, GENERATION, CANCELLABLE, false>(worker_id, terminator, ld, nullptr);
+      thread_did_work = mark_loop_work<narrowOop, GENERATION, CANCELLABLE, false>(worker_id, terminator, ld, nullptr);
     } else {
-      mark_loop_work<oop, GENERATION, CANCELLABLE, false>(worker_id, terminator, ld, nullptr);
+      thread_did_work = mark_loop_work<oop, GENERATION, CANCELLABLE, false>(worker_id, terminator, ld, nullptr);
     }
   }
 
-  _heap->flush_liveness_cache(worker_id);
+  if (thread_did_work) {
+    _heap->flush_liveness_cache(worker_id);
+  }
 }
 
-template void ShenandoahMark::mark_loop<NON_GEN, true>(uint worker_id, TaskTerminator* terminator);
-template void ShenandoahMark::mark_loop<GLOBAL,  true>(uint worker_id, TaskTerminator* terminator);
-template void ShenandoahMark::mark_loop<YOUNG,   true>(uint worker_id, TaskTerminator* terminator);
-template void ShenandoahMark::mark_loop<OLD,     true>(uint worker_id, TaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<NON_GEN, true>(uint worker_id, ShenandoahTaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<GLOBAL,  true>(uint worker_id, ShenandoahTaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<YOUNG,   true>(uint worker_id, ShenandoahTaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<OLD,     true>(uint worker_id, ShenandoahTaskTerminator* terminator);
 
-template void ShenandoahMark::mark_loop<NON_GEN, false>(uint worker_id, TaskTerminator* terminator);
-template void ShenandoahMark::mark_loop<GLOBAL,  false>(uint worker_id, TaskTerminator* terminator);
-template void ShenandoahMark::mark_loop<YOUNG,   false>(uint worker_id, TaskTerminator* terminator);
-template void ShenandoahMark::mark_loop<OLD,     false>(uint worker_id, TaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<NON_GEN, false>(uint worker_id, ShenandoahTaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<GLOBAL,  false>(uint worker_id, ShenandoahTaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<YOUNG,   false>(uint worker_id, ShenandoahTaskTerminator* terminator);
+template void ShenandoahMark::mark_loop<OLD,     false>(uint worker_id, ShenandoahTaskTerminator* terminator);
 
 template <class T>
 void ShenandoahMark::scan_remset(uint worker_id, ShenandoahObjToScanQueue* q, T* cl) {
@@ -103,7 +107,7 @@ void ShenandoahMark::scan_remset(uint worker_id, ShenandoahObjToScanQueue* q, T*
 }
 
 template <class OT, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
-void ShenandoahMark::mark_loop_work(uint worker_id, TaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req) {
+bool ShenandoahMark::mark_loop_work(uint worker_id, ShenandoahTaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req) {
   assert(_generation->type() == GENERATION, "Sanity: %d != %d", _generation->type(), GENERATION);
 
   const uintx stride = ShenandoahMarkLoopStride;
@@ -120,45 +124,53 @@ void ShenandoahMark::mark_loop_work(uint worker_id, TaskTerminator* terminator, 
   ShenandoahSATBBufferClosure<GENERATION> drain_satb(q, old_q_satb);
 
   ShenandoahReferenceProcessor* rp = _generation->ref_processor();
-
   using MarkClosure = ShenandoahMarkRefsClosure<GENERATION>;
   MarkClosure cl(q, rp, old_q);
   rp->set_mark_closure(worker_id, &cl);
 
+  ShenandoahCumulativeTimingsTracker timer(ShenandoahPhaseTimings::conc_mark, ShenandoahPhaseTimings::Work, worker_id);
+
   ShenandoahMarkTask t;
-
-  while (true) {
-    if (CANCELLABLE && _heap->check_cancelled_gc_and_yield()) {
-      return;
-    }
-
+  bool thread_did_work = false;
+  shenandoah_elastic_loop<CANCELLABLE>(_heap, terminator, [&]{
+    ShenandoahActualWorkTimingsTracker tracker(&timer);
     while (satb_mq_set.completed_buffers_num() > 0) {
       satb_mq_set.apply_closure_to_completed_buffer(&drain_satb);
     }
 
-    bool no_work = true;
+    bool did_work = false;
     if (GENERATION == YOUNG && _remembered_set_scanner.has_next()) {
       // This counts as work even if the remset scan did not put any oops in our queue.
       // We want to enter termination only when remset is fully scanned.
       scan_remset(worker_id, q, &cl);
-      no_work = false;
+      did_work = true;
     }
 
     for (uint i = 0; i < stride; i++) {
       if (q->pop(t) || queues->steal(worker_id, t)) {
         do_task<MarkClosure, OT, GENERATION, STRING_DEDUP>(q, &cl, live_data, req, &t, worker_id);
-        no_work = false;
+        did_work = true;
       } else {
         break;
       }
     }
 
-    if (no_work) {
-      // No work encountered in current stride, try to terminate.
-      // Need to leave the STS here otherwise it might block safepoints.
-      SuspendibleThreadSetLeaver stsl(CANCELLABLE);
-      ShenandoahTerminatorTerminator tt(_heap);
-      if (terminator->offer_termination(&tt)) return;
+    if (CANCELLABLE) {
+      size_t actual = _workers_watermark.load_relaxed();
+      size_t desired = _heap->control_thread()->concurrent_worker_count();
+      while (actual < desired) {
+        if (_workers_watermark.compare_set(actual, desired)) {
+          terminator->notify_all();
+          break;
+        }
+        actual = _workers_watermark.load_relaxed();
+        desired = _heap->control_thread()->concurrent_worker_count();
+      }
     }
-  }
+
+    thread_did_work |= did_work;
+    return did_work ? ShenandoahWorkResult::DidWork : ShenandoahWorkResult::NoWork;
+  });
+
+  return thread_did_work;
 }
