@@ -68,6 +68,7 @@ G1BarrierSet::~G1BarrierSet() {
 }
 
 void G1BarrierSet::swap_global_card_table() {
+  assert(G1CollectedHeap::heap()->refinement_table_initialized(), "Refinement table must be initialized before swapping");
   G1CardTable* temp = static_cast<G1CardTable*>(card_table());
   _card_table.store_relaxed(refinement_table());
   _refinement_table.store_relaxed(temp);

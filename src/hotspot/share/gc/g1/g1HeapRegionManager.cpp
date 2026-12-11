@@ -64,6 +64,7 @@ G1HeapRegionManager::G1HeapRegionManager() :
   _bot_mapper(nullptr),
   _card_table_mapper(nullptr),
   _refinement_table_mapper(nullptr),
+  _refinement_table_initialized(false),
   _committed_map(),
   _next_highest_used_hrm_index(0),
   _regions(), _heap_mapper(nullptr),
@@ -89,6 +90,28 @@ void G1HeapRegionManager::initialize(G1RegionToSpaceMapper* heap_storage,
   _regions.initialize(heap_storage->reserved(), G1HeapRegion::GrainBytes);
 
   _committed_map.initialize(max_num_regions());
+}
+
+void G1HeapRegionManager::initialize_refinement_table(WorkerThreads* pretouch_workers) {
+  assert_at_safepoint_on_vm_thread();
+
+  if (_refinement_table_initialized) {
+    return;
+  }
+
+  // Before the first GC, any startup shrink uncommits regions synchronously.
+  assert(!has_pending_uncommit_regions(), "Unexpected regions pending uncommit before the first GC");
+
+  for (uint offset = 0; offset < max_num_regions();) {
+    G1HeapRegionRange range = _committed_map.next_active_range(offset);
+    if (range.num_regions() == 0) {
+      break;
+    }
+    _refinement_table_mapper->commit_regions(range.start(), range.num_regions(), pretouch_workers);
+    offset = range.end();
+  }
+
+  _refinement_table_initialized = true;
 }
 
 G1HeapRegion* G1HeapRegionManager::allocate_free_region(G1HeapRegionType type, uint requested_node_index) {
@@ -178,7 +201,9 @@ void G1HeapRegionManager::commit_regions(uint index, size_t num_regions, WorkerT
 
   _bot_mapper->commit_regions(index, num_regions, pretouch_workers);
   _card_table_mapper->commit_regions(index, num_regions, pretouch_workers);
-  _refinement_table_mapper->commit_regions(index, num_regions, pretouch_workers);
+  if (_refinement_table_initialized) {
+    _refinement_table_mapper->commit_regions(index, num_regions, pretouch_workers);
+  }
 }
 
 void G1HeapRegionManager::uncommit_regions(uint start, uint num_regions) {
@@ -202,7 +227,9 @@ void G1HeapRegionManager::uncommit_regions(uint start, uint num_regions) {
 
   _bot_mapper->uncommit_regions(start, num_regions);
   _card_table_mapper->uncommit_regions(start, num_regions);
-  _refinement_table_mapper->uncommit_regions(start, num_regions);
+  if (_refinement_table_initialized) {
+    _refinement_table_mapper->uncommit_regions(start, num_regions);
+  }
 
   _committed_map.uncommit(start, end);
 }
@@ -255,8 +282,10 @@ void G1HeapRegionManager::clear_auxiliary_data_structures(uint start, uint num_r
   _bot_mapper->signal_mapping_changed(start, num_regions);
   // Signal G1CardTable to clear the given regions.
   _card_table_mapper->signal_mapping_changed(start, num_regions);
-  // Signal refinement table to clear the given regions.
-  _refinement_table_mapper->signal_mapping_changed(start, num_regions);
+  if (_refinement_table_initialized) {
+    // Signal refinement table to clear the given regions.
+    _refinement_table_mapper->signal_mapping_changed(start, num_regions);
+  }
 }
 
 MemoryUsage G1HeapRegionManager::get_auxiliary_data_memory_usage() const {

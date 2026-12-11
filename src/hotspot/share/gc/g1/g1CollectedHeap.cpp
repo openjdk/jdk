@@ -926,6 +926,8 @@ void G1CollectedHeap::do_full_collection(size_t allocation_word_size,
   G1GCMark gc_mark(&tracer, true /* is_full_gc */);
   GCTraceTime(Info, gc) tm("Pause Full", nullptr, gc_cause(), true);
 
+  _hrm.initialize_refinement_table(_workers);
+
   G1FullCollector collector(this, clear_all_soft_refs, do_maximal_compaction, &tracer);
   collector.prepare_collection();
   collector.collect();
@@ -2724,6 +2726,8 @@ void G1CollectedHeap::flush_region_pin_cache() {
 
 void G1CollectedHeap::do_collection_pause_at_safepoint(size_t allocation_word_size) {
   G1GCMark gcm(_gc_tracer_stw, false /* is_full_gc */);
+
+  _hrm.initialize_refinement_table(_workers);
 
   _bytes_used_during_gc = 0;
 

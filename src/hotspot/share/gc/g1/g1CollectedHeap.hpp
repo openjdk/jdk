@@ -1081,6 +1081,8 @@ public:
     return static_cast<G1CardTable*>(G1BarrierSet::g1_barrier_set()->card_table());
   }
 
+  bool refinement_table_initialized() const { return _hrm.refinement_table_initialized(); }
+
   G1CardTable* refinement_table() const {
     return G1BarrierSet::g1_barrier_set()->refinement_table();
   }
