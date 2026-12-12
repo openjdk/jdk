@@ -160,6 +160,7 @@ public class AuthorizationData implements Cloneable {
      * @exception IOException if an I/O exception occurs.
      */
     public void writeAuth(CCacheOutputStream cos) throws IOException {
+        cos.write32(entry.length);
         for (int i = 0; i < entry.length; i++) {
             entry[i].writeEntry(cos);
         }
