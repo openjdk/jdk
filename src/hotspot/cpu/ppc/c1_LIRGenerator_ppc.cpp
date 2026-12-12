@@ -914,7 +914,7 @@ void LIRGenerator::do_NewObjectArray(NewObjectArray* x) {
   bool is_flat = obj->is_loaded() && obj->is_flat_array_klass();
   bool is_null_free = obj->is_loaded() && obj->as_array_klass()->is_elem_null_free();
 
-  CodeStub* slow_path = new NewObjectArrayStub(klass_reg, len, reg, info, is_null_free);
+  CodeStub* slow_path = new NewObjectArrayStub(klass_reg, len, reg, info);
 
   klass2reg_with_patching(klass_reg, obj, patching_info);
   bool always_slow_path = is_null_free || is_flat;

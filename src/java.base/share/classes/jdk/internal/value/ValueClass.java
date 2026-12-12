@@ -152,12 +152,14 @@ public final class ValueClass {
     private static native Object[] newNullableAtomicArray0(Class<?> componentType,
                                                           int length);
 
+    @ForceInline
     public static Object[] newReferenceArray(Class<?> componentType,
                                              int length) {
         validateArrayArguments(componentType, length);
         return newReferenceArray0(componentType, length);
     }
 
+    @IntrinsicCandidate
     private static native Object[] newReferenceArray0(Class<?> componentType,
                                                       int length);
 

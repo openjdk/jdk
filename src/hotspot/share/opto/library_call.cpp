@@ -4864,7 +4864,7 @@ bool LibraryCallKit::inline_newArray(bool null_free, bool atomic) {
       ciType* t = tp->java_mirror_type();
       if (t != nullptr && t->is_value_klass()) {
 
-        ciArrayKlass* array_klass = ciArrayKlass::make(t, null_free, atomic, true);
+        ciArrayKlass* array_klass = ciArrayKlass::make(t, null_free, atomic, false, true);
         assert(array_klass->is_elem_null_free() == null_free, "inconsistency");
 
         // TODO 8350865 ZGC needs card marks on initializing oop stores

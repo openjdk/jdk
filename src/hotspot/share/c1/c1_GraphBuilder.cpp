@@ -4009,6 +4009,8 @@ void GraphBuilder::build_graph_for_intrinsic(ciMethod* callee, bool ignore_retur
   case vmIntrinsics::_getCharStringU         : append_char_access(callee, false); return;
   case vmIntrinsics::_putCharStringU         : append_char_access(callee, true); return;
   case vmIntrinsics::_clone                  : append_alloc_array_copy(callee); return;
+  case vmIntrinsics::_newNullableAtomicArray : append_new_nullable_array(callee,false); return;
+  case vmIntrinsics::_newReferenceArray      : append_new_nullable_array(callee, true); return;
   default:
     break;
   }
@@ -4878,6 +4880,37 @@ void GraphBuilder::append_alloc_array_copy(ciMethod* callee) {
   append_split(array_copy);
   apush(new_array);
   append(new MemBar(lir_membar_storestore));
+}
+
+void GraphBuilder::append_new_nullable_array(ciMethod* callee, bool force_reference_array) {
+
+  const int args_base = state()->stack_size() - callee->arg_size();
+
+  Value class_arg = state()->stack_at(args_base);
+  InstanceConstant* mirror = class_arg->type()->as_InstanceConstant();
+  if (mirror == nullptr) {
+    inline_bailout("unknown component type");
+    return;
+  }
+  ciType* element_type = mirror->value()->java_mirror_type();
+  if (element_type == nullptr || !element_type->is_value_klass()) {
+    inline_bailout("component mirror does not represent a value klass");
+    return;
+  }
+
+  ciArrayKlass* array_klass = ciArrayKlass::make(element_type, false, true, force_reference_array, true);
+  if (!array_klass->is_loaded()) {
+    inline_bailout("unloaded array klass");
+    return;
+  }
+
+  ValueStack* state_before = copy_state_before();
+  state_before->set_force_reexecute();
+
+  ciValueKlass* vk = element_type->as_klass()->as_value_klass();
+  Values* args = state()->pop_arguments(callee->arg_size());
+  Value array = append_split(new NewObjectArray(vk,args->at(1), state_before, force_reference_array, true /* from_factory */));
+  apush(array);
 }
 
 void GraphBuilder::print_inlining(ciMethod* callee, const char* msg, bool success) {
