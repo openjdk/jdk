@@ -1824,7 +1824,7 @@ class VectorTestNode : public CmpNode {
 
  public:
   VectorTestNode(Node* in1, Node* in2, BoolTest::mask predicate) : CmpNode(in1, in2), _predicate(predicate) {
-    assert(in2->bottom_type()->as_vect() == in2->bottom_type()->as_vect(), "same vector type");
+    assert(in1->bottom_type()->as_vect() == in2->bottom_type()->as_vect(), "same vector type");
   }
   virtual int Opcode() const;
   virtual uint hash() const { return Node::hash() + _predicate; }
