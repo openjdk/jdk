@@ -77,6 +77,8 @@ class G1HeapRegionManager: public CHeapObj<mtGC> {
   G1RegionToSpaceMapper* _bot_mapper;
   G1RegionToSpaceMapper* _card_table_mapper;
   G1RegionToSpaceMapper* _refinement_table_mapper;
+  // Whether the refinement table's backing storage tracks committed heap regions.
+  bool _refinement_table_initialized;
 
   // Keeps track of the currently committed regions in the heap. The committed regions
   // can either be active (ready for use) or pending uncommit (ready for uncommit).
@@ -165,6 +167,9 @@ public:
                   G1RegionToSpaceMapper* bot,
                   G1RegionToSpaceMapper* card_table,
                   G1RegionToSpaceMapper* refinement_table);
+
+  void initialize_refinement_table(WorkerThreads* pretouch_workers);
+  bool refinement_table_initialized() const { return _refinement_table_initialized; }
 
   // Return the "dummy" region used for G1AllocRegion. This is currently a hardwired
   // new G1HeapRegion that owns G1HeapRegion at index 0. Since at the moment we commit
