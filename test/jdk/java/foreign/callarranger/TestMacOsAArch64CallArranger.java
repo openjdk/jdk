@@ -55,7 +55,6 @@ import static platform.PlatformLayouts.AArch64.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 public class TestMacOsAArch64CallArranger extends CallArrangerTestBase {
@@ -386,6 +385,43 @@ public class TestMacOsAArch64CallArranger extends CallArrangerTestBase {
             },
             { vmStore(stackStorage((short) 8, 16), double.class) },
             { unboxAddress(), vmStore(stackStorage((short) 8, 24), long.class) },
+        });
+
+        checkReturnBindings(callingSequence, new Binding[]{});
+    }
+
+    // structs that are passed in registers should not affect stack alignment
+    @Test
+    public void testRegStructNoPadding() {
+        StructLayout struct = MemoryLayout.structLayout(C_INT);
+        FunctionDescriptor fd = FunctionDescriptor.ofVoid(
+                C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
+                C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
+                C_FLOAT, struct, C_FLOAT);
+        MethodType mt = fd.toMethodType();
+        CallArranger.Bindings bindings = CallArranger.MACOS.getBindings(mt, fd, false);
+
+        assertFalse(bindings.isInMemoryReturn());
+        CallingSequence callingSequence = bindings.callingSequence();
+        assertEquals(mt.insertParameterTypes(0, MemorySegment.class), callingSequence.callerMethodType());
+        assertEquals(fd.insertArgumentLayouts(0, ADDRESS), callingSequence.functionDesc());
+
+        checkArgumentBindings(callingSequence, new Binding[][]{
+                { unboxAddress(), vmStore(TARGET_ADDRESS_STORAGE, long.class) },
+                { vmStore(v0, double.class) },
+                { vmStore(v1, double.class) },
+                { vmStore(v2, double.class) },
+                { vmStore(v3, double.class) },
+                { vmStore(v4, double.class) },
+                { vmStore(v5, double.class) },
+                { vmStore(v6, double.class) },
+                { vmStore(v7, double.class) },
+                { vmStore(stackStorage((short) 4, 0), float.class), },
+                {
+                    bufferLoad(0, int.class),
+                    vmStore(r0, int.class),
+                },
+                { vmStore(stackStorage((short) 4, 4), float.class), }
         });
 
         checkReturnBindings(callingSequence, new Binding[]{});
