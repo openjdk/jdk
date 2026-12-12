@@ -1148,6 +1148,36 @@ public class Test {
             norm().p("b");
         test("a/../b:c").p("a/../b:c").z()
             .norm().p("./b:c").z();
+        test("a//../b").p("a//../b")
+                .norm().p("b").z();
+        test("a/../../b").p("a/../../b")
+                .norm().p("../b").z();
+        test("/a/b/../../..").p("/a/b/../../..")
+                .norm().p("/..").z();
+        test("a/.").p("a/.")
+                .norm().p("a/").z();
+        test("a/..").p("a/..")
+                .norm().p("").z();
+        test("a/b/../../c:d").p("a/b/../../c:d")
+                .norm().p("./c:d").z();
+        test("foo/.../bar/..").p("foo/.../bar/..")
+                .norm().p("foo/.../").z();
+        test("foo/../...").p("foo/../...")
+                .norm().p("...").z();
+        test("foo/.../../bar").p("foo/.../../bar")
+                .norm().p("foo/bar").z();
+        test("...").p("...")
+                .norm().p("...").z();
+        test(".../").p(".../")
+                .norm().p(".../").z();
+        test(".../..").p(".../..")
+                .norm().p("").z();
+        test("a/./b/./c/../../..").p("a/./b/./c/../../..")
+                .norm().p("").z();
+        test("a/../b/../c").p("a/../b/../c")
+                .norm().p("c").z();
+        test("a/..//b/.//..").p("a/..//b/.//..")
+                .norm().p("").z();
 
         // Relative URI empty path segment normalization
         String[] slashes = {"/", "//", "///", "////"};
