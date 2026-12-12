@@ -193,13 +193,11 @@ inline void stackChunkOopDesc::set_has_bitmap(bool value)          { set_flag(FL
 inline bool stackChunkOopDesc::has_thaw_slowpath_condition() const { return flags() != 0; }
 
 inline void stackChunkOopDesc::force_slow_path() {
-#if INCLUDE_ZGC || INCLUDE_SHENANDOAHGC
-  if (UseZGC || UseShenandoahGC) {
-    relativize_derived_pointers_concurrently();
-  }
-#endif
   set_flag(FLAG_HAS_INTERPRETED_FRAMES, true);
 }
+
+inline bool stackChunkOopDesc::deopt_on_thaw() const               { return is_flag(FLAG_DEOPT_ON_THAW); }
+inline void stackChunkOopDesc::set_deopt_on_thaw(bool value)       { set_flag(FLAG_DEOPT_ON_THAW, value); }
 
 inline bool stackChunkOopDesc::requires_barriers() {
   return Universe::heap()->requires_barriers(this);

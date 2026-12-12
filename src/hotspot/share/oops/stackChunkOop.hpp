@@ -62,6 +62,7 @@ private:
   static const uint8_t FLAG_HAS_BITMAP = 1 << 4; // Can only be true if FLAG_GC_MODE is true
   static const uint8_t FLAG_HAS_LOCKSTACK = 1 << 5; // LockStack was copied into stackChunk
   static const uint8_t FLAG_PREEMPTED = 1 << 6; // Continuation was unmounted from inside VM
+  static const uint8_t FLAG_DEOPT_ON_THAW = 1 << 7; // Deoptimize frames on thaw
 
   bool try_acquire_relativization();
   void release_relativization();
@@ -152,6 +153,9 @@ public:
 
   inline bool has_bitmap() const;
   inline void set_has_bitmap(bool value);
+
+  inline bool deopt_on_thaw() const;
+  inline void set_deopt_on_thaw(bool value);
 
   inline bool has_thaw_slowpath_condition() const;
   inline void force_slow_path();
