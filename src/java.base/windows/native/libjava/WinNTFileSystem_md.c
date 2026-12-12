@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2001, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2001, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -39,6 +39,7 @@
 #include "jlong.h"
 #include "io_util_md.h"
 #include "java_io_FileSystem.h"
+#include "jdk_internal_loader_ClassLoaderHelper.h"
 
 #define MAX_PATH_LENGTH 1024
 
@@ -59,7 +60,7 @@ Java_java_io_WinNTFileSystem_initIDs(JNIEnv *env, jclass cls)
 
 /* -- Path operations -- */
 
-extern WCHAR* wcanonicalize(const WCHAR *path, WCHAR *out, int len);
+extern WCHAR* wcanonicalize(const WCHAR *path, WCHAR *out, int len, int isFollowReparsePoints);
 
 /**
  * Retrieves the fully resolved (final) path for the given path or NULL
@@ -261,12 +262,11 @@ DWORD getFinalAttributes(WCHAR *path)
     return attr;
 }
 
-JNIEXPORT jstring JNICALL
-Java_java_io_WinNTFileSystem_canonicalize0(JNIEnv *env, jobject this,
-                                           jstring pathname)
+static jstring canonicalizeHelper(JNIEnv *env, jstring pathname, jboolean isFollowReparsePoints)
 {
     jstring rv = NULL;
     WCHAR canonicalPath[MAX_PATH_LENGTH];
+    int follow = (isFollowReparsePoints != JNI_FALSE);
 
     WITH_UNICODE_STRING(env, pathname, path) {
         /* we estimate the max length of memory needed as
@@ -278,7 +278,7 @@ Java_java_io_WinNTFileSystem_canonicalize0(JNIEnv *env, jobject this,
         if (len  > MAX_PATH_LENGTH - 1) {
             WCHAR *cp = (WCHAR*)malloc(len * sizeof(WCHAR));
             if (cp != NULL) {
-                if ((fp = wcanonicalize(path, cp, len)) != NULL) {
+                if ((fp = wcanonicalize(path, cp, len, follow)) != NULL) {
                     rv = (*env)->NewString(env, fp, (jsize)wcslen(fp));
                     if (fp != cp)
                         free(fp);
@@ -287,7 +287,7 @@ Java_java_io_WinNTFileSystem_canonicalize0(JNIEnv *env, jobject this,
             } else {
                 JNU_ThrowOutOfMemoryError(env, "native memory allocation failed");
             }
-        } else if ((fp = wcanonicalize(path, canonicalPath, MAX_PATH_LENGTH)) != NULL) {
+        } else if ((fp = wcanonicalize(path, canonicalPath, MAX_PATH_LENGTH, follow)) != NULL) {
             rv = (*env)->NewString(env, fp, (jsize)wcslen(fp));
             if (fp != canonicalPath)
                 free(fp);
@@ -297,6 +297,22 @@ Java_java_io_WinNTFileSystem_canonicalize0(JNIEnv *env, jobject this,
         JNU_ThrowIOExceptionWithLastError(env, "Bad pathname");
     }
     return rv;
+}
+
+JNIEXPORT jstring JNICALL
+Java_java_io_WinNTFileSystem_canonicalize0(JNIEnv *env, jobject this,
+                                           jstring pathname)
+{
+    return canonicalizeHelper(env, pathname, JNI_TRUE);
+}
+
+// Declared here to more easily access canonicalizeHelper().
+JNIEXPORT jstring JNICALL
+Java_jdk_internal_loader_ClassLoaderHelper_canonicalizeNoFollowReparsePoints0(JNIEnv *env,
+                                                                              jclass ignored,
+                                                                              jstring pathname)
+{
+    return canonicalizeHelper(env, pathname, JNI_FALSE);
 }
 
 /* -- Attribute accessors -- */
