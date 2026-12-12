@@ -104,6 +104,10 @@ class os::win32 {
   }
   static bool available_memory(physical_memory_size_type& value);
   static bool free_memory(physical_memory_size_type& value);
+  static physical_memory_size_type get_available_mem(physical_memory_size_type total,
+                                                     physical_memory_size_type free_phys,
+                                                     physical_memory_size_type cache,
+                                                     physical_memory_size_type free_commit);
   static physical_memory_size_type physical_memory() { return _physical_memory; }
 
   // load dll from Windows system directory or Windows directory
