@@ -2116,9 +2116,11 @@ const Type* AbsNode::Value(PhaseGVN* phase) const {
     return integral_abs_value(tl);
   }
   case Type::FloatCon:
-    return TypeF::make(abs(t1->getf()));
+    // Not abs(): where only C's int abs(int) is in scope, the constant is
+    // folded through an int and Math.abs(NaN) becomes -2147483648.
+    return TypeF::make((float)fabsd(t1->getf()));
   case Type::DoubleCon:
-    return TypeD::make(abs(t1->getd()));
+    return TypeD::make(fabsd(t1->getd()));
   default:
     break;
   }
