@@ -45,7 +45,6 @@ import java.util.stream.Stream;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
 import javax.xml.transform.TransformerException;
-import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
@@ -454,7 +453,7 @@ record MacPkgPackager(BuildEnv env, MacPkgPackage pkg, Optional<Services> servic
             final var srcXml =  new DOMSource(XmlUtils.initDocumentBuilder().parse(
                     new ByteArrayInputStream(Files.readAllBytes(cpl))));
             final var dstXml = new StreamResult(cpl.toFile());
-            final var xslt = TransformerFactory.newInstance().newTransformer(new StreamSource(xsltResource));
+            final var xslt = XmlUtils.initTransformerFactory().newTransformer(new StreamSource(xsltResource));
             xslt.transform(srcXml, dstXml);
         } catch (TransformerException|SAXException ex) {
             throw new RuntimeException(ex);
