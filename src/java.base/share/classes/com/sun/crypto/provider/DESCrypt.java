@@ -510,7 +510,7 @@ class DESCrypt extends SymmetricCipher implements DESConstants {
     /*
      * the encryption key array after expansion and permutation
      */
-    byte[] expandedKey = null;
+    int[] expandedKey = null;
 
     /*
      * Are we encrypting or decrypting?
@@ -586,45 +586,59 @@ class DESCrypt extends SymmetricCipher implements DESConstants {
 
 
     void cipherBlock(byte[] in, int inOffset, byte[] out, int outOffset) {
-        byte[] key;
+        int left = initialPermutationLeft(in, inOffset);
+        int right = initialPermutationRight(in, inOffset);
+        long block = cipherRounds(left, right, expandedKey, decrypting);
+        perm((int) (block >>> 32), (int) block, out, outOffset);
+    }
+
+    // Keep the block in the permuted domain across all three DES stages.
+    // Each stage includes its final Feistel swap, so IP(FP(stage)) is
+    // exactly the packed pair passed to the next stage.
+    final void cipherBlockTriple(byte[] in, int inOffset,
+                                 byte[] out, int outOffset,
+                                 int[] firstKey, int[] secondKey,
+                                 int[] thirdKey, boolean decrypting) {
+        int left = initialPermutationLeft(in, inOffset);
+        int right = initialPermutationRight(in, inOffset);
+        long block = cipherRounds(left, right, firstKey, decrypting);
+        block = cipherRounds((int) (block >>> 32), (int) block,
+                             secondKey, !decrypting);
+        block = cipherRounds((int) (block >>> 32), (int) block,
+                             thirdKey, decrypting);
+        perm((int) (block >>> 32), (int) block, out, outOffset);
+    }
+
+    private static long cipherRounds(int left, int right,
+                                     int[] key, boolean decrypting) {
         int temp;
         int i, j;
         int offset;
-        int left, right;
-
-        left = initialPermutationLeft(in, inOffset);
-        right = initialPermutationRight(in, inOffset);
-
-        key = expandedKey;
 
         if (decrypting) {
-            offset = 16 - DES_BLOCK_SIZE;
-            j = 128 - DES_BLOCK_SIZE;
+            offset = 2;
+            j = 30;
 
         } else {
-            offset = 0 - DES_BLOCK_SIZE;
+            offset = -2;
             j = 0;
         }
 
         for (i = 0; i < 16; i++) {
-            // make the first and last bit adjacent
-            // move the first bit to the last
-            temp = (right << 1) | ((right >> 31) & 1);
+            int evenBits = Integer.rotateLeft(right, 1) ^ key[j];
+            int oddBits = Integer.rotateRight(right, 3) ^ key[j+1];
 
             // mangler function:
             // every 6 bit is fed into the sbox, which
             // produces 4-bit output
-            left ^= s0p[(temp & 0x3f) ^ key[j+0]]
-                ^ s1p[((temp >>  4) & 0x3f) ^ key[j+1]]
-                ^ s2p[((temp >>  8) & 0x3f) ^ key[j+2]]
-                ^ s3p[((temp >> 12) & 0x3f) ^ key[j+3]]
-                ^ s4p[((temp >> 16) & 0x3f) ^ key[j+4]]
-                ^ s5p[((temp >> 20) & 0x3f) ^ key[j+5]]
-                ^ s6p[((temp >> 24) & 0x3f) ^ key[j+6]];
-
-            // make the last sbox input the last bit from right[0]
-            temp = ((right & 1) << 5) | ((right >> 27) & 0x1f);
-            left ^= s7p[temp ^ key[j+7]];
+            left ^= s0p[evenBits & 0x3f]
+                ^ s1p[oddBits & 0x3f]
+                ^ s2p[(evenBits >>>  8) & 0x3f]
+                ^ s3p[(oddBits  >>>  8) & 0x3f]
+                ^ s4p[(evenBits >>> 16) & 0x3f]
+                ^ s5p[(oddBits  >>> 16) & 0x3f]
+                ^ s6p[(evenBits >>> 24) & 0x3f]
+                ^ s7p[(oddBits  >>> 24) & 0x3f];
             temp = left;
             left = right;
             right = temp;
@@ -634,7 +648,7 @@ class DESCrypt extends SymmetricCipher implements DESConstants {
         temp = left;
         left = right;
         right = temp;
-        perm(left, right, out, outOffset);
+        return ((long) left << 32) | (right & 0xffffffffL);
     }
 
     private static void perm(int left, int right,
@@ -1132,6 +1146,14 @@ class DESCrypt extends SymmetricCipher implements DESConstants {
             ek[117] |=  1; ek[127] |= 16;
         }
 
-        expandedKey = ek;
+        int[] packedKey = new int[32];
+        // Each round packs k0/k2/k4/k6 and k1/k3/k5/k7 into byte lanes.
+        for (int i = 0, j = 0; i < ek.length; i += 8, j += 2) {
+            packedKey[j] = ek[i] | (ek[i+2] << 8)
+                | (ek[i+4] << 16) | (ek[i+6] << 24);
+            packedKey[j+1] = ek[i+1] | (ek[i+3] << 8)
+                | (ek[i+5] << 16) | (ek[i+7] << 24);
+        }
+        expandedKey = packedKey;
     }
 }
