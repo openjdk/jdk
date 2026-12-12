@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2013, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,7 +23,7 @@
 
 /**
  * @test
- * @bug 8020156 8020009 8022326 8012913 8024405 8024408 8071477 8336672
+ * @bug 8020156 8020009 8022326 8012913 8024405 8024408 8071477 8336672 8399750
  * @run testng SpliteratorCharacteristics
  */
 
@@ -255,6 +255,12 @@ public class SpliteratorCharacteristics {
 
     public void testLinkedHashSet() {
         assertSetCharacteristics(new LinkedHashSet<>(),
+                                 Spliterator.SIZED | Spliterator.DISTINCT |
+                                 Spliterator.ORDERED);
+    }
+
+    public void testLinkedHashSetReversed() {
+        assertSetCharacteristics(new LinkedHashSet<String>().reversed(),
                                  Spliterator.SIZED | Spliterator.DISTINCT |
                                  Spliterator.ORDERED);
     }
