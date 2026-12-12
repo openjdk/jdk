@@ -215,6 +215,13 @@
   develop(bool, CountLinearScan, false,                                     \
           "collect statistic counters during LinearScan")                   \
                                                                             \
+  product(bool, C1UseNonAtomicFlatFieldStoreRuntime, true, DIAGNOSTIC,      \
+          "Allow runtime calls for nullable non-atomic flat field stores")  \
+                                                                            \
+  product(bool, C1UseNonAtomicFlatFieldStoreRuntimeALot, false, DIAGNOSTIC, \
+          "Use the runtime for nullable non-atomic flat field stores even " \
+          "when a null-reset value is available")                           \
+                                                                            \
   /* C1 variable */                                                         \
                                                                             \
   develop(bool, C1Breakpoint, false,                                        \
