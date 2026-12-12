@@ -1,0 +1,699 @@
+#if[Begin]
+/*
+ * Copyright (c) 2009, 2026, Oracle and/or its affiliates. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+ *
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.
+ *
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
+ *
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
+ *
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
+ */
+
+#warn This file is preprocessed before being compiled
+
+/*
+ * @test
+ * @bug 6880672 6896573 6899694 6976036 7013585 7018258 8003981 8226297 8266431 8393047
+ * @library /test/lib
+ * @compile/module=java.base java/util/SortingHelper.java
+ * @build Sorting
+ * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_arraySort,_arrayPartition Sorting -shortrun
+ * @run main/othervm -XX:-TieredCompilation -XX:CompileCommand=CompileThresholdScaling,java.util.DualPivotQuicksort::sort,0.0001 Sorting -shortrun
+ * @summary Exercise Arrays.sort, Arrays.parallelSort
+ *
+ * @author Vladimir Yaroslavskiy
+ * @author Jon Bentley
+ * @author Josh Bloch
+ */
+
+import java.io.PrintStream;
+import java.util.Arrays;
+import java.util.Random;
+import java.util.SortingHelper;
+
+import jdk.test.lib.valueclass.AsValueClass;
+
+public class Sorting {
+
+    private static final PrintStream out = System.out;
+    private static final PrintStream err = System.err;
+
+    // Lengths of arrays for short run
+    private static final int[] SHORT_LENGTHS =
+        { 0, 1, 2, 3, 14, 55, 100, 500, 1_000, 17_000 };
+
+    // Lengths of arrays for long run (default)
+    private static final int[] LONG_LENGTHS =
+        { 0, 1, 2, 3, 14, 55, 100, 500, 1_000, 17_000, 70_000 };
+
+    public static void main(String[] args) {
+        boolean shortRun = args.length > 0 && args[0].equals("-shortrun");
+        int[] lengths = shortRun ? SHORT_LENGTHS : LONG_LENGTHS;
+        long start = System.currentTimeMillis();
+
+        for (int length : lengths) {
+            new IntegerHolder().test(length);
+            new LongHolder().test(length);
+            new ByteHolder().test(length);
+            new CharacterHolder().test(length);
+            new ShortHolder().test(length);
+            new FloatHolder().test(length);
+            new DoubleHolder().test(length);
+            new ObjectHolder().test(length);
+        }
+        long end = System.currentTimeMillis();
+        out.format("PASSED in %d sec.\n", (end - start) / 1_000);
+    }
+#end[Begin]
+#if[AllTypes]
+
+    private static class $Type$Holder {
+        // Constant to fill the left part of array
+        private static final $type$ A380 = convert(0xA380);
+
+        // Constant to fill the right part of array
+        private static final $type$ B747 = convert(0xB747);
+
+        // Generator of random values
+        private static final Random random = new Random(0xC0FFEE);
+
+        private SortingHelper sortingHelper;
+        private $type$[] gold;
+        private $type$[] test;
+        private int m;
+#if[Object]
+
+        @AsValueClass
+        record $type$(int key, int index) implements Comparable<$type$> {
+
+            private static int count = 0;
+
+            $type$(int key) {
+                this(key, ++count);
+            }
+
+            @Override
+            public int compareTo($type$ pair) {
+                return Integer.compare(key, pair.key);
+            }
+        }
+#end[Object]
+
+        private void test(int length) {
+            gold = new $type$[length];
+
+            for (m = 1; m <= length + 1; m <<= 1) {
+#if[IntLongFloatDouble]
+                set(SortingHelper.MERGING_SORT).testStructured();
+                set(SortingHelper.MIXED_INSERTION_SORT).testBase();
+#end[IntLongFloatDouble]
+#if[Primitives]
+                set(SortingHelper.INSERTION_SORT).testBase();
+#end[Primitives]
+#if[IntLongFloatDouble]
+                set(SortingHelper.HEAP_SORT).testBase();
+                set(SortingHelper.GUARD_SORT).testBase();
+                set(SortingHelper.RADIX_SORT).testCore();
+                set(SortingHelper.RADIX_SORT).testMemory();
+#end[IntLongFloatDouble]
+#if[ByteCharShort]
+                set(SortingHelper.COUNTING_SORT).testCore();
+#end[ByteCharShort]
+#if[Primitives]
+                set(SortingHelper.DUAL_PIVOT_QUICKSORT).testCore();
+#end[Primitives]
+#if[IntLongFloatDouble]
+                set(SortingHelper.PARALLEL_QUICKSORT).testCore();
+#end[IntLongFloatDouble]
+                set(SortingHelper.ARRAYS_SORT).testAll();
+                set(SortingHelper.ARRAYS_PARALLEL_SORT).testAll();
+            }
+            out.println();
+        }
+
+        private $Type$Holder set(SortingHelper sortingHelper) {
+            this.sortingHelper = sortingHelper;
+            return this;
+        }
+
+        private void setup(String name, Builder builder, int s) {
+            print(name, "$Type$", gold.length, sortingHelper, m, s, builder);
+            builder.build(gold, m);
+
+            for (int i = 0; i < s; ++i) {
+                gold[i] = A380;
+            }
+            for (int i = gold.length - s; i < gold.length; ++i) {
+                gold[i] = B747;
+            }
+            test = gold.clone();
+        }
+
+        private static $type$ convert(int i) {
+            return {#if[ByteCharShort]?($type$) i}{#if[IntegerLong]?i & 0xFFFF_F100}{#if[Float]?Float.intBitsToFloat(i & 0xF0FF_F100)}{#if[Double]?Double.longBitsToDouble(i & 0xF0C0_0000_07FF_F100L)}{#if[Object]?new $type$(i)};
+        }
+
+        private void testStructured() {
+            if (gold.length < 512) {
+                return;
+            }
+            for (Builder builder : StructuredBuilder.values()) {
+                setup("structured", builder, 0);
+                sortingHelper.sort(test, 0, test.length);
+#if[Object]
+                checkStability(test, 0);
+#end[Object]
+                checkSorted(test, 0);
+                compareCheckSum(test, gold);
+            }
+        }
+#if[Primitives]
+
+        private void testBase() {
+            if (gold.length > 900) {
+                return;
+            }
+            testStructured();
+            testWithScramble();
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+                testWithInsertionSort(s);
+            }
+        }
+#end[Primitives]
+
+        private void testCore() {
+            testStructured();
+            testWithScramble();
+#if[FloatDouble]
+            testNegativeZeroAndNaN();
+#end[FloatDouble]
+
+            for (int s = 0; s < 3 && s <= gold.length/2; ++s) {
+                testWithCheckSum(s);
+#if[Primitives]
+                testWithInsertionSort(s);
+#end[Primitives]
+            }
+        }
+#if[IntLongFloatDouble]
+
+        private void testMemory() {
+            if (sortingHelper.trySort(test, m, Integer.MAX_VALUE)) {
+                fail(sortingHelper + " must return false on huge array");
+            }
+        }
+#end[IntLongFloatDouble]
+
+        private void testAll() {
+            testCore();
+            testRange();
+        }
+
+        private void testRange() {
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("range", builder, 0);
+
+                try {
+                    sortingHelper.sort(test, m + 1, m);
+                    fail(sortingHelper + " must throw IllegalArgumentException: " +
+                            "fromIndex = " + (m + 1) + ", toIndex = " + m);
+                } catch (IllegalArgumentException iae) {
+                    try {
+                        sortingHelper.sort(test, -m, test.length);
+                        fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
+                                "fromIndex = " + (-m));
+                    } catch (ArrayIndexOutOfBoundsException aoe) {
+                        try {
+                            sortingHelper.sort(test, 0, test.length + m);
+                            fail(sortingHelper + " must throw ArrayIndexOutOfBoundsException: " +
+                                    "toIndex = " + (test.length + m));
+                        } catch (ArrayIndexOutOfBoundsException _) {}
+                    }
+                }
+            }
+        }
+#if[Primitives]
+
+        private void testWithInsertionSort(int s) {
+            if (gold.length > 900) {
+                return;
+            }
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with insertion sort", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+                sortByInsertionSort(gold, s, gold.length - s);
+                compare(test, gold);
+            }
+        }
+#end[Primitives]
+
+        private void testWithCheckSum(int s) {
+            for (Builder builder : UnsortedBuilder.values()) {
+                setup("with check sum", builder, s);
+                sortingHelper.sort(test, s, test.length - s);
+#if[Object]
+                checkStability(test, s);
+#end[Object]
+                checkSorted(test, s);
+                compareCheckSum(test, gold);
+            }
+        }
+
+        private void testWithScramble() {
+            for (Builder builder : SortedBuilder.values()) {
+                setup("with scramble", builder, 0);
+                scramble();
+                sortingHelper.sort(test, 0, test.length);
+                compare(test, gold);
+            }
+        }
+#if[FloatDouble]
+
+        private void testNegativeZeroAndNaN() {
+            if (gold.length < 4) {
+                return;
+            }
+            for (Builder builder : FloatingPointBuilder.values()) {
+                setup("-0.0 and NaN", builder, 0);
+                scramble();
+                sortingHelper.sort(test, 0, test.length);
+                check(test);
+            }
+        }
+#end[FloatDouble]
+
+        private void scramble() {
+            for (int i = 0; i < test.length * 7; ++i) {
+                swap(test, random.nextInt(test.length), random.nextInt(test.length));
+            }
+        }
+
+        private void checkSorted($type$[] a, int s) {
+            for (int i = 0; i < s; ++i) {
+                if (a[i] != A380) {
+                    fail("Sort changes left element at position " + i + ": actual " + a[i] + ", expected A380");
+                }
+            }
+            for (int i = s; i < a.length - s - 1; ++i) {
+#if[Primitives]
+                if (a[i] > a[i + 1]) {
+#end[Primitives]
+#if[Object]
+                if (a[i].compareTo(a[i + 1]) > 0) {
+#end[Object]
+                    fail("Array is not sorted at " + i + "-th position: " + a[i] + " and " + a[i + 1]);
+                }
+            }
+            for (int i = a.length - s; i < a.length; ++i) {
+                if (a[i] != B747) {
+                    fail("Sort changes right element at position " + i + ": actual " + a[i] + ", expected B747");
+                }
+            }
+        }
+#if[FloatDouble]
+
+        private void check($type$[] a) {
+            final {#if[Float]?int}{#if[Double]?long} NEGATIVE_ZERO = $Type$.{#if[Float]?floatToIntBits(-0.0f)}{#if[Double]?doubleToLongBits(-0.0d)};
+
+            int k1 = a.length / (m + 1) * m     / 5;
+            int k2 = a.length / (m + 1) * m * 2 / 5;
+            int k3 = a.length / (m + 1) * m * 3 / 5;
+            int k4 = a.length / (m + 1) * m * 4 / 5;
+
+            for (int i = 0; i < k1; ++i) {
+                $type$ v = i - m - a.length;
+
+                if (a[i] != v) {
+                    fail("There must be " + v + " instead of " + a[i] + " at position " + i);
+                }
+            }
+            for (int i = k1; i < k2; ++i) {
+                if ($Type$.{#if[Float]?floatToIntBits(a[i])}{#if[Double]?doubleToLongBits(a[i])} != NEGATIVE_ZERO) {
+                    fail("There must be -0.0 instead of " + a[i] + " at position " + i);
+                }
+            }
+            for (int i = k2; i < k3; ++i) {
+                if (a[i] != 0.0{#if[Float]?f}{#if[Double]?d} || $Type$.{#if[Float]?floatToIntBits(a[i])}{#if[Double]?doubleToLongBits(a[i])} == NEGATIVE_ZERO) {
+                    fail("There must be 0.0 instead of " + a[i] + " at position " + i);
+                }
+            }
+            for (int i = k3; i < k4; ++i) {
+                $type$ v = m + i;
+
+                if (a[i] != v) {
+                    fail("There must be " + v + " instead of " + a[i] + " at position " + i);
+                }
+            }
+            for (int i = k4; i < a.length; ++i) {
+                if (!$Type$.isNaN(a[i])) {
+                    fail("There must be NaN instead of " + a[i] + " at position " + i);
+                }
+            }
+        }
+#end[FloatDouble]
+
+        private void compareCheckSum($type$[] a, $type$[] b) {
+            if (getXorSum(a) != getXorSum(b)) {
+                fail("Original and sorted arrays are not identical [^]");
+            }
+            if (getPlusSum(a) != getPlusSum(b)) {
+                fail("Original and sorted arrays are not identical [+]");
+            }
+        }
+
+        private long getXorSum($type$[] a) {
+            long checkSum = 0;
+
+            for ($type$ e : a) {
+                checkSum ^= {#if[FloatDouble]?(long) }{#if[Primitives]?e}{#if[Object]?e.key + e.index};
+            }
+            return checkSum;
+        }
+
+        private long getPlusSum($type$[] a) {
+            long checkSum = 0;
+
+            for ($type$ e : a) {
+                checkSum += {#if[FloatDouble]?(long) }{#if[Primitives]?e}{#if[Object]?e.key + e.index};
+            }
+            return checkSum;
+        }
+#if[Object]
+
+        private void checkStability($type$[] a, int s) {
+            for (int i = s + 1; i < a.length - s - 1; ++i) {
+                if (a[i - 1].key == a[i].key && a[i - 1].index > a[i].index) {
+                    fail("Sorting is not stable at position " + i + ": " + a[i - 1] + " and " + a[i]);
+                }
+            }
+        }
+#end[Object]
+
+        private void compare($type$[] a, $type$[] b) {
+            for (int i = 0; i < a.length; ++i) {
+#if[Primitives]
+                if (a[i] != b[i]) {
+#end[Primitives]
+#if[Object]
+                if (a[i].compareTo(b[i]) != 0) {
+#end[Object]
+                    fail("There must be " + b[i] + " instead of " + a[i] + " at position " + i);
+                }
+            }
+        }
+#if[Primitives]
+
+        private void sortByInsertionSort($type$[] a, int low, int high) {
+            SortingHelper.INSERTION_SORT.sort(a, low, high);
+        }
+#end[Primitives]
+
+        private static void swap($type$[] a, int i, int j) {
+            $type$ t = a[i]; a[i] = a[j]; a[j] = t;
+        }
+
+        private interface Builder {
+            void build($type$[] a, int m);
+        }
+
+        private enum SortedBuilder implements Builder {
+
+            ANGLE {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(Math.min(i + m, 127));
+                    }
+                }
+            },
+
+            STEP {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < m - 1; ++i) {
+                        a[i] = convert(0);
+                    }
+                    for (int i = m - 1; i < a.length; ++i) {
+                        a[i] = convert(1);
+                    }
+                }
+            }
+        }
+
+        private enum UnsortedBuilder implements Builder {
+
+            RANDOM {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(random.nextInt());
+                    }
+                }
+            },
+
+            PERMUTATION {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(m + i);
+                    }
+                    for (int i = a.length; i > 1; --i) {
+                        swap(a, i - 1, random.nextInt(i));
+                    }
+                }
+            },
+
+            MASK {
+                @Override
+                public void build($type$[] a, int m) {
+                    int mask = (m << 15) - 1;
+
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(random.nextInt() & mask);
+                    }
+                }
+            },
+
+            REPEATED {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i % m);
+                    }
+                }
+            },
+
+            PERIOD {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(random.nextInt(m));
+                    }
+                }
+            },
+
+            LATCH {
+                @Override
+                public void build($type$[] a, int m) {
+                    int max = a.length / m + 1;
+
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i % max);
+                    }
+                }
+            },
+
+            SAWTOOTH {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0, plus = 0, minus = a.length; i < a.length; ) {
+                        for (int k = 0; ++k <= m && i < a.length; ++i) {
+                            a[i] = convert(++plus);
+                        }
+                        for (int k = 0; ++k <= m && i < a.length; ++i) {
+                            a[i] = convert(--minus);
+                        }
+                    }
+                }
+            },
+
+            SHUFFLE {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0, j = 0, k = 1; i < a.length; ++i) {
+                        a[i] = convert(random.nextInt(m) > 0 ? (j += 2) : (k += 2));
+                    }
+                }
+            },
+
+            STAGGER {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert((i * m) % a.length);
+                    }
+                }
+            }
+        }
+
+        private enum StructuredBuilder implements Builder {
+
+            ASCENDING {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(m + i);
+                    }
+                }
+            },
+
+            DESCENDING {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(a.length - m - i);
+                    }
+                }
+            },
+
+            EQUAL {
+                @Override
+                public void build($type$[] a, int m) {
+                    Arrays.fill(a, convert(m));
+                }
+            },
+
+            SHIFTED {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i << 10);
+                    }
+                }
+            },
+
+            ORGAN_PIPES {
+                @Override
+                public void build($type$[] a, int m) {
+                    int middle = a.length / m;
+
+                    for (int i = 0; i < middle; ++i) {
+                        a[i] = convert(i);
+                    }
+                    for (int i = middle; i < a.length; ++i) {
+                        a[i] = convert(a.length - i);
+                    }
+                }
+            },
+
+            PLATEAU {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(Math.min(i, m));
+                    }
+                }
+            },
+
+            POINT {
+                @Override
+                public void build($type$[] a, int m) {
+                    Arrays.fill(a, convert(0));
+                    a[a.length / 2] = convert(m);
+                }
+            },
+
+            LINE {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i);
+                    }
+                    reverse(a, Math.max(0, a.length - m), a.length);
+                }
+            },
+
+            PEARL {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i);
+                    }
+                    reverse(a, 0, Math.min(m, a.length));
+                }
+            },
+
+            TRAPEZIUM {
+                @Override
+                public void build($type$[] a, int m) {
+                    for (int i = 0; i < a.length; ++i) {
+                        a[i] = convert(i);
+                    }
+                    reverse(a, m, a.length - m);
+                }
+            };
+
+            private static void reverse($type$[] a, int lo, int hi) {
+                for (--hi; lo < hi; swap(a, lo++, hi--));
+            }
+        }
+#if[FloatDouble]
+
+        private enum FloatingPointBuilder implements Builder {
+
+            NEGATIVE_ZERO_AND_NAN {
+                @Override
+                public void build($type$[] a, int m) {
+                    int k1 = a.length / (m + 1) * m     / 5;
+                    int k2 = a.length / (m + 1) * m * 2 / 5;
+                    int k3 = a.length / (m + 1) * m * 3 / 5;
+                    int k4 = a.length / (m + 1) * m * 4 / 5;
+
+                    for (int i = 0; i < k1; ++i) {
+                        a[i] = i - m - a.length;
+                    }
+                    for (int i = k1; i < k2; ++i) {
+                        a[i] = -0.0{#if[Float]?f}{#if[Double]?d};
+                    }
+                    for (int i = k2; i < k3; ++i) {
+                        a[i] = 0.0{#if[Float]?f}{#if[Double]?d};
+                    }
+                    for (int i = k3; i < k4; ++i) {
+                        a[i] = m + i;
+                    }
+                    for (int i = k4; i < a.length; ++i) {
+                        a[i] = $Type$.NaN;
+                    }
+                }
+            }
+        }
+#end[FloatDouble]
+    }
+#end[AllTypes]
+#if[End]
+
+    private static void print(String name, String type, int length, SortingHelper sortingHelper, int m, int s, Object builder) {
+        out.format("[ %s | Length = %d | %s ] 'Test %s', m/s = %d/%d%s\n", type, length, sortingHelper, name, m, s, (builder == null ? "" : ", " + builder));
+    }
+
+    private static void fail(String message) {
+        err.format("*** TEST FAILED ***\n\n%s\n\n", message);
+        throw new RuntimeException("Test failed");
+    }
+}
+#end[End]
