@@ -2067,16 +2067,11 @@ static void clear_matches(Method* m, int bci) {
       else
         ik->set_breakpoints(next_bp);
       delete bp;
-      // When class is redefined JVMTI sets breakpoint in all versions of EMCP methods
-      // at same location. So we have multiple matching (method_index and bci)
-      // BreakpointInfo nodes in BreakpointInfo list. We should just delete one
-      // breakpoint for clear_breakpoint request and keep all other method versions
-      // BreakpointInfo for future clear_breakpoint request.
-      // bcivalue of -1 is used to clear all breakpoints (see clear_all_breakpoints)
-      // which is being called when class is unloaded. We delete all the Breakpoint
-      // information for all versions of method. We may not correctly restore the original
-      // bytecode in all method versions, but that is ok. Because the class is being unloaded
-      // so these methods won't be used anymore.
+      // Each method version has its own BreakpointInfo nodes because the interpreter
+      // rewrites bytecodes of each version separately. Only the node of this method
+      // version is deleted for clear_breakpoint request. All nodes of this method
+      // version are deleted when the class is unloaded or the previous version
+      // of the class is purged (see clear_all_breakpoints).
       if (bci >= 0) {
         break;
       }
@@ -2125,8 +2120,7 @@ void Method::set_highest_osr_comp_level(int level) {
 
 BreakpointInfo::BreakpointInfo(Method* m, int bci) {
   _bci = bci;
-  _name_index = m->name_index();
-  _signature_index = m->signature_index();
+  _method = m;
   _orig_bytecode = (Bytecodes::Code) *m->bcp_from(_bci);
   if (_orig_bytecode == Bytecodes::_breakpoint)
     _orig_bytecode = m->orig_bytecode_at(_bci);
