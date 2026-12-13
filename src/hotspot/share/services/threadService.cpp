@@ -1373,6 +1373,29 @@ public:
     }
 
     _frame_count = total_count;
+
+    // The stack walk records the Object.wait() monitor as a WAITING_ON
+    // blocker and includes it in the owned-lock list only if the waiter
+    // holds the monitor. On reenter, the waiter may already hold the
+    // monitor while its thread status is still BLOCKED. Check ownership
+    // directly because the stack trace may omit the acquiring frame.
+    // Clear the blocker if the waiter holds the monitor. Otherwise,
+    // report it as WAITING_TO_LOCK.
+    if (_thread_status == JavaThreadStatus::BLOCKED_ON_MONITOR_ENTER && _blocker._type == Blocker::WAITING_ON) {
+      ObjectMonitor* wait_obj = _java_thread != nullptr
+          ? _java_thread->current_waiting_monitor()
+          : java_lang_VirtualThread::current_waiting_monitor(_thread_h());
+      //
+      if (wait_obj != nullptr &&
+          (_java_thread != nullptr
+           ? wait_obj->is_entered(_java_thread)
+           : wait_obj->owner() == ObjectMonitor::owner_id_from(_thread_h()))) {
+        _blocker._obj.release(oop_storage());
+        _blocker = Blocker();
+      } else {
+        _blocker._type = Blocker::WAITING_TO_LOCK;
+      }
+    }
   }
 };
 
