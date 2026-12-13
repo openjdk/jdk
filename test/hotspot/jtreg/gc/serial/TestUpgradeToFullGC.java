@@ -43,16 +43,16 @@ import jdk.test.whitebox.WhiteBox;
  */
 public class TestUpgradeToFullGC {
 
-    private static final int ARRAYSIZE_IN_KB = 6 * 1024;
+    private static final int ARRAYSIZE_IN_KB = 18 * 1024;
     private static final String UPGRADE_STRING = "Upgrade to full collection";
 
     private static void runTest(boolean expectUpgradeToFull) throws Exception {
-        // We set up the heap so that after a retained 6MB array that has been allocated in young gen
+        // We set up the heap so that after a retained 18MB array that has been allocated in young gen
         // expands the old gen, that is only 2M in size initially.
         OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
-                "-Xms12m",
-                "-Xmn10m",
-                "-Xmx24m",
+                "-Xms32m",
+                "-Xmn30m",
+                "-Xmx64m",
                 "-XX:+UseSerialGC",
                 "-Xbootclasspath/a:.",
                 "-XX:+UnlockDiagnosticVMOptions", "-XX:+WhiteBoxAPI",

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2012, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -25,13 +25,36 @@
 #ifndef SHARE_CLASSFILE_DEFAULTMETHODS_HPP
 #define SHARE_CLASSFILE_DEFAULTMETHODS_HPP
 
+#include "oops/instanceKlass.hpp"
+#include "oops/method.hpp"
 #include "runtime/handles.hpp"
 #include "utilities/exceptions.hpp"
+#include "utilities/globalDefinitions.hpp"
 #include "utilities/growableArray.hpp"
 
 class InstanceKlass;
 class Symbol;
-class Method;
+
+// Miranda methods can't be stored as direct Method* as
+// redefinition may occur between their lookup and subsequent
+// use. So we use a simple wrapper to store the holder class
+// and method id, then resolve the Method* when needed.
+class MirandaMethodRef {
+  const InstanceKlass* _holder;
+  u2 _method_id;
+ public:
+  MirandaMethodRef(Method* m)
+    : _holder(m->method_holder()), _method_id(m->orig_method_idnum()) { }
+
+  MirandaMethodRef() : _holder(nullptr), _method_id(0) { }
+
+  Method* resolve() const {
+    Method* m = _holder->method_with_idnum(_method_id);
+    assert(m != nullptr && m->orig_method_idnum() == _method_id,
+           "method id must survive redefinition");
+    return m;
+  }
+};
 
 class DefaultMethods : AllStatic {
  public:
@@ -43,6 +66,6 @@ class DefaultMethods : AllStatic {
   // default method.  Overpass methods are added to the methods lists for
   // the class.
   static void generate_default_methods(
-      InstanceKlass* klass, const GrowableArray<Method*>* mirandas, TRAPS);
+      InstanceKlass* klass, const GrowableArray<MirandaMethodRef>* mirandas, TRAPS);
 };
 #endif // SHARE_CLASSFILE_DEFAULTMETHODS_HPP

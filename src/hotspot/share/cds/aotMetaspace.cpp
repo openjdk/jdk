@@ -128,7 +128,8 @@ FileMapInfo* AOTMetaspace::_output_mapinfo = nullptr;
 //     rw  - read-write metadata
 //     ro  - read-only metadata and read-only tables
 //     hp  - heap region
-//     bm  - bitmap for relocating the above 7 regions.
+//     ac  - aot code
+//     bm  - bitmap for relocating the above regions.
 //
 // The rw and ro regions are linearly allocated, in the order of rw->ro.
 // These regions are aligned with AOTMetaspace::core_region_alignment().
@@ -807,9 +808,11 @@ void VM_PopulateDumpSharedSpace::doit() {
   DEBUG_ONLY(AOTSystemDictionary::NoClassLoadingMark nclm);
 
   _pending_method_handle_intrinsics = new (mtClassShared) GrowableArray<Method*>(256, mtClassShared);
-  if (CDSConfig::is_dumping_method_handles()) {
-    // When dumping AOT-linked classes, some classes may have direct references to a method handle
-    // intrinsic. The easiest thing is to save all of them into the AOT cache.
+  if (CDSConfig::is_dumping_aot_configuration() || CDSConfig::is_dumping_aot_linked_classes()) {
+    // (a) Save all method handle intrinsics in the AOT config file, as we need them
+    //     for doing AOT compilation during the assembly phase.
+    // (b) When dumping AOT-linked classes, some classes may have direct references to a method handle
+    //     intrinsic. The easiest thing is to save all of them into the AOT cache.
     SystemDictionary::get_all_method_handle_intrinsics(_pending_method_handle_intrinsics);
   }
 
@@ -1611,6 +1614,9 @@ void AOTMetaspace::initialize_runtime_shared_and_meta_spaces() {
       AutoCreateSharedArchive = false;
     }
   } else {
+    if (result == MAP_ARCHIVE_OTHER_FAILURE) {
+      AOTMetaspace::report_loading_error("Loading %s failed.", CDSConfig::type_of_archive_being_loaded());
+    }
     set_aot_metaspace_range(nullptr, nullptr, nullptr);
     if (CDSConfig::is_dumping_dynamic_archive()) {
       aot_log_warning(aot)("-XX:ArchiveClassesAtExit is unsupported when base CDS archive is not loaded. Run with -Xlog:cds for more info.");
@@ -2190,20 +2196,7 @@ MapArchiveResult AOTMetaspace::map_archive(FileMapInfo* mapinfo, char* mapped_ba
     return result;
   }
 
-  if (!mapinfo->validate_class_location()) {
-    unmap_archive(mapinfo);
-    return MAP_ARCHIVE_OTHER_FAILURE;
-  }
-
-  if (mapinfo->is_static()) {
-    // Currently, only static archive uses early serialized data.
-    char* buffer = mapinfo->early_serialized_data();
-    intptr_t* array = (intptr_t*)buffer;
-    ReadClosure rc(&array, (address)mapped_base_address);
-    early_serialize(&rc);
-  }
-
-  if (!mapinfo->validate_aot_class_linking()) {
+  if (!mapinfo->validate_aot_cache_settings()) {
     unmap_archive(mapinfo);
     return MAP_ARCHIVE_OTHER_FAILURE;
   }
@@ -2307,7 +2300,7 @@ void AOTMetaspace::initialize_shared_spaces() {
     if (AOTHeap::is_loading() && AOTHeap::is_loading_mapping_mode()) {
       tty->print_cr("Number of shared strings: %zu", StringTable::shared_entry_count());
     }
-    tty->print_cr("VM version: %s\r\n", static_mapinfo->vm_version());
+    tty->print_cr("VM version: %s\r\n", static_mapinfo->jvm_ident());
     if (_archive_loading_failed) {
       tty->print_cr("archive is invalid");
       vm_exit(1);

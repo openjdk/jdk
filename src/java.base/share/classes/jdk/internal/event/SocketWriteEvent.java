@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,6 +26,7 @@
 package jdk.internal.event;
 
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.UnixDomainSocketAddress;
@@ -133,7 +134,9 @@ public class SocketWriteEvent extends Event {
     public static void emit(long start, long duration, long bytesWritten, SocketAddress remote) {
         long bytes = bytesWritten < 0 ? 0 : bytesWritten;
         if (remote instanceof InetSocketAddress isa) {
-            commit(start, duration, isa.getHostString(), isa.getAddress().getHostAddress(), isa.getPort(), bytes);
+            InetAddress address = isa.getAddress();
+            String hostAddress = address != null ? address.getHostAddress() : null;
+            commit(start, duration, isa.getHostString(), hostAddress, isa.getPort(), bytes);
         } else if (remote instanceof UnixDomainSocketAddress udsa) {
             String path = "[" + udsa.getPath().toString() + "]";
             commit(start, duration, "Unix domain socket", path, 0, bytes);

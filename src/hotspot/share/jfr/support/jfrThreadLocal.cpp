@@ -143,10 +143,8 @@ void JfrThreadLocal::on_start(Thread* t) {
       return;
     }
     JavaThread* const jt = JavaThread::cast(t);
-    if (jt->thread_state() == _thread_new) {
+    if (jt->thread_state() == _thread_in_vm) {
       JfrCPUTimeThreadSampling::on_javathread_create(jt);
-    } else {
-      assert(jt->thread_state() == _thread_in_vm, "invariant");
       if (tl->should_write()) {
         JfrCheckpointManager::write_checkpoint(t);
       }

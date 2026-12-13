@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  */
 /*
  * Licensed to the Apache Software Foundation (ASF) under one or more
@@ -31,7 +31,7 @@ import java.util.ListResourceBundle;
   * Also you need to  update the count of messages(MAX_CODE)or
  * the count of warnings(MAX_WARNING) [ Information purpose only]
  * @xsl.usage advanced
- * @LastModified: Apr 2025
+ * @LastModified: June 2026
  */
 public class XPATHErrorResources_de extends ListResourceBundle
 {
@@ -327,6 +327,7 @@ public static final String ER_IGNORABLE_WHITESPACE_NOT_HANDLED =
   public static final String ER_GETTING_UNKNOWN_PROPERTY = "ER_GETTING_UNKNOWN_PROPERTY";
   public static final String ER_XPATH_GROUP_LIMIT = "ER_XPATH_GROUP_LIMIT";
   public static final String ER_XPATH_OPERATOR_LIMIT = "ER_XPATH_OPERATOR_LIMIT";
+  public static final String ER_NON_XSLT_SYSTEM_PROPERTY = "ER_NON_XSLT_SYSTEM_PROPERTY";
 
   //END: Keys needed for exception messages of  JAXP 1.3 XPath API implementation
 
@@ -859,6 +860,9 @@ public static final String ER_IGNORABLE_WHITESPACE_NOT_HANDLED =
 
   { ER_XPATH_OPERATOR_LIMIT,
       "JAXP0801002: Im Compiler ist ein XPath-Ausdruck mit {0} Operatoren aufgetreten, der den von \"{2}\" festgelegten Grenzwert \"{1}\" \u00FCberschreitet."},
+
+  { ER_NON_XSLT_SYSTEM_PROPERTY,
+      "Zugriff auf Nicht-XSLT-Systemeigenschaft \"{0}\" ist nicht zul\u00E4ssig. Setzen Sie \"{1}\" auf \"true\", um den Zugriff zuzulassen."},
 
   //END:  Definitions of error keys used  in exception messages of  JAXP 1.3 XPath API implementation
 

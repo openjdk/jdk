@@ -400,7 +400,7 @@ void DynamicArchive::dump_for_jcmd(const char* archive_name, TRAPS) {
   dump_impl(/*jcmd_request=*/true, archive_name, CHECK);
 }
 
-bool DynamicArchive::validate(FileMapInfo* dynamic_info) {
+bool DynamicArchive::validate_base_archive_dependencies(FileMapInfo* dynamic_info) {
   assert(!dynamic_info->is_static(), "must be");
   // Check if the recorded base archive matches with the current one
   FileMapInfo* base_info = FileMapInfo::static_input_archive();

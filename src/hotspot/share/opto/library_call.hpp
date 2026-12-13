@@ -309,6 +309,7 @@ class LibraryCallKit : public GraphKit {
   bool inline_array_equals(StrIntrinsicNode::ArgEnc ae);
   bool inline_preconditions_checkIndex(BasicType bt);
   void copy_to_clone(Node* obj, Node* alloc_obj, Node* obj_size, bool is_array);
+  static bool should_emit_flat_array_guard_for_clone(const TypeOopPtr* obj_type);
   bool inline_native_clone(bool is_virtual);
   bool inline_native_Reflection_getCallerClass();
   // Helper function for inlining native object hash method
