@@ -6779,6 +6779,8 @@ class StubGenerator: public StubCodeGenerator {
              ExternalAddress((address) StubRoutines::aarch64::_kyberConsts));
 
     __ ldr(vc_3, __ Q, Address(kyberConsts, 16)); // q
+    // Double q to match Java and preserve the expected coefficient range
+    __ addv(vc_3, __ T8H, vc_3, vc_3);
     for (int i = 0; i < 3; i++) {
       // load 80 or 88 values from a into vs1_1/2/3
       vs_ldpq_post(vs1_1, a);
@@ -10524,8 +10526,8 @@ class StubGenerator: public StubCodeGenerator {
         SMALL_LOOP, POST_LOOP;
     const int PRE_LOOP_SIZE = UseSIMDForArrayEquals ? 0 : 16;
     // calculate if at least 32 prefetched bytes are used
-    int prefetchLoopThreshold = SoftwarePrefetchHintDistance + 32;
     int nonPrefetchLoopThreshold = (64 + PRE_LOOP_SIZE);
+    int prefetchLoopThreshold = MAX2(SoftwarePrefetchHintDistance + 32, nonPrefetchLoopThreshold);
     RegSet spilled_regs = RegSet::range(tmp6, tmp8);
     assert_different_registers(a1, a2, result, cnt1, tmp1, tmp2, tmp3, tmp4,
         tmp5, tmp6, tmp7, tmp8);

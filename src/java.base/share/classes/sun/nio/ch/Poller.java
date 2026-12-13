@@ -176,16 +176,17 @@ public abstract class Poller {
     }
 
     /**
-     * Register the file descriptor with the I/O event management facility so that it is
-     * polled when the file descriptor is ready for I/O. The registration is "one shot",
-     * meaning it should be polled at most once.
+     * Start polling the given file descriptor. The file descriptor is registered with
+     * the I/O event management facility so that it is polled when the file descriptor
+     * is ready for I/O. The registration is "one shot", meaning it will be polled at
+     * most once.
      */
     abstract void implStartPoll(int fdVal) throws IOException;
 
     /**
-     * Deregister a file descriptor from the I/O event management facility. This may be
-     * a no-op in some implementations when the file descriptor has already been polled.
-     * @param polled true if the file descriptor has already been polled
+     * Stop polling the given file descriptor. This may be a no-op in some
+     * implementations when the file descriptor has already been polled.
+     * @see implStartPoll
      */
     abstract void implStopPoll(int fdVal, boolean polled) throws IOException;
 
@@ -200,6 +201,34 @@ public abstract class Poller {
     abstract int poll(int timeout) throws IOException;
 
     /**
+     * Register a sub-poller with this poller. The registration is mapped to the
+     * current thread.
+     * @throws UnsupportedOperationException if not supported
+     */
+    void registerPoller(Poller subPoller) {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
+     * Deregister a sub-poller.
+     * @see registerPoller
+     */
+    void deregisterPoller(Poller subPoller) {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
+     * Start polling the subPoller's file descriptor. The subPoller must already be
+     * registered with this poller. The file descriptor is registered with the I/O event
+     * management facility for POLLIN. The registration is "one shot", meaning it will
+     * be polled at most once.
+     * @see registerPoller
+     */
+    void startPoll(Poller subPoller) throws IOException {
+        implStartPoll(subPoller.fdVal());
+    }
+
+    /**
      * Wakeup the poller thread if blocked in poll so it can shutdown.
      */
     abstract void wakeupPoller() throws IOException;
@@ -212,6 +241,15 @@ public abstract class Poller {
         if (t != null) {
             LockSupport.unpark(t);
         }
+    }
+
+    /**
+     * Callback by the poll method when a file descriptor for a sub-poller thread is polled.
+     * @param thread the sub-poller thread
+     * @see #registerPoller
+     */
+    final void polled(Thread thread) {
+        LockSupport.unpark(thread);
     }
 
     /**
@@ -323,17 +361,20 @@ public abstract class Poller {
      *
      * The sub-poller registers its file descriptor with the master poller to park until
      * there are events to poll. When unparked, it does non-blocking polls and parks
-     * again when there are no more events. The sub-poller yields after each poll to help
-     * with fairness and to avoid re-registering with the master poller where possible.
+     * again when there are no more events. The sub-poller yields after each successful
+     * poll to help with fairness and to avoid re-registering with the master poller
+     * where possible.
      */
     private void subPollerLoop(Poller masterPoller) {
         assert Thread.currentThread().isVirtual();
         setOwner();
+        masterPoller.registerPoller(this);
         try {
             int polled = 0;
             while (!isShutdown()) {
                 if (polled == 0) {
-                    masterPoller.poll(this, fdVal(), 0, () -> true);  // park
+                    masterPoller.startPoll(this);
+                    LockSupport.park(this);
                 } else {
                     Thread.yield();
                 }
@@ -341,6 +382,8 @@ public abstract class Poller {
             }
         } catch (Exception e) {
             e.printStackTrace();
+        } finally {
+            masterPoller.deregisterPoller(this);
         }
     }
 
@@ -566,7 +609,7 @@ public abstract class Poller {
                             int readPollerCount,
                             int writePollerCount) throws IOException {
             super(provider);
-            Poller masterPoller = provider.readPoller(false);
+            Poller masterPoller = provider.masterPoller();
             Poller[] readPollers = new Poller[readPollerCount];
             Poller[] writePollers = new Poller[writePollerCount];
 
@@ -681,7 +724,7 @@ public abstract class Poller {
         PollerPerCarrierPollerGroup(PollerProvider provider,
                                     int writePollerCount) throws IOException {
             super(provider);
-            Poller masterPoller = provider.readPoller(false);
+            Poller masterPoller = provider.masterPoller();
             Poller[] writePollers = new Poller[writePollerCount];
             try {
                 for (int i = 0; i < writePollerCount; i++) {

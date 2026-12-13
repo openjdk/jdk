@@ -1243,7 +1243,10 @@ public abstract class ForkJoinTask<V> implements Future<V>, Serializable {
      * @return the surplus number of tasks, which may be negative
      */
     public static int getSurplusQueuedTaskCount() {
-        return ForkJoinPool.getSurplusQueuedTaskCount();
+        if (Thread.currentThread() instanceof ForkJoinWorkerThread) {
+            return ForkJoinPool.getSurplusQueuedTaskCount();
+        }
+        return 0;
     }
 
     // Extension methods

@@ -1511,6 +1511,8 @@ Java_sun_awt_windows_WPrinterJob__1startDoc(JNIEnv *env, jobject self,
     CATCH_BAD_ALLOC_RET(0);
 }
 
+static void DeletePrintDC(HDC printDC);
+
 /*
  * Class:     sun_awt_windows_WPrinterJob
  * Method:    endDoc
@@ -1525,6 +1527,7 @@ Java_sun_awt_windows_WPrinterJob_endDoc(JNIEnv *env, jobject self) {
     if (printDC != NULL){
         SAVE_CONTROLWORD
         ::EndDoc(printDC);
+        DeletePrintDC(printDC);
         AwtPrintControl::setPrintDC(env, self, (HDC)NULL);
         RESTORE_CONTROLWORD
     }
@@ -3279,6 +3282,7 @@ static HDC getDefaultPrinterDC(JNIEnv *env, jobject printerJob) {
         int maxCopies = 1;
         int nCopies = getCopies(env, printerJob);
         if (nCopies < 0) {
+            ::DeleteDC(pd.hDC);
             return NULL;
         }
         SAVE_CONTROLWORD
@@ -3328,11 +3332,11 @@ static HDC getDefaultPrinterDC(JNIEnv *env, jobject printerJob) {
         jboolean err;
         err = setBooleanField(env, printerJob, DRIVER_COPIES_STR,
                               (devWillDoCopies ? JNI_TRUE : JNI_FALSE));
-        if (err) return NULL;
+        if (err) { ::DeleteDC(pd.hDC); return NULL; }
         err = setBooleanField(env, printerJob, DRIVER_COLLATE_STR, JNI_FALSE);
-        if (err) return NULL;
+        if (err) { ::DeleteDC(pd.hDC); return NULL; }
         err = setBooleanField(env, printerJob, USER_COLLATE_STR, JNI_FALSE);
-        if (err) return NULL;
+        if (err) { ::DeleteDC(pd.hDC); return NULL; }
     }
 
     return printDC;

@@ -41,6 +41,7 @@ class ciValueKlass;
 // Instructions for which a 'better' code sequence exists depending
 // on arguments should also go in here.
 
+class CompiledEntrySignature;
 class MacroAssembler: public Assembler {
   friend class LIR_Assembler;
   friend class Runtime1;      // as_Address()
@@ -232,6 +233,11 @@ class MacroAssembler: public Assembler {
   void align64();
   void align(uint modulus);
   void align(uint modulus, uint target);
+
+  // Emits a 64-byte constant; the current pc must be 64-byte aligned.
+  void emit_data512(jlong data1, jlong data2, jlong data3, jlong data4,
+                    jlong data5, jlong data6, jlong data7, jlong data8,
+                    relocInfo::relocType rtype, int format = 0);
 
   void post_call_nop();
 
@@ -2122,6 +2128,9 @@ public:
   void restore_legacy_gprs();
   void load_aotrc_address(Register reg, address a);
   void setcc(Assembler::Condition comparison, Register dst);
+  void maybe_return_value_as_fields();
+protected:
+  void build_c1_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc, bool reset_orig_pc);
 };
 
 #endif // CPU_X86_MACROASSEMBLER_X86_HPP

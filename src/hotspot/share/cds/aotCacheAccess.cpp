@@ -108,6 +108,10 @@ oop AOTCacheAccess::get_archived_object(int permanent_index) {
   return o;
 }
 
+void AOTCacheAccess::assign_permanent_index(const oop &oop) {
+  AOTHeap::append_root(oop);
+}
+
 #endif // INCLUDE_CDS_JAVA_HEAP
 
 void* AOTCacheAccess::allocate_aot_code_region(size_t size) {

@@ -1399,10 +1399,15 @@ const int ObjectAlignmentInBytes = 8;
   product(size_t, MetaspaceSize, NOT_LP64(16 * M) LP64_ONLY(21 * M),        \
           "Initial threshold (in bytes) at which a garbage collection "     \
           "is done to reduce Metaspace usage")                              \
+          /* Metaspace::ergo_initialize() will silently lower a */          \
+          /* default MetaspaceSize value that is higher than a */           \
+          /* specified MaxMetaspaceSize. */                                 \
           constraint(MetaspaceSizeConstraintFunc,AfterErgo)                 \
                                                                             \
   product(size_t, MaxMetaspaceSize, max_uintx,                              \
           "Maximum size of Metaspaces (in bytes)")                          \
+          /* 128K is the current minimum needed to run "java -version" */   \
+          range(128 * K, max_uintx)                                         \
           constraint(MaxMetaspaceSizeConstraintFunc,AfterErgo)              \
                                                                             \
   product(size_t, CompressedClassSpaceSize, 1*G,                            \
@@ -1960,14 +1965,20 @@ const int ObjectAlignmentInBytes = 8;
   product(bool, UseFastUnorderedTimeStamps, false, EXPERIMENTAL,            \
           "Use platform unstable time where supported for timestamps only") \
                                                                             \
-  product_pd(bool, ValueTypePassFieldsAsArgs, DIAGNOSTIC,                  \
-          "Pass each value type field as an argument at calls")            \
+  product_pd(bool, ValueTypePassFieldsAsArgs, DIAGNOSTIC,                   \
+             "Pass each value type field as an argument at calls")          \
                                                                             \
-  product_pd(bool, ValueTypeReturnedAsFields, DIAGNOSTIC,                  \
-          "Return fields instead of a value type reference")              \
+  product_pd(bool, ValueTypeReturnedAsFields, DIAGNOSTIC,                   \
+             "Return fields instead of a value type reference")             \
                                                                             \
   develop(bool, StressCallingConvention, false,                             \
           "Stress the scalarized calling convention.")                      \
+                                                                            \
+  develop(int, ThrowOOMEAtC2iC1NativeEntryPoints, 0,                        \
+          "Throw an OOME on method entry when buffering incoming values"    \
+          "c2i, C1 and native nmethods only"                                \
+          "1: c2i, 2: c1, 3: native")                                       \
+          range(0, 3)                                                       \
                                                                             \
   develop(bool, PreloadClasses, true,                                       \
           "Preloading all classes from the LoadableDescriptors attribute")  \

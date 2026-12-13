@@ -146,8 +146,8 @@ public:
   virtual void work(uint worker_id) {
     ShenandoahHeapRegion* r = _regions.next();
     while (r != nullptr) {
-      size_t start = r->index()       * ShenandoahHeapRegion::region_size_bytes() / MarkBitMap::heap_map_factor();
-      size_t end   = (r->index() + 1) * ShenandoahHeapRegion::region_size_bytes() / MarkBitMap::heap_map_factor();
+      size_t start = r->index()       * ShenandoahHeapRegion::region_size_bytes() / ShenandoahMarkBitMap::heap_map_factor();
+      size_t end   = (r->index() + 1) * ShenandoahHeapRegion::region_size_bytes() / ShenandoahMarkBitMap::heap_map_factor();
       assert (end <= _bitmap_size, "end is sane: %zu < %zu", end, _bitmap_size);
 
       if (r->is_committed()) {
@@ -370,6 +370,7 @@ jint ShenandoahHeap::initialize() {
     os::commit_memory_or_exit(region_storage.base(), region_storage_size, region_page_size, false,
                               "Cannot commit region memory");
   }
+  _region_storage_base = region_storage.base();
 
   // Try to fit the collection set bitmap at lower addresses. This optimizes code generation for cset checks.
   // Go up until a sensible limit (subject to encoding constraints) and try to reserve the space there.
@@ -558,6 +559,7 @@ ShenandoahHeap::ShenandoahHeap() :
   _heap_region_special(false),
   _num_regions(0),
   _regions(nullptr),
+  _region_storage_base(nullptr),
   _affiliations(nullptr),
   _biased_affiliations(nullptr),
   _gc_state_changed(false),
@@ -1010,6 +1012,14 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
             req.type_string(), requested, actual);
   }
 
+  if (result == nullptr && req.is_mutator_alloc() && !is_vm_created()) {
+    if (SafepointSynchronize::is_at_safepoint()) {
+      oom_at_safepoint_during_initialization();
+    } else {
+      safepoint_and_oom_during_initialization();
+    }
+  }
+
   return result;
 }
 
@@ -1360,7 +1370,7 @@ oop ShenandoahHeap::try_evacuate_object(oop p, Thread* thread, ShenandoahHeapReg
   size_t size = ShenandoahForwarding::size(p);
 
 #ifdef ASSERT
-  if (ShenandoahOOMDuringEvacALot &&
+  if (ShenandoahOOMDuringEvacALot && is_vm_created() &&
       (os::random() & 1) == 0) { // Simulate OOM every ~2nd slow-path call
     copy = nullptr;
   } else {
@@ -2672,7 +2682,7 @@ void ShenandoahHeap::safepoint_synchronize_end() {
 }
 
 void ShenandoahHeap::try_inject_alloc_failure() {
-  if (ShenandoahAllocFailureALot && !cancelled_gc() && ((os::random() % 1000) > 950)) {
+  if (ShenandoahAllocFailureALot && is_vm_created() && !cancelled_gc() && ((os::random() % 1000) > 950)) {
     _inject_alloc_failure.set();
   }
 }
