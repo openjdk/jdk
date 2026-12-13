@@ -390,12 +390,10 @@ void FileMapHeader::print(outputStream* st, bool output_for_diff, bool actual_jv
   st->print_cr("- core_region_alignment:                    %zu", actual_jvm_setting ? os::cds_core_region_alignment() : _core_region_alignment);
   if (!output_for_diff) {
     st->print_cr("- narrow_oop_base:                          " INTPTR_FORMAT, p2i(_narrow_oop_base));
-  }
-  st->print_cr("- narrow_oop_shift                          %d", actual_jvm_setting ? CompressedOops::shift() : _narrow_oop_shift);
-  if (!output_for_diff) {
+    st->print_cr("- narrow_oop_shift                          %d", actual_jvm_setting ? CompressedOops::shift() : _narrow_oop_shift);
     st->print_cr("- max_heap_size:                            %zu", _max_heap_size);
+    st->print_cr("- narrow_oop_mode:                          %d", actual_jvm_setting ? CompressedOops::mode() : _narrow_oop_mode);
   }
-  st->print_cr("- narrow_oop_mode:                          %d", actual_jvm_setting ? CompressedOops::mode() : _narrow_oop_mode);
   st->print_cr("- compressed_oops:                          %d", actual_jvm_setting ? UseCompressedOops : _compressed_oops);
   st->print_cr("- narrow_klass_pointer_bits:                %d", actual_jvm_setting ? CompressedKlassPointers::narrow_klass_pointer_bits() : _narrow_klass_pointer_bits);
   st->print_cr("- narrow_klass_shift:                       %d", actual_jvm_setting ? ArchiveBuilder::precomputed_narrow_klass_shift() : _narrow_klass_shift);
