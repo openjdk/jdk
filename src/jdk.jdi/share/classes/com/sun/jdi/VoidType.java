@@ -26,8 +26,8 @@
 package com.sun.jdi;
 
 /**
- * The type of all primitive <code>void</code> values accessed in the target VM. 
- * Calls to {@link Value#type} will return an implementor of this interface.
+ * The type of all  <code>void</code> values accessed in the target VM. 
+ * Calls to {@link VoidValue#type} will return an implementor of this interface.
  * When a method is declared with return type {@code void},
  * {@link Method#returnType()} returns an implementor of this interface.
  *
