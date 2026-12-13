@@ -176,26 +176,33 @@ address NativeCall::stub_address() const {
 bool NativeCall::is_at(address addr) {
   assert_cond(addr != nullptr);
   const int instr_size = NativeInstruction::instruction_size;
-  if (MacroAssembler::is_auipc_at(addr) &&
-      MacroAssembler::is_ld_at(addr + instr_size) &&
-      MacroAssembler::is_jalr_at(addr + 2 * instr_size) &&
-      (MacroAssembler::extract_rd(addr)                    == x6) &&
-      (MacroAssembler::extract_rd(addr + instr_size)       == x6) &&
-      (MacroAssembler::extract_rs1(addr + instr_size)      == x6) &&
-      (MacroAssembler::extract_rs1(addr + 2 * instr_size)  == x6) &&
-      (MacroAssembler::extract_rd(addr + 2 * instr_size)   == x1)) {
-    return true;
+
+  // The auipc + ld prefix is changed only by non-MT-safe relocation or patching.
+  // Concurrent verification can therefore read it directly.
+  if (!MacroAssembler::is_auipc_at(addr) ||
+      !MacroAssembler::is_ld_at(addr + instr_size) ||
+      MacroAssembler::extract_rd(addr) != x6 ||
+      MacroAssembler::extract_rd(addr + instr_size) != x6 ||
+      MacroAssembler::extract_rs1(addr + instr_size) != x6) {
+    return false;
   }
-  if (MacroAssembler::is_auipc_at(addr) &&
-      MacroAssembler::is_ld_at(addr + instr_size) &&
-      MacroAssembler::is_jal_at(addr + 2 * instr_size) &&
-      (MacroAssembler::extract_rd(addr)                    == x6) &&
-      (MacroAssembler::extract_rd(addr + instr_size)       == x6) &&
-      (MacroAssembler::extract_rs1(addr + instr_size)      == x6) &&
-      (MacroAssembler::extract_rd(addr + 2 * instr_size)   == x1)) {
-    return true;
-  }
-  return false;
+
+  // optimize_call() concurrently replaces the jump instruction with either
+  // jal or jalr. Take one snapshot so all predicates and field extractors below
+  // observe the same instruction rather than a mixture of the two forms.
+  address jump = addr + 2 * instr_size;
+  // Runtime calls can be 2-byte aligned without being 4-byte aligned, but
+  // their instructions are not modified after relocation. Other calls are
+  // 4-byte aligned; use an atomic load matching optimize_call()'s atomic store.
+  const uint32_t jump_snapshot = is_aligned(jump, instr_size)
+                         ? AtomicAccess::load((uint32_t*)jump)
+                         : Assembler::ld_instr(jump);
+  const address jump_snapshot_addr = (address)&jump_snapshot;
+
+  return MacroAssembler::extract_rd(jump_snapshot_addr) == x1 &&
+         (MacroAssembler::is_jal_at(jump_snapshot_addr) ||
+          (MacroAssembler::is_jalr_at(jump_snapshot_addr) &&
+           MacroAssembler::extract_rs1(jump_snapshot_addr) == x6));
 }
 
 bool NativeCall::is_call_before(address return_address) {
