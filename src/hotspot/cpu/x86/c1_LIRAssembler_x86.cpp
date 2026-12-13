@@ -264,7 +264,7 @@ void LIR_Assembler::osr_entry() {
   //
 
   // build frame
-  __ build_frame(initial_frame_size_in_bytes(), bang_size_in_bytes());
+  __ build_osr_frame(initial_frame_size_in_bytes(), bang_size_in_bytes());
 
   // OSR buffer is
   //
