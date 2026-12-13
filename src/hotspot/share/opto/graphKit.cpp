@@ -4000,8 +4000,12 @@ Node* GraphKit::gen_checkcast(Node* obj, Node* superklass, Node** failure_contro
       Node* vt = ValueTypeNode::make_from_oop(this, res, toop->value_klass());
       res = vt;
       if (safe_for_replace) {
-        replace_in_map(obj, vt);
-        replace_in_map(not_null_obj, vt);
+        ciValueKlass* source_vk = obj_type->is_valueklassptr() ? obj_type->value_klass() : nullptr;
+        ciValueKlass* target_vk = toop->value_klass();
+        if (source_vk == nullptr || source_vk == target_vk) {
+          replace_in_map(obj, vt);
+          replace_in_map(not_null_obj, vt);
+        }
         replace_in_map(res, vt);
       }
     } else if (safe_for_replace) {
