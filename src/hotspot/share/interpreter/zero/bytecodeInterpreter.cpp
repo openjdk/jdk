@@ -2900,9 +2900,6 @@ run:
       } /* switch(opc) */
 
 
-#ifdef USELABELS
-    check_for_exception:
-#endif
     {
       if (!THREAD->has_pending_exception()) {
         CONTINUE;
@@ -2911,7 +2908,9 @@ run:
       DECACHE_PC();
       goto handle_exception;
     }
+#ifdef USELABELS
   do_continue: ;
+#endif
 
   } /* while (1) interpreter loop */
 
