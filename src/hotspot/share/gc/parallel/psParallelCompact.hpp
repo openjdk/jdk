@@ -776,27 +776,27 @@ inline void MoveAndUpdateClosure::update_state(size_t words)
 
 class MoveAndUpdateShadowClosure: public MoveAndUpdateClosure {
 public:
-  inline MoveAndUpdateShadowClosure(size_t region_idx, size_t shadow_idx);
+  inline MoveAndUpdateShadowClosure(size_t region_idx, size_t shadow_region_idx);
 
   virtual void complete_region(HeapWord* dest_addr, PSParallelCompact::RegionData* region_ptr);
 
 private:
-  inline size_t calculate_shadow_offset(size_t region_idx, size_t shadow_idx);
-  size_t _shadow_idx;
+  inline size_t calculate_shadow_offset(size_t region_idx, size_t shadow_region_idx);
+  size_t _shadow_region_idx;
 };
 
-inline size_t MoveAndUpdateShadowClosure::calculate_shadow_offset(size_t region_idx, size_t shadow_idx) {
+inline size_t MoveAndUpdateShadowClosure::calculate_shadow_offset(size_t region_idx, size_t shadow_region_idx) {
   ParallelCompactData& sd = PSParallelCompact::summary_data();
   HeapWord* dest_addr = sd.region_to_addr(region_idx);
-  HeapWord* shadow_addr = sd.region_to_addr(shadow_idx);
+  HeapWord* shadow_addr = sd.region_to_addr(shadow_region_idx);
   return pointer_delta(shadow_addr, dest_addr);
 }
 
 inline
-MoveAndUpdateShadowClosure::MoveAndUpdateShadowClosure(size_t region_idx, size_t shadow_idx) :
+MoveAndUpdateShadowClosure::MoveAndUpdateShadowClosure(size_t region_idx, size_t shadow_region_idx) :
   MoveAndUpdateClosure(region_idx),
-  _shadow_idx(shadow_idx) {
-  _offset = calculate_shadow_offset(region_idx, shadow_idx);
+  _shadow_region_idx(shadow_region_idx) {
+  _offset = calculate_shadow_offset(region_idx, shadow_region_idx);
 }
 
 void steal_marking_work(TaskTerminator& terminator, uint worker_id);
