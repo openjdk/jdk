@@ -208,9 +208,6 @@ void Parse::array_store(BasicType bt) {
   Node* prep_array = prepare_array_addressing(bt, type2size[bt], elemtype);
   if (stopped())  return;     // guaranteed null or range check
 
-  Node* adr = get_ptr_to_array_element(prep_array, /* index */peek(0+type2size[bt]), bt,
-    _gvn.type(prep_array)->as_aryptr()->size(), control());
-
   Node* stored_value_casted = nullptr;
   if (bt == T_OBJECT) {
     stored_value_casted = array_store_check(elemtype);
@@ -223,6 +220,7 @@ void Parse::array_store(BasicType bt) {
   Node* array = pop();                     // The array itself
 
   const TypeAryPtr* array_type = _gvn.type(array)->as_aryptr();
+  const TypeAryPtr* prep_array_type = _gvn.type(prep_array)->as_aryptr();
   const TypeAryPtr* adr_type = TypeAryPtr::get_array_body_type(bt);
 
   if (elemtype == TypeInt::BOOL) {
@@ -240,14 +238,18 @@ void Parse::array_store(BasicType bt) {
     if (!array_type->is_not_null_free() && not_null_free) {
       // Storing a non-value type, mark array as not null-free.
       array_type = array_type->cast_to_not_null_free();
+      prep_array_type = prep_array_type->cast_to_not_null_free();
       Node* cast = _gvn.transform(new CheckCastPPNode(control(), array, array_type));
+      prep_array = _gvn.transform(new CheckCastPPNode(control(), prep_array, prep_array_type));
       replace_in_map(array, cast);
       array = cast;
     }
     if (!array_type->is_not_flat() && not_flat) {
       // Storing to a non-flat array, mark array as not flat.
       array_type = array_type->cast_to_not_flat();
+      prep_array_type = prep_array_type->cast_to_not_flat();
       Node* cast = _gvn.transform(new CheckCastPPNode(control(), array, array_type));
+      prep_array = _gvn.transform(new CheckCastPPNode(control(), prep_array, prep_array_type));
       replace_in_map(array, cast);
       array = cast;
     }
@@ -278,8 +280,11 @@ void Parse::array_store(BasicType bt) {
         if (!array_type->is_flat()) {
           sync_kit(ideal);
           assert(array_type->is_not_flat() || ideal.ctrl()->in(0)->as_If()->is_flat_array_check(&_gvn), "Should be found");
+          prep_array_type = prep_array_type->cast_to_not_flat();
+          prep_array = _gvn.transform(new CheckCastPPNode(control(), prep_array, prep_array_type));
+          Node* adr = get_ptr_to_array_element(prep_array, array_index, bt, prep_array_type->size(), control());
           inc_sp(3);
-          access_store_at(array, adr, adr_type, stored_value_casted, elemtype, bt, MO_UNORDERED | IN_HEAP | IS_ARRAY, false, nullptr);
+          access_store_at(prep_array, adr, adr_type, stored_value_casted, elemtype, bt, MO_UNORDERED | IN_HEAP | IS_ARRAY, false, nullptr);
           dec_sp(3);
           ideal.sync_kit(this);
         }
@@ -332,6 +337,7 @@ void Parse::array_store(BasicType bt) {
       array = value_array_null_guard(array, stored_value_casted, 3);
     }
   }
+  Node* adr = get_ptr_to_array_element(prep_array, array_index, bt, prep_array_type->size(), control());
   inc_sp(3);
   access_store_at(array, adr, adr_type, stored_value, elemtype, bt, MO_UNORDERED | IN_HEAP | IS_ARRAY);
   dec_sp(3);
