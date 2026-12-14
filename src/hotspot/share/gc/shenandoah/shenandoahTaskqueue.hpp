@@ -241,7 +241,7 @@ public:
 // a single worker are done. When stack is attached, it is in thread-confined state:
 // no other workers can use it.
 //
-// Stack can be "shared", which makes it amenable for atomic attach. This is the major way
+// A stack can be "shared", which makes it amenable for atomic attach. This is the major way
 // workers balance work: workers push out stacks to "shared" state when they have excess work,
 // and look for "shared" stacks when they are running short on work. The transitions from and to
 // the "shared" states are atomic, so no two workers can work on the same "shared" stack
