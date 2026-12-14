@@ -58,6 +58,9 @@ inline void ShenandoahTaskQueueStack::slice_top(ShenandoahTask* tasks, size_t& t
 }
 
 inline void ShenandoahTaskQueue::attach(ShenandoahTaskQueueStack* stack) {
+  assert(_stack == nullptr, "Must be");
+  assert(_stack_tasks == nullptr, "Must be");
+  assert(_stack_top == 0, "Must be");
   _stack = stack;
   _stack_tasks = stack->_tasks;
   _stack_top = stack->_top;
@@ -71,6 +74,8 @@ inline void ShenandoahTaskQueue::detach() {
     _qs->mark_shared(_stack);
   }
   _stack = nullptr;
+  _stack_tasks = nullptr;
+  _stack_top = 0;
 }
 
 inline void ShenandoahTaskQueue::push(ShenandoahTask task) {
