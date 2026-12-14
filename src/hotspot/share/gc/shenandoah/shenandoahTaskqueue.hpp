@@ -478,8 +478,8 @@ public:
   // Clears the entire task queue set, dropping work
   void clear();
 
-  // Rebalance the entire task queue, allow worker count change
-  void resize(uint new_active);
+  // Configure queue for expected active worker count
+  void resize(uint active_workers);
 
   // Trim memory storage, safe only during quiescence
   void trim();
