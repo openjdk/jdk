@@ -26,6 +26,7 @@
 #define SHARE_OPTO_CALLNODE_HPP
 
 #include "opto/connode.hpp"
+#include "opto/escape.hpp"
 #include "opto/mulnode.hpp"
 #include "opto/multnode.hpp"
 #include "opto/opcodes.hpp"
@@ -392,7 +393,7 @@ public:
   void verify_input(const JVMState* jvms, uint idx) const {
     assert(verify_jvms(jvms), "jvms must match");
     Node* n = in(idx);
-    assert((!n->bottom_type()->isa_long() && !n->bottom_type()->isa_double()) ||
+    assert((!n->bottom_type()->is_long() && !n->bottom_type()->is_double()) ||
            in(idx + 1)->is_top(), "2nd half of long/double");
   }
 
@@ -841,7 +842,7 @@ public:
     const TypeTuple* r = tf()->range_sig();
     return (!tf()->returns_value_type_as_fields() &&
             r->cnt() > TypeFunc::Parms &&
-            r->field_at(TypeFunc::Parms)->isa_ptr());
+            r->field_at(TypeFunc::Parms)->is_ptr());
   }
 
   // Collect all the interesting edges from a call for use in
@@ -936,8 +937,8 @@ public:
         method != nullptr &&
         method->is_method_handle_intrinsic() &&
         r->cnt() > TypeFunc::Parms &&
-        r->field_at(TypeFunc::Parms)->isa_oopptr() &&
-        r->field_at(TypeFunc::Parms)->is_oopptr()->can_be_value_type()) {
+        r->field_at(TypeFunc::Parms)->is_oopptr() &&
+        r->field_at(TypeFunc::Parms)->as_oopptr()->can_be_value_type()) {
       // Make sure this call is processed by PhaseMacroExpand::expand_mh_intrinsic_return
       C->add_macro_node(this);
     }
@@ -959,6 +960,13 @@ public:
 
   bool is_unboxing_method() const {
     return Compile::current()->eliminate_boxing() && (method() != nullptr) && method()->is_unboxing_method();
+  }
+
+  // Boxing and unboxing calls may not have a safepoint on the fast path.
+  // Since the macro flag is cleared before matching, it has no effect on PcDesc emission.
+  virtual bool guaranteed_safepoint() {
+    assert(!Compile::current()->post_macro_expand_phase() || !is_macro(), "not expanded");
+    return !(is_boxing_or_unboxing_call() && is_macro());
   }
 
   // Late inlining modifies the JVMState, so we need to deep clone it
@@ -1162,9 +1170,29 @@ public:
   }
 
   // Result of Escape Analysis
+private:
   bool _is_scalar_replaceable;
-  bool _is_non_escaping;
-  // True when MemBar for new is redundant with MemBar at initialzer exit
+  PointsToNode::EscapeState _escape_state;
+public:
+  bool is_scalar_replaceable() {
+    return _is_scalar_replaceable;
+  }
+  void set_scalar_replaceable(bool scalar_replaceable) {
+    assert(!scalar_replaceable || _escape_state == PointsToNode::NoEscape, "scalar replaceable implies NoEscape");
+    _is_scalar_replaceable = scalar_replaceable;
+  }
+  PointsToNode::EscapeState escape_state() {
+    return _escape_state;
+  }
+  bool is_non_escaping() {
+    return _escape_state == PointsToNode::NoEscape;
+  }
+  void set_escape_state(PointsToNode::EscapeState escape_state) {
+    assert(escape_state <= _escape_state, "escape state must monotonically improve");
+    _escape_state = escape_state;
+  }
+
+  // True when MemBar for new is redundant with MemBar at initializer exit
   bool _is_allocation_MemBar_redundant;
 
   virtual uint size_of() const; // Size is bigger
@@ -1217,15 +1245,15 @@ public:
   bool maybe_set_complete(PhaseGVN* phase);
 
   // Return true if allocation doesn't escape thread, its escape state
-  // needs be noEscape or ArgEscape. InitializeNode._does_not_escape
-  // is true when its allocation's escape state is noEscape or
+  // needs be NoEscape or ArgEscape. InitializeNode._does_not_escape
+  // is true when its allocation's escape state is NoEscape or
   // ArgEscape. In case allocation's InitializeNode is null, check
-  // AlllocateNode._is_non_escaping flag.
-  // AlllocateNode._is_non_escaping is true when its escape state is
-  // noEscape.
+  // AllocateNode.is_non_escaping().
+  // AllocateNode.is_non_escaping() is true when the allocation's escape state is
+  // NoEscape.
   bool does_not_escape_thread() {
     InitializeNode* init = nullptr;
-    return _is_non_escaping || (((init = initialization()) != nullptr) && init->does_not_escape());
+    return is_non_escaping() || (((init = initialization()) != nullptr) && init->does_not_escape());
   }
 
   // If object doesn't escape in <.init> method and there is memory barrier
@@ -1277,8 +1305,7 @@ public:
   // Return null if no allocation is recognized.
   static AllocateArrayNode* Ideal_array_allocation(Node* ptr) {
     AllocateNode* allo = Ideal_allocation(ptr);
-    return (allo == nullptr || !allo->is_AllocateArray())
-           ? nullptr : allo->as_AllocateArray();
+    return isa<AllocateArrayNode>(allo);
   }
 };
 

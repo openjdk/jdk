@@ -49,7 +49,7 @@
   bool shuffle_value_args_spill(bool is_packing, const GrowableArray<SigEntry>* sig, int sig_index,
                                 VMRegPair* regs_from, int from_index, int regs_from_count, RegState* reg_state);
 
-  int store_value_type_fields_to_buf(ciValueKlass* vk, bool from_interpreter = true);
+  int store_value_type_fields_to_buf(ciValueKlass* vk, bool from_interpreter);
   bool move_helper(VMReg from, VMReg to, BasicType bt, RegState reg_state[]);
   bool unpack_value_helper(const GrowableArray<SigEntry>* sig, int& sig_index,
                            VMReg from, int& from_index, VMRegPair* to, int to_count, int& to_index,
@@ -60,6 +60,9 @@
   int extend_stack_for_value_args(int args_on_stack);
   void remove_frame(int initial_framesize, bool needs_stack_repair);
   VMReg spill_reg_for(VMReg reg);
+  int scalarized_entry(const CompiledEntrySignature* ces, int frame_size_in_bytes, int bang_size_in_bytes,
+                       int sp_offset_for_orig_pc, Label& verified_value_entry_label, bool is_value_ro_entry,
+                       bool for_native_wrapper = false);
 
 // };
 

@@ -493,8 +493,7 @@ void LIR_Assembler::return_op(LIR_Opr result, C1SafepointPollStub* code_stub) {
       if (vk->can_be_returned_as_fields()) {
         address unpack_handler = vk->unpack_handler();
         assert(unpack_handler != nullptr, "must be");
-#if INCLUDE_CDS
-        if (AOTCodeCache::is_on_for_dump()) {
+        if (compilation()->env()->is_aot_compile()) {
           // in AOT compiled code call the unpack handler indirectly
           // via the klass. The handler's blob does not currently get
           // saved to the archive. So, a direct call to the handler
@@ -504,40 +503,12 @@ void LIR_Assembler::return_op(LIR_Opr result, C1SafepointPollStub* code_stub) {
           __ ldr(rscratch1, Address(rscratch1, ValueKlass::adr_members_offset()));
           __ ldr(rscratch1, Address(rscratch1, ValueKlass::unpack_handler_offset()));
           __ blr(rscratch1);
-        } else
-#endif
-        {
+        } else {
           __ far_call(RuntimeAddress(unpack_handler));
         }
       }
     } else if (return_type->is_instance_klass() && (!return_type->is_loaded() || StressCallingConvention)) {
-      Label skip;
-      Label not_null;
-      __ cbnz(r0, not_null);
-      // Returned value is null, zero all return registers because they may belong to oop fields
-      __ mov(j_rarg0, zr);
-      __ mov(j_rarg1, zr);
-      __ mov(j_rarg2, zr);
-      __ mov(j_rarg3, zr);
-      __ mov(j_rarg4, zr);
-      __ mov(j_rarg5, zr);
-      __ mov(j_rarg6, zr);
-      __ mov(j_rarg7, zr);
-      __ b(skip);
-      __ bind(not_null);
-
-      // Check if we are returning a non-null value type and load its fields into registers
-      __ test_oop_is_not_value_type(r0, rscratch2, skip, /* can_be_null= */ false);
-
-      // Load fields from a buffered value with a value class specific handler
-      __ load_klass(rscratch1 /*dst*/, r0 /*src*/, rscratch2 /*tmp*/);
-      __ ldr(rscratch1, Address(rscratch1, ValueKlass::adr_members_offset()));
-      __ ldr(rscratch1, Address(rscratch1, ValueKlass::unpack_handler_offset()));
-      // Unpack handler can be null if value type is not scalarizable in returns
-      __ cbz(rscratch1, skip);
-      __ blr(rscratch1);
-
-      __ bind(skip);
+      __ maybe_return_value_as_fields();
     }
     // At this point, r0 points to the value object (for interpreter or C1 caller).
     // The fields of the object are copied into registers (for C2 caller).
@@ -601,8 +572,7 @@ void LIR_Assembler::const2reg(LIR_Opr src, LIR_Opr dest, LIR_PatchCode patch_cod
 
     case T_LONG: {
       assert(patch_code == lir_patch_none, "no patching handled here");
-#if INCLUDE_CDS
-      if (AOTCodeCache::is_on_for_dump()) {
+      if (compilation()->env()->is_aot_compile()) {
         address b = c->as_pointer();
         if (b == (address)ThreadIdentifier::unsafe_offset()) {
           __ lea(dest->as_register_lo(), ExternalAddress(b));
@@ -619,7 +589,6 @@ void LIR_Assembler::const2reg(LIR_Opr src, LIR_Opr dest, LIR_PatchCode patch_cod
           break;
         }
       }
-#endif
       __ mov(dest->as_register_lo(), (intptr_t)c->as_jlong());
       break;
     }

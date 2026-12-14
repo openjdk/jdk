@@ -63,7 +63,7 @@ class ShenandoahHeapRegion;
 class ShenandoahHeuristicsFlag : public AllStatic {
 public:
   enum class Heuristic {
-    ADAPTIVE, PASSIVE, AGGRESSIVE, COMPACT, STATIC
+    ADAPTIVE, PASSIVE, AGGRESSIVE, COMPACT
   };
 
   static void initialize();

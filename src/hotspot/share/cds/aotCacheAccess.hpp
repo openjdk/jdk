@@ -109,6 +109,7 @@ public:
 
   static int get_archived_object_permanent_index(oop obj) NOT_CDS_JAVA_HEAP_RETURN_(-1);
   static oop get_archived_object(int permanent_index) NOT_CDS_JAVA_HEAP_RETURN_(nullptr);
+  static void assign_permanent_index(const oop & oop) NOT_CDS_JAVA_HEAP_RETURN;
 
   static void* allocate_aot_code_region(size_t size) NOT_CDS_RETURN_(nullptr);
 

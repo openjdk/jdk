@@ -175,10 +175,10 @@
           "of regions that would be used, within min/max region size "      \
           "limits.")                                                        \
                                                                             \
-  product(ccstr, ShenandoahGCMode, "satb",                                  \
+  product(ccstr, ShenandoahGCMode, "generational",                          \
           "GC mode to use.  Among other things, this defines which "        \
           "barriers are in in use. Possible values are:"                    \
-          " satb - snapshot-at-the-beginning concurrent GC (three pass mark-evac-update);"  \
+          " satb - single generation, concurrent GCs"                       \
           " passive - stop the world full GC only (diagnostic mode);"       \
           " generational - generational concurrent GC")                     \
                                                                             \
@@ -186,13 +186,11 @@
           "GC heuristics to use. This fine-tunes the GC mode selected, "    \
           "by choosing when to start the GC, how much to process on each "  \
           "cycle, and what other features to automatically enable. "        \
-          "When -XX:ShenandoahGCMode is generational, the only supported "  \
-          "option is the default, adaptive. Possible values are:"           \
+          "Possible values are:"                                            \
           " adaptive - adapt to maintain the given amount of free heap "    \
           "at all times, even during the GC cycle;"                         \
-          " static - trigger GC when free heap falls below a specified "    \
-          "threshold;"                                                      \
-          " aggressive - run GC continuously, try to evacuate everything;"  \
+          " aggressive - run GC continuously, try to evacuate everything "  \
+          "(diagnostic);"                                                   \
           " compact - run GC more frequently and with deeper targets to "   \
           "free up more memory.")                                           \
                                                                             \
@@ -468,6 +466,7 @@
           "How many items to process during one marking iteration before "  \
           "checking for cancellation, yielding, etc. Larger values improve "\
           "marking performance at expense of responsiveness.")              \
+          range(1, max_uintx)                                               \
                                                                             \
   product(uintx, ShenandoahParallelRegionStride, 0, EXPERIMENTAL,           \
           "How many regions to process at once during parallel region "     \

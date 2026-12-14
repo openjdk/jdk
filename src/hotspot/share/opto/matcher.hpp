@@ -134,7 +134,7 @@ private:
   Node_Array<MachNode> _shared_nodes;
 
 #ifndef PRODUCT
-  Node_Array<const Node> _old2new_map;    // Map roots of ideal-trees to machine-roots
+  Node_Array<const MachNode> _old2new_map;    // Map roots of ideal-trees to machine-roots
   Node_Array<Node> _new2old_map;    // Maps machine nodes back to ideal
   VectorSet _reused;          // Ideal IGV identifiers reused by machine nodes
 #endif // !PRODUCT
@@ -329,6 +329,9 @@ public:
   static bool vector_needs_partial_operations(Node* node, const TypeVect* vt);
 
   static bool vector_rearrange_requires_load_shuffle(BasicType elem_bt, int vlen);
+
+  // Determine whether the given node is a valid vector MLA/MLS candidate.
+  static bool is_multiply_accumulate_candidate(const Node* n);
 
   // Identify if a vector mask operation prefers the input/output mask to be
   // saved with a predicate type or not.
