@@ -26,7 +26,7 @@
  * @bug 8397264
  * @summary Recording an exception with a very long message in the exceptions
  *          event log must not print output truncation warnings, and the
- *          record must mark the truncation and keep its trailer
+ *          record must elide the middle of the message and keep its trailer
  * @requires vm.debug
  * @library /test/lib
  * @run driver LongExceptionEventLogTest
@@ -58,7 +58,7 @@ public class LongExceptionEventLogTest {
                 .errorTo(System.out)
                 .shouldHaveExitValue(0)
                 .shouldNotContain("output truncated")
-                .shouldMatch("C\\.\\.\\.> \\(0x[0-9a-f]+\\) \\s*thrown \\[");
+                .shouldMatch("C \\.\\.\\. \\([0-9]+ characters omitted\\) \\.\\.\\. C+\\)'> \\(0x[0-9a-f]+\\) \\s*thrown \\[");
     }
 
     private static void lookupMissingMethod() throws Throwable {

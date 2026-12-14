@@ -172,16 +172,22 @@ void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
   h_exception->print_value_on(&st);
   if (message != nullptr) {
     static const char separator[] = ": ";
-    static const char ellipsis[] = "...";
     size_t len = message_length_limit > 0 ? strnlen(message, message_length_limit) : strlen(message);
     size_t remaining = (size_t)_records[index].data.size() - 1 - st.size();
     size_t reserved = strlen(separator) + strlen(trailer);
     size_t available = remaining > reserved ? remaining - reserved : 0;
     st.print_raw(separator);
     if (len > available) {
-      size_t kept = available > strlen(ellipsis) ? available - strlen(ellipsis) : 0;
-      st.write(message, kept);
-      st.print_raw(ellipsis);
+      char marker[64];
+      jio_snprintf(marker, sizeof(marker), " ... (%zu characters omitted) ... ", len);
+      size_t marker_len = strlen(marker);
+      if (available >= marker_len) {
+        size_t half = (available - marker_len) / 2;
+        jio_snprintf(marker, sizeof(marker), " ... (%zu characters omitted) ... ", len - 2 * half);
+        st.write(message, half);
+        st.print_raw(marker);
+        st.write(message + len - half, half);
+      }
     } else {
       st.write(message, len);
     }
