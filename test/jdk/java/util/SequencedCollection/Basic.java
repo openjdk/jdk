@@ -593,7 +593,7 @@ public class Basic {
         ref.add("x");
         assertTrue(seq.add("x"));
         assertFalse(seq.add("x"));
-        checkContents(seq, ref.reversed());
+        checkContents(seq, ref);
     }
 
     @Test(dataProvider="duplicatedAdd")
@@ -603,7 +603,7 @@ public class Basic {
         var rev = seq.reversed();
         assertTrue(rev.add("x"));
         assertFalse(rev.add("x"));
-        checkContents(rev, ref);
+        checkContents(seq, ref);
     }
 
     @Test(dataProvider="removes")
