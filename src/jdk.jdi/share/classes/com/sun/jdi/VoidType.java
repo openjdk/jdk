@@ -30,6 +30,9 @@ package com.sun.jdi;
  * Calls to {@link VoidValue#type} will return an implementor of this interface.
  * When a method is declared with return type {@code void},
  * {@link Method#returnType()} returns an implementor of this interface.
+ * When a method is declared with return type {@code void}, the method does not
+ * return a value, and {@link Method#returnType()} returns an implementor of
+ * this interface.
  *
  * @see VoidValue
  * @see Method#returnType()
