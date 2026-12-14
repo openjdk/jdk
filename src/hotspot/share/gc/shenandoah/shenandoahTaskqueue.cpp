@@ -295,7 +295,7 @@ bool ShenandoahTaskTerminator::offer_termination(bool cancellable) {
     switch (step(cancellable)) {
       case Terminate: return true;
       case Resume:    return false;
-      case Spin:      SpinPause();
+      case Spin:      SpinPause(); break;
       case Retry:     break;
     }
   }
@@ -313,7 +313,7 @@ bool ShenandoahTaskTerminator::offer_termination(bool cancellable) {
     switch (step(cancellable)) {
       case Terminate: return true;
       case Resume:    return false;
-      case Spin:      sw.wait();
+      case Spin:      sw.wait(); break;
       case Retry:     break;
     }
   }
