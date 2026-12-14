@@ -701,9 +701,10 @@ protected:
 #endif
 
     uint _jvmti_state;
-
   public:
     void record();
+    void print_on(outputStream* st, bool actual_jvm_setting) const;
+    void log_settings() const;
     bool verify() const;
 
 #ifdef COMPILER2
@@ -803,6 +804,8 @@ protected:
                                          - _C1_blobs_count
                                          - _C2_blobs_count
                                          - _adapters_count; }
+    void print_cpu_features(outputStream* st, bool actual_jvm_setting) const;
+    void log_cpu_features() const;
 #ifdef COMPILER2
     bool verify_c2_state() const;
 #endif
@@ -815,6 +818,8 @@ protected:
                           size_t low_limit,
                           const char* section_name) const;
     bool verify_config(AOTCodeCache* cache) const { // Called after Universe initialized
+      log_cpu_features();
+      _config.log_settings();
       // check CPU features before checking flags that may be
       // auto-configured in response to them
       if (!verify_cpu_features(cache)) {
