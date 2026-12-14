@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  */
 
 /* Copyright  (c) 2002 Graz University of Technology. All rights reserved.
@@ -79,10 +79,6 @@ JNIEXPORT jobject JNICALL Java_sun_security_pkcs11_wrapper_PKCS11_connect
     jstring jGetFunctionList)
 {
     HINSTANCE hModule;
-    int i = 0;
-    CK_ULONG ulCount = 0;
-    CK_C_GetInterfaceList C_GetInterfaceList = NULL;
-    CK_INTERFACE_PTR iList = NULL;
     CK_C_GetInterface C_GetInterface = NULL;
     CK_INTERFACE_PTR interface = NULL;
     CK_C_GetFunctionList C_GetFunctionList = NULL;
@@ -102,7 +98,7 @@ JNIEXPORT jobject JNICALL Java_sun_security_pkcs11_wrapper_PKCS11_connect
      */
     hModule = LoadLibrary(libraryNameStr);
     if (hModule == NULL) {
-        FormatMessage(
+        DWORD fret = FormatMessage(
             FORMAT_MESSAGE_ALLOCATE_BUFFER |
             FORMAT_MESSAGE_FROM_SYSTEM |
             FORMAT_MESSAGE_IGNORE_INSERTS,
@@ -113,15 +109,19 @@ JNIEXPORT jobject JNICALL Java_sun_security_pkcs11_wrapper_PKCS11_connect
             0,
             NULL
         );
-        exceptionMessage = (char *) malloc(sizeof(char) *
-                (strlen((LPTSTR) lpMsgBuf) + strlen(libraryNameStr) + 1));
-        if (exceptionMessage == NULL) {
-            p11ThrowOutOfMemoryError(env, 0);
-            goto cleanup;
+        if (fret != 0) {
+            exceptionMessage = (char *) malloc(sizeof(char) *
+                    (strlen((LPTSTR) lpMsgBuf) + strlen(libraryNameStr) + 1));
+            if (exceptionMessage == NULL) {
+                p11ThrowOutOfMemoryError(env, 0);
+                goto cleanup;
+            }
+            strcpy(exceptionMessage, (LPTSTR) lpMsgBuf);
+            strcat(exceptionMessage, libraryNameStr);
+            p11ThrowIOException(env, (LPTSTR) exceptionMessage);
+        } else {
+            p11ThrowIOException(env, "LoadLibrary failed");
         }
-        strcpy(exceptionMessage, (LPTSTR) lpMsgBuf);
-        strcat(exceptionMessage, libraryNameStr);
-        p11ThrowIOException(env, (LPTSTR) exceptionMessage);
         goto cleanup;
     }
 
@@ -129,22 +129,27 @@ JNIEXPORT jobject JNICALL Java_sun_security_pkcs11_wrapper_PKCS11_connect
     /*
      * Get function pointer to C_GetInterfaceList
      */
-    C_GetInterfaceList = (CK_C_GetInterfaceList) GetProcAddress(hModule,
+    CK_C_GetInterfaceList C_GetInterfaceList = (CK_C_GetInterfaceList) GetProcAddress(hModule,
             "C_GetInterfaceList");
     if (C_GetInterfaceList != NULL) {
+        CK_ULONG ulCount = 0;
         TRACE0("Found C_GetInterfaceList func\n");
         rv = (C_GetInterfaceList)(NULL, &ulCount);
         if (rv == CKR_OK) {
             /* get copy of interfaces */
-            iList = (CK_INTERFACE_PTR)
-                    malloc(ulCount*sizeof(CK_INTERFACE));
-            rv = C_GetInterfaceList(iList, &ulCount);
-            for (i=0; i < (int)ulCount; i++) {
-                printf("interface %s version %d.%d funcs %p flags 0x%lu\n",
-                        iList[i].pInterfaceName,
-                        ((CK_VERSION *)iList[i].pFunctionList)->major,
-                        ((CK_VERSION *)iList[i].pFunctionList)->minor,
-                        iList[i].pFunctionList, iList[i].flags);
+            CK_INTERFACE_PTR iList = (CK_INTERFACE_PTR) malloc(ulCount*sizeof(CK_INTERFACE));
+            if (iList == NULL) {
+                TRACE0("Connect: error allocating interface list\n");
+            } else {
+                rv = C_GetInterfaceList(iList, &ulCount);
+                for (int i=0; i < (int)ulCount; i++) {
+                    printf("interface %s version %d.%d funcs %p flags 0x%lu\n",
+                            iList[i].pInterfaceName,
+                            ((CK_VERSION *)iList[i].pFunctionList)->major,
+                            ((CK_VERSION *)iList[i].pFunctionList)->minor,
+                            iList[i].pFunctionList, iList[i].flags);
+                }
+                free(iList);
             }
         } else {
             TRACE0("Connect: error polling interface list size\n");
@@ -164,7 +169,7 @@ JNIEXPORT jobject JNICALL Java_sun_security_pkcs11_wrapper_PKCS11_connect
                 getFunctionListStr);
         if (C_GetFunctionList == NULL) {
             TRACE1("Connect: No %s func\n", getFunctionListStr);
-            FormatMessage(
+            DWORD fret = FormatMessage(
                 FORMAT_MESSAGE_ALLOCATE_BUFFER |
                 FORMAT_MESSAGE_FROM_SYSTEM |
                 FORMAT_MESSAGE_IGNORE_INSERTS,
@@ -175,7 +180,11 @@ JNIEXPORT jobject JNICALL Java_sun_security_pkcs11_wrapper_PKCS11_connect
                 0,
                 NULL
             );
-            p11ThrowIOException(env, (LPTSTR) lpMsgBuf);
+            if (fret != 0) {
+                p11ThrowIOException(env, (LPTSTR) lpMsgBuf);
+            } else {
+                p11ThrowIOException(env, "GetProcAddress failed");
+            }
             goto cleanup;
         }
         TRACE1("Connect: Found %s func\n", getFunctionListStr);
@@ -194,7 +203,7 @@ JNIEXPORT jobject JNICALL Java_sun_security_pkcs11_wrapper_PKCS11_connect
                 "C_GetFunctionList");
         if (C_GetFunctionList == NULL) {
             TRACE0("Connect: No C_GetFunctionList func\n");
-            FormatMessage(
+            DWORD fret = FormatMessage(
                 FORMAT_MESSAGE_ALLOCATE_BUFFER |
                 FORMAT_MESSAGE_FROM_SYSTEM |
                 FORMAT_MESSAGE_IGNORE_INSERTS,
@@ -205,7 +214,11 @@ JNIEXPORT jobject JNICALL Java_sun_security_pkcs11_wrapper_PKCS11_connect
                 0,
                 NULL
             );
-            p11ThrowIOException(env, (LPTSTR) lpMsgBuf);
+            if (fret != 0) {
+                p11ThrowIOException(env, (LPTSTR) lpMsgBuf);
+            } else {
+                p11ThrowIOException(env, "GetProcAddress failed");
+            }
             goto cleanup;
         }
         TRACE0("Connect: Found C_GetFunctionList func\n");

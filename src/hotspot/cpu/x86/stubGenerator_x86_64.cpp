@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,6 +22,7 @@
  *
  */
 
+#include "asm/assembler.hpp"
 #include "asm/macroAssembler.hpp"
 #include "classfile/javaClasses.hpp"
 #include "classfile/vmIntrinsics.hpp"
@@ -31,6 +32,7 @@
 #include "gc/shared/barrierSetNMethod.hpp"
 #include "gc/shared/gc_globals.hpp"
 #include "memory/universe.hpp"
+#include "oops/valueKlass.hpp"
 #include "prims/jvmtiExport.hpp"
 #include "prims/upcallLinker.hpp"
 #include "runtime/arguments.hpp"
@@ -38,13 +40,12 @@
 #include "runtime/javaThread.hpp"
 #include "runtime/sharedRuntime.hpp"
 #include "runtime/stubRoutines.hpp"
+#include "utilities/macros.hpp"
+#include "vmreg_x86.inline.hpp"
 #include "stubGenerator_x86_64.hpp"
 #ifdef COMPILER2
 #include "opto/runtime.hpp"
 #include "opto/c2_globals.hpp"
-#endif
-#if INCLUDE_JVMCI
-#include "jvmci/jvmci_globals.hpp"
 #endif
 
 // For a more detailed description of the stub routine structure
@@ -310,24 +311,27 @@ address StubGenerator::generate_call_stub(address& return_address) {
   return_address = __ pc();
   entries.append(return_address);
 
+  // All of j_rargN + rax may be used to return value type fields so be careful
+  // not to clobber those.  See SharedRuntime::java_return_convention().
+
   // store result depending on type (everything that is not
   // T_OBJECT, T_LONG, T_FLOAT or T_DOUBLE is treated as T_INT)
-  __ movptr(c_rarg0, result);
-  Label is_long, is_float, is_double, exit;
-  __ movl(c_rarg1, result_type);
-  __ cmpl(c_rarg1, T_OBJECT);
+  __ movptr(r13, result);
+  Label is_long, is_float, is_double, check_prim, exit;
+  __ movl(rbx, result_type);
+  __ cmpl(rbx, T_OBJECT);
+  __ jcc(Assembler::equal, check_prim);
+  __ cmpl(rbx, T_LONG);
   __ jcc(Assembler::equal, is_long);
-  __ cmpl(c_rarg1, T_LONG);
-  __ jcc(Assembler::equal, is_long);
-  __ cmpl(c_rarg1, T_FLOAT);
+  __ cmpl(rbx, T_FLOAT);
   __ jcc(Assembler::equal, is_float);
-  __ cmpl(c_rarg1, T_DOUBLE);
+  __ cmpl(rbx, T_DOUBLE);
   __ jcc(Assembler::equal, is_double);
 #ifdef ASSERT
   // make sure the type is INT
   {
     Label L;
-    __ cmpl(c_rarg1, T_INT);
+    __ cmpl(rbx, T_INT);
     __ jcc(Assembler::equal, L);
     __ stop("StubRoutines::call_stub: unexpected result type");
     __ bind(L);
@@ -335,7 +339,7 @@ address StubGenerator::generate_call_stub(address& return_address) {
 #endif
 
   // handle T_INT case
-  __ movl(Address(c_rarg0, 0), rax);
+  __ movl(Address(r13, 0), rax);
 
   __ BIND(exit);
 
@@ -393,16 +397,29 @@ address StubGenerator::generate_call_stub(address& return_address) {
   __ ret(0);
 
   // handle return types different from T_INT
+  __ BIND(check_prim);
+  if (ValueTypeReturnedAsFields) {
+    // Check for scalarized return value
+    __ testptr(rax, 1);
+    __ jcc(Assembler::zero, is_long);
+    // Load pack handler address
+    __ andptr(rax, -2);
+    __ movptr(rax, Address(rax, ValueKlass::adr_members_offset()));
+    __ movptr(rbx, Address(rax, ValueKlass::pack_handler_jobject_offset()));
+    // Call pack handler to initialize the buffer
+    __ call(rbx);
+    __ jmp(exit);
+  }
   __ BIND(is_long);
-  __ movq(Address(c_rarg0, 0), rax);
+  __ movq(Address(r13, 0), rax);
   __ jmp(exit);
 
   __ BIND(is_float);
-  __ movflt(Address(c_rarg0, 0), xmm0);
+  __ movflt(Address(r13, 0), xmm0);
   __ jmp(exit);
 
   __ BIND(is_double);
-  __ movdbl(Address(c_rarg0, 0), xmm0);
+  __ movdbl(Address(r13, 0), xmm0);
   __ jmp(exit);
 
   // record the stub entry and end plus the auxiliary entry
@@ -630,6 +647,101 @@ address StubGenerator::generate_verify_mxcsr() {
   return start;
 }
 
+address StubGenerator::generate_hf2i_fixup() {
+  StubId stub_id = StubId::stubgen_hf2i_fixup_id;
+  int entry_count = StubInfo::entry_count(stub_id);
+  assert(entry_count == 1, "sanity check");
+  address start = load_archive_data(stub_id);
+  if (start != nullptr) {
+    return start;
+  }
+  StubCodeMark mark(this, stub_id);
+  Address inout(rsp, 5 * wordSize); // return address + 4 saves
+
+  start = __ pc();
+
+  Label L;
+
+  __ push_ppx(rax);
+  __ push_ppx(c_rarg3);
+  __ push_ppx(c_rarg2);
+  __ push_ppx(c_rarg1);
+
+  __ movl(rax, 0x7c00);
+  __ xorl(c_rarg3, c_rarg3);
+  __ movl(c_rarg2, inout);
+  __ movl(c_rarg1, c_rarg2);
+  __ andl(c_rarg1, 0x7fff);
+  __ cmpl(rax, c_rarg1); // NaN? -> 0
+  __ jcc(Assembler::negative, L);
+  __ testl(c_rarg2, c_rarg2); // signed ? min_jint : max_jint
+  __ movl(c_rarg3, 0x80000000);
+  __ movl(rax, 0x7fffffff);
+  __ cmovl(Assembler::positive, c_rarg3, rax);
+
+  __ bind(L);
+  __ movptr(inout, c_rarg3);
+
+  __ pop_ppx(c_rarg1);
+  __ pop_ppx(c_rarg2);
+  __ pop_ppx(c_rarg3);
+  __ pop_ppx(rax);
+
+  __ ret(0);
+
+  // record the stub entry and end
+  store_archive_data(stub_id, start, __ pc());
+
+  return start;
+}
+
+address StubGenerator::generate_hf2l_fixup() {
+  StubId stub_id = StubId::stubgen_hf2l_fixup_id;
+  int entry_count = StubInfo::entry_count(stub_id);
+  assert(entry_count == 1, "sanity check");
+  address start = load_archive_data(stub_id);
+  if (start != nullptr) {
+    return start;
+  }
+  StubCodeMark mark(this, stub_id);
+  Address inout(rsp, 5 * wordSize); // return address + 4 saves
+  start = __ pc();
+
+  Label L;
+
+  __ push_ppx(rax);
+  __ push_ppx(c_rarg3);
+  __ push_ppx(c_rarg2);
+  __ push_ppx(c_rarg1);
+
+  __ movl(rax, 0x7c00);
+  __ xorq(c_rarg3, c_rarg3);
+  __ movl(c_rarg2, inout);
+  __ movl(c_rarg1, c_rarg2);
+  __ andl(c_rarg1, 0x7fff);
+  __ cmpl(rax, c_rarg1); // NaN? -> 0
+  __ jcc(Assembler::negative, L);
+  __ testl(c_rarg2, c_rarg2); // signed ? min_jlong : max_jlong
+  __ mov64(c_rarg3, 0x8000000000000000);
+  __ mov64(rax, 0x7fffffffffffffff);
+  __ cmov(Assembler::positive, c_rarg3, rax);
+
+  __ bind(L);
+  __ movptr(inout, c_rarg3);
+
+  __ pop_ppx(c_rarg1);
+  __ pop_ppx(c_rarg2);
+  __ pop_ppx(c_rarg3);
+  __ pop_ppx(rax);
+
+  __ ret(0);
+
+  // record the stub entry and end
+  store_archive_data(stub_id, start, __ pc());
+
+  return start;
+}
+
 address StubGenerator::generate_f2i_fixup() {
   StubId stub_id = StubId::stubgen_f2i_fixup_id;
   int entry_count = StubInfo::entry_count(stub_id);
@@ -847,18 +959,21 @@ address StubGenerator::generate_count_leading_zeros_lut() {
   if (start != nullptr) {
     return start;
   }
-  __ align64();
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0101010102020304, relocInfo::none);
-  __ emit_data64(0x0000000000000000, relocInfo::none);
-  __ emit_data64(0x0101010102020304, relocInfo::none);
-  __ emit_data64(0x0000000000000000, relocInfo::none);
-  __ emit_data64(0x0101010102020304, relocInfo::none);
-  __ emit_data64(0x0000000000000000, relocInfo::none);
-  __ emit_data64(0x0101010102020304, relocInfo::none);
-  __ emit_data64(0x0000000000000000, relocInfo::none);
+  __ emit_data512(0x0101010102020304,
+                  0x0000000000000000,
+                  0x0101010102020304,
+                  0x0000000000000000,
+                  0x0101010102020304,
+                  0x0000000000000000,
+                  0x0101010102020304,
+                  0x0000000000000000,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -874,18 +989,21 @@ address StubGenerator::generate_popcount_avx_lut() {
   if (start != nullptr) {
     return start;
   }
-  __ align64();
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0302020102010100, relocInfo::none);
-  __ emit_data64(0x0403030203020201, relocInfo::none);
-  __ emit_data64(0x0302020102010100, relocInfo::none);
-  __ emit_data64(0x0403030203020201, relocInfo::none);
-  __ emit_data64(0x0302020102010100, relocInfo::none);
-  __ emit_data64(0x0403030203020201, relocInfo::none);
-  __ emit_data64(0x0302020102010100, relocInfo::none);
-  __ emit_data64(0x0403030203020201, relocInfo::none);
+  __ emit_data512(0x0302020102010100,
+                  0x0403030203020201,
+                  0x0302020102010100,
+                  0x0403030203020201,
+                  0x0302020102010100,
+                  0x0403030203020201,
+                  0x0302020102010100,
+                  0x0403030203020201,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -908,68 +1026,76 @@ void StubGenerator::generate_iota_indices() {
     }
     return;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
   // B
-  __ emit_data64(0x0706050403020100, relocInfo::none);
-  __ emit_data64(0x0F0E0D0C0B0A0908, relocInfo::none);
-  __ emit_data64(0x1716151413121110, relocInfo::none);
-  __ emit_data64(0x1F1E1D1C1B1A1918, relocInfo::none);
-  __ emit_data64(0x2726252423222120, relocInfo::none);
-  __ emit_data64(0x2F2E2D2C2B2A2928, relocInfo::none);
-  __ emit_data64(0x3736353433323130, relocInfo::none);
-  __ emit_data64(0x3F3E3D3C3B3A3938, relocInfo::none);
+  __ emit_data512(0x0706050403020100,
+                  0x0F0E0D0C0B0A0908,
+                  0x1716151413121110,
+                  0x1F1E1D1C1B1A1918,
+                  0x2726252423222120,
+                  0x2F2E2D2C2B2A2928,
+                  0x3736353433323130,
+                  0x3F3E3D3C3B3A3938,
+                  relocInfo::none);
   entries.append(__ pc());
   // W
-  __ emit_data64(0x0003000200010000, relocInfo::none);
-  __ emit_data64(0x0007000600050004, relocInfo::none);
-  __ emit_data64(0x000B000A00090008, relocInfo::none);
-  __ emit_data64(0x000F000E000D000C, relocInfo::none);
-  __ emit_data64(0x0013001200110010, relocInfo::none);
-  __ emit_data64(0x0017001600150014, relocInfo::none);
-  __ emit_data64(0x001B001A00190018, relocInfo::none);
-  __ emit_data64(0x001F001E001D001C, relocInfo::none);
+  __ emit_data512(0x0003000200010000,
+                  0x0007000600050004,
+                  0x000B000A00090008,
+                  0x000F000E000D000C,
+                  0x0013001200110010,
+                  0x0017001600150014,
+                  0x001B001A00190018,
+                  0x001F001E001D001C,
+                  relocInfo::none);
   entries.append(__ pc());
   // D
-  __ emit_data64(0x0000000100000000, relocInfo::none);
-  __ emit_data64(0x0000000300000002, relocInfo::none);
-  __ emit_data64(0x0000000500000004, relocInfo::none);
-  __ emit_data64(0x0000000700000006, relocInfo::none);
-  __ emit_data64(0x0000000900000008, relocInfo::none);
-  __ emit_data64(0x0000000B0000000A, relocInfo::none);
-  __ emit_data64(0x0000000D0000000C, relocInfo::none);
-  __ emit_data64(0x0000000F0000000E, relocInfo::none);
+  __ emit_data512(0x0000000100000000,
+                  0x0000000300000002,
+                  0x0000000500000004,
+                  0x0000000700000006,
+                  0x0000000900000008,
+                  0x0000000B0000000A,
+                  0x0000000D0000000C,
+                  0x0000000F0000000E,
+                  relocInfo::none);
   entries.append(__ pc());
   // Q
-  __ emit_data64(0x0000000000000000, relocInfo::none);
-  __ emit_data64(0x0000000000000001, relocInfo::none);
-  __ emit_data64(0x0000000000000002, relocInfo::none);
-  __ emit_data64(0x0000000000000003, relocInfo::none);
-  __ emit_data64(0x0000000000000004, relocInfo::none);
-  __ emit_data64(0x0000000000000005, relocInfo::none);
-  __ emit_data64(0x0000000000000006, relocInfo::none);
-  __ emit_data64(0x0000000000000007, relocInfo::none);
+  __ emit_data512(0x0000000000000000,
+                  0x0000000000000001,
+                  0x0000000000000002,
+                  0x0000000000000003,
+                  0x0000000000000004,
+                  0x0000000000000005,
+                  0x0000000000000006,
+                  0x0000000000000007,
+                  relocInfo::none);
   entries.append(__ pc());
   // D - FP
-  __ emit_data64(0x3F80000000000000, relocInfo::none); // 0.0f, 1.0f
-  __ emit_data64(0x4040000040000000, relocInfo::none); // 2.0f, 3.0f
-  __ emit_data64(0x40A0000040800000, relocInfo::none); // 4.0f, 5.0f
-  __ emit_data64(0x40E0000040C00000, relocInfo::none); // 6.0f, 7.0f
-  __ emit_data64(0x4110000041000000, relocInfo::none); // 8.0f, 9.0f
-  __ emit_data64(0x4130000041200000, relocInfo::none); // 10.0f, 11.0f
-  __ emit_data64(0x4150000041400000, relocInfo::none); // 12.0f, 13.0f
-  __ emit_data64(0x4170000041600000, relocInfo::none); // 14.0f, 15.0f
+  __ emit_data512(0x3F80000000000000, // 0.0f, 1.0f
+                  0x4040000040000000, // 2.0f, 3.0f
+                  0x40A0000040800000, // 4.0f, 5.0f
+                  0x40E0000040C00000, // 6.0f, 7.0f
+                  0x4110000041000000, // 8.0f, 9.0f
+                  0x4130000041200000, // 10.0f, 11.0f
+                  0x4150000041400000, // 12.0f, 13.0f
+                  0x4170000041600000, // 14.0f, 15.0f
+                  relocInfo::none);
   entries.append(__ pc());
   // Q - FP
-  __ emit_data64(0x0000000000000000, relocInfo::none); // 0.0d
-  __ emit_data64(0x3FF0000000000000, relocInfo::none); // 1.0d
-  __ emit_data64(0x4000000000000000, relocInfo::none); // 2.0d
-  __ emit_data64(0x4008000000000000, relocInfo::none); // 3.0d
-  __ emit_data64(0x4010000000000000, relocInfo::none); // 4.0d
-  __ emit_data64(0x4014000000000000, relocInfo::none); // 5.0d
-  __ emit_data64(0x4018000000000000, relocInfo::none); // 6.0d
-  __ emit_data64(0x401c000000000000, relocInfo::none); // 7.0d
+  __ emit_data512(0x0000000000000000, // 0.0d
+                  0x3FF0000000000000, // 1.0d
+                  0x4000000000000000, // 2.0d
+                  0x4008000000000000, // 3.0d
+                  0x4010000000000000, // 4.0d
+                  0x4014000000000000, // 5.0d
+                  0x4018000000000000, // 6.0d
+                  0x401c000000000000, // 7.0d
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc(), &entries);
@@ -991,18 +1117,21 @@ address StubGenerator::generate_vector_reverse_bit_lut() {
   if (start != nullptr) {
     return start;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0E060A020C040800, relocInfo::none);
-  __ emit_data64(0x0F070B030D050901, relocInfo::none);
-  __ emit_data64(0x0E060A020C040800, relocInfo::none);
-  __ emit_data64(0x0F070B030D050901, relocInfo::none);
-  __ emit_data64(0x0E060A020C040800, relocInfo::none);
-  __ emit_data64(0x0F070B030D050901, relocInfo::none);
-  __ emit_data64(0x0E060A020C040800, relocInfo::none);
-  __ emit_data64(0x0F070B030D050901, relocInfo::none);
+  __ emit_data512(0x0E060A020C040800,
+                  0x0F070B030D050901,
+                  0x0E060A020C040800,
+                  0x0F070B030D050901,
+                  0x0E060A020C040800,
+                  0x0F070B030D050901,
+                  0x0E060A020C040800,
+                  0x0F070B030D050901,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1018,18 +1147,21 @@ address StubGenerator::generate_vector_reverse_byte_perm_mask_long() {
   if (start != nullptr) {
     return start;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0001020304050607, relocInfo::none);
-  __ emit_data64(0x08090A0B0C0D0E0F, relocInfo::none);
-  __ emit_data64(0x0001020304050607, relocInfo::none);
-  __ emit_data64(0x08090A0B0C0D0E0F, relocInfo::none);
-  __ emit_data64(0x0001020304050607, relocInfo::none);
-  __ emit_data64(0x08090A0B0C0D0E0F, relocInfo::none);
-  __ emit_data64(0x0001020304050607, relocInfo::none);
-  __ emit_data64(0x08090A0B0C0D0E0F, relocInfo::none);
+  __ emit_data512(0x0001020304050607,
+                  0x08090A0B0C0D0E0F,
+                  0x0001020304050607,
+                  0x08090A0B0C0D0E0F,
+                  0x0001020304050607,
+                  0x08090A0B0C0D0E0F,
+                  0x0001020304050607,
+                  0x08090A0B0C0D0E0F,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1045,18 +1177,21 @@ address StubGenerator::generate_vector_reverse_byte_perm_mask_int() {
   if (start != nullptr) {
     return start;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0405060700010203, relocInfo::none);
-  __ emit_data64(0x0C0D0E0F08090A0B, relocInfo::none);
-  __ emit_data64(0x0405060700010203, relocInfo::none);
-  __ emit_data64(0x0C0D0E0F08090A0B, relocInfo::none);
-  __ emit_data64(0x0405060700010203, relocInfo::none);
-  __ emit_data64(0x0C0D0E0F08090A0B, relocInfo::none);
-  __ emit_data64(0x0405060700010203, relocInfo::none);
-  __ emit_data64(0x0C0D0E0F08090A0B, relocInfo::none);
+  __ emit_data512(0x0405060700010203,
+                  0x0C0D0E0F08090A0B,
+                  0x0405060700010203,
+                  0x0C0D0E0F08090A0B,
+                  0x0405060700010203,
+                  0x0C0D0E0F08090A0B,
+                  0x0405060700010203,
+                  0x0C0D0E0F08090A0B,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1072,18 +1207,21 @@ address StubGenerator::generate_vector_reverse_byte_perm_mask_short() {
   if (start != nullptr) {
     return start;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0607040502030001, relocInfo::none);
-  __ emit_data64(0x0E0F0C0D0A0B0809, relocInfo::none);
-  __ emit_data64(0x0607040502030001, relocInfo::none);
-  __ emit_data64(0x0E0F0C0D0A0B0809, relocInfo::none);
-  __ emit_data64(0x0607040502030001, relocInfo::none);
-  __ emit_data64(0x0E0F0C0D0A0B0809, relocInfo::none);
-  __ emit_data64(0x0607040502030001, relocInfo::none);
-  __ emit_data64(0x0E0F0C0D0A0B0809, relocInfo::none);
+  __ emit_data512(0x0607040502030001,
+                  0x0E0F0C0D0A0B0809,
+                  0x0607040502030001,
+                  0x0E0F0C0D0A0B0809,
+                  0x0607040502030001,
+                  0x0E0F0C0D0A0B0809,
+                  0x0607040502030001,
+                  0x0E0F0C0D0A0B0809,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1267,18 +1405,21 @@ address StubGenerator::generate_vector_mask(StubId stub_id, int64_t mask) {
   if (start != nullptr) {
     return start;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
+  __ emit_data512(mask,
+                  mask,
+                  mask,
+                  mask,
+                  mask,
+                  mask,
+                  mask,
+                  mask,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1294,18 +1435,21 @@ address StubGenerator::generate_vector_byte_perm_mask() {
   if (start != nullptr) {
     return start;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0000000000000001, relocInfo::none);
-  __ emit_data64(0x0000000000000003, relocInfo::none);
-  __ emit_data64(0x0000000000000005, relocInfo::none);
-  __ emit_data64(0x0000000000000007, relocInfo::none);
-  __ emit_data64(0x0000000000000000, relocInfo::none);
-  __ emit_data64(0x0000000000000002, relocInfo::none);
-  __ emit_data64(0x0000000000000004, relocInfo::none);
-  __ emit_data64(0x0000000000000006, relocInfo::none);
+  __ emit_data512(0x0000000000000001,
+                  0x0000000000000003,
+                  0x0000000000000005,
+                  0x0000000000000007,
+                  0x0000000000000000,
+                  0x0000000000000002,
+                  0x0000000000000004,
+                  0x0000000000000006,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1313,7 +1457,9 @@ address StubGenerator::generate_vector_byte_perm_mask() {
   return start;
 }
 
-address StubGenerator::generate_vector_fp_mask(StubId stub_id, int64_t mask) {
+// 3 * 32 matrices: logical-left, logical-right, arithmetic-right, counts 0..31.
+address StubGenerator::generate_vector_byte_shift_gfni_matrix() {
+  StubId stub_id = StubId::stubgen_vector_byte_shift_gfni_matrix_id;
   int entry_count = StubInfo::entry_count(stub_id);
   assert(entry_count == 1, "sanity check");
   address start = load_archive_data(stub_id);
@@ -1324,18 +1470,49 @@ address StubGenerator::generate_vector_fp_mask(StubId stub_id, int64_t mask) {
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
+  // Counts 0..7. Counts 8..31 have shifted the byte out of the low 8 bits.
+  static const uint64_t mats[3][8] = {
+    // logical left
+    { 0x0102040810204080ULL,
+      0x0001020408102040ULL,
+      0x0000010204081020ULL,
+      0x0000000102040810ULL,
+      0x0000000001020408ULL,
+      0x0000000000010204ULL,
+      0x0000000000000102ULL,
+      0x0000000000000001ULL },
+    // logical right
+    { 0x0102040810204080ULL,
+      0x0204081020408000ULL,
+      0x0408102040800000ULL,
+      0x0810204080000000ULL,
+      0x1020408000000000ULL,
+      0x2040800000000000ULL,
+      0x4080000000000000ULL,
+      0x8000000000000000ULL },
+    // arithmetic right
+    { 0x0102040810204080ULL,
+      0x0204081020408080ULL,
+      0x0408102040808080ULL,
+      0x0810204080808080ULL,
+      0x1020408080808080ULL,
+      0x2040808080808080ULL,
+      0x4080808080808080ULL,
+      0x8080808080808080ULL }
+  };
+  static const uint64_t saturated[3] = {
+    0,                       // logical left
+    0,                       // logical right
+    0x8080808080808080ULL    // arithmetic right, sign fill
+  };
+  for (int kind = 0; kind < 3; kind++) {
+    for (int n = 0; n < 32; n++) {
+      uint64_t m = (n < 8) ? mats[kind][n] : saturated[kind];
+      __ emit_data64((jlong)m, relocInfo::none);
+    }
+  }
 
-  // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
-
   return start;
 }
 
@@ -3072,7 +3249,7 @@ address StubGenerator::generate_base64_decodeBlock() {
 
   // If AVX512 VBMI not supported, just compile non-AVX code
   if(VM_Version::supports_avx512_vbmi() &&
-     VM_Version::supports_avx512bw()) {
+     VM_Version::supports_avx512bw() && VM_Version::supports_bmi2()) {
     __ cmpl(length, 31);     // 32-bytes is break-even for AVX-512
     __ jcc(Assembler::lessEqual, L_lastChunk);
 
@@ -3223,6 +3400,10 @@ address StubGenerator::generate_base64_decodeBlock() {
 
     __ BIND(L_finalBit);
     // Now have 1 to 63 bytes left to decode
+
+    // A padded Base64 tail shorter than one complete block is handled by Java.
+    __ cmpl(length, 4);
+    __ jcc(Assembler::less, L_bruteForce);
 
     // I was going to let Java take care of the final fragment
     // however it will repeatedly call this routine for every 4 bytes
@@ -4373,6 +4554,67 @@ address StubGenerator::generate_floatToFloat16() {
   return start;
 }
 
+static void save_return_registers(MacroAssembler* masm) {
+  masm->push_ppx(rax);
+  if (ValueTypeReturnedAsFields) {
+    masm->push(rdi);
+    masm->push(rsi);
+    masm->push(rdx);
+    masm->push(rcx);
+    masm->push(r8);
+    masm->push(r9);
+  }
+  masm->push_d(xmm0);
+  if (ValueTypeReturnedAsFields) {
+    masm->push_d(xmm1);
+    masm->push_d(xmm2);
+    masm->push_d(xmm3);
+    masm->push_d(xmm4);
+    masm->push_d(xmm5);
+    masm->push_d(xmm6);
+    masm->push_d(xmm7);
+  }
+#ifdef ASSERT
+  masm->movq(rax, 0xBADC0FFE);
+  masm->movq(rdi, rax);
+  masm->movq(rsi, rax);
+  masm->movq(rdx, rax);
+  masm->movq(rcx, rax);
+  masm->movq(r8, rax);
+  masm->movq(r9, rax);
+  masm->movq(xmm0, rax);
+  masm->movq(xmm1, rax);
+  masm->movq(xmm2, rax);
+  masm->movq(xmm3, rax);
+  masm->movq(xmm4, rax);
+  masm->movq(xmm5, rax);
+  masm->movq(xmm6, rax);
+  masm->movq(xmm7, rax);
+#endif
+}
+
+static void restore_return_registers(MacroAssembler* masm) {
+  if (ValueTypeReturnedAsFields) {
+    masm->pop_d(xmm7);
+    masm->pop_d(xmm6);
+    masm->pop_d(xmm5);
+    masm->pop_d(xmm4);
+    masm->pop_d(xmm3);
+    masm->pop_d(xmm2);
+    masm->pop_d(xmm1);
+  }
+  masm->pop_d(xmm0);
+  if (ValueTypeReturnedAsFields) {
+    masm->pop(r9);
+    masm->pop(r8);
+    masm->pop(rcx);
+    masm->pop(rdx);
+    masm->pop(rsi);
+    masm->pop(rdi);
+  }
+  masm->pop_ppx(rax);
+}
+
 address StubGenerator::generate_cont_thaw(StubId stub_id) {
   if (!Continuations::enabled()) return nullptr;
 
@@ -4430,8 +4672,7 @@ address StubGenerator::generate_cont_thaw(StubId stub_id) {
 
   if (return_barrier) {
     // Preserve possible return value from a method returning to the return barrier.
-    __ push_ppx(rax);
-    __ push_d(xmm0);
+    save_return_registers(_masm);
   }
 
   __ movptr(c_rarg0, r15_thread);
@@ -4442,8 +4683,7 @@ address StubGenerator::generate_cont_thaw(StubId stub_id) {
   if (return_barrier) {
     // Restore return value from a method returning to the return barrier.
     // No safepoint in the call to thaw, so even an oop return value should be OK.
-    __ pop_d(xmm0);
-    __ pop_ppx(rax);
+    restore_return_registers(_masm);
   }
 
 #ifdef ASSERT
@@ -4469,8 +4709,7 @@ address StubGenerator::generate_cont_thaw(StubId stub_id) {
 
   if (return_barrier) {
     // Preserve possible return value from a method returning to the return barrier. (Again.)
-    __ push_ppx(rax);
-    __ push_d(xmm0);
+    save_return_registers(_masm);
   }
 
   // If we want, we can templatize thaw by kind, and have three different entries.
@@ -4482,8 +4721,7 @@ address StubGenerator::generate_cont_thaw(StubId stub_id) {
   if (return_barrier) {
     // Restore return value from a method returning to the return barrier. (Again.)
     // No safepoint in the call to thaw, so even an oop return value should be OK.
-    __ pop_d(xmm0);
-    __ pop_ppx(rax);
+    restore_return_registers(_masm);
   } else {
     // Return 0 (success) from doYield.
     __ xorptr(rax, rax);
@@ -4759,6 +4997,8 @@ void StubGenerator::generate_initial_stubs() {
   // platform dependent
   StubRoutines::x86::_verify_mxcsr_entry    = generate_verify_mxcsr();
 
+  StubRoutines::x86::_hf2i_fixup            = generate_hf2i_fixup();
+  StubRoutines::x86::_hf2l_fixup            = generate_hf2l_fixup();
   StubRoutines::x86::_f2i_fixup             = generate_f2i_fixup();
   StubRoutines::x86::_f2l_fixup             = generate_f2l_fixup();
   StubRoutines::x86::_d2i_fixup             = generate_d2i_fixup();
@@ -4832,7 +5072,7 @@ void StubGenerator::generate_final_stubs() {
 }
 
 void StubGenerator::generate_compiler_stubs() {
-#if COMPILER2_OR_JVMCI
+#ifdef COMPILER2
 
   // Entry points that are C2 compiler specific.
 
@@ -4844,6 +5084,7 @@ void StubGenerator::generate_compiler_stubs() {
   StubRoutines::x86::_vector_int_mask_cmp_bits = generate_vector_mask(StubId::stubgen_vector_int_mask_cmp_bits_id, 0x0000000100000001);
   StubRoutines::x86::_vector_short_to_byte_mask = generate_vector_mask(StubId::stubgen_vector_short_to_byte_mask_id, 0x00ff00ff00ff00ff);
   StubRoutines::x86::_vector_byte_perm_mask = generate_vector_byte_perm_mask();
+  StubRoutines::x86::_vector_byte_shift_gfni_matrix = generate_vector_byte_shift_gfni_matrix();
   StubRoutines::x86::_vector_int_to_byte_mask = generate_vector_mask(StubId::stubgen_vector_int_to_byte_mask_id, 0x000000ff000000ff);
   StubRoutines::x86::_vector_int_to_short_mask = generate_vector_mask(StubId::stubgen_vector_int_to_short_mask_id, 0x0000ffff0000ffff);
   StubRoutines::x86::_vector_32_bit_mask = generate_vector_custom_i32(StubId::stubgen_vector_32_bit_mask_id, Assembler::AVX_512bit,
@@ -4890,11 +5131,9 @@ void StubGenerator::generate_compiler_stubs() {
   StubRoutines::_data_cache_writeback = generate_data_cache_writeback();
   StubRoutines::_data_cache_writeback_sync = generate_data_cache_writeback_sync();
 
-#ifdef COMPILER2
-  if ((UseAVX == 2) && EnableX86ECoreOpts) {
+  if ((UseAVX == 2) && EnableX86ECoreOpts && UseCountTrailingZerosInstruction && VM_Version::supports_bmi2()) {
     generate_string_indexof(StubRoutines::_string_indexof_array);
   }
-#endif
 
   if (UseAdler32Intrinsics) {
      StubRoutines::_updateBytesAdler32 = generate_updateBytesAdler32();
@@ -4907,6 +5146,11 @@ void StubGenerator::generate_compiler_stubs() {
   if (UseIntPolyIntrinsics) {
     StubRoutines::_intpoly_montgomeryMult_P256 = generate_intpoly_montgomeryMult_P256();
     StubRoutines::_intpoly_assign = generate_intpoly_assign();
+  }
+
+  if (UseIntPoly25519Intrinsics) {
+    StubRoutines::_intpoly_mult_25519 = generate_intpoly_mult_25519();
+    StubRoutines::_intpoly_square_25519 = generate_intpoly_square_25519();
   }
 
   if (UseMD5Intrinsics) {
@@ -4973,7 +5217,6 @@ void StubGenerator::generate_compiler_stubs() {
     StubRoutines::_base64_decodeBlock = generate_base64_decodeBlock();
   }
 
-#ifdef COMPILER2
   if (UseMultiplyToLenIntrinsic) {
     StubRoutines::_multiplyToLen = generate_multiplyToLen();
   }
@@ -5018,7 +5261,6 @@ void StubGenerator::generate_compiler_stubs() {
   }
 
 #endif // COMPILER2
-#endif // COMPILER2_OR_JVMCI
 }
 
 StubGenerator::StubGenerator(CodeBuffer* code, BlobId blob_id, AOTStubData* stub_data) : StubCodeGenerator(code, blob_id, stub_data) {

@@ -30,7 +30,6 @@ import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.attribute.StackMapFrameInfo;
 import java.lang.classfile.attribute.StackMapTableAttribute;
 import java.lang.constant.ClassDesc;
-import java.lang.constant.ConstantDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.CallSite;
 import java.lang.invoke.ConstantCallSite;
@@ -45,6 +44,7 @@ import java.util.Optional;
 import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 
+import jdk.internal.access.JavaLangAccess;
 import jdk.internal.access.SharedSecrets;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.Label;
@@ -54,7 +54,6 @@ import jdk.internal.classfile.impl.DirectCodeBuilder;
 import jdk.internal.constant.ClassOrInterfaceDescImpl;
 import jdk.internal.constant.ConstantUtils;
 import jdk.internal.constant.MethodTypeDescImpl;
-import jdk.internal.misc.PreviewFeatures;
 import jdk.internal.vm.annotation.Stable;
 
 import static java.lang.constant.ConstantDescs.*;
@@ -81,9 +80,10 @@ public final class SwitchBootstraps {
 
     private SwitchBootstraps() {}
 
+    private static final JavaLangAccess JLA = SharedSecrets.getJavaLangAccess();
+
     private static final Object SENTINEL = new Object();
     private static final MethodHandles.Lookup LOOKUP = MethodHandles.lookup();
-    private static final boolean previewEnabled = PreviewFeatures.isEnabled();
 
     private static final ClassDesc CD_BiPredicate = ClassOrInterfaceDescImpl.ofValidated("Ljava/util/function/BiPredicate;");
     private static final ClassDesc CD_Objects = ClassOrInterfaceDescImpl.ofValidated("Ljava/util/Objects;");
@@ -131,13 +131,13 @@ public final class SwitchBootstraps {
 
     /**
      * Bootstrap method for linking an {@code invokedynamic} call site that
-     * implements a {@code switch} on a target of a reference type.  The static
-     * arguments are an array of case labels which must be non-null and of type
-     * {@code String} or {@code Integer} or {@code Class} or {@code EnumDesc}.
+     * implements a {@code switch} over a target value. The static arguments
+     * {@code labels} are an array of case labels which must be non-null and of
+     * type {@code String}, {@code Integer}, {@code Class}, or {@code EnumDesc}.
      * <p>
      * The type of the returned {@code CallSite}'s method handle will have
      * a return type of {@code int}.   It has two parameters: the first argument
-     * will be an {@code Object} instance ({@code target}) and the second
+     * will be a value of the ({@code target}) type and the second
      * will be {@code int} ({@code restart}).
      * <p>
      * If the {@code target} is {@code null}, then the method of the call site
@@ -148,11 +148,12 @@ public final class SwitchBootstraps {
      * the {@code restart} index matching one of the following conditions:
      * <ul>
      *   <li>the element is of type {@code Class} that is assignable
-     *       from the target's class; or</li>
-     *   <li>the element is of type {@code String} or {@code Integer} and
-     *       equals to the target.</li>
-     *   <li>the element is of type {@code EnumDesc}, that describes a constant that is
-     *       equals to the target.</li>
+     *       from the target's class</li>
+     *   <li>the element is of type {@code String} and {@code equals} to the target</li>
+     *   <li>the element is of type {@code Integer} and {@code ==} to the target after
+     *       unboxing if necessary</li>
+     *   <li>the element is of type {@code EnumDesc}, that describes an enum constant
+     *       that is {@code ==} to the target</li>
      * </ul>
      * <p>
      * If no element in the {@code labels} array matches the target, then
@@ -162,25 +163,20 @@ public final class SwitchBootstraps {
      * the length of the {@code labels} array (inclusive),
      * both  or an {@link IndexOutOfBoundsException} is thrown.
      *
-     * @param lookup Represents a lookup context with the accessibility
-     *               privileges of the caller.  When used with {@code invokedynamic},
-     *               this is stacked automatically by the VM.
+     * @param lookup the full-privilege lookup context of the caller
      * @param invocationName unused, {@code null} is permitted
      * @param invocationType The invocation type of the {@code CallSite} with two parameters,
-     *                       a reference type, an {@code int}, and {@code int} as a return type.
-     * @param labels case labels - {@code String} and {@code Integer} constants
-     *               and {@code Class} and {@code EnumDesc} instances, in any combination
-     * @return a {@code CallSite} returning the first matching element as described above
+     *                       a target type, an {@code int}, and {@code int} as a return type.
+     * @param labels case labels as described above
+     * @return a {@code CallSite} whose target returns the index of the first
+     *         matching label, the number of labels if none matches, or
+     *         {@code -1} if the target value is {@code null}
      *
-     * @throws NullPointerException     if any argument is {@code null}, unless noted otherwise
      * @throws IllegalArgumentException if any element in the labels array is null
-     * @throws IllegalArgumentException if the invocation type is not a method type of first parameter of a reference type,
+     * @throws IllegalArgumentException if the invocation type is not a method type of first parameter of a target type,
      *                                  second parameter of type {@code int} and with {@code int} as its return type
      * @throws IllegalArgumentException if {@code labels} contains an element that is not of type {@code String},
-     *                                  {@code Integer}, {@code Long}, {@code Float}, {@code Double}, {@code Boolean},
-     *                                  {@code Class} or {@code EnumDesc}
-     * @throws IllegalArgumentException if {@code labels} contains an element that is not of type {@code Boolean}
-     *                                  when {@code target} is a {@code Boolean.class}
+     *                                  {@code Integer}, {@code Class} or {@code EnumDesc}
      * @jvms 4.4.6 The CONSTANT_NameAndType_info Structure
      * @jvms 4.4.10 The CONSTANT_Dynamic_info and CONSTANT_InvokeDynamic_info Structures
      */
@@ -192,14 +188,17 @@ public final class SwitchBootstraps {
         requireNonNull(invocationType);
         requireNonNull(labels);
 
+        if (!lookup.hasFullPrivilegeAccess())
+            throw new IllegalArgumentException("Unprivileged lookup ".concat(lookup.toString()));
+
         Class<?> selectorType = invocationType.parameterType(0);
         if (invocationType.parameterCount() != 2
             || (!invocationType.returnType().equals(int.class))
             || !invocationType.parameterType(1).equals(int.class))
             throw new IllegalArgumentException("Illegal invocation type " + invocationType);
 
-        for (Object l : labels) {
-            verifyLabel(l, selectorType);
+        for (Object label : labels) {
+            verifyLabel(label);
         }
 
         MethodHandle target = generateTypeSwitch(lookup, selectorType, labels);
@@ -207,23 +206,14 @@ public final class SwitchBootstraps {
         return new ConstantCallSite(target);
     }
 
-    private static void verifyLabel(Object label, Class<?> selectorType) {
+    private static void verifyLabel(Object label) {
         if (label == null) {
             throw new IllegalArgumentException("null label found");
         }
         Class<?> labelClass = label.getClass();
-
         if (labelClass != Class.class &&
             labelClass != String.class &&
             labelClass != Integer.class &&
-
-            ((labelClass != Float.class &&
-              labelClass != Long.class &&
-              labelClass != Double.class &&
-              labelClass != Boolean.class) ||
-              ((selectorType.equals(boolean.class) || selectorType.equals(Boolean.class)) && labelClass != Boolean.class && labelClass != Class.class) ||
-             !previewEnabled) &&
-
             labelClass != EnumDesc.class) {
             throw new IllegalArgumentException("label with illegal type found: " + label.getClass());
         }
@@ -270,9 +260,7 @@ public final class SwitchBootstraps {
      * @apiNote It is permissible for the {@code labels} array to contain {@code String}
      * values that do not represent any enum constants at runtime.
      *
-     * @param lookup Represents a lookup context with the accessibility
-     *               privileges of the caller. When used with {@code invokedynamic},
-     *               this is stacked automatically by the VM.
+     * @param lookup the full-privilege lookup context of the caller
      * @param invocationName unused, {@code null} is permitted
      * @param invocationType The invocation type of the {@code CallSite} with two parameters,
      *                       an enum type, an {@code int}, and {@code int} as a return type.
@@ -280,7 +268,6 @@ public final class SwitchBootstraps {
      *               in any combination
      * @return a {@code CallSite} returning the first matching element as described above
      *
-     * @throws NullPointerException     if any argument is {@code null}, unless noted otherwise
      * @throws IllegalArgumentException if any element in the labels array is null
      * @throws IllegalArgumentException if any element in the labels array is an empty {@code String}
      * @throws IllegalArgumentException if the invocation type is not a method type
@@ -299,6 +286,9 @@ public final class SwitchBootstraps {
         requireNonNull(lookup);
         requireNonNull(invocationType);
         requireNonNull(labels);
+
+        if (!lookup.hasFullPrivilegeAccess())
+            throw new IllegalArgumentException("Unprivileged lookup ".concat(lookup.toString()));
 
         if (invocationType.parameterCount() != 2
             || (!invocationType.returnType().equals(int.class))
@@ -700,26 +690,6 @@ public final class SwitchBootstraps {
                     stackMapFrames.add(StackMapFrameInfo.of(compare, locals, List.of(StackMapFrameInfo.SimpleVerificationTypeInfo.INTEGER)));
                     cb.loadConstant(integerLabel)
                       .if_icmpne(next);
-                } else if ((caseLabel instanceof Long ||
-                        caseLabel instanceof Float ||
-                        caseLabel instanceof Double ||
-                        caseLabel instanceof Boolean)) {
-                    if (caseLabel instanceof Boolean c) {
-                        cb.loadConstant(c ? 1 : 0);
-                    } else {
-                        cb.loadConstant((ConstantDesc) caseLabel);
-                    }
-                    var caseLabelWrapper = Wrapper.forWrapperType(caseLabel.getClass());
-                    cb.invokestatic(caseLabelWrapper.wrapperClassDescriptor(),
-                            "valueOf",
-                            MethodTypeDesc.of(caseLabelWrapper.wrapperClassDescriptor(),
-                                    caseLabelWrapper.basicClassDescriptor()))
-                      .aload(SELECTOR_OBJ)
-                      .invokevirtual(CD_Object,
-                            "equals",
-                            MethodTypeDesc.of(CD_boolean,
-                                    CD_Object))
-                      .ifeq(next);
                 } else {
                     throw new InternalError("Unsupported label type: " +
                             caseLabel.getClass());
@@ -759,9 +729,12 @@ public final class SwitchBootstraps {
         });
 
         try {
-            // this class is linked at the indy callsite; so define a hidden nestmate
-            MethodHandles.Lookup lookup;
-            lookup = caller.defineHiddenClass(classBytes, true, NESTMATE, STRONG);
+            // This class is linked at the indy callsite; so define a hidden nestmate.
+            // Allow obsolete helpers from relinking after redefinition or
+            // retransformation to unload independently of the loader.
+            MethodHandles.Lookup lookup = JLA.hasBeenRedefined(caller.lookupClass())
+                    ? caller.defineHiddenClass(classBytes, true, NESTMATE)
+                    : caller.defineHiddenClass(classBytes, true, NESTMATE, STRONG);
             MethodHandle typeSwitch = lookup.findStatic(lookup.lookupClass(),
                                                         "typeSwitch",
                                                         addExtraInfo ? MT_TYPE_SWITCH_EXTRA : MT_TYPE_SWITCH);
@@ -785,7 +758,6 @@ public final class SwitchBootstraps {
         return name + "$$TypeSwitch";
     }
 
-    // this method should be in sync with com.sun.tools.javac.code.Types.isUnconditionallyExactTypeBased
     private static boolean unconditionalExactnessCheck(Class<?> selectorType, Class<?> targetType) {
         Wrapper selectorWrapper = Wrapper.forBasicType(selectorType);
         Wrapper targetWrapper   = Wrapper.forBasicType(targetType);
@@ -801,7 +773,6 @@ public final class SwitchBootstraps {
         return false;
     }
 
-    // TypePairs should be in sync with the corresponding record in Lower
     record TypePairs(Class<?> from, Class<?> to) {
 
         private static final Map<TypePairs, String> typePairToName = initialize();

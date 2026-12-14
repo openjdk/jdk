@@ -25,8 +25,8 @@
 #ifndef SHARE_GC_G1_G1IHOPCONTROL_HPP
 #define SHARE_GC_G1_G1IHOPCONTROL_HPP
 
-#include "gc/g1/g1OldGenAllocationTracker.hpp"
 #include "memory/allocation.hpp"
+#include "runtime/atomic.hpp"
 #include "utilities/numberSeq.hpp"
 
 class G1Predictions;
@@ -45,7 +45,7 @@ class G1IHOPControl : public CHeapObj<mtGC> {
 
   // The target maximum occupancy of the heap. The target occupancy is the number
   // of bytes when marking should be finished and reclaim started.
-  size_t _target_occupancy;
+  Atomic<size_t> _target_occupancy;
 
   // Percentage of maximum heap capacity we should avoid to touch
   const size_t _heap_reserve_percent;
@@ -53,16 +53,15 @@ class G1IHOPControl : public CHeapObj<mtGC> {
   // Percentage of free heap that should be considered as waste.
   const size_t _heap_waste_percent;
 
-  // Most recent complete mutator allocation period in seconds.
-  double _last_allocation_time_s;
-  const G1OldGenAllocationTracker* _old_gen_alloc_tracker;
-
   const G1Predictions* _predictor;
   // Wall-clock time in seconds from marking start to the first mixed GC,
   // excluding GC Pause time.
   TruncatedSeq _marking_start_to_mixed_time_s;
-  // Old generation allocation rate in bytes per second.
-  TruncatedSeq _old_gen_alloc_rate;
+  // Track old-generation allocations during a concurrent cycle: end of the
+  // Concurrent Start to the first Mixed GC.
+  // These values are used only when G1UseAdaptiveIHOP is enabled.
+  TruncatedSeq _old_non_humongous_alloc_rate;
+  TruncatedSeq _peak_extra_humongous_occupancy_in_mark_cycle;
 
   // The most recent unrestrained size of the young gen. This is used as an additional
   // factor in the calculation of the threshold, as the threshold is based on
@@ -77,19 +76,23 @@ class G1IHOPControl : public CHeapObj<mtGC> {
   double predict(const TruncatedSeq* seq) const;
 
   bool have_enough_data_for_prediction() const;
-  double last_marking_start_to_mixed_time_s() const;
 
   // The "effective" target occupancy the algorithm wants to keep until the start
   // of Mixed GCs. This is typically lower than the target occupancy, as the
   // algorithm needs to consider restrictions by the environment.
-  size_t effective_target_occupancy() const;
+  size_t effective_target_occupancy(size_t target_occupancy) const;
 
- void print_log(size_t non_young_occupancy);
- void send_trace_event(G1NewTracer* tracer, size_t non_young_occupancy);
+  void print_log(size_t non_young_occupancy,
+                 size_t non_humongous_allocation,
+                 size_t peak_extra_humongous_occupancy);
+
+  void send_trace_event(G1NewTracer* tracer,
+                        size_t non_young_occupancy,
+                        size_t non_humongous_allocation,
+                        size_t peak_extra_humongous_occupancy);
 
  public:
   G1IHOPControl(double ihop_percent,
-                const G1OldGenAllocationTracker* old_gen_alloc_tracker,
                 bool adaptive,
                 const G1Predictions* predictor,
                 size_t heap_reserve_percent,
@@ -98,26 +101,23 @@ class G1IHOPControl : public CHeapObj<mtGC> {
   // Adjust target occupancy.
   void update_target_occupancy(size_t new_target_occupancy);
 
-  void update_target_after_marking_phase();
-
-  // Update allocation rate information and current expected young gen size for the
-  // first mixed gc needed for the predictor. Allocation rate is given as the
-  // separately passed in allocation increment and the time passed (mutator time)
-  // for the latest allocation increment here. Allocation size is the memory needed
-  // during the mutator before and the first mixed gc pause itself.
+  // Updates expected young gen size for the first mixed gc needed for the predictor.
   // Contents include young gen at that point, and the memory required for evacuating
   // the collection set in that first mixed gc (including waste caused by PLAB
   // allocation etc.).
-  void update_allocation_info(double allocation_time_s, size_t expected_young_gen_size);
+  void record_expected_young_gen_size(size_t expected_young_gen_size);
 
-  // Update the time spent in the mutator beginning from the end of concurrent start to
-  // the first mixed gc.
-  void add_marking_start_to_mixed_length(double length_s);
+  void record_concurrent_cycle(double marking_start_to_mixed_time_s,
+                               size_t non_humongous_bytes,
+                               size_t peak_extra_humongous_occupancy);
 
   // Get the current non-young occupancy at which concurrent marking should start.
-  size_t old_gen_threshold_for_conc_mark_start();
+  size_t old_gen_threshold_for_conc_mark_start() const;
 
-  void report_statistics(G1NewTracer* tracer, size_t non_young_occupancy);
+  void report_statistics(G1NewTracer* tracer,
+                         size_t non_young_occupancy,
+                         size_t non_humongous_allocation,
+                         size_t peak_extra_humongous_occupancy);
 };
 
 #endif // SHARE_GC_G1_G1IHOPCONTROL_HPP

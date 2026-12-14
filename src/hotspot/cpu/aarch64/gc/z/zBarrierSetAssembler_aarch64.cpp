@@ -22,6 +22,7 @@
  */
 
 #include "asm/macroAssembler.inline.hpp"
+#include "code/aotCodeCache.hpp"
 #include "code/codeBlob.hpp"
 #include "code/vmreg.inline.hpp"
 #include "gc/z/zAddress.hpp"
@@ -227,6 +228,7 @@ static void store_barrier_buffer_add(MacroAssembler* masm,
                                      Address ref_addr,
                                      Register tmp1,
                                      Register tmp2,
+                                     bool is_nokeepalive,
                                      Label& slow_path) {
   Address buffer(rthread, ZThreadLocalData::store_barrier_buffer_offset());
   assert_different_registers(ref_addr.base(), ref_addr.index(), tmp1, tmp2);
@@ -250,9 +252,13 @@ static void store_barrier_buffer_add(MacroAssembler* masm,
   __ lea(tmp1, ref_addr);
   __ str(tmp1, Address(tmp2, in_bytes(ZStoreBarrierEntry::p_offset())));
 
-  // Load and log the prev value
-  __ ldr(tmp1, tmp1);
-  __ str(tmp1, Address(tmp2, in_bytes(ZStoreBarrierEntry::prev_offset())));
+  // No-keepalive stores only need to record the field address.
+  if (is_nokeepalive) {
+    __ str(zr, Address(tmp2, in_bytes(ZStoreBarrierEntry::prev_offset())));
+  } else {
+    __ ldr(tmp1, tmp1);
+    __ str(tmp1, Address(tmp2, in_bytes(ZStoreBarrierEntry::prev_offset())));
+  }
 }
 
 void ZBarrierSetAssembler::store_barrier_medium(MacroAssembler* masm,
@@ -262,6 +268,7 @@ void ZBarrierSetAssembler::store_barrier_medium(MacroAssembler* masm,
                                                 Register rtmp3,
                                                 bool is_native,
                                                 bool is_atomic,
+                                                bool is_nokeepalive,
                                                 Label& medium_path_continuation,
                                                 Label& slow_path,
                                                 Label& slow_path_continuation) const {
@@ -283,10 +290,10 @@ void ZBarrierSetAssembler::store_barrier_medium(MacroAssembler* masm,
     // If we get this far, we know there is a young raw null value in the field.
     __ relocate(barrier_Relocation::spec(), ZBarrierRelocationFormatStoreGoodBeforeMov);
     __ movzw(rtmp1, barrier_Relocation::unpatched);
-    __ cmpxchg(rtmp2, zr, rtmp1,
-               Assembler::xword,
-               false /* acquire */, false /* release */, true /* weak */,
-               rtmp3);
+    // Be careful to not use rscratch1 for the addr or new_val
+    assert_different_registers(rtmp1, rscratch1);
+    assert_different_registers(rtmp2, rscratch1);
+    __ cmpxchg_weak(rtmp2, zr, rtmp1, Assembler::xword, memory_order_relaxed, rtmp3);
     __ br(Assembler::NE, slow_path);
 
     __ bind(slow_path_continuation);
@@ -300,6 +307,7 @@ void ZBarrierSetAssembler::store_barrier_medium(MacroAssembler* masm,
                              ref_addr,
                              rtmp1,
                              rtmp2,
+                             is_nokeepalive,
                              slow_path);
     __ bind(slow_path_continuation);
     __ b(medium_path_continuation);
@@ -349,6 +357,7 @@ void ZBarrierSetAssembler::store_at(MacroAssembler* masm,
                          noreg /* tmp3 */,
                          false /* is_native */,
                          false /* is_atomic */,
+                         false /* is_nokeepalive */,
                          medium_continuation,
                          slow,
                          slow_continuation);
@@ -527,7 +536,7 @@ static void copy_store_barrier(MacroAssembler* masm,
   __ tst(pre_ref, tmp1);
   __ br(Assembler::EQ, done);
 
-  store_barrier_buffer_add(masm, src, tmp1, tmp2, slow);
+  store_barrier_buffer_add(masm, src, tmp1, tmp2, false /* is_nokeepalive */, slow);
   __ b(done);
 
   __ bind(slow);
@@ -1018,6 +1027,7 @@ void ZBarrierSetAssembler::generate_c1_store_barrier_stub(LIR_Assembler* ce,
                        rscratch1,
                        false /* is_native */,
                        stub->is_atomic(),
+                       false /* is_nokeepalive */,
                        *stub->continuation(),
                        slow,
                        slow_continuation);
@@ -1152,7 +1162,7 @@ void ZBarrierSetAssembler::generate_c2_load_barrier_stub(MacroAssembler* masm, Z
   {
     SaveLiveRegisters save_live_registers(masm, stub);
     ZSetupArguments setup_arguments(masm, stub);
-    __ mov(rscratch1, stub->slow_path());
+    __ lea(rscratch1, RuntimeAddress(stub->slow_path()));
     __ blr(rscratch1);
   }
   // Stub exit
@@ -1171,10 +1181,11 @@ void ZBarrierSetAssembler::generate_c2_store_barrier_stub(MacroAssembler* masm, 
   store_barrier_medium(masm,
                        stub->ref_addr(),
                        stub->new_zpointer(),
-                       rscratch1,
                        rscratch2,
+                       rscratch1,
                        stub->is_native(),
                        stub->is_atomic(),
+                       stub->is_nokeepalive(),
                        *stub->continuation(),
                        slow,
                        slow_continuation);
@@ -1329,11 +1340,19 @@ void ZStoreBarrierStubC2Aarch64::emit_code(MacroAssembler& masm) {
 }
 
 #undef __
+
+#endif // COMPILER2
+
+#undef __
 #define __ masm->
 
-void ZBarrierSetAssembler::try_resolve_weak_handle_in_c2(MacroAssembler* masm, Register obj, Register tmp, Label& slow_path) {
-  // Resolve weak handle using the standard implementation.
-  BarrierSetAssembler::try_resolve_weak_handle_in_c2(masm, obj, tmp, slow_path);
+void ZBarrierSetAssembler::try_peek_weak_handle_in_nmethod(MacroAssembler* masm, Register weak_handle, Register obj,
+                                                           Register tmp, Label& slow_path) {
+  assert_different_registers(weak_handle, tmp, noreg);
+  assert_different_registers(obj, tmp, noreg);
+
+  // Peek weak handle using the standard implementation.
+  BarrierSetAssembler::try_peek_weak_handle_in_nmethod(masm, weak_handle, obj, tmp, slow_path);
 
   // Check if the oop is bad, in which case we need to take the slow path.
   __ relocate(barrier_Relocation::spec(), ZBarrierRelocationFormatMarkBadBeforeMov);
@@ -1345,15 +1364,9 @@ void ZBarrierSetAssembler::try_resolve_weak_handle_in_c2(MacroAssembler* masm, R
   __ lsr(obj, obj, ZPointerLoadShift);
 }
 
-#undef __
-
-#endif // COMPILER2
-
-#undef __
-#define __ masm->
-
 void ZBarrierSetAssembler::check_oop(MacroAssembler* masm, Register obj, Register tmp1, Register tmp2, Label& error) {
-  // C1 calls verfy_oop in the middle of barriers, before they have been uncolored
+  assert_different_registers(obj, tmp1, tmp2);
+  // C1 calls verify_oop in the middle of barriers, before they have been uncolored
   // and after being colored. Therefore, we must deal with colored oops as well.
   Label done;
   Label check_oop;
@@ -1387,15 +1400,22 @@ void ZBarrierSetAssembler::check_oop(MacroAssembler* masm, Register obj, Registe
   __ bind(check_oop);
 
   // make sure klass is 'reasonable', which is not zero.
-  __ load_klass(tmp1, obj);  // get klass
-  __ tst(tmp1, tmp1);
-  __ br(Assembler::EQ, error); // if klass is null it is broken
+  __ load_narrow_klass(tmp1, obj); // get narrow klass
+  __ cbz(tmp1, error);      // if klass is null it is broken
 
   __ bind(check_zaddress);
   // Check if the oop is in the right area of memory
-  __ mov(tmp1, (intptr_t) Universe::verify_oop_mask());
-  __ andr(tmp1, tmp1, obj);
-  __ mov(obj, (intptr_t) Universe::verify_oop_bits());
+  if (AOTCodeCache::is_on_for_dump()) {
+    __ lea(tmp1, ExternalAddress(AOTRuntimeConstants::verify_oop_mask_address()));
+    __ ldr(tmp1, Address(tmp1));
+    __ andr(tmp1, tmp1, obj);
+    __ lea(obj, ExternalAddress(AOTRuntimeConstants::verify_oop_bits_address()));
+    __ ldr(obj, Address(obj));
+  } else {
+    __ mov(tmp1, (intptr_t) Universe::verify_oop_mask());
+    __ andr(tmp1, tmp1, obj);
+    __ mov(obj, (intptr_t) Universe::verify_oop_bits());
+  }
   __ cmp(tmp1, obj);
   __ br(Assembler::NE, error);
 

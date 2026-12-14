@@ -26,7 +26,6 @@
 package com.sun.tools.javac.code;
 
 import java.lang.ref.SoftReference;
-import java.lang.runtime.ExactConversionsSupport;
 import java.util.HashSet;
 import java.util.HashMap;
 import java.util.Locale;
@@ -121,7 +120,12 @@ public class Types {
         capturedName = names.fromString("<captured wildcard>");
         messages = JavacMessages.instance(context);
         diags = JCDiagnostic.Factory.instance(context);
-        noWarnings = new Warner(null);
+        noWarnings = new Warner(null) {
+            @Override
+            public String toString() {
+                return "NO_WARNINGS";
+            }
+        };
         Options options = Options.instance(context);
         dumpStacktraceOnError = options.isSet("dev") || options.isSet(DOE);
     }
@@ -1077,6 +1081,19 @@ public class Types {
     public final boolean isSubtypeNoCapture(Type t, Type s) {
         return isSubtype(t, s, false);
     }
+
+    /**
+     * Is a type pattern of type patternType unconditional for targetType?
+     */
+    public boolean isTypePatternUnconditional(Type patternType, Type targetType) {
+        if (patternType.isPrimitive() != targetType.isPrimitive()) {
+            return false;
+        }
+        return patternType.isPrimitive() ?
+                isSameType(patternType, targetType) :
+                isSubtype(targetType, patternType);
+    }
+
     public boolean isSubtype(Type t, Type s, boolean capture) {
         if (t.equalsIgnoreMetadata(s))
             return true;
@@ -3859,28 +3876,31 @@ public class Types {
      * Intersect two closures
      */
     public List<Type> intersect(List<Type> cl1, List<Type> cl2) {
-        if (cl1 == cl2)
-            return cl1;
-        if (cl1.isEmpty() || cl2.isEmpty())
-            return List.nil();
-        if (cl1.head.tsym.precedes(cl2.head.tsym, this))
-            return intersect(cl1.tail, cl2);
-        if (cl2.head.tsym.precedes(cl1.head.tsym, this))
-            return intersect(cl1, cl2.tail);
-        if (isSameType(cl1.head, cl2.head))
-            return intersect(cl1.tail, cl2.tail).prepend(cl1.head);
-        if (cl1.head.tsym == cl2.head.tsym &&
-            cl1.head.hasTag(CLASS) && cl2.head.hasTag(CLASS)) {
-            if (cl1.head.isParameterized() && cl2.head.isParameterized()) {
-                Type merge = merge(cl1.head,cl2.head);
-                return intersect(cl1.tail, cl2.tail).prepend(merge);
-            }
-            if (cl1.head.isRaw() || cl2.head.isRaw())
-                return intersect(cl1.tail, cl2.tail).prepend(erasure(cl1.head));
-        }
-        return intersect(cl1.tail, cl2.tail);
+        return intersectHelper(cl1, cl2, new HashMap<>());
     }
     // where
+        private List<Type> intersectHelper(List<Type> cl1, List<Type> cl2, Map<TypePair, Type> mergeCache) {
+            if (cl1 == cl2)
+                return cl1;
+            if (cl1.isEmpty() || cl2.isEmpty())
+                return List.nil();
+            if (cl1.head.tsym.precedes(cl2.head.tsym, this))
+                return intersectHelper(cl1.tail, cl2, mergeCache);
+            if (cl2.head.tsym.precedes(cl1.head.tsym, this))
+                return intersectHelper(cl1, cl2.tail, mergeCache);
+            if (isSameType(cl1.head, cl2.head))
+                return intersectHelper(cl1.tail, cl2.tail, mergeCache).prepend(cl1.head);
+            if (cl1.head.tsym == cl2.head.tsym &&
+                    cl1.head.hasTag(CLASS) && cl2.head.hasTag(CLASS)) {
+                if (cl1.head.isParameterized() && cl2.head.isParameterized()) {
+                    Type merge = merge(cl1.head,cl2.head, mergeCache);
+                    return intersectHelper(cl1.tail, cl2.tail, mergeCache).prepend(merge);
+                }
+                if (cl1.head.isRaw() || cl2.head.isRaw())
+                    return intersectHelper(cl1.tail, cl2.tail, mergeCache).prepend(erasure(cl1.head));
+            }
+            return intersectHelper(cl1.tail, cl2.tail, mergeCache);
+        }
         class TypePair {
             final Type t1;
             final Type t2;
@@ -3918,8 +3938,11 @@ public class Types {
             }
         };
 
-        Set<TypePair> mergeCache = new HashSet<>();
-        private Type merge(Type c1, Type c2) {
+        private Type merge(Type c1, Type c2, Map<TypePair, Type> mergeCache) {
+            TypePair pair = new TypePair(c1, c2);
+            Type cached = mergeCache.get(pair);
+            if (cached != null && cached != noType) return cached;
+
             ClassType class1 = (ClassType) c1;
             List<Type> act1 = class1.getTypeArguments();
             ClassType class2 = (ClassType) c2;
@@ -3933,14 +3956,15 @@ public class Types {
                 } else if (containsType(act2.head, act1.head)) {
                     merged.append(act2.head);
                 } else {
-                    TypePair pair = new TypePair(c1, c2);
                     Type m;
-                    if (mergeCache.add(pair)) {
-                        m = new WildcardType(lub(wildUpperBound(act1.head),
-                                                 wildUpperBound(act2.head)),
+                    if (mergeCache.get(pair) == null) {
+                        mergeCache.put(pair, noType);
+                        m = new WildcardType(lubHelper(mergeCache,
+                                                       wildUpperBound(act1.head),
+                                                       wildUpperBound(act2.head)),
                                              BoundKind.EXTENDS,
                                              syms.boundClass);
-                        mergeCache.remove(pair);
+                        mergeCache.remove(pair, noType);
                     } else {
                         m = new WildcardType(syms.objectType,
                                              BoundKind.UNBOUND,
@@ -3955,8 +3979,14 @@ public class Types {
             Assert.check(act1.isEmpty() && act2.isEmpty() && typarams.isEmpty());
             // There is no spec detailing how type annotations are to
             // be inherited.  So set it to noAnnotations for now
-            return new ClassType(class1.getEnclosingType(), merged.toList(),
-                                 class1.tsym);
+            Type result = new ClassType(class1.getEnclosingType(), merged.toList(),
+                                        class1.tsym);
+            /* We need to store this result, to potentially avoid OOM errors that can be produced when many types
+             * that are equal but with different identity are created while determining the lub, in particular
+             * when F-bounded generic classes are present
+             */
+            mergeCache.put(pair, result);
+            return result;
         }
 
     /**
@@ -4015,7 +4045,7 @@ public class Types {
      * not exist return null.
      */
     public Type lub(List<Type> ts) {
-        return lub(ts.toArray(new Type[ts.length()]));
+        return lubHelper(new HashMap<>(), ts.toArray(new Type[ts.length()]));
     }
 
     /**
@@ -4023,6 +4053,14 @@ public class Types {
      * does not exist return the type of null (bottom).
      */
     public Type lub(Type... ts) {
+        return lubHelper(new HashMap<>(), ts);
+    }
+
+    private Type lubHelper(Map<TypePair, Type> mergeCache, List<Type> ts) {
+        return lubHelper(mergeCache, ts.toArray(new Type[ts.length()]));
+    }
+
+    private Type lubHelper(Map<TypePair, Type> mergeCache, Type... ts) {
         final int UNKNOWN_BOUND = 0;
         final int ARRAY_BOUND = 1;
         final int CLASS_BOUND = 2;
@@ -4081,7 +4119,7 @@ public class Types {
                 }
             }
             // lub(A[], B[]) is lub(A, B)[]
-            return new ArrayType(lub(elements), syms.arrayClass);
+            return new ArrayType(lubHelper(mergeCache, elements), syms.arrayClass);
 
         case CLASS_BOUND:
             // calculate lub(A, B)
@@ -4100,17 +4138,18 @@ public class Types {
             for (int i = startIdx + 1 ; i < ts.length ; i++) {
                 Type t = ts[i];
                 if (t.hasTag(CLASS) || t.hasTag(TYPEVAR))
-                    cl = intersect(cl, erasedSupertypes(t));
+                    cl = intersectHelper(cl, erasedSupertypes(t), mergeCache);
             }
             //step 2 - compute minimal erased candidate set (MEC)
             List<Type> mec = closureMin(cl);
             //step 3 - for each element G in MEC, compute lci(Inv(G))
             List<Type> candidates = List.nil();
             for (Type erasedSupertype : mec) {
-                List<Type> lci = List.of(asSuper(ts[startIdx], erasedSupertype.tsym));
+                Type firstSuperType = asSuper(ts[startIdx], erasedSupertype.tsym);
+                List<Type> lci = firstSuperType != null ? List.of(firstSuperType) : List.nil();
                 for (int i = startIdx + 1 ; i < ts.length ; i++) {
                     Type superType = asSuper(ts[i], erasedSupertype.tsym);
-                    lci = intersect(lci, superType != null ? List.of(superType) : List.nil());
+                    lci = intersectHelper(lci, superType != null ? List.of(superType) : List.nil(), mergeCache);
                 }
                 candidates = candidates.appendList(lci);
             }
@@ -4126,7 +4165,7 @@ public class Types {
                     classes = classes.prepend(ts[i]);
             }
             // lub(A, B[]) is lub(A, arraySuperType)
-            return lub(classes);
+            return lubHelper(mergeCache, classes);
         }
     }
 
@@ -4157,16 +4196,24 @@ public class Types {
 
     // <editor-fold defaultstate="collapsed" desc="Greatest lower bound">
     public Type glb(List<Type> ts) {
+        return glb(ts, new HashSet<>());
+    }
+    //where
+    private Type glb(List<Type> ts, Set<Type> seenCvars) {
         Type t1 = ts.head;
         for (Type t2 : ts.tail) {
             if (t1.isErroneous())
                 return t1;
-            t1 = glb(t1, t2);
+            t1 = glb(t1, t2, seenCvars);
         }
         return t1;
     }
     //where
     public Type glb(Type t, Type s) {
+        return glb(t, s, new HashSet<>());
+    }
+    //where
+    private Type glb(Type t, Type s, Set<Type> seenCvars) {
         if (s == null)
             return t;
         else if (t.isPrimitive() || s.isPrimitive())
@@ -4177,7 +4224,7 @@ public class Types {
             return s;
 
         List<Type> closure = union(closure(t), closure(s));
-        return glbFlattened(closure, t);
+        return glbFlattened(closure, t, seenCvars);
     }
     //where
     /**
@@ -4187,8 +4234,10 @@ public class Types {
      *
      * @param flatBounds List of type to glb
      * @param errT Original type to use if the result is an error type
+     * @param seenCvars capture variables already replaced by their
+     * lower bound earlier in this glb computation
      */
-    private Type glbFlattened(List<Type> flatBounds, Type errT) {
+    private Type glbFlattened(List<Type> flatBounds, Type errT, Set<Type> seenCvars) {
         List<Type> bounds = closureMin(flatBounds);
 
         if (bounds.isEmpty()) {             // length == 0
@@ -4210,12 +4259,18 @@ public class Types {
                 }
             }
             if (classCount > 1) {
-                if (lowers.isEmpty()) {
+                boolean progress = true;
+                for (Type cvar : cvars) {
+                    if (!seenCvars.add(cvar)) {
+                        progress = false;
+                    }
+                }
+                if (lowers.isEmpty() || !progress) {
                     return createErrorType(errT);
                 } else {
                     // try again with lower bounds included instead of capture variables
                     List<Type> newBounds = bounds.diff(cvars).appendList(lowers);
-                    return glb(newBounds);
+                    return glb(newBounds, seenCvars);
                 }
             }
         }
@@ -4361,7 +4416,7 @@ public class Types {
             isSameType(t, s) ||
             !t.isPrimitive() &&
             !s.isPrimitive() &&
-            isAssignable(t, s, warner);
+            isSubtypeUnchecked(t, s, warner);
     }
     // </editor-fold>
 
@@ -5090,131 +5145,6 @@ public class Types {
         public Type visitCapturedType(CapturedType t, S s) {
             return visitTypeVar(t, s);
         }
-    }
-    // </editor-fold>
-
-    // <editor-fold defaultstate="collapsed" desc="Unconditional Exactness">
-    /** Check type-based unconditional exactness between any combination of
-     *  reference or primitive types according to JLS 5.7.2.
-     *
-     *  The following are unconditionally exact regardless of the input
-     *  expression:
-     *
-     *    - an identity conversion
-     *    - a widening reference conversion
-     *    - an exact widening primitive conversion
-     *    - a boxing conversion
-     *    - a boxing conversion followed by a widening reference conversion
-     *
-     *  @param source     Source primitive or reference type
-     *  @param target     Target primitive or reference type
-     */
-    public boolean isUnconditionallyExactTypeBased(Type source, Type target) {
-        if (isSameType(source, target)) {
-            return true;
-        }
-
-        if (target.isPrimitive()) {
-            if (source.isPrimitive() &&
-                ((source.getTag().isStrictSubRangeOf(target.getTag())) &&
-                        !((source.hasTag(BYTE) && target.hasTag(CHAR)) ||
-                          (source.hasTag(INT) && target.hasTag(FLOAT)) ||
-                          (source.hasTag(LONG) && (target.hasTag(DOUBLE) || target.hasTag(FLOAT)))))) return true;
-            else {
-                return false;
-            }
-        } else {
-            return isSubtype(boxedTypeOrType(erasure(source)), target);
-        }
-    }
-
-    /** Check value-based unconditional exactness between any combination of
-     *  reference or primitive types for the value of a constant expression
-     *   according to JLS 5.7.2.
-     *
-     *  The following can be unconditionally exact if the source primitive is a
-     *  constant expression and the conversions is exact for that constant
-     *  expression:
-     *
-     *    - a narrowing primitive conversion
-     *    - a widening and narrowing primitive conversion
-     *    - a widening primitive conversion that is not exact
-     *
-     *  @param source     Source primitive or reference type, should be a numeric value
-     *  @param target     Target primitive or reference type
-     */
-    public boolean isUnconditionallyExactValueBased(Type source, Type target) {
-        if (!(source.constValue() instanceof Number value) || !target.getTag().isNumeric()) return false;
-
-        switch (source.getTag()) {
-            case BYTE:
-                switch (target.getTag()) {
-                    case CHAR:      return ExactConversionsSupport.isIntToCharExact(value.intValue());
-                }
-                break;
-            case CHAR:
-                switch (target.getTag()) {
-                    case BYTE:      return ExactConversionsSupport.isIntToByteExact(value.intValue());
-                    case SHORT:     return ExactConversionsSupport.isIntToShortExact(value.intValue());
-                }
-                break;
-            case SHORT:
-                switch (target.getTag()) {
-                    case BYTE:      return ExactConversionsSupport.isIntToByteExact(value.intValue());
-                    case CHAR:      return ExactConversionsSupport.isIntToCharExact(value.intValue());
-                }
-                break;
-            case INT:
-                switch (target.getTag()) {
-                    case BYTE:      return ExactConversionsSupport.isIntToByteExact(value.intValue());
-                    case CHAR:      return ExactConversionsSupport.isIntToCharExact(value.intValue());
-                    case SHORT:     return ExactConversionsSupport.isIntToShortExact(value.intValue());
-                    case FLOAT:     return ExactConversionsSupport.isIntToFloatExact(value.intValue());
-                }
-                break;
-            case FLOAT:
-                switch (target.getTag()) {
-                    case BYTE:      return ExactConversionsSupport.isFloatToByteExact(value.floatValue());
-                    case CHAR:      return ExactConversionsSupport.isFloatToCharExact(value.floatValue());
-                    case SHORT:     return ExactConversionsSupport.isFloatToShortExact(value.floatValue());
-                    case INT:       return ExactConversionsSupport.isFloatToIntExact(value.floatValue());
-                    case LONG:      return ExactConversionsSupport.isFloatToLongExact(value.floatValue());
-                }
-                break;
-            case LONG:
-                switch (target.getTag()) {
-                    case BYTE:      return ExactConversionsSupport.isLongToByteExact(value.longValue());
-                    case CHAR:      return ExactConversionsSupport.isLongToCharExact(value.longValue());
-                    case SHORT:     return ExactConversionsSupport.isLongToShortExact(value.longValue());
-                    case INT:       return ExactConversionsSupport.isLongToIntExact(value.longValue());
-                    case FLOAT:     return ExactConversionsSupport.isLongToFloatExact(value.longValue());
-                    case DOUBLE:    return ExactConversionsSupport.isLongToDoubleExact(value.longValue());
-                }
-                break;
-            case DOUBLE:
-                switch (target.getTag()) {
-                    case BYTE:      return ExactConversionsSupport.isDoubleToByteExact(value.doubleValue());
-                    case CHAR:      return ExactConversionsSupport.isDoubleToCharExact(value.doubleValue());
-                    case SHORT:     return ExactConversionsSupport.isDoubleToShortExact(value.doubleValue());
-                    case INT:       return ExactConversionsSupport.isDoubleToIntExact(value.doubleValue());
-                    case FLOAT:     return ExactConversionsSupport.isDoubleToFloatExact(value.doubleValue());
-                    case LONG:      return ExactConversionsSupport.isDoubleToLongExact(value.doubleValue());
-                }
-                break;
-        }
-        return true;
-    }
-
-    /** Check both type or value-based unconditional exactness between any
-     *  combination of reference or primitive types for the value of a constant
-     *  expression according to JLS 5.7.2.
-     *
-     *  @param source     Source primitive or reference type, should be a numeric value
-     *  @param target     Target primitive or reference type
-     */
-    public boolean isUnconditionallyExactCombined(Type currentType, Type testType) {
-        return isUnconditionallyExactTypeBased(currentType, testType) ||
-                (currentType.constValue() instanceof Number && isUnconditionallyExactValueBased(currentType, testType));
     }
     // </editor-fold>
 
