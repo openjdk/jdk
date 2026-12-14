@@ -24,6 +24,7 @@
 #include "gc/z/zMarkingSMR.hpp"
 #include "gc/z/zMarkStack.inline.hpp"
 #include "gc/z/zValue.inline.hpp"
+#include "runtime/orderAccess.hpp"
 
 ZMarkingSMR::ZMarkingSMR()
   : _worker_states(),
