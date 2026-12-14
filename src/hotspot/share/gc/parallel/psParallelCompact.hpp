@@ -775,14 +775,15 @@ inline void MoveAndUpdateClosure::update_state(size_t words)
 }
 
 class MoveAndUpdateShadowClosure: public MoveAndUpdateClosure {
+  size_t _shadow_region_idx;
+
+  inline size_t calculate_shadow_offset(size_t region_idx, size_t shadow_region_idx);
+
 public:
   inline MoveAndUpdateShadowClosure(size_t region_idx, size_t shadow_region_idx);
 
   virtual void complete_region(HeapWord* dest_addr, PSParallelCompact::RegionData* region_ptr);
 
-private:
-  inline size_t calculate_shadow_offset(size_t region_idx, size_t shadow_region_idx);
-  size_t _shadow_region_idx;
 };
 
 inline size_t MoveAndUpdateShadowClosure::calculate_shadow_offset(size_t region_idx, size_t shadow_region_idx) {
