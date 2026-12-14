@@ -1318,6 +1318,9 @@ void ShenandoahConcurrentGC::op_reset_after_collect() {
       heap->young_generation()->reset_mark_bitmap<false>();
     }
     heap->old_generation()->card_scan()->mark_read_table_as_clean();
+    if (!heap->is_concurrent_old_mark_in_progress()) {
+      heap->old_generation()->trim_queues();
+    }
   } else {
     _generation->reset_mark_bitmap<false>();
   }
