@@ -2169,7 +2169,7 @@ void PSParallelCompact::fill_region(ParCompactionManager* cm, MoveAndUpdateClosu
 
 void PSParallelCompact::fill_and_update_region(ParCompactionManager* cm, size_t region_idx)
 {
-  MoveAndUpdateClosure cl(mark_bitmap(), region_idx);
+  MoveAndUpdateClosure cl(region_idx);
   fill_region(cm, cl, region_idx);
 }
 
@@ -2183,11 +2183,11 @@ void PSParallelCompact::fill_and_update_shadow_region(ParCompactionManager* cm, 
   // so use MoveAndUpdateClosure to fill the normal region. Otherwise, use
   // MoveAndUpdateShadowClosure to fill the acquired shadow region.
   if (shadow_region == ParCompactionManager::InvalidShadow) {
-    MoveAndUpdateClosure cl(mark_bitmap(), region_idx);
+    MoveAndUpdateClosure cl(region_idx);
     region_ptr->shadow_to_normal();
     return fill_region(cm, cl, region_idx);
   } else {
-    MoveAndUpdateShadowClosure cl(mark_bitmap(), region_idx, shadow_region);
+    MoveAndUpdateShadowClosure cl(region_idx, shadow_region);
     return fill_region(cm, cl, region_idx);
   }
 }
