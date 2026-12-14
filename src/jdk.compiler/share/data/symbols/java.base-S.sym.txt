@@ -29,6 +29,9 @@
 module name java.base
 header exports java/io,java/lang,java/lang/annotation,java/lang/classfile,java/lang/classfile/attribute,java/lang/classfile/constantpool,java/lang/classfile/instruction,java/lang/constant,java/lang/foreign,java/lang/invoke,java/lang/module,java/lang/ref,java/lang/reflect,java/lang/runtime,java/math,java/net,java/net/spi,java/nio,java/nio/channels,java/nio/channels/spi,java/nio/charset,java/nio/charset/spi,java/nio/file,java/nio/file/attribute,java/nio/file/spi,java/security,java/security/cert,java/security/interfaces,java/security/spec,java/text,java/text/spi,java/time,java/time/chrono,java/time/format,java/time/temporal,java/time/zone,java/util,java/util/concurrent,java/util/concurrent/atomic,java/util/concurrent/locks,java/util/function,java/util/jar,java/util/random,java/util/regex,java/util/spi,java/util/stream,java/util/zip,javax/crypto,javax/crypto/interfaces,javax/crypto/spec,javax/net,javax/net/ssl,javax/security/auth,javax/security/auth/callback,javax/security/auth/login,javax/security/auth/spi,javax/security/auth/x500,javax/security/cert,jdk/internal/event[jdk.jfr],jdk/internal/javac[java.compiler\u005C;u002C;jdk.compiler\u005C;u002C;jdk.incubator.json\u005C;u002C;jdk.jdeps],jdk/internal/vm/vector[jdk.incubator.vector] extraModulePackages jdk/internal/access/foreign,jdk/internal/classfile/impl,jdk/internal/constant,jdk/internal/foreign/abi,jdk/internal/foreign/abi/aarch64/linux,jdk/internal/foreign/abi/aarch64/macos,jdk/internal/foreign/abi/aarch64/windows,jdk/internal/foreign/abi/fallback,jdk/internal/foreign/abi/ppc64/aix,jdk/internal/foreign/abi/ppc64/linux,jdk/internal/foreign/abi/riscv64/linux,jdk/internal/foreign/abi/s390/linux,jdk/internal/foreign/abi/x64/sysv,jdk/internal/foreign/abi/x64/windows,jdk/internal/foreign/layout,jdk/internal/lang,sun/nio,sun/security/internal,sun/nio/ch,sun/net,jdk/internal/foreign,jdk/internal/foreign,sun/net,sun/nio/ch uses java/lang/System$LoggerFinder,java/net/ContentHandlerFactory,java/net/spi/InetAddressResolverProvider,java/net/spi/URLStreamHandlerProvider,java/nio/channels/spi/AsynchronousChannelProvider,java/nio/channels/spi/SelectorProvider,java/nio/charset/spi/CharsetProvider,java/nio/file/spi/FileSystemProvider,java/nio/file/spi/FileTypeDetector,java/security/Provider,java/text/spi/BreakIteratorProvider,java/text/spi/CollatorProvider,java/text/spi/DateFormatProvider,java/text/spi/DateFormatSymbolsProvider,java/text/spi/DecimalFormatSymbolsProvider,java/text/spi/NumberFormatProvider,java/time/chrono/AbstractChronology,java/time/chrono/Chronology,java/time/format/DateTimeFormatterPatternProvider,java/time/zone/ZoneRulesProvider,java/util/spi/CalendarDataProvider,java/util/spi/CalendarNameProvider,java/util/spi/CurrencyNameProvider,java/util/spi/LocaleNameProvider,java/util/spi/ResourceBundleControlProvider,java/util/spi/ResourceBundleProvider,java/util/spi/TimeZoneNameProvider,java/util/spi/ToolProvider,javax/security/auth/spi/LoginModule,jdk/internal/io/JdkConsoleProvider,jdk/internal/logger/DefaultLoggerFinder,sun/util/locale/provider/LocaleDataMetaInfo,sun/util/resources/LocaleData$LocaleDataResourceBundleProvider,sun/util/spi/CalendarProvider provides interface\u0020;java/nio/file/spi/FileSystemProvider\u0020;impls\u0020;jdk/internal/jrtfs/JrtFileSystemProvider target macos-aarch64 flags 8000
 
+class name java/io/InputStreamReader
+method name readAllAsString descriptor ()Ljava/lang/String; thrownTypes java/io/IOException flags 1
+
 class name java/lang/Boolean
 -method name <init> descriptor (Z)V
 method name <init> descriptor (Z)V flags 1 deprecated true runtimeAnnotations @Ljava/lang/Deprecated;(since="9")@Ljdk/internal/value/Deserializer;(value={"value"})
@@ -138,6 +141,96 @@ innerclass innerClass java/lang/constant/ConstantDescs$CallSiteBootstrapMethodHo
 -method name bootstrapMethod descriptor ()Ljava/lang/constant/MethodHandleDesc;
 method name bootstrapMethod descriptor ()Ljava/lang/constant/DirectMethodHandleDesc; flags 1
 method name bootstrapMethod descriptor ()Ljava/lang/constant/MethodHandleDesc; flags 1041
+
+class name java/lang/foreign/ValueLayout
+header extends java/lang/Object implements java/lang/foreign/MemoryLayout nestMembers java/lang/foreign/ValueLayout$OfDouble,java/lang/foreign/ValueLayout$OfLong,java/lang/foreign/ValueLayout$OfFloat,java/lang/foreign/ValueLayout$OfInt,java/lang/foreign/ValueLayout$OfShort,java/lang/foreign/ValueLayout$OfChar,java/lang/foreign/ValueLayout$OfByte,java/lang/foreign/ValueLayout$OfBoolean,java/lang/foreign/ValueLayout$OfIntegral sealed true permittedSubclasses java/lang/foreign/ValueLayout$OfBoolean,java/lang/foreign/ValueLayout$OfIntegral,java/lang/foreign/ValueLayout$OfChar,java/lang/foreign/ValueLayout$OfFloat,java/lang/foreign/ValueLayout$OfDouble,java/lang/foreign/AddressLayout flags 601
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfAddressImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfAddressImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfByteImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfByteImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfBooleanImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfBooleanImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfBoolean outerClass java/lang/foreign/ValueLayout innerClassName OfBoolean flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfCharImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfCharImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfChar outerClass java/lang/foreign/ValueLayout innerClassName OfChar flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfShortImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfShortImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfShort outerClass java/lang/foreign/ValueLayout innerClassName OfShort flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfIntImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfIntImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfLongImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfLongImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfFloatImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfFloatImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfFloat outerClass java/lang/foreign/ValueLayout innerClassName OfFloat flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfDoubleImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfDoubleImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfDouble outerClass java/lang/foreign/ValueLayout innerClassName OfDouble flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+
+class name java/lang/foreign/ValueLayout$OfByte
+header extends java/lang/Object implements java/lang/foreign/ValueLayout$OfIntegral nestHost java/lang/foreign/ValueLayout sealed true permittedSubclasses jdk/internal/foreign/layout/ValueLayouts$OfByteImpl flags 601
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfByteImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfByteImpl flags 19
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfByte; flags 401
+method name withOrder descriptor (Ljava/nio/ByteOrder;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withByteAlignment descriptor (J)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withoutName descriptor ()Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041
+method name withName descriptor (Ljava/lang/String;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+
+class name java/lang/foreign/ValueLayout$OfInt
+header extends java/lang/Object implements java/lang/foreign/ValueLayout$OfIntegral nestHost java/lang/foreign/ValueLayout sealed true permittedSubclasses jdk/internal/foreign/layout/ValueLayouts$OfIntImpl flags 601
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfIntImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfIntImpl flags 19
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfInt; flags 401
+method name withOrder descriptor (Ljava/nio/ByteOrder;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withByteAlignment descriptor (J)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withoutName descriptor ()Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041
+method name withName descriptor (Ljava/lang/String;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+
+class name java/lang/foreign/ValueLayout$OfIntegral
+header extends java/lang/Object implements java/lang/foreign/ValueLayout nestHost java/lang/foreign/ValueLayout sealed true permittedSubclasses java/lang/foreign/ValueLayout$OfByte,java/lang/foreign/ValueLayout$OfShort,java/lang/foreign/ValueLayout$OfInt,java/lang/foreign/ValueLayout$OfLong flags 601
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfShort outerClass java/lang/foreign/ValueLayout innerClassName OfShort flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+method name isSigned descriptor ()Z flags 401
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 401
+method name withName descriptor (Ljava/lang/String;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 401
+method name withoutName descriptor ()Ljava/lang/foreign/ValueLayout$OfIntegral; flags 401
+method name withByteAlignment descriptor (J)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 401
+method name withOrder descriptor (Ljava/nio/ByteOrder;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 401
+method name withByteAlignment descriptor (J)Ljava/lang/foreign/ValueLayout; flags 1041 methodParameters 1000:null
+method name withName descriptor (Ljava/lang/String;)Ljava/lang/foreign/ValueLayout; flags 1041 methodParameters 1000:null
+method name withoutName descriptor ()Ljava/lang/foreign/ValueLayout; flags 1041
+method name withOrder descriptor (Ljava/nio/ByteOrder;)Ljava/lang/foreign/ValueLayout; flags 1041 methodParameters 1000:null
+method name withByteAlignment descriptor (J)Ljava/lang/foreign/MemoryLayout; flags 1041 methodParameters 1000:null
+method name withoutName descriptor ()Ljava/lang/foreign/MemoryLayout; flags 1041
+method name withName descriptor (Ljava/lang/String;)Ljava/lang/foreign/MemoryLayout; flags 1041 methodParameters 1000:null
+
+class name java/lang/foreign/ValueLayout$OfLong
+header extends java/lang/Object implements java/lang/foreign/ValueLayout$OfIntegral nestHost java/lang/foreign/ValueLayout sealed true permittedSubclasses jdk/internal/foreign/layout/ValueLayouts$OfLongImpl flags 601
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfLongImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfLongImpl flags 19
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfLong; flags 401
+method name withOrder descriptor (Ljava/nio/ByteOrder;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withByteAlignment descriptor (J)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withoutName descriptor ()Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041
+method name withName descriptor (Ljava/lang/String;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+
+class name java/lang/foreign/ValueLayout$OfShort
+header extends java/lang/Object implements java/lang/foreign/ValueLayout$OfIntegral nestHost java/lang/foreign/ValueLayout sealed true permittedSubclasses jdk/internal/foreign/layout/ValueLayouts$OfShortImpl flags 601
+innerclass innerClass java/lang/foreign/ValueLayout$OfShort outerClass java/lang/foreign/ValueLayout innerClassName OfShort flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfShortImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfShortImpl flags 19
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfShort; flags 401
+method name withOrder descriptor (Ljava/nio/ByteOrder;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withByteAlignment descriptor (J)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withoutName descriptor ()Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041
+method name withName descriptor (Ljava/lang/String;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
 
 class name java/lang/invoke/ArrayVarHandle
 header extends java/lang/invoke/VarHandle flags 30
@@ -914,6 +1007,159 @@ method name fieldName descriptor ()Ljava/lang/classfile/constantpool/Utf8Entry; 
 method name fieldType descriptor ()Ljava/lang/classfile/constantpool/Utf8Entry; flags 401
 method name fieldFlags descriptor ()I flags 401
 method name filterStrictInstanceFields descriptor (Ljava/lang/classfile/constantpool/ConstantPoolBuilder;[Ljdk/internal/classfile/impl/WritableField;I)[Ljdk/internal/classfile/impl/WritableField$UnsetField; flags 9
+
+class name jdk/internal/foreign/abi/aarch64/windows/WindowsAArch64Linker
+header extends jdk/internal/foreign/abi/AbstractLinker flags 31
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfChar outerClass java/lang/foreign/ValueLayout innerClassName OfChar flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+
+class name jdk/internal/foreign/abi/fallback/FallbackLinker
+method name maybeEraseSign descriptor (Ljava/lang/foreign/ValueLayout;)Ljava/lang/foreign/ValueLayout; flags 4
+
+class name jdk/internal/foreign/abi/ppc64/aix/AixPPC64Linker
+header extends jdk/internal/foreign/abi/AbstractLinker flags 31
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+method name maybeEraseSign descriptor (Ljava/lang/foreign/ValueLayout;)Ljava/lang/foreign/ValueLayout; flags 4
+
+class name jdk/internal/foreign/abi/ppc64/linux/LinuxPPC64Linker
+header extends jdk/internal/foreign/abi/AbstractLinker flags 31
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+method name maybeEraseSign descriptor (Ljava/lang/foreign/ValueLayout;)Ljava/lang/foreign/ValueLayout; flags 4
+
+class name jdk/internal/foreign/abi/ppc64/linux/LinuxPPC64leLinker
+header extends jdk/internal/foreign/abi/AbstractLinker flags 31
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+method name maybeEraseSign descriptor (Ljava/lang/foreign/ValueLayout;)Ljava/lang/foreign/ValueLayout; flags 4
+
+class name jdk/internal/foreign/abi/riscv64/linux/LinuxRISCV64Linker
+header extends jdk/internal/foreign/abi/AbstractLinker flags 31
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+method name maybeEraseSign descriptor (Ljava/lang/foreign/ValueLayout;)Ljava/lang/foreign/ValueLayout; flags 4
+
+class name jdk/internal/foreign/abi/s390/linux/LinuxS390Linker
+header extends jdk/internal/foreign/abi/AbstractLinker flags 31
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+method name maybeEraseSign descriptor (Ljava/lang/foreign/ValueLayout;)Ljava/lang/foreign/ValueLayout; flags 4
+
+class name jdk/internal/foreign/layout/ValueLayouts
+header extends java/lang/Object nestMembers jdk/internal/foreign/layout/ValueLayouts$OfAddressImpl,jdk/internal/foreign/layout/ValueLayouts$OfDoubleImpl,jdk/internal/foreign/layout/ValueLayouts$OfLongImpl,jdk/internal/foreign/layout/ValueLayouts$OfFloatImpl,jdk/internal/foreign/layout/ValueLayouts$OfIntImpl,jdk/internal/foreign/layout/ValueLayouts$OfShortImpl,jdk/internal/foreign/layout/ValueLayouts$OfCharImpl,jdk/internal/foreign/layout/ValueLayouts$OfByteImpl,jdk/internal/foreign/layout/ValueLayouts$OfBooleanImpl,jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout,jdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout flags 31 runtimeAnnotations @Ljdk/internal/ValueBased;
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfBooleanImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfBooleanImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfBoolean outerClass java/lang/foreign/ValueLayout innerClassName OfBoolean flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfCharImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfCharImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfChar outerClass java/lang/foreign/ValueLayout innerClassName OfChar flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfByteImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfByteImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfShortImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfShortImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfShort outerClass java/lang/foreign/ValueLayout innerClassName OfShort flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfIntImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfIntImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfFloatImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfFloatImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfFloat outerClass java/lang/foreign/ValueLayout innerClassName OfFloat flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfLongImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfLongImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfDoubleImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfDoubleImpl flags 19
+innerclass innerClass java/lang/foreign/ValueLayout$OfDouble outerClass java/lang/foreign/ValueLayout innerClassName OfDouble flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfAddressImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfAddressImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractIntegralLayout flags 408
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractValueLayout flags 408
+
+class name jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout
+header extends jdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout nestHost jdk/internal/foreign/layout/ValueLayouts sealed true permittedSubclasses jdk/internal/foreign/layout/ValueLayouts$OfByteImpl,jdk/internal/foreign/layout/ValueLayouts$OfShortImpl,jdk/internal/foreign/layout/ValueLayouts$OfIntImpl,jdk/internal/foreign/layout/ValueLayouts$OfLongImpl flags 420 signature <V:Ljdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout<TV;>;:Ljava/lang/foreign/ValueLayout;>Ljdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout<TV;>;
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractValueLayout flags 408
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractIntegralLayout flags 408
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfByteImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfByteImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfShortImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfShortImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfIntImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfIntImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfLongImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfLongImpl flags 19
+method name isSigned descriptor ()Z flags 11
+method name withSignedness descriptor (Z)Ljdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout; flags 11 signature (Z)TV;
+method name hashCode descriptor ()I flags 1
+method name equals descriptor (Ljava/lang/Object;)Z flags 1
+
+class name jdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout
+header extends jdk/internal/foreign/layout/AbstractLayout nestHost jdk/internal/foreign/layout/ValueLayouts sealed true permittedSubclasses jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout,jdk/internal/foreign/layout/ValueLayouts$OfBooleanImpl,jdk/internal/foreign/layout/ValueLayouts$OfCharImpl,jdk/internal/foreign/layout/ValueLayouts$OfFloatImpl,jdk/internal/foreign/layout/ValueLayouts$OfDoubleImpl,jdk/internal/foreign/layout/ValueLayouts$OfAddressImpl flags 420 signature <V:Ljdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout<TV;>;:Ljava/lang/foreign/ValueLayout;>Ljdk/internal/foreign/layout/AbstractLayout<TV;>;
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractValueLayout flags 408
+innerclass innerClass java/lang/foreign/MemoryLayout$PathElement outerClass java/lang/foreign/MemoryLayout innerClassName PathElement flags 609
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractIntegralLayout flags 408
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfBooleanImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfBooleanImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfCharImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfCharImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfFloatImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfFloatImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfDoubleImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfDoubleImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfAddressImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfAddressImpl flags 19
+
+class name jdk/internal/foreign/layout/ValueLayouts$OfByteImpl
+header extends jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout implements java/lang/foreign/ValueLayout$OfByte nestHost jdk/internal/foreign/layout/ValueLayouts flags 31 signature Ljdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout<Ljdk/internal/foreign/layout/ValueLayouts$OfByteImpl;>;Ljava/lang/foreign/ValueLayout$OfByte; runtimeAnnotations @Ljdk/internal/ValueBased;
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractIntegralLayout flags 408
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfByteImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfByteImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractValueLayout flags 408
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfByte; flags 1041 methodParameters 1000:null
+method name withOrder descriptor (Ljava/nio/ByteOrder;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withByteAlignment descriptor (J)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withoutName descriptor ()Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041
+method name withName descriptor (Ljava/lang/String;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+
+class name jdk/internal/foreign/layout/ValueLayouts$OfIntImpl
+header extends jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout implements java/lang/foreign/ValueLayout$OfInt nestHost jdk/internal/foreign/layout/ValueLayouts flags 31 signature Ljdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout<Ljdk/internal/foreign/layout/ValueLayouts$OfIntImpl;>;Ljava/lang/foreign/ValueLayout$OfInt; runtimeAnnotations @Ljdk/internal/ValueBased;
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractIntegralLayout flags 408
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfIntImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfIntImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractValueLayout flags 408
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfInt; flags 1041 methodParameters 1000:null
+method name withOrder descriptor (Ljava/nio/ByteOrder;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withByteAlignment descriptor (J)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withoutName descriptor ()Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041
+method name withName descriptor (Ljava/lang/String;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+
+class name jdk/internal/foreign/layout/ValueLayouts$OfLongImpl
+header extends jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout implements java/lang/foreign/ValueLayout$OfLong nestHost jdk/internal/foreign/layout/ValueLayouts flags 31 signature Ljdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout<Ljdk/internal/foreign/layout/ValueLayouts$OfLongImpl;>;Ljava/lang/foreign/ValueLayout$OfLong; runtimeAnnotations @Ljdk/internal/ValueBased;
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractIntegralLayout flags 408
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfLongImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfLongImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractValueLayout flags 408
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfLong; flags 1041 methodParameters 1000:null
+method name withOrder descriptor (Ljava/nio/ByteOrder;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withByteAlignment descriptor (J)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withoutName descriptor ()Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041
+method name withName descriptor (Ljava/lang/String;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+
+class name jdk/internal/foreign/layout/ValueLayouts$OfShortImpl
+header extends jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout implements java/lang/foreign/ValueLayout$OfShort nestHost jdk/internal/foreign/layout/ValueLayouts flags 31 signature Ljdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout<Ljdk/internal/foreign/layout/ValueLayouts$OfShortImpl;>;Ljava/lang/foreign/ValueLayout$OfShort; runtimeAnnotations @Ljdk/internal/ValueBased;
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractIntegralLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractIntegralLayout flags 408
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$OfShortImpl outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName OfShortImpl flags 19
+innerclass innerClass jdk/internal/foreign/layout/ValueLayouts$AbstractValueLayout outerClass jdk/internal/foreign/layout/ValueLayouts innerClassName AbstractValueLayout flags 408
+innerclass innerClass java/lang/foreign/ValueLayout$OfShort outerClass java/lang/foreign/ValueLayout innerClassName OfShort flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfShort; flags 1041 methodParameters 1000:null
+method name withOrder descriptor (Ljava/nio/ByteOrder;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withByteAlignment descriptor (J)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withoutName descriptor ()Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041
+method name withName descriptor (Ljava/lang/String;)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
+method name withSignedness descriptor (Z)Ljava/lang/foreign/ValueLayout$OfIntegral; flags 1041 methodParameters 1000:null
 
 class name jdk/internal/vm/vector/VectorSupport
 field name LT_FLOAT16 descriptor I constantValue 6 flags 19
