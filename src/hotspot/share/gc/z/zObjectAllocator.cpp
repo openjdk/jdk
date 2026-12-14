@@ -229,8 +229,8 @@ void ZObjectAllocator::retire_pages(ZPageAgeRange range) {
 size_t ZObjectAllocator::fast_available(ZPageAge age) const {
   assert(Thread::current()->is_Java_thread(), "Should be a Java thread");
 
-  const Atomic<ZPage*>& shared_addr = allocator(age)->shared_small_page();
-  const ZPage* const page = shared_addr.load_acquire();
+  const Atomic<ZPage*>& shared_small_page = allocator(age)->shared_small_page();
+  const ZPage* const page = shared_small_page.load_acquire();
   if (page != nullptr) {
     return page->remaining();
   }
