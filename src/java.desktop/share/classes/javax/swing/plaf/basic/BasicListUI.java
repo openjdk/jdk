@@ -747,7 +747,7 @@ public class BasicListUI extends ListUI
     /**
      * Unregisters keyboard actions installed from
      * <code>installKeyboardActions</code>.
-     * This method is called at uninstallUI() time - subclassess should
+     * This method is called at uninstallUI() time - subclasses should
      * ensure that all of the keyboard actions registered at installUI
      * time are removed here.
      *
@@ -3047,6 +3047,11 @@ public class BasicListUI extends ListUI
                     Object obj = values[i];
                     String val = ((obj == null) ? "" : obj.toString());
                     plainStr.append(val).append('\n');
+                    if (val != null && !BasicHTML.isHTMLString(val)) {
+                        val = val.replace("&", "&amp;")
+                                 .replace("<", "&lt;")
+                                 .replace(">", "&gt;");
+                    }
                     htmlStr.append("  <li>").append(val).append('\n');
                 }
 

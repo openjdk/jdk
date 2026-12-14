@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -165,9 +165,6 @@ public:
   // Dependencies
   friend class StubGenerator;
   friend class VMStructs;
-#if INCLUDE_JVMCI
-  friend class JVMCIVMStructs;
-#endif
 
 #include CPU_HEADER(stubRoutines)
 
@@ -286,10 +283,8 @@ public:
   static BlobId stub_to_blob(StubId id);
 #endif
 
-#if INCLUDE_CDS
   // AOT Initalization -- implementation is arch-specific
-  static void    init_AOTAddressTable();
-#endif // INCLUDE_CDS
+  static void    init_AOTAddressTable() NOT_CDS_RETURN;
 
   // Debugging
   static jint    verify_oop_count()                        { return _verify_oop_count; }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -84,6 +84,8 @@ import jdk.internal.net.http.quic.streams.QuicStreamWriter;
 
 import static jdk.internal.net.http.common.Utils.readContentLength;
 import static jdk.internal.net.http.http3.ConnectionSettings.UNLIMITED_MAX_FIELD_SECTION_SIZE;
+import static jdk.internal.net.http.quic.streams.QuicReceiverStream.ReceivingStreamState.DATA_READ;
+import static jdk.internal.net.http.quic.streams.QuicReceiverStream.ReceivingStreamState.DATA_RECVD;
 
 /**
  * This class represents an HTTP/3 Request/Response stream.
@@ -196,7 +198,12 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
     }
 
     void recordError(Throwable closeCause) {
-        errorRef.compareAndSet(null, closeCause);
+        if (!allDataReceivedButStillBuffered()) {
+            // only record the error if we have not received
+            // all bytes; Otherwise we can let the caller
+            // pull them.
+            errorRef.compareAndSet(null, closeCause);
+        }
     }
 
     private sealed class HeadersConsumer extends StreamHeadersConsumer permits PushHeadersConsumer {
@@ -392,8 +399,6 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
         }
         HttpHeaders sysh = filterHeaders(h.build());
         HttpHeaders userh = filterHeaders(request.getUserHeaders());
-        // Filter context restricted from userHeaders
-        userh = HttpHeaders.of(userh.map(), Utils.ACCEPT_ALL);
         Utils.setUserAuthFlags(request, userh);
 
         // Don't override Cookie values that have been set by the CookieHandler.
@@ -793,7 +798,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
 
                 // if we find a cf here it should be already completed.
                 // finding a non completed cf should not happen. just assert it.
-                assert cf.isDone() || request.expectContinue && expectTimeoutRaised()
+                assert cf.isDone()
                         : "Removing uncompleted response: could cause code to hang!";
             } else {
                 // getResponseAsync() is called first. Create a CompletableFuture
@@ -827,13 +832,14 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
      */
     void completeResponse(Response resp) {
         if (debug.on()) debug.log("completeResponse: %s", resp);
+        CompletableFuture<Response> toComplete = null;
         response_cfs_lock.lock();
         try {
             CompletableFuture<Response> cf;
             int cfs_len = response_cfs.size();
             for (int i = 0; i < cfs_len; i++) {
                 cf = response_cfs.get(i);
-                if (!cf.isDone() && !expectTimeoutRaised()) {
+                if (!cf.isDone()) {
                     if (Log.trace()) {
                         Log.logTrace("Completing response (streamid={0}): {1}",
                                 streamId(), cf);
@@ -841,15 +847,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
                     if (debug.on())
                         debug.log("Completing responseCF(%d) with response headers", i);
                     response_cfs.remove(cf);
-                    cf.complete(resp);
-                    return;
-                } else if (expectTimeoutRaised()) {
-                    Log.logTrace("Completing response (streamid={0}): {1}",
-                            streamId(), cf);
-                    if (debug.on())
-                        debug.log("Completing responseCF(%d) with response headers", i);
-                    // The Request will be removed in getResponseAsync()
-                    cf.complete(resp);
+                    toComplete = cf;
                     return;
                 } // else we found the previous response: just leave it alone.
             }
@@ -863,6 +861,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
             response_cfs.add(cf);
         } finally {
             response_cfs_lock.unlock();
+            if (toComplete != null) toComplete.complete(resp);
         }
     }
 
@@ -923,6 +922,7 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
      * Same as {@link #completeResponse(Response)} above but for errors
      */
     void completeResponseExceptionally(Throwable t) {
+        CompletableFuture<Response> toComplete = null;
         response_cfs_lock.lock();
         try {
             // use index to avoid ConcurrentModificationException
@@ -931,13 +931,14 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
                 CompletableFuture<Response> cf = response_cfs.get(i);
                 if (!cf.isDone()) {
                     response_cfs.remove(i);
-                    cf.completeExceptionally(t);
+                    toComplete = cf;
                     return;
                 }
             }
             response_cfs.add(MinimalFuture.failedFuture(t));
         } finally {
             response_cfs_lock.unlock();
+            if (toComplete != null) toComplete.completeExceptionally(t);
         }
     }
 
@@ -1722,6 +1723,31 @@ final class Http3ExchangeImpl<T> extends Http3Stream<T> {
         // to be exhausted.
         stopRequested = true;
         readScheduler.runOrSchedule();
+    }
+
+    // We do not want to cancel the exchange on orderly
+    // close if all data has been received but some of
+    // it is still buffered. In that case we will
+    // let the client pull the buffered data even
+    // after the underlying connection has closed.
+    boolean shouldCancelOnOrderlyClose() {
+        return !allDataReceivedButStillBuffered();
+    }
+
+    private boolean allDataReceivedButStillBuffered() {
+        // if responseReceived is true, no data is still
+        // buffered
+        if (responseReceived) return false;
+
+        // if the headerFrameReader is blocked, the data
+        // the QPack decoder is waiting for may not be present
+        // in the decoder stream, or may never arrive:
+        // in this case, we will consider that not all data has
+        // arrived, regardless of our receiving stream state.
+        if (headerFrameReader.isBlocked()) return false;
+
+        var state = stream.receivingState();
+        return state == DATA_RECVD || state == DATA_READ;
     }
 
     // This loop is triggered to push response body data into

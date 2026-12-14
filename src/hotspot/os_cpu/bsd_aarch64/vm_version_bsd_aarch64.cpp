@@ -81,6 +81,10 @@ void VM_Version::get_os_cpu_info() {
   set_feature(CPU_SHA1);
   set_feature(CPU_SHA2);
 
+  if (cpu_has("hw.optional.arm.FEAT_FP16")) {
+    set_feature(CPU_FPHP);
+    set_feature(CPU_ASIMDHP);
+  }
   if (cpu_has("hw.optional.armv8_crc32")) {
     set_feature(CPU_CRC32);
   }
