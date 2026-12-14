@@ -70,7 +70,8 @@ void ShenandoahTaskQueue::clear() {
 }
 
 void ShenandoahTaskQueue::flush() {
-  reattach(_qs->pick_free());
+  detach();
+  attach(_qs->pick_free());
 }
 
 void ShenandoahTaskQueue::push_slow(ShenandoahTask task) {
@@ -89,7 +90,8 @@ bool ShenandoahTaskQueue::pop_slow(ShenandoahTask& task) {
   if (stack == nullptr) {
     return false;
   }
-  reattach(stack);
+  detach();
+  attach(stack);
   bool pop_succ = ShenandoahTaskQueueStack::pop(_stack_tasks, _stack_top, task);
   assert(pop_succ, "Must succeed");
   return pop_succ;
@@ -99,7 +101,8 @@ void ShenandoahTaskQueue::share_slow() {
   // Slice the top of our stack, keep it to ourselves, share the excess.
   auto top_stack = _qs->pick_free();
   ShenandoahTaskQueueStack::slice_top(_stack_tasks, _stack_top, top_stack);
-  reattach(top_stack);
+  detach();
+  attach(top_stack);
 }
 
 ShenandoahTaskQueueSegment* ShenandoahTaskQueueSegment::create() {

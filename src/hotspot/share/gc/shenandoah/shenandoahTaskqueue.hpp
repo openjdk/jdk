@@ -309,7 +309,6 @@ class ShenandoahTaskQueue {
 
   inline void attach(ShenandoahTaskQueueStack* stack);
   inline void detach();
-  inline void reattach(ShenandoahTaskQueueStack* stack);
 
   ShenandoahTaskQueue(ShenandoahTaskQueueSet* qs) : _stack_top(0), _stack_tasks(nullptr), _stack(nullptr), _qs(qs), _online(false) {}
 

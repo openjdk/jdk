@@ -73,11 +73,6 @@ inline void ShenandoahTaskQueue::detach() {
   _stack = nullptr;
 }
 
-inline void ShenandoahTaskQueue::reattach(ShenandoahTaskQueueStack* stack) {
-  detach();
-  attach(stack);
-}
-
 inline void ShenandoahTaskQueue::push(ShenandoahTask task) {
   if (ShenandoahTaskQueueStack::push(_stack_tasks, _stack_top, task)) {
     return;
