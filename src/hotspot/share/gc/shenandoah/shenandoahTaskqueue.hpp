@@ -237,7 +237,7 @@ public:
 // Stacks are the units of load balancing. Every stack is the collection of tasks,
 // pushes and pops happen into them.
 //
-// Every task queue has the stack "attached" to it, where the all the operations from
+// Every task queue has the stack "attached" to it, where all the operations from
 // a single worker are done. When stack is attached, it is in thread-confined state:
 // no other workers can use it.
 //
