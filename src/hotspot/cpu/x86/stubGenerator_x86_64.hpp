@@ -77,6 +77,8 @@ class StubGenerator: public StubCodeGenerator {
 
   address generate_verify_mxcsr();
 
+  address generate_hf2i_fixup();
+  address generate_hf2l_fixup();
   address generate_f2i_fixup();
   address generate_f2l_fixup();
   address generate_d2i_fixup();
@@ -102,7 +104,7 @@ class StubGenerator: public StubCodeGenerator {
 
   address generate_vector_byte_perm_mask();
 
-  address generate_vector_fp_mask(StubId stub_id, int64_t mask);
+  address generate_vector_byte_shift_gfni_matrix();
 
   address generate_vector_custom_i32(StubId stub_id, Assembler::AvxVectorLen len,
                                      int32_t val0, int32_t val1, int32_t val2, int32_t val3,
@@ -161,7 +163,7 @@ class StubGenerator: public StubCodeGenerator {
 
   void restore_argument_regs(BasicType type);
 
-#if COMPILER2_OR_JVMCI
+#ifdef COMPILER2
   // Following rules apply to AVX3 optimized arraycopy stubs:
   // - If target supports AVX3 features (BW+VL+F) then implementation uses 32 byte vectors (YMMs)
   //   for both special cases (various small block sizes) and aligned copy loop. This is the
@@ -216,7 +218,7 @@ class StubGenerator: public StubCodeGenerator {
   void copy32_masked_avx(Register dst, Register src, XMMRegister xmm,
                          KRegister mask, Register length, Register index,
                          Register temp, int shift = Address::times_1, int offset = 0);
-#endif // COMPILER2_OR_JVMCI
+#endif // COMPILER2
 
   address generate_disjoint_byte_copy(address* entry);
 
@@ -353,15 +355,6 @@ class StubGenerator: public StubCodeGenerator {
   void aesgcm_avx2(Register in, Register len, Register ct, Register out, Register key,
                    Register state, Register subkeyHtbl, Register counter);
 
- // Vector AES Counter implementation
-  address generate_counterMode_VectorAESCrypt();
-  void aesctr_encrypt(Register src_addr, Register dest_addr, Register key, Register counter,
-                      Register len_reg, Register used, Register used_addr, Register saved_encCounter_start);
-
-  // This is a version of CTR/AES crypt which does 6 blocks in a loop at a time
-  // to hide instruction latency
-  address generate_counterMode_AESCrypt_Parallel();
-
   address generate_cipherBlockChaining_decryptVectorAESCrypt();
 
   address generate_key_shuffle_mask();
@@ -411,10 +404,6 @@ class StubGenerator: public StubCodeGenerator {
   void load_key(XMMRegister xmmdst, Register key, int offset, XMMRegister xmm_shuf_mask);
   void load_key(XMMRegister xmmdst, Register key, int offset, Register rscratch);
 
-  // Utility routine for increase 128bit counter (iv in CTR mode)
-  void inc_counter(Register reg, XMMRegister xmmdst, int inc_delta, Label& next_block);
-  void ev_add128(XMMRegister xmmdst, XMMRegister xmmsrc1, XMMRegister xmmsrc2,
-                 int vector_len, KRegister ktmp, XMMRegister ones);
   void generate_aes_stubs();
 
 
@@ -495,6 +484,9 @@ class StubGenerator: public StubCodeGenerator {
 
   address generate_intpoly_montgomeryMult_P256();
   address generate_intpoly_assign();
+
+  address generate_intpoly_mult_25519();
+  address generate_intpoly_square_25519();
 
   // SHA3 stubs
   void generate_sha3_stubs();

@@ -23,34 +23,43 @@
  */
 
 #include "cds/aotClassLocation.hpp"
+#include "cds/aotHeap.hpp"
 #include "cds/aotLogging.hpp"
 #include "cds/aotMetaspace.hpp"
+#include "cds/aotSystemDictionary.hpp"
 #include "cds/archiveBuilder.hpp"
 #include "cds/cdsConfig.hpp"
 #include "cds/dynamicArchive.hpp"
 #include "cds/filemap.hpp"
 #include "cds/serializeClosure.hpp"
+#include "classfile/classFileStream.hpp"
 #include "classfile/classLoader.hpp"
 #include "classfile/classLoaderData.hpp"
-#include "classfile/javaClasses.hpp"
+#include "classfile/javaStackTraceClasses.hpp"
 #include "logging/log.hpp"
 #include "logging/logStream.hpp"
 #include "memory/metadataFactory.hpp"
 #include "memory/metaspaceClosure.hpp"
 #include "memory/resourceArea.hpp"
 #include "oops/array.hpp"
+#include "oops/klass.inline.hpp"
 #include "oops/objArrayKlass.hpp"
 #include "runtime/arguments.hpp"
+#include "runtime/handles.inline.hpp"
 #include "utilities/classpathStream.hpp"
 #include "utilities/formatBuffer.hpp"
+#include "utilities/resizableHashTable.hpp"
 #include "utilities/stringUtils.hpp"
 
 #include <errno.h>
 #include <sys/stat.h>
 
+static char* _boot_classpath = nullptr;
+
 Array<ClassPathZipEntry*>* AOTClassLocationConfig::_dumptime_jar_files = nullptr;
 AOTClassLocationConfig* AOTClassLocationConfig::_dumptime_instance = nullptr;
 const AOTClassLocationConfig* AOTClassLocationConfig::_runtime_instance = nullptr;
+AOTClassLocationConfig::RuntimePathInfo AOTClassLocationConfig::_runtime_path_info = { false, nullptr, 0 };
 
 // A ClassLocationStream represents a list of code locations, which can be iterated using
 // start() and has_next().
@@ -98,14 +107,17 @@ public:
 
   int current() const { return _current; }
   bool is_empty() const { return _array.length() == 0; }
+  int size() const { return _array.length(); }
 };
 
 class BootCpClassLocationStream : public ClassLocationStream {
 public:
   BootCpClassLocationStream() : ClassLocationStream() {
-    // Arguments::get_boot_class_path() contains $JAVA_HOME/lib/modules, but we treat that separately
-    for (const char* bootcp = Arguments::get_boot_class_path(); *bootcp != '\0'; ++bootcp) {
+    assert(_boot_classpath, "must have been initialized");
+    for (const char* bootcp = _boot_classpath; *bootcp != '\0'; ++bootcp) {
       if (*bootcp == *os::path_separator()) {
+        // Note: this skips the very first element of _boot_classpath ($JAVA_HOME/lib/modules)
+        // which is not handled by AllClassLocationStreams.
         ++bootcp;
         add_paths_in_classpath(bootcp);
         break;
@@ -184,9 +196,8 @@ ModulePathClassLocationStream::ModulePathClassLocationStream() : ClassLocationSt
   while (cp_stream.has_next()) {
     const char* path = cp_stream.get_next();
     DIR* dirp = os::opendir(path);
-    if (dirp == nullptr && errno == ENOTDIR && has_jar_suffix(path)) {
-      add_one_path(path);
-    } else if (dirp != nullptr) {
+    if (dirp != nullptr) {
+      // Is a directory
       struct dirent* dentry;
       bool found_jar = false;
       while ((dentry = os::readdir(dirp)) != nullptr) {
@@ -201,7 +212,7 @@ ModulePathClassLocationStream::ModulePathClassLocationStream() : ClassLocationSt
         } else if (strcmp(file_name, ".") != 0 && strcmp(file_name, "..") != 0) {
           // Found some non jar entries
           _has_non_jar_modules = true;
-          log_info(class, path)("Found non-jar path: '%s%s%s'", path, os::file_separator(), file_name);
+          log_info(class, path)("Found non-JAR path: '%s%s%s'", path, os::file_separator(), file_name);
         }
       }
       if (!found_jar) {
@@ -210,7 +221,21 @@ ModulePathClassLocationStream::ModulePathClassLocationStream() : ClassLocationSt
       }
       os::closedir(dirp);
     } else {
-      _has_non_jar_modules = true;
+      // Not a directory
+      if (errno == ENOTDIR) {
+        if (has_jar_suffix(path)) {
+          log_info(class, path)("Module path points to a single JAR file: '%s'", path);
+          add_one_path(path);
+        } else {
+          log_info(class, path)("Module path points to a single non-JAR file: '%s'", path);
+          _has_non_jar_modules = true;
+        }
+      } else if (errno == ENOENT) {
+        log_info(class, path)("Found non-existent module path (ignored): '%s'", path);
+      }  else {
+        aot_log_error(aot)("Unable to open file %s.", path);
+        AOTMetaspace::unrecoverable_loading_error();
+      }
     }
   }
 
@@ -278,7 +303,8 @@ AOTClassLocation* AOTClassLocation::allocate(JavaThread* current, const char* pa
   }
   assert(*(cs->manifest() + cs->manifest_length()) == '\0', "should be nul-terminated");
 
-  if (strstr(cs->manifest(), "Multi-Release: true") != nullptr) {
+  const char* multi_release = cs->get_attr("Multi-Release: ");
+  if (multi_release != nullptr && strcasecmp(multi_release, "true") == 0) {
     cs->_is_multi_release_jar = true;
   }
 
@@ -320,7 +346,7 @@ char* AOTClassLocation::read_manifest(JavaThread* current, const char* path, siz
 }
 
 // The result is resource allocated.
-char* AOTClassLocation::get_cpattr() const {
+char* AOTClassLocation::get_attr(const char* tag) const {
   if (_manifest_length == 0) {
     return nullptr;
   }
@@ -336,7 +362,6 @@ char* AOTClassLocation::get_cpattr() const {
   // Remove all new-line continuation (remove all "\n " substrings)
   StringUtils::replace_no_expand(buf, "\n ", "");
 
-  const char* tag = "Class-Path: ";
   size_t tag_len = strlen(tag);
   char* found = nullptr;
   char* line_start = buf;
@@ -350,7 +375,13 @@ char* AOTClassLocation::get_cpattr() const {
       // JAR spec require the manifest file to be terminated by a new line.
       break;
     }
-    if (strncmp(tag, line_start, tag_len) == 0) {
+
+    if (line_start == line_end) {
+      break;
+    }
+
+    // Attribute names are case insensitive
+    if (strncasecmp(tag, line_start, tag_len) == 0) {
       if (found != nullptr) {
         // Same behavior as jdk/src/share/classes/java/util/jar/Attributes.java
         // If duplicated entries are found, the last one is used.
@@ -367,6 +398,11 @@ char* AOTClassLocation::get_cpattr() const {
   }
 
   return found;
+}
+
+// The result is resource allocated.
+char* AOTClassLocation::get_cpattr() const {
+  return get_attr("Class-Path: ");
 }
 
 AOTClassLocation* AOTClassLocation::write_to_archive() const {
@@ -413,9 +449,9 @@ bool AOTClassLocation::check(const char* runtime_path, bool has_aot_linked_class
       } else {
         aot_log_warning(aot)("Archived non-system classes are disabled because the "
                          "file %s exists", runtime_path);
-        FileMapInfo::current_info()->set_has_platform_or_app_classes(false);
+        FileMapInfo::static_input_archive()->set_has_platform_or_app_classes(false);
         if (DynamicArchive::is_mapped()) {
-          FileMapInfo::dynamic_info()->set_has_platform_or_app_classes(false);
+          FileMapInfo::dynamic_input_archive()->set_has_platform_or_app_classes(false);
         }
       }
     }
@@ -435,8 +471,76 @@ bool AOTClassLocation::check(const char* runtime_path, bool has_aot_linked_class
     }
   }
 
-  log_info(class, path)("ok");
+  log_info(class, path)("ok (file size and timestamp have not changed)");
   return true;
+}
+
+// Save a copy of the bootclasspath before it's (potentially) appended to by JVMTI.
+// As a result, we will exclude all classes loaded from the bootclasspath(s) of the
+// agent(s). Note that we also exclude all app classes loaded from the agent JARs.
+void AOTClassLocationConfig::init_boot_classpath() {
+  _boot_classpath = os::strdup_check_oom(Arguments::get_boot_class_path(), mtClassShared);
+}
+
+inline unsigned cstring_hash(const char* const& s) {
+  return java_lang_String::hash_code((const jbyte*)s, checked_cast<int>(strlen(s)));
+}
+
+inline bool cstring_equals(const char* const& a, const char* const& b) {
+  return strcmp(a, b) == 0;
+}
+
+typedef ResizeableHashTable<const char*, int, AnyObj::C_HEAP, MemTag::mtClassShared,
+                            &cstring_hash, &cstring_equals> AOTClassLocationIndexHashtableBase;
+
+class AOTClassLocationIndexHashtable: public AOTClassLocationIndexHashtableBase {
+public:
+  AOTClassLocationIndexHashtable(bool is_named_module) : AOTClassLocationIndexHashtableBase(/*min*/107, /*max*/4049) {
+    AOTClassLocationConfig::dumptime_iterate([&] (AOTClassLocation* cl) {
+      if (!cl->is_modules_image() && cl->from_module_path() == is_named_module) {
+        int i = cl->index();
+        assert(i > 0, "module image is always at index 0");
+        ResourceMark rm;
+        const char* canon_path = ClassLoader::get_canonical_path(cl->path(), JavaThread::current()); // resource allocated
+        if (canon_path != nullptr) { // invalid paths are ignored
+          const char* canon_path_dup = os::strdup(canon_path, mtClassShared);
+          bool created;
+          put_if_absent(canon_path_dup, i, &created);
+          if (!created) {
+            // If the exact same path appears more than once, only the first one is recorded.
+            os::free((void*)canon_path_dup);
+          }
+        }
+      }
+      return true; // Keep iterating
+    });
+  }
+};
+
+// We need to use two tables as the same pathname can appear in both Group::MODULE_PATH, and
+// Group::{BOOT_CLASSPATH,APP_CLASSPATH}. If a class is defined in a named module, we must use
+// its index from _named_module_table, and vice versa.
+static AOTClassLocationIndexHashtable* _named_module_table = nullptr;     // MODULE_PATH
+static AOTClassLocationIndexHashtable* _unnamed_module_table = nullptr;   // BOOT_CLASSPATH + APP_CLASSPATH
+
+int AOTClassLocationConfig::get_path_index_from_table(const char* path, bool is_named_module) {
+  assert(CDSConfig::is_dumping_archive(), "");
+
+  // The `ClassFileStream::source` computed by the Java class loader code may not have the exact same
+  // output as ClassLoader::get_canonical_path(). E.g., when the source is a directory, the Java
+  // code would append a trailing "/" character, while the C code doesn't. To be safe, always
+  // canonicalize again with the C code.
+  ResourceMark rm;
+  const char* canon_path = ClassLoader::get_canonical_path(path, JavaThread::current());
+  if (canon_path != nullptr) {
+    int* saved = is_named_module ?
+      _named_module_table->get(canon_path) : _unnamed_module_table->get(canon_path);
+    if (saved != nullptr) {
+      return *saved;
+    }
+  }
+
+  return -1;
 }
 
 void AOTClassLocationConfig::dumptime_init(JavaThread* current) {
@@ -450,12 +554,17 @@ void AOTClassLocationConfig::dumptime_init(JavaThread* current) {
     vm_exit_during_initialization("AOTClassLocationConfig::dumptime_init_helper() failed unexpectedly");
   }
 
-  if (CDSConfig::is_dumping_final_static_archive()) {
-    // The _max_used_index is usually updated by ClassLoader::record_result(). However,
-    // when dumping the final archive, the classes are loaded from their images in
-    // the AOT config file, so we don't go through ClassLoader::record_result().
+  if (CDSConfig::is_dumping_aot_cache()) {
+    // The _max_used_index is normally updated by on_klass_creation()
+    // as classes are loaded. During AOT cache assembly, classes from
+    // the AOT configuration file are mapped rather than created,
+    // so initialize the _max_used_index from the value recorded
+    // during training.
     dumptime_update_max_used_index(runtime()->_max_used_index); // Same value as recorded in the training run.
   }
+
+  _named_module_table = new (mtClassShared)AOTClassLocationIndexHashtable(true);
+  _unnamed_module_table = new (mtClassShared)AOTClassLocationIndexHashtable(false);
 }
 
 void AOTClassLocationConfig::dumptime_init_helper(TRAPS) {
@@ -504,6 +613,15 @@ void AOTClassLocationConfig::dumptime_init_helper(TRAPS) {
   _has_platform_classes = false;
   _has_app_classes = false;
   _max_used_index = 0;
+}
+
+const char* AOTClassLocationConfig::get_runtime_path(int path_index, const char* path) const {
+  const char* real_path = path;
+  if (_runtime_path_info.use_lcp_match && _dumptime_lcp_len > 0 && !class_location_at(path_index)->from_module_path()) {
+    // lcp match is not done for module paths
+    real_path = AOTClassLocationConfig::substitute(path, _dumptime_lcp_len, _runtime_path_info.runtime_lcp, _runtime_path_info.runtime_lcp_len);
+  }
+  return real_path;
 }
 
 // Find the longest common prefix of two paths, up to max_lcp_len.
@@ -624,16 +742,25 @@ void AOTClassLocationConfig::add_class_location(JavaThread* current, GrowableCla
       size_t name_len = strlen(file_start);
       if (name_len > 0) {
         ResourceMark rm(current);
-        size_t libname_len = dir_len + name_len;
-        char* libname = NEW_RESOURCE_ARRAY(char, libname_len + 1);
-        int n = os::snprintf(libname, libname_len + 1, "%.*s%s", dir_len, dir_name, file_start);
-        assert((size_t)n == libname_len, "Unexpected number of characters in string");
+        char* libname;
+
+        if (strncasecmp(file_start, "file:", 5) == 0) {
+          // If the "file:" prefix is present in the attribute, the subsequent
+          // path is absolute. Remove this prefix from the path name and use
+          // the absolute path rather than appending to the parent directory.
+          libname = ClassLoader::uri_to_path(file_start);
+        } else {
+          size_t libname_len = dir_len + name_len;
+          libname = NEW_RESOURCE_ARRAY(char, libname_len + 1);
+          int n = os::snprintf(libname, libname_len + 1, "%.*s%s", dir_len, dir_name, file_start);
+          assert((size_t)n == libname_len, "Unexpected number of characters in string");
+        }
 
         // Avoid infinite recursion when two JAR files refer to each
         // other via cpattr.
         bool found_duplicate = false;
         for (int i = boot_cp_start_index(); i < tmp_array.length(); i++) {
-          if (strcmp(tmp_array.at(i)->path(), libname) == 0) {
+          if (os::same_files(tmp_array.at(i)->path(), libname)) {
             found_duplicate = true;
             break;
           }
@@ -648,23 +775,40 @@ void AOTClassLocationConfig::add_class_location(JavaThread* current, GrowableCla
   }
 }
 
-AOTClassLocation const* AOTClassLocationConfig::class_location_at(int index) const {
+const AOTClassLocation* AOTClassLocationConfig::class_location_at(int index) const {
   return _class_locations->at(index);
 }
 
-int AOTClassLocationConfig::get_module_shared_path_index(Symbol* location) const {
+const AOTClassLocation* AOTClassLocationConfig::class_location_not_null(const InstanceKlass* ik) const {
+  precond(ik->in_aot_cache());
+  int index = to_path_index(ik->aot_class_location_id());
+  assert(index >= 0, "must be aot class for built-in loaders");
+  return class_location_at(index);
+}
+
+int AOTClassLocationConfig::get_path_index(const InstanceKlass* ik) {
+  return to_path_index(ik->aot_class_location_id());
+}
+
+int AOTClassLocationConfig::get_boot_classpath_index(const InstanceKlass* ik) const {
+  int index = to_path_index(ik->aot_class_location_id());
+  assert(index >= 0 && index < boot_cp_end_index(), "sanity");
+  return index;
+}
+
+AOTClassLocationID AOTClassLocationConfig::get_module_location_id(Symbol* location) const {
   if (location->starts_with("jrt:", 4)) {
     assert(class_location_at(0)->is_modules_image(), "sanity");
-    return 0;
+    return AOTClassLocationID::MODULES_IMAGE;
   }
 
   if (num_module_paths() == 0) {
     // The archive(s) were created without --module-path option
-    return -1;
+    return AOTClassLocationID::INVALID;
   }
 
   if (!location->starts_with("file:", 5)) {
-    return -1;
+    return AOTClassLocationID::INVALID;
   }
 
   // skip_uri_protocol was also called during dump time -- see ClassLoaderExt::process_module_table()
@@ -674,13 +818,13 @@ int AOTClassLocationConfig::get_module_shared_path_index(Symbol* location) const
     const AOTClassLocation* cs = class_location_at(i);
     assert(!cs->has_unnamed_module(), "must be");
     bool same = os::same_files(file, cs->path());
-    log_debug(class, path)("get_module_shared_path_index (%d) %s : %s = %s", i,
+    log_debug(class, path)("get_module_location_id (%d) %s : %s = %s", i,
                            location->as_C_string(), cs->path(), same ? "same" : "different");
     if (same) {
-      return i;
+      return to_aot_location_id(i);
     }
   }
-  return -1;
+  return AOTClassLocationID::INVALID;
 }
 
 // We allow non-empty dirs as long as no classes have been loaded from them.
@@ -709,16 +853,28 @@ void AOTClassLocationConfig::check_nonempty_dirs() const {
 // It's possible to use reflection+setAccessible to call into ClassLoader::defineClass() to
 // pretend that a dynamically generated class comes from a JAR file in the classpath.
 // Detect such classes so that they can be excluded from the archive.
-bool AOTClassLocationConfig::is_valid_classpath_index(int classpath_index, InstanceKlass* ik) {
-  if (1 <= classpath_index && classpath_index < length()) {
-    ClassPathZipEntry *zip = _dumptime_jar_files->at(classpath_index);
+bool AOTClassLocationConfig::is_valid_path_index(int path_index, InstanceKlass* ik) {
+  if (1 <= path_index && path_index < length()) {
+    ClassPathZipEntry *zip = _dumptime_jar_files->at(path_index);
     if (zip != nullptr) {
       JavaThread* current = JavaThread::current();
       ResourceMark rm(current);
       const char* const class_name = ik->name()->as_C_string();
       const char* const file_name = ClassLoader::file_name_for_class_name(class_name,
                                                                           ik->name()->utf8_length());
-      if (!zip->has_entry(current, file_name)) {
+      Handle class_loader(current, ik->class_loader());
+      const AOTClassLocation* cl = AOTClassLocationConfig::class_location_at(path_index);
+      bool found = zip->has_entry(file_name, class_loader, cl->is_multi_release_jar(), current);
+      if (current->has_pending_exception()) {
+        AOTMetaspace::writing_error(current->pending_exception());
+        aot_log_warning(aot)("class %s cannot be archived because an exception was thrown when checking %s",
+                             class_name, zip->name());
+        current->clear_pending_exception();
+        // Treat it as if the zip file didn't contain this class. This means transient OOM would
+        // not be catastrophic -- just fewer classes would be cached.
+        return false;
+      }
+      if (!found) {
         aot_log_warning(aot)("class %s cannot be archived because it was not defined from %s as claimed",
                          class_name, zip->name());
         return false;
@@ -727,6 +883,138 @@ bool AOTClassLocationConfig::is_valid_classpath_index(int classpath_index, Insta
   }
 
   return true;
+}
+
+// Record the class_location_index and loader type for classes loaded
+// by the builtin loaders at dump time.
+void AOTClassLocationConfig::on_klass_creation(InstanceKlass* ik, const ClassFileStream* stream,
+                                               bool redefined) {
+  if (!CDSConfig::is_dumping_archive()) {
+    return;
+  }
+
+  assert(stream != nullptr, "sanity");
+  assert(dumptime_is_ready(), "sanity");
+  assert(ClassLoader::has_jrt_entry(), "AOT does not support exploded JDK build");
+
+  if (ik->is_hidden()) {
+    record_hidden_class(ik);
+    return;
+  }
+
+  if (get_path_index(ik) == 0 && ik->defined_by_boot_loader()) {
+    return;
+  }
+
+  if (!AOTSystemDictionary::is_builtin_loader(ik->class_loader_data())) {
+    // A class loaded by a user-defined classloader.
+    assert(ik->aot_class_location_id() == AOTClassLocationID::INVALID, "not assigned yet");
+    ik->set_aot_class_location_id(AOTClassLocationID::UNREGISTERED);
+    AOTSystemDictionary::set_shared_class_misc_info(ik, (ClassFileStream*)stream);
+    return;
+  }
+
+  int path_index = compute_path_index(ik, stream);
+  if (CDSConfig::is_dumping_aot_configuration() || CDSConfig::is_dumping_dynamic_archive()) {
+    if (!dumptime()->is_valid_path_index(path_index, ik)) {
+      path_index = -1;
+    }
+  }
+
+  if (log_is_enabled(Debug, aot, path)) {
+    ResourceMark rm;
+    log_debug(aot, path)("path_index %s = %d", ik->external_name(), path_index);
+  }
+
+  update_aot_class_location_id(ik, path_index, redefined);
+}
+
+void AOTClassLocationConfig::update_aot_class_location_id(InstanceKlass* ik, int path_index, bool redefined) {
+  if (path_index < 0 || path_index > max_jshort) {
+    ik->set_aot_class_location_id(AOTClassLocationID::INVALID); // unsupported location
+  } else {
+    oop loader = ik->class_loader();
+    if (SystemDictionary::is_system_class_loader(loader)) {
+      dumptime_set_has_app_classes();
+    } else if (SystemDictionary::is_platform_class_loader(loader)) {
+      dumptime_set_has_platform_classes();
+    } else {
+      assert(loader == nullptr, "must be");
+    }
+
+    dumptime_update_max_used_index(path_index);
+    ik->set_aot_class_location_id(to_aot_location_id(path_index));
+  }
+}
+
+void AOTClassLocationConfig::record_hidden_class(InstanceKlass* ik) {
+  assert(ik->is_hidden(), "must be");
+
+  if (ik->defined_by_other_loaders()) {
+    // We don't archive hidden classes for non-builtin loaders.
+    return;
+  }
+
+  if (AOTHeap::is_lambda_proxy_klass(ik)) {
+    InstanceKlass* nest_host = ik->nest_host_not_null();
+    ik->set_aot_class_location_id(nest_host->aot_class_location_id());
+  } else if (AOTHeap::is_lambda_form_klass(ik)) {
+    ik->set_aot_class_location_id(to_aot_location_id(0));
+  } else {
+    // Generated invoker classes.
+    if (ik->defined_by_app_loader()) {
+      ik->set_aot_class_location_id(to_aot_location_id(dumptime()->app_cp_start_index()));
+    } else {
+      ik->set_aot_class_location_id(to_aot_location_id(0));
+    }
+  }
+}
+
+int AOTClassLocationConfig::compute_path_index(InstanceKlass* ik, const ClassFileStream* stream) {
+  precond(CDSConfig::is_dumping_archive());
+  const char* src = stream->source();
+  if (src == nullptr) {
+    return -1;
+  }
+
+  if (stream->from_boot_loader_modules_image() || strncmp(src, "jrt:", 4) == 0) {
+    assert(dumptime()->class_location_at(0)->is_modules_image(), "sanity check");
+    return 0;
+  } else if (!ik->is_hidden() && ik->class_loader() == nullptr
+             && ik->name()->starts_with("java/lang/invoke/BoundMethodHandle$Species_")) {
+    // This class is dynamically generated by the JDK, but its contents are predictable so we
+    // treat it as if it came from the modules image.
+    return 0;
+  } else {
+    ResourceMark rm;
+    const char* path = ClassLoader::uri_to_path(src);
+    PackageEntry* pkg_entry = ik->package();
+    if ((pkg_entry != nullptr) && !pkg_entry->in_unnamed_module()) {
+      // A class in a named module from the --module-path. Note that classes from the modules image
+      // are handled above and get an index of 0.
+      return get_path_index_from_table(path, /*is_named_module=*/ true);
+    } else {
+      // A class in an unnamed module
+      int i = get_path_index_from_table(path, /*is_named_module=*/ false);
+      assert(i != 0, "must not be from module image");
+      if (i > 0) {
+        AOTClassLocation const* cl = dumptime()->class_location_at(i);
+        oop loader = ik->class_loader();
+        // null pkg_entry and pkg_entry in an unnamed module implies the class
+        // is from the -cp or boot loader append path which consists of -Xbootclasspath/a
+        // and jvmti appended entries.
+        if ((pkg_entry == nullptr) || (pkg_entry->in_unnamed_module())) {
+          if (SystemDictionary::is_system_class_loader(loader) && cl->from_app_classpath()) {
+            return i;
+          } else if (loader == nullptr && cl->from_boot_classpath()) {
+            return i;
+          }
+        }
+      }
+    }
+  }
+
+  return -1;
 }
 
 AOTClassLocationConfig* AOTClassLocationConfig::write_to_archive() const {
@@ -749,8 +1037,7 @@ AOTClassLocationConfig* AOTClassLocationConfig::write_to_archive() const {
 bool AOTClassLocationConfig::check_classpaths(bool is_boot_classpath, bool has_aot_linked_classes,
                                               int index_start, int index_end,
                                               ClassLocationStream& runtime_css,
-                                              bool use_lcp_match, const char* runtime_lcp,
-                                              size_t runtime_lcp_len) const {
+                                              RuntimePathInfo& path_info) const {
   if (index_start >= index_end && runtime_css.is_empty()) { // nothing to check
     return true;
   }
@@ -760,10 +1047,11 @@ bool AOTClassLocationConfig::check_classpaths(bool is_boot_classpath, bool has_a
   LogTarget(Info, class, path) lt;
   if (lt.is_enabled()) {
     LogStream ls(lt);
-    ls.print("Checking %s classpath", which);
-    ls.print_cr("%s", use_lcp_match ? " (with longest common prefix substitution)" : "");
+    ls.print("Checking %s classpath from index [%d]", which, index_start);
+    ls.print_cr("%s", path_info.use_lcp_match ? " (with longest common prefix substitution)" : "");
     ls.print("- expected : '");
-    print_dumptime_classpath(ls, index_start, index_end, use_lcp_match, _dumptime_lcp_len, runtime_lcp, runtime_lcp_len);
+    print_dumptime_classpath(ls, index_start, index_end, path_info.use_lcp_match, _dumptime_lcp_len,
+                             path_info.runtime_lcp, path_info.runtime_lcp_len);
     ls.print_cr("'");
     ls.print("- actual   : '");
     runtime_css.print(&ls);
@@ -775,8 +1063,9 @@ bool AOTClassLocationConfig::check_classpaths(bool is_boot_classpath, bool has_a
     ResourceMark rm;
     const AOTClassLocation* cs = class_location_at(i);
     const char* effective_dumptime_path = cs->path();
-    if (use_lcp_match && _dumptime_lcp_len > 0) {
-      effective_dumptime_path = substitute(effective_dumptime_path, _dumptime_lcp_len, runtime_lcp, runtime_lcp_len);
+    if (path_info.use_lcp_match && _dumptime_lcp_len > 0) {
+      effective_dumptime_path = substitute(effective_dumptime_path, _dumptime_lcp_len,
+                                           path_info.runtime_lcp, path_info.runtime_lcp_len);
     }
 
     log_info(class, path)("Checking [%d] '%s' %s%s", i, effective_dumptime_path, cs->file_type_string(),
@@ -832,68 +1121,94 @@ bool AOTClassLocationConfig::check_paths_existence(ClassLocationStream& runtime_
   return exist;
 }
 
-bool AOTClassLocationConfig::check_module_paths(bool has_aot_linked_classes, int index_start, int index_end,
-                                                ClassLocationStream& runtime_css,
-                                                bool* has_extra_module_paths) const {
-  if (index_start >= index_end && runtime_css.is_empty()) { // nothing to check
-    return true;
-  }
-
+bool AOTClassLocationConfig::check_module_paths(bool has_aot_linked_classes, bool has_full_module_graph,
+                                                ModulePathClassLocationStream& runtime_module_css) const {
+  const int index_start = module_path_start_index();
+  const int index_end = module_path_end_index();
   ResourceMark rm;
 
   LogTarget(Info, class, path) lt;
   if (lt.is_enabled()) {
     LogStream ls(lt);
-    ls.print_cr("Checking module paths");
+    ls.print_cr("Checking module paths from index [%d]", index_start);
     ls.print("- expected : '");
     print_dumptime_classpath(ls, index_start, index_end, false, 0, nullptr, 0);
     ls.print_cr("'");
     ls.print("- actual   : '");
-    runtime_css.print(&ls);
+    runtime_module_css.print(&ls);
     ls.print_cr("'");
   }
 
-  // Make sure all the dumptime module paths exist and are unchanged
+  // All JAR files in the dumptime module paths must exist and must be unchanged,
+  // or else we have a "hard" failure, as we can no longer guarantee that archived
+  // classes from the module paths remain unchanged at runtime.
   for (int i = index_start; i < index_end; i++) {
     const AOTClassLocation* cs = class_location_at(i);
     const char* dumptime_path = cs->path();
 
     assert(!cs->from_cpattr(), "not applicable for module path");
-    log_info(class, path)("Checking '%s' %s", dumptime_path, cs->file_type_string());
+    log_info(class, path)("Checking [%d] '%s' %s", i, dumptime_path, cs->file_type_string());
 
     if (!cs->check(dumptime_path, has_aot_linked_classes)) {
       return false;
     }
   }
 
-  // We allow runtime_css to be a superset of the module paths specified in dumptime. E.g.,
-  // Dumptime:    A:C
-  // Runtime:     A:B:C
-  runtime_css.start();
-  for (int i = index_start; i < index_end; i++) {
-    const AOTClassLocation* cs = class_location_at(i);
-    const char* dumptime_path = cs->path();
-
-    while (true) {
-      if (!runtime_css.has_next()) {
-        aot_log_warning(aot)("module path has fewer elements than expected");
-        *has_extra_module_paths = true;
-        return true;
+  if (!check_module_paths_exact_match(runtime_module_css)) {
+    if (CDSConfig::new_aot_flags_used()) {
+      // New AOT workflow requires an exact match for --module-paths.
+      return false;
+    } else {
+      // For classical CDS, we have a "soft" failure if the runtime module paths are
+      // not an exact match with the dumptime module paths:
+      //   Classes from the module path will not be loaded if they are
+      //   rejected by SystemDictionary::is_shared_class_visible().
+      if (has_full_module_graph) {
+        CDSConfig::disable_full_module_graph();
+        AOTMetaspace::report_loading_error("full module graph: disabled because extra module path(s) are specified");
       }
-      // Both this->class_locations() and runtime_css are alphabetically sorted. Skip
-      // items in runtime_css until we see dumptime_path.
-      const char* runtime_path = runtime_css.get_next();
-      if (!os::same_files(dumptime_path, runtime_path)) {
-        *has_extra_module_paths = true;
-        return true;
-      } else {
-        break;
+
+      if (CDSConfig::is_dumping_dynamic_archive() && num_module_paths() > 0) {
+        CDSConfig::disable_dumping_dynamic_archive();
+        aot_log_warning(aot)("Dynamic archiving is disabled because base layer archive has a different module path");
       }
     }
   }
 
-  if (runtime_css.has_next()) {
-    *has_extra_module_paths = true;
+  return true;
+}
+
+bool AOTClassLocationConfig::check_module_paths_exact_match(ModulePathClassLocationStream& runtime_module_css) const {
+  if (runtime_module_css.has_non_jar_modules()) {
+    AOTMetaspace::report_loading_error("module path contains sub-directories or non-JAR files (incompatible with full module graph)");
+    return false;
+  }
+
+  const int index_start = module_path_start_index();
+  const int index_end = module_path_end_index();
+
+  runtime_module_css.start();
+  for (int i = index_start; i < index_end; i++) {
+    const AOTClassLocation* cs = class_location_at(i);
+    const char* dumptime_path = cs->path();
+
+    if (!runtime_module_css.has_next()) {
+      AOTMetaspace::report_loading_error("module path has fewer elements (%d) than expected (%d)", runtime_module_css.size(), num_module_paths());
+      return false;
+    }
+    const char* runtime_path = runtime_module_css.get_next();
+    // Both dumptime and runtime module paths are alphabetically sorted, so we just need to
+    // compare each element at the same position.
+    if (!os::same_files(dumptime_path, runtime_path)) {
+      AOTMetaspace::report_loading_error("module path at [%d] is different: expected %s actual %s",
+                                         i, dumptime_path, runtime_path);
+      return false;
+    }
+  }
+
+  if (runtime_module_css.has_next()) {
+    AOTMetaspace::report_loading_error("module path has more elements (%d) than expected (%d)", runtime_module_css.size(), num_module_paths());
+    return false;
   }
 
   return true;
@@ -967,73 +1282,68 @@ bool AOTClassLocationConfig::need_lcp_match_helper(int start, int end, ClassLoca
   return true;
 }
 
-bool AOTClassLocationConfig::validate(const char* cache_filename, bool has_aot_linked_classes, bool* has_extra_module_paths) const {
+bool AOTClassLocationConfig::validate_helper(const char* cache_filename, bool has_aot_linked_classes,
+                                             bool has_full_module_graph, RuntimePathInfo& path_info) const {
   ResourceMark rm;
   AllClassLocationStreams all_css;
 
   log_locations(cache_filename, /*is_write=*/false);
 
-  const char* jrt = ClassLoader::get_jrt_entry()->name();
-  log_info(class, path)("Checking [0] (modules image)");
-  bool success = class_location_at(0)->check(jrt, has_aot_linked_classes);
-  log_info(class, path)("Modules image %s validation: %s", jrt, success ? "passed" : "failed");
-  if (!success) {
+  if (!check_jrt(has_aot_linked_classes)) {
     return false;
   }
-  if (class_locations()->length() == 1) {
-    if ((module_path_start_index() >= module_path_end_index()) && Arguments::get_property("jdk.module.path") != nullptr) {
-      *has_extra_module_paths = true;
-    } else {
-      *has_extra_module_paths = false;
-    }
-  } else {
-    bool use_lcp_match = need_lcp_match(all_css);
-    const char* runtime_lcp;
-    size_t runtime_lcp_len;
 
-    log_info(class, path)("Longest common prefix substitution in boot/app classpath matching: %s",
-                          use_lcp_match ? "yes" : "no");
-    if (use_lcp_match) {
-      runtime_lcp = find_lcp(all_css.boot_and_app_cp(), runtime_lcp_len);
-      log_info(class, path)("Longest common prefix: %s (%zu chars)", runtime_lcp, runtime_lcp_len);
-    } else {
-      runtime_lcp = nullptr;
-      runtime_lcp_len = 0;
-    }
-
-    success = check_classpaths(true, has_aot_linked_classes, boot_cp_start_index(), boot_cp_end_index(), all_css.boot_cp(),
-                               use_lcp_match, runtime_lcp, runtime_lcp_len);
-    log_info(class, path)("Archived boot classpath validation: %s", success ? "passed" : "failed");
-
-    if (success && need_to_check_app_classpath()) {
-      success = check_classpaths(false, has_aot_linked_classes, app_cp_start_index(), app_cp_end_index(), all_css.app_cp(),
-                                 use_lcp_match, runtime_lcp, runtime_lcp_len);
-      log_info(class, path)("Archived app classpath validation: %s", success ? "passed" : "failed");
-    }
-
-    if (success) {
-      success = check_module_paths(has_aot_linked_classes, module_path_start_index(), module_path_end_index(),
-                                   all_css.module_path(), has_extra_module_paths);
-      log_info(class, path)("Archived module path validation: %s%s", success ? "passed" : "failed",
-                            (*has_extra_module_paths) ? " (extra module paths found)" : "");
-    }
-
-    if (runtime_lcp_len > 0) {
-      os::free((void*)runtime_lcp);
-    }
+  if (!check_classpaths(has_aot_linked_classes, all_css, path_info)) {
+    return false;
   }
 
-  if (success) {
-    _runtime_instance = this;
-  } else {
+  bool status = check_module_paths(has_aot_linked_classes, has_full_module_graph, all_css.module_path());
+  log_info(class, path)("Archived module path validation: %s", status ? "passed" : "failed");
+  return status;
+}
+
+bool AOTClassLocationConfig::check_jrt(bool has_aot_linked_classes) const {
+  const char* jrt = ClassLoader::get_jrt_entry()->name();
+  log_info(class, path)("Checking [0] (modules image)");
+  bool status = class_location_at(0)->check(jrt, has_aot_linked_classes);
+  log_info(class, path)("Modules image %s validation: %s", jrt, status ? "passed" : "failed");
+  return status;
+}
+
+bool AOTClassLocationConfig::check_classpaths(bool has_aot_linked_classes, AllClassLocationStreams& all_css,
+                                              RuntimePathInfo& path_info) const {
+  path_info.use_lcp_match = need_lcp_match(all_css);
+  log_info(class, path)("Longest common prefix substitution in boot/app classpath matching: %s",
+                        path_info.use_lcp_match ? "yes" : "no");
+  if (path_info.use_lcp_match) {
+    path_info.runtime_lcp = find_lcp(all_css.boot_and_app_cp(), path_info.runtime_lcp_len);
+    log_info(class, path)("Longest common prefix: %s (%zu chars)", path_info.runtime_lcp, path_info.runtime_lcp_len);
+  }
+
+  bool status = check_classpaths(true, has_aot_linked_classes, boot_cp_start_index(),
+                                 boot_cp_end_index(), all_css.boot_cp(), path_info);
+  log_info(class, path)("Archived boot classpath validation: %s", status ? "passed" : "failed");
+
+  if (status && need_to_check_app_classpath()) {
+    status = check_classpaths(false, has_aot_linked_classes, app_cp_start_index(),
+                              app_cp_end_index(), all_css.app_cp(), path_info);
+    log_info(class, path)("Archived app classpath validation: %s", status ? "passed" : "failed");
+  }
+
+  return status;
+}
+
+bool AOTClassLocationConfig::validate(const char* cache_filename, bool has_aot_linked_classes, bool has_full_module_graph) const {
+  RuntimePathInfo path_info { false, nullptr, 0 };
+  if (!validate_helper(cache_filename, has_aot_linked_classes, has_full_module_graph, path_info)) {
     const char* mismatch_msg = "shared class paths mismatch";
     const char* hint_msg = log_is_enabled(Info, class, path) ?
         "" : " (hint: enable -Xlog:class+path=info to diagnose the failure)";
     if (RequireSharedSpaces && !PrintSharedArchiveAndExit) {
-      if (CDSConfig::is_dumping_final_static_archive()) {
+      if (CDSConfig::is_dumping_aot_cache()) {
         aot_log_error(aot)("class path and/or module path are not compatible with the "
                        "ones specified when the AOTConfiguration file was recorded%s", hint_msg);
-        vm_exit_during_initialization("Unable to use create AOT cache.", nullptr);
+        AOTMetaspace::unrecoverable_writing_error("Unable to use create AOT cache.");
       } else {
         aot_log_error(aot)("%s%s", mismatch_msg, hint_msg);
         AOTMetaspace::unrecoverable_loading_error();
@@ -1041,8 +1351,33 @@ bool AOTClassLocationConfig::validate(const char* cache_filename, bool has_aot_l
     } else {
       AOTMetaspace::report_loading_error("%s%s", mismatch_msg, hint_msg);
     }
+
+    if (path_info.runtime_lcp_len > 0) {
+      os::free((void*)path_info.runtime_lcp);
+    }
+
+    return false;
   }
-  return success;
+
+  if (CDSConfig::is_dumping_dynamic_archive()) {
+    // Only support dynamic dumping with the usage of the default CDS archive
+    // or a simple base archive.
+    // If the base layer archive contains additional path component besides
+    // the runtime image and the -cp, dynamic dumping is disabled.
+    if (num_boot_classpaths() > 0) {
+      CDSConfig::disable_dumping_dynamic_archive();
+      aot_log_warning(aot)(
+        "Dynamic archiving is disabled because base layer archive has appended boot classpath");
+    }
+  }
+
+  if (_runtime_path_info.runtime_lcp_len > 0) {
+    os::free((void*)_runtime_path_info.runtime_lcp);
+  }
+
+  _runtime_path_info = path_info;
+  _runtime_instance = this;
+  return true;
 }
 
 void AOTClassLocationConfig::log_locations(const char* cache_filename, bool is_write) const {

@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2018, 2022, Red Hat, Inc. All rights reserved.
  * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -28,6 +28,8 @@
 #include "gc/shared/gcArguments.hpp"
 #include "gc/shared/tlab_globals.hpp"
 #include "gc/shared/workerPolicy.hpp"
+#include "gc/shenandoah/heuristics/shenandoahHeuristics.hpp"
+#include "gc/shenandoah/mode/shenandoahMode.hpp"
 #include "gc/shenandoah/shenandoahArguments.hpp"
 #include "gc/shenandoah/shenandoahCardTable.hpp"
 #include "gc/shenandoah/shenandoahCollectorPolicy.hpp"
@@ -53,12 +55,15 @@ void ShenandoahArguments::initialize() {
 
   FLAG_SET_DEFAULT(ShenandoahSATBBarrier,            false);
   FLAG_SET_DEFAULT(ShenandoahLoadRefBarrier,         false);
-  FLAG_SET_DEFAULT(ShenandoahCASBarrier,             false);
   FLAG_SET_DEFAULT(ShenandoahCardBarrier,            false);
   FLAG_SET_DEFAULT(ShenandoahCloneBarrier,           false);
 
   FLAG_SET_DEFAULT(ShenandoahVerifyOptoBarriers,     false);
 #endif
+
+  ShenandoahModeFlag::initialize();
+  ShenandoahHeuristicsFlag::initialize();
+
   if (UseLargePages) {
     size_t large_page_size = os::large_page_size();
     if ((align_up(MaxHeapSize, large_page_size) / large_page_size) < ShenandoahHeapRegion::MIN_NUM_REGIONS) {
@@ -87,7 +92,7 @@ void ShenandoahArguments::initialize() {
   // compromise here.
   bool ergo_conc = FLAG_IS_DEFAULT(ConcGCThreads);
   if (ergo_conc) {
-    FLAG_SET_DEFAULT(ConcGCThreads, MAX2(1, os::initial_active_processor_count() / 4));
+    FLAG_SET_DEFAULT(ConcGCThreads, max_worker_count(0.25));
   }
 
   if (ConcGCThreads == 0) {
@@ -101,7 +106,7 @@ void ShenandoahArguments::initialize() {
   // the number of concurrent threads.
   bool ergo_parallel = FLAG_IS_DEFAULT(ParallelGCThreads);
   if (ergo_parallel) {
-    FLAG_SET_DEFAULT(ParallelGCThreads, MAX2(1, os::initial_active_processor_count() / 2));
+    FLAG_SET_DEFAULT(ParallelGCThreads, max_worker_count(0.5));
   }
 
   if (ParallelGCThreads == 0) {
@@ -149,25 +154,11 @@ void ShenandoahArguments::initialize() {
       FLAG_SET_DEFAULT(LoopStripMiningIter, 1000);
     }
   }
-#ifdef ASSERT
-  // C2 barrier verification is only reliable when all default barriers are enabled
-  if (ShenandoahVerifyOptoBarriers &&
-          (!FLAG_IS_DEFAULT(ShenandoahSATBBarrier)            ||
-           !FLAG_IS_DEFAULT(ShenandoahLoadRefBarrier)         ||
-           !FLAG_IS_DEFAULT(ShenandoahCASBarrier)             ||
-           !FLAG_IS_DEFAULT(ShenandoahCloneBarrier)
-          )) {
-    warning("Unusual barrier configuration, disabling C2 barrier verification");
-    FLAG_SET_DEFAULT(ShenandoahVerifyOptoBarriers, false);
-  }
-#else
-  guarantee(!ShenandoahVerifyOptoBarriers, "Should be disabled");
-#endif // ASSERT
 #endif // COMPILER2
 
   // Record more information about previous cycles for improved debugging pleasure
   if (FLAG_IS_DEFAULT(LogEventsBufferEntries)) {
-    FLAG_SET_DEFAULT(LogEventsBufferEntries, 250);
+    FLAG_SET_DEFAULT(LogEventsBufferEntries, NOT_DEBUG(70) DEBUG_ONLY(250));
   }
 
   if ((InitialHeapSize == MaxHeapSize) && ShenandoahUncommit) {
@@ -175,39 +166,27 @@ void ShenandoahArguments::initialize() {
     FLAG_SET_DEFAULT(ShenandoahUncommit, false);
   }
 
-  // If class unloading is disabled, no unloading for concurrent cycles as well.
-  if (!ClassUnloading) {
-    FLAG_SET_DEFAULT(ClassUnloadingWithConcurrentMark, false);
-  }
-
-  // TLAB sizing policy makes resizing decisions before each GC cycle. It averages
-  // historical data, assigning more recent data the weight according to TLABAllocationWeight.
-  // Current default is good for generational collectors that run frequent young GCs.
-  // With Shenandoah, GC cycles are much less frequent, so we need we need sizing policy
-  // to converge faster over smaller number of resizing decisions.
-  if (strcmp(ShenandoahGCMode, "generational") && FLAG_IS_DEFAULT(TLABAllocationWeight)) {
-    FLAG_SET_DEFAULT(TLABAllocationWeight, 90);
-  }
-  // In generational mode, let TLABAllocationWeight keeps its default value of 35.
-
   if (GCCardSizeInBytes < ShenandoahMinCardSizeInBytes) {
     vm_exit_during_initialization(
-      err_msg("GCCardSizeInBytes ( %u ) must be >= %u\n", GCCardSizeInBytes, (unsigned int) ShenandoahMinCardSizeInBytes));
+      err_msg("GCCardSizeInBytes ( %u ) must be >= %u\n", GCCardSizeInBytes, ShenandoahMinCardSizeInBytes));
   }
 
-  // Gen shen does not support any ShenandoahGCHeuristics value except for the default "adaptive"
-  if ((strcmp(ShenandoahGCMode, "generational") == 0)
-      && strcmp(ShenandoahGCHeuristics, "adaptive") != 0) {
-    log_warning(gc)("Ignoring -XX:ShenandoahGCHeuristics input: %s, because generational shenandoah only"
-      " supports adaptive heuristics", ShenandoahGCHeuristics);
-    FLAG_SET_ERGO(ShenandoahGCHeuristics, "adaptive");
+  if (ShenandoahMomentaryAllocRateSampleWindow > ShenandoahRecentAllocRateSampleWindow
+    || ShenandoahRecentAllocRateSampleWindow > ShenandoahAllocRateSampleWindow) {
+    vm_exit_during_initialization(
+      err_msg("Relation must hold: ShenandoahMomentaryAllocRateSampleWindow (%u) "
+              "<= ShenandoahRecentAllocRateSampleWindow (%u) "
+              "<= ShenandoahAllocRateSampleWindow (%u)",
+        ShenandoahMomentaryAllocRateSampleWindow, ShenandoahRecentAllocRateSampleWindow,
+        ShenandoahAllocRateSampleWindow));
   }
 
   FullGCForwarding::initialize_flags(MaxHeapSize);
 }
 
 size_t ShenandoahArguments::conservative_max_heap_alignment() {
-  size_t align = next_power_of_2(ShenandoahMaxRegionSize);
+  static_assert(is_power_of_2(ShenandoahHeapRegion::MAX_REGION_SIZE), "Max region size must be a power of 2.");
+  size_t align = ShenandoahHeapRegion::MAX_REGION_SIZE;
   if (UseLargePages) {
     align = MAX2(align, os::large_page_size());
   }
@@ -233,11 +212,35 @@ void ShenandoahArguments::initialize_alignments() {
   }
 }
 
+void ShenandoahArguments::initialize_heap_flags_and_sizes() {
+  GCArguments::initialize_heap_flags_and_sizes();
+
+  FLAG_SET_ERGO_IF_DEFAULT(SoftMaxHeapSize, MaxHeapSize);
+}
+
 CollectedHeap* ShenandoahArguments::create_heap() {
-  if (strcmp(ShenandoahGCMode, "generational") != 0) {
+  if (ShenandoahModeFlag::value() != ShenandoahModeFlag::Mode::GENERATIONAL) {
     // Not generational
-    return new ShenandoahHeap(new ShenandoahCollectorPolicy());
+    return new ShenandoahHeap();
   } else {
-    return new ShenandoahGenerationalHeap(new ShenandoahCollectorPolicy());
+    return new ShenandoahGenerationalHeap();
   }
 }
+
+uint ShenandoahArguments::max_worker_count(double core_percentage) {
+  // This is a conservative estimate for how much memory a native thread consumes (experimentally determined).
+  constexpr size_t native_memory_per_thread = 4 * M;
+
+  // This is what percentage of native memory we are willing to give to native threads.
+  // 10% is high, but safe for small heaps and will still be capped by the active processor count
+  constexpr double worker_memory_factor = 0.1;
+
+  constexpr size_t minimum_thread_count = 1;
+  const size_t memory_limit = static_cast<size_t>(os::physical_memory() * worker_memory_factor);
+
+  const size_t threads_for_mem = memory_limit / native_memory_per_thread;
+  const size_t threads_for_cpu = os::initial_active_processor_count() * core_percentage;
+  const size_t max_workers = MAX2(minimum_thread_count, MIN2(threads_for_cpu, threads_for_mem));
+  return checked_cast<uint>(max_workers);
+}
+

@@ -95,7 +95,6 @@ import com.sun.tools.javac.resources.CompilerProperties.Warnings;
 import static com.sun.tools.javac.code.TypeTag.CLASS;
 import static com.sun.tools.javac.main.Option.*;
 import com.sun.tools.javac.tree.JCTree.JCBindingPattern;
-import com.sun.tools.javac.tree.JCTree.JCInstanceOf;
 import static com.sun.tools.javac.util.JCDiagnostic.DiagnosticFlag.*;
 
 import static javax.tools.StandardLocation.CLASS_OUTPUT;
@@ -440,8 +439,8 @@ public class JavaCompiler {
                         options.isSet(G_CUSTOM, "lines");
         devVerbose    = options.isSet("dev");
         processPcks   = options.isSet("process.packages");
-        werrorAny     = options.isSet(WERROR) || options.isSet(WERROR_CUSTOM, Option.LINT_CUSTOM_ALL);
-        werrorLint    = options.getLintCategoriesOf(WERROR, LintCategory::newEmptySet);
+        werrorNonLint = options.isSet(WERROR) || options.isSet(WERROR_CUSTOM, Option.LINT_CUSTOM_ALL);
+        werrorLint    = options.getLintCategoriesOf(WERROR, LintCategory::newEmptySet, () -> EnumSet.allOf(LintCategory.class));
 
         verboseCompilePolicy = options.isSet("verboseCompilePolicy");
 
@@ -510,9 +509,9 @@ public class JavaCompiler {
      */
     protected boolean processPcks;
 
-    /** Switch: treat any kind of warning (lint or non-lint) as an error.
+    /** Switch: treat non-lint warnings as errors. Set by either "-Werror" or "-Werror:all".
      */
-    protected boolean werrorAny;
+    protected boolean werrorNonLint;
 
     /** Switch: treat lint warnings in the specified {@link LintCategory}s as errors.
      */
@@ -583,7 +582,7 @@ public class JavaCompiler {
     public int errorCount() {
         log.reportOutstandingWarnings();
         if (log.nerrors == 0 && log.nwarnings > 0 &&
-                (werrorAny || werrorLint.clone().removeAll(log.lintWarnings))) {
+              ((werrorNonLint && log.nonLintWarnings > 0) || werrorLint.clone().removeAll(log.lintWarnings))) {
             log.error(Errors.WarningsAndWerror);
         }
         return log.nerrors;
@@ -593,7 +592,7 @@ public class JavaCompiler {
      * Should warnings in the given lint category be treated as errors due to a {@code -Werror} flag?
      */
     public boolean isWerror(LintCategory lc) {
-        return werrorAny || werrorLint.contains(lc);
+        return werrorLint.contains(lc);
     }
 
     protected final <T> Queue<T> stopIfError(CompileState cs, Queue<T> queue) {
@@ -1596,13 +1595,6 @@ public class JavaCompiler {
             public void visitBindingPattern(JCBindingPattern tree) {
                 hasPatterns = true;
                 super.visitBindingPattern(tree);
-            }
-            @Override
-            public void visitTypeTest(JCInstanceOf tree) {
-                if (tree.pattern.type.isPrimitive()) {
-                    hasPatterns = true;
-                }
-                super.visitTypeTest(tree);
             }
             @Override
             public void visitRecordPattern(JCRecordPattern that) {

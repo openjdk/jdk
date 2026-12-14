@@ -563,7 +563,7 @@ void Metaspace::print_compressed_class_space(outputStream* st) {
 
 // Given a prereserved space, use that to set up the compressed class space list.
 void Metaspace::initialize_class_space(ReservedSpace rs) {
-  STATIC_ASSERT(INCLUDE_CLASS_SPACE == 1);
+  static_assert(INCLUDE_CLASS_SPACE == 1);
   assert(rs.size() >= CompressedClassSpaceSize,
          "%zu != %zu", rs.size(), CompressedClassSpaceSize);
 
@@ -593,7 +593,8 @@ ReservedSpace Metaspace::reserve_address_space_for_compressed_classes(size_t siz
                                                                                     optimize_for_zero_base));
 
   if (result == nullptr) {
-    // Fallback: reserve anywhere
+    // Fallback: we let the OS decide where to place the area, but align (overallocation-and-cut)
+    // to metaspace reserve alignment (16MB).
     log_debug(metaspace, map)("Trying anywhere...");
     result = os::reserve_memory_aligned(size, Metaspace::reserve_alignment(), mtClass);
   }
@@ -702,12 +703,19 @@ void Metaspace::ergo_initialize() {
 
   // Set MetaspaceSize, MinMetaspaceExpansion and MaxMetaspaceExpansion
   if (MetaspaceSize > MaxMetaspaceSize) {
-    MetaspaceSize = MaxMetaspaceSize;
+    if (FLAG_IS_DEFAULT(MetaspaceSize)) {
+      // The default values defined in globals.hpp are out of order if
+      // this assert fails.
+      assert(!FLAG_IS_DEFAULT(MaxMetaspaceSize), "default MetaspaceSize is > default MaxMetaspaceSize");
+      // The user specified MaxMetaspaceSize is < the default MetaspaceSize
+      // value so silently trim MetaspaceSize down.
+      FLAG_SET_ERGO(MetaspaceSize, MaxMetaspaceSize);
+    }
+    // Implied else:
+    // We let the constraint functions deal with the mis-configuration.
   }
 
   MetaspaceSize = align_down_bounded(MetaspaceSize, commit_alignment());
-
-  assert(MetaspaceSize <= MaxMetaspaceSize, "MetaspaceSize should be limited by MaxMetaspaceSize");
 
   MinMetaspaceExpansion = align_down_bounded(MinMetaspaceExpansion, commit_alignment());
   MaxMetaspaceExpansion = align_down_bounded(MaxMetaspaceExpansion, commit_alignment());
@@ -739,6 +747,9 @@ void Metaspace::global_initialize() {
     AOTMetaspace::initialize_runtime_shared_and_meta_spaces();
     // If any of the archived space fails to map, UseSharedSpaces
     // is reset to false.
+  } else {
+    // Trivially set the range to empty to satisfy the assert in MetaspaceObj::is_pointer_in_aot_cache()
+    MetaspaceObj::set_aot_metaspace_range(nullptr, nullptr);
   }
 #endif // INCLUDE_CDS
 
@@ -787,7 +798,9 @@ void Metaspace::global_initialize() {
     // ...failing that, reserve anywhere, but let platform do optimized placement:
     if (!rs.is_reserved()) {
       log_info(metaspace)("Reserving compressed class space anywhere");
-      rs = Metaspace::reserve_address_space_for_compressed_classes(size, true);
+      // No need to optimize for zero based encoding if Compressed Object Headers are enabled
+      const bool optimize_for_zero_base = !UseCompactObjectHeaders;
+      rs = Metaspace::reserve_address_space_for_compressed_classes(size, optimize_for_zero_base);
     }
 
     // ...failing that, give up.
@@ -845,7 +858,7 @@ void Metaspace::global_initialize() {
   LogTarget(Info, gc, metaspace) lt;
   if (lt.is_enabled()) {
     LogStream ls(lt);
-    CDS_ONLY(AOTMetaspace::print_on(&ls);)
+    AOTMetaspace::print_on(&ls);
     Metaspace::print_compressed_class_space(&ls);
     CompressedKlassPointers::print_mode(&ls);
   }
@@ -864,8 +877,10 @@ size_t Metaspace::max_allocation_word_size() {
 // Callers are responsible for checking null.
 MetaWord* Metaspace::allocate(ClassLoaderData* loader_data, size_t word_size,
                               MetaspaceObj::Type type) {
-  assert(word_size <= Metaspace::max_allocation_word_size(),
-         "allocation size too large (%zu)", word_size);
+  if (word_size > Metaspace::max_allocation_word_size()) {
+    log_warning(gc, metaspace)("allocation size too large (%zu words)", word_size);
+    return nullptr;
+  }
 
   assert(loader_data != nullptr, "Should never pass around a null loader_data. "
         "ClassLoaderData::the_null_class_loader_data() should have been used.");
@@ -910,7 +925,7 @@ MetaWord* Metaspace::allocate(ClassLoaderData* loader_data, size_t word_size,
     tracer()->report_metaspace_allocation_failure(loader_data, word_size, type, mdtype);
 
     // Allocation failed.
-    if (is_init_completed()) {
+    if (is_init_completed() && word_size <= Metaspace::max_allocation_word_size()) {
       // Only start a GC if the bootstrapping has completed.
       // Try to clean out some heap memory and retry. This can prevent premature
       // expansion of the metaspace.
