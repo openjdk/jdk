@@ -160,8 +160,8 @@ instruct zStorePNull(memory mem, immP_0 zero, iRegPNoSp tmp1, iRegPNoSp tmp2, rF
   match(Set mem (StoreP mem zero));
   effect(TEMP tmp1, TEMP tmp2, KILL cr);
 
-  ins_cost(125); // XXX
-  format %{ "sd    $mem, $zero\t# ptr, #@zStorePNull" %}
+  ins_cost(STORE_COST);
+  format %{ "sd    $tmp1, $mem\t# ptr, #@zStorePNull" %}
   ins_encode %{
     const Address ref_addr(as_Register($mem$$base), $mem$$disp);
     z_store_barrier(masm, this, ref_addr, noreg, $tmp1$$Register, $tmp2$$Register, false /* is_atomic */);
@@ -193,7 +193,7 @@ instruct zStorePVolatileNull(indirect mem, immP_0 zero, iRegPNoSp tmp1, iRegPNoS
   effect(TEMP tmp1, TEMP tmp2, KILL cr);
 
   ins_cost(VOLATILE_REF_COST);
-  format %{ "sd.rl  $mem, $zero\t# ptr, #@zStorePVolatileNull" %}
+  format %{ "sd.rl  $tmp1, $mem\t# ptr, #@zStorePVolatileNull" %}
   ins_encode %{
     guarantee($mem$$disp == 0, "impossible encoding");
     z_store_barrier(masm, this, Address($mem$$Register), noreg, $tmp1$$Register, $tmp2$$Register, false /* is_atomic */);
