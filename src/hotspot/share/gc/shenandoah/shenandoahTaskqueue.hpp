@@ -39,9 +39,6 @@
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/powerOfTwo.hpp"
 
-class ShenandoahTaskQueueSet;
-class ShenandoahHeap;
-
 // ShenandoahTask
 //
 // Encodes both regular oops, and the array oops plus chunking data for parallel array processing.
@@ -484,6 +481,8 @@ public:
   // Trim memory storage, safe only during quiescence
   void trim();
 };
+
+class ShenandoahHeap;
 
 class ShenandoahTaskTerminator {
   static constexpr size_t MAX_SPINS = 1024;
