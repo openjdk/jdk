@@ -25,7 +25,6 @@
  * @test
  * @summary Test JVMTI GetClassModifiers with value classes
  * @enablePreview
- * @modules java.base/jdk.internal.misc
  * @run junit/othervm/native --enable-native-access=ALL-UNNAMED ${test.main.class}
  */
 

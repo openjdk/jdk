@@ -455,12 +455,6 @@ void Method::metaspace_pointers_do(MetaspaceClosure* it) {
 
 void Method::remove_unshareable_info() {
   unlink_method();
-  if (method_data() != nullptr) {
-    method_data()->remove_unshareable_info();
-  }
-  if (method_counters() != nullptr) {
-    method_counters()->remove_unshareable_info();
-  }
   if (CDSConfig::is_dumping_adapters() && _adapter != nullptr) {
     _adapter->remove_unshareable_info();
     _adapter = nullptr;
@@ -470,12 +464,6 @@ void Method::remove_unshareable_info() {
 
 void Method::restore_unshareable_info(TRAPS) {
   assert(is_method() && is_valid_method(this), "ensure C++ vtable is restored");
-  if (method_data() != nullptr) {
-    method_data()->restore_unshareable_info(CHECK);
-  }
-  if (method_counters() != nullptr) {
-    method_counters()->restore_unshareable_info(CHECK);
-  }
   if (_adapter != nullptr) {
     assert(_adapter->is_linked(), "must be");
     _from_compiled_entry = _adapter->get_c2i_entry();
@@ -773,15 +761,20 @@ int Method::extra_stack_words() {
 // ValueKlass the method is declared to return. This must not
 // safepoint as it is called with references live on the stack at
 // locations the GC is unaware of.
-ValueKlass* Method::returns_value_type() const {
+ValueKlass* Method::returned_value_klass() const {
   assert(ValueTypeReturnedAsFields, "Value types should never be returned as fields");
-  if (is_native()) {
-    return nullptr;
-  }
   NoSafepointVerifier nsv;
   SignatureStream ss(signature());
   ss.skip_to_return_type();
   return ss.as_value_klass(method_holder());
+}
+
+bool Method::may_return_value_type() const {
+  assert(ValueTypeReturnedAsFields, "Value types should never be returned as fields");
+  NoSafepointVerifier nsv;
+  SignatureStream ss(signature());
+  ss.skip_to_return_type();
+  return ss.maybe_value_klass(method_holder());
 }
 
 bool Method::compute_has_loops_flag() {
@@ -932,7 +925,7 @@ bool Method::is_getter() const {
     default:
       return false;
   }
-  if (ValueTypeReturnedAsFields && returns_value_type() != nullptr) {
+  if (ValueTypeReturnedAsFields && returned_value_klass() != nullptr) {
     // Don't treat this as (trivial) getter method because the
     // value type could be returned in a scalarized form.
     return false;
@@ -1288,11 +1281,6 @@ void Method::unlink_method() {
 
   clear_method_data();
   clear_method_counters();
-  clear_is_not_c1_compilable();
-  clear_is_not_c1_osr_compilable();
-  clear_is_not_c2_compilable();
-  clear_is_not_c2_osr_compilable();
-  clear_queued_for_compilation();
 
   remove_unshareable_flags();
 }

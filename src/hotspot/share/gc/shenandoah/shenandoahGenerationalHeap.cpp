@@ -241,7 +241,7 @@ oop ShenandoahGenerationalHeap::try_evacuate_object(oop p, Thread* thread, Shena
   constexpr bool is_promotion = (TO_GENERATION == OLD_GENERATION) && (FROM_GENERATION == YOUNG_GENERATION);
 
 #ifdef ASSERT
-  if (ShenandoahOOMDuringEvacALot &&
+  if (ShenandoahOOMDuringEvacALot && is_vm_created() &&
       (os::random() & 1) == 0) { // Simulate OOM every ~2nd slow-path call
     copy = nullptr;
   } else {

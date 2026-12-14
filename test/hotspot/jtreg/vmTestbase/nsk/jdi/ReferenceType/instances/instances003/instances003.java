@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2007, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2007, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -181,10 +181,11 @@ public class instances003 extends HeapwalkingDebugger {
 
         checkDebugeeAnswer_instanceCounts(className, createInstanceCount - preventGCCount, objectsToFilter);
 
-        // enable garbage collection for all instances and force GC
+        // enable garbage collection for the remaining instances and force GC,
+        // using the same ObjectReferences that were disabled
 
-        for (ObjectReference reference : referenceType.instances(0)) {
-            reference.enableCollection();
+        for (int i = preventGCCount; i < instances.size(); i++) {
+            instances.get(i).enableCollection();
         }
 
         pipe.println(AbstractDebuggeeTest.COMMAND_FORCE_GC);

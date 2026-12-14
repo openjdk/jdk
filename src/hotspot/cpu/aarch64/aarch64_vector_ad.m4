@@ -297,7 +297,7 @@ source %{
         // writing this, there is no SVE2 machine available with length_in_bytes > 8 and
         // length_in_bytes < MaxVectorSize to test this operation on (for example - there isn't an
         // SVE2 machine available with MaxVectorSize = 32 to test a case with length_in_bytes = 16).
-        if (UseSVE == 2 && length_in_bytes > 8 && length_in_bytes < MaxVectorSize) {
+        if (UseSVE >= 2 && length_in_bytes > 8 && length_in_bytes < MaxVectorSize) {
           return false;
         }
         break;
@@ -402,6 +402,87 @@ source %{
     return match_rule_supported_vector(opcode, vlen, bt);
   }
 
+  // Determine whether the given multiply-add/sub-structured node is a profitable
+  // vector MLA/MLS candidate.
+  //
+  // A multiply-add/sub-structured node is NOT considered a profitable MLA/MLS
+  // candidate if forming an MLA/MLS would likely extend a dependency chain, e.g.
+  //
+  //        add_input     MulVL          MulVL      add_input
+  //             \        /                   \     /
+  //            AddVL/SubVL                     AddVL
+  //
+  //  - The "add_input" itself is (or feeds from) another multiply-add/sub-structured
+  // node or a multiply node.
+  //
+  // Exceptions:
+  // If the "add_input" is identical to one of the multiply operands, then fusing
+  // does not introduce an additional dependency edge and is allowed.
+  //
+  // The main idea behind this change is to improve parallelism between the two inputs
+  // of AddVL. When "add_input" is MulVL or MLA and has no dependency on MulVL
+  // (the other input of AddVL), we can benefit from executing add_input and MulVL
+  // in parallel. However, this parallelism depends on hardware scheduling behavior
+  // and available resources, so it does not apply uniformly across all microarchitectures.
+  // Therefore, AvoidMLAChain is applied selectively.
+  bool Matcher::is_multiply_accumulate_candidate(const Node* n) {
+    if (n->Opcode() != Op_AddVL && n->Opcode() != Op_SubVL) {
+      return true;
+    }
+    // Only apply the chain-length heuristic to 128-bit vectors.
+    if (!AvoidMLAChain || Matcher::vector_length_in_bytes(n) != 16) {
+      return true;
+    }
+
+    Node* in1 = nullptr;
+    Node* in2 = nullptr;
+    if (n->is_predicated_vector()) {
+      // Masked AD rules use (AddVL/SubVL (Binary src1 src2) pg).
+      assert(n->in(1)->Opcode() == Op_Binary, "");
+      in1 = n->in(1)->in(1);
+      in2 = n->in(1)->in(2);
+    } else {
+      in1 = n->in(1);
+      in2 = n->in(2);
+    }
+
+    // Exception:
+    // If the "add_input" is already needed to compute the "mul", the
+    // multiply-add/sub-structured node is still considered a profitable vector
+    // MLA/MLS candidate:
+    //
+    //          add_input      ...         ...    add_input
+    //           \     \     /               \    /     /
+    //            \     MulVL                 MulVL    /
+    //             \      /                      \    /
+    //            AddVL/SubVL                     AddVL
+    if (VectorNode::is_unpredicated_vector_long_multiply(in1)) {
+      if (in2 == in1->in(1) || in2 == in1->in(2)) {
+        return true;
+      }
+    }
+    if (VectorNode::is_unpredicated_vector_long_multiply(in2)) {
+      if (in1 == in2->in(1) || in1 == in2->in(2)) {
+        return true;
+      }
+    }
+
+    // If both inputs are already long-mul(-add/sub) patterns, fusing again tends
+    // to lengthen chains.
+    if (VectorNode::is_vector_long_mul_or_muladdsub(in1) &&
+        VectorNode::is_vector_long_mul_or_muladdsub(in2)) {
+      return false;
+    }
+
+    // If an input is a Phi, check whether *its* incoming values are long-mul patterns.
+    if (VectorNode::phi_has_vector_long_mul_or_muladdsub_input(in1) ||
+        VectorNode::phi_has_vector_long_mul_or_muladdsub_input(in2)) {
+      return false;
+    }
+
+    return true;
+  }
+
   bool Matcher::vector_needs_partial_operations(Node* node, const TypeVect* vt) {
     // 1. Only SVE requires partial vector operations.
     // 2. The vector size in bytes must be smaller than MaxVectorSize.
@@ -466,11 +547,11 @@ source %{
       // On architectures that do not support predicate, masks are stored in
       // general vector registers (TypeVect) with sizes ranging from TypeVectA
       // to TypeVectX based on the vector size in bytes.
-      assert(vt->isa_pvectmask() == nullptr, "mask type is not matched");
+      assert(!vt->is_pvectmask(), "mask type is not matched");
       return false;
     }
 
-    assert(vt->isa_pvectmask() != nullptr, "expected TypePVectMask on SVE");
+    assert(vt->is_pvectmask(), "expected TypePVectMask on SVE");
     switch (opcode) {
       case Op_VectorMaskToLong:
       case Op_VectorLongToMask:
@@ -810,7 +891,7 @@ instruct vmulL_$1_neon(vReg dst, vReg src1, vReg src2, vReg tmp1, vReg tmp2) %{
 VMUL_L_NEON(int,  smullv)
 VMUL_L_NEON(uint, umullv)
 instruct vmulL_sve(vReg dst_src1, vReg src2) %{
-  predicate(UseSVE == 1 || (UseSVE == 2 && !n->as_MulVL()->has_int_inputs() &&
+  predicate(UseSVE == 1 || (UseSVE >= 2 && !n->as_MulVL()->has_int_inputs() &&
             !n->as_MulVL()->has_uint_inputs()));
   match(Set dst_src1 (MulVL dst_src1 src2));
   format %{ "vmulL_sve $dst_src1, $dst_src1, $src2" %}
@@ -824,7 +905,7 @@ dnl VMUL_L_SVE2($1,     $2        )
 dnl VMUL_L_SVE2(kind,   sve2_insn )
 define(`VMUL_L_SVE2', `dnl
 instruct vmulL_$1_sve2(vReg dst, vReg src1, vReg src2) %{
-  predicate(UseSVE == 2 && n->as_MulVL()->has_$1_inputs());
+  predicate(UseSVE >= 2 && n->as_MulVL()->has_$1_inputs());
   match(Set dst (MulVL src1 src2));
   format %{ "vmulL_$1_sve2 $dst, $src1, $src2" %}
   ins_encode %{
@@ -995,7 +1076,7 @@ instruct veor3_neon(vReg dst, vReg src1, vReg src2, vReg src3) %{
 %}
 
 instruct veor3_sve(vReg dst_src1, vReg src2, vReg src3) %{
-  predicate(UseSVE == 2 && !VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n)));
+  predicate(UseSVE >= 2 && !VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n)));
   match(Set dst_src1 (XorV dst_src1 (XorV src2 src3)));
   format %{ "veor3_sve $dst_src1, $dst_src1, $src2, $src3" %}
   ins_encode %{
@@ -1132,7 +1213,7 @@ dnl VECTOR_SATURATING_PREDICATE($1,     $2, $3     )
 dnl VECTOR_SATURATING_PREDICATE(prefix, op, op_name)
 define(`VECTOR_SATURATING_PREDICATE', `
 instruct v$1$2_masked(vReg dst_src1, vReg src2, pRegGov pg) %{
-  predicate(UseSVE == 2 && ifelse($1, sq, `!',`')n->as_SaturatingVector()->is_unsigned());
+  predicate(UseSVE >= 2 && ifelse($1, sq, `!',`')n->as_SaturatingVector()->is_unsigned());
   match(Set dst_src1 ($3 (Binary dst_src1 src2) pg));
   format %{ "v$1$2_masked $dst_src1, $pg, $dst_src1, $src2" %}
   ins_encode %{
@@ -1585,7 +1666,7 @@ instruct vmla(vReg dst_src1, vReg src2, vReg src3) %{
 %}
 
 instruct vmlaL(vReg dst_src1, vReg src2, vReg src3) %{
-  predicate(UseSVE > 0);
+  predicate(UseSVE > 0 && Matcher::is_multiply_accumulate_candidate(n));
   match(Set dst_src1 (AddVL dst_src1 (MulVL src2 src3)));
   format %{ "vmlaL $dst_src1, $src2, $src3" %}
   ins_encode %{
@@ -1597,7 +1678,7 @@ instruct vmlaL(vReg dst_src1, vReg src2, vReg src3) %{
 %}
 
 instruct vmla_masked(vReg dst_src1, vReg src2, vReg src3, pRegGov pg) %{
-  predicate(UseSVE > 0);
+  predicate(UseSVE > 0 && Matcher::is_multiply_accumulate_candidate(n));
   match(Set dst_src1 (AddVB (Binary dst_src1 (MulVB src2 src3)) pg));
   match(Set dst_src1 (AddVS (Binary dst_src1 (MulVS src2 src3)) pg));
   match(Set dst_src1 (AddVI (Binary dst_src1 (MulVI src2 src3)) pg));
@@ -1676,7 +1757,7 @@ instruct vmls(vReg dst_src1, vReg src2, vReg src3) %{
 %}
 
 instruct vmlsL(vReg dst_src1, vReg src2, vReg src3) %{
-  predicate(UseSVE > 0);
+  predicate(UseSVE > 0 && Matcher::is_multiply_accumulate_candidate(n));
   match(Set dst_src1 (SubVL dst_src1 (MulVL src2 src3)));
   format %{ "vmlsL $dst_src1, $src2, $src3" %}
   ins_encode %{
@@ -1688,7 +1769,7 @@ instruct vmlsL(vReg dst_src1, vReg src2, vReg src3) %{
 %}
 
 instruct vmls_masked(vReg dst_src1, vReg src2, vReg src3, pRegGov pg) %{
-  predicate(UseSVE > 0);
+  predicate(UseSVE > 0 && Matcher::is_multiply_accumulate_candidate(n));
   match(Set dst_src1 (SubVB (Binary dst_src1 (MulVB src2 src3)) pg));
   match(Set dst_src1 (SubVS (Binary dst_src1 (MulVS src2 src3)) pg));
   match(Set dst_src1 (SubVI (Binary dst_src1 (MulVI src2 src3)) pg));
@@ -4904,7 +4985,7 @@ instruct vbitwise_blend_neon_sve1(vReg src1, vReg src2, vReg dst_src3) %{
 %}
 
 instruct vbitwise_blend_sve2(vReg src1, vReg dst_src2, vReg src3) %{
-  predicate(UseSVE == 2);
+  predicate(UseSVE >= 2);
   match(Set dst_src2 (VectorBitwiseBlend (Binary src1 dst_src2) src3));
   format %{ "vbitwise_blend_sve2 $src1, $dst_src2, $src3" %}
   ins_encode %{
@@ -5501,7 +5582,7 @@ instruct vexpand_neon(vReg dst, vReg src, vReg mask, vReg tmp1, vReg tmp2) %{
 %}
 
 instruct vexpand_sve(vReg dst, vReg src, pRegGov pg, vReg tmp1, vReg tmp2) %{
-  predicate(UseSVE == 1 || (UseSVE == 2 && type2aelembytes(Matcher::vector_element_basic_type(n)) < 4));
+  predicate(UseSVE == 1 || (UseSVE >= 2 && type2aelembytes(Matcher::vector_element_basic_type(n)) < 4));
   match(Set dst (ExpandV src pg));
   effect(TEMP_DEF dst, TEMP tmp1, TEMP tmp2);
   format %{ "vexpand_sve $dst, $src, $pg\t# KILL $tmp1, $tmp2" %}
@@ -5515,7 +5596,7 @@ instruct vexpand_sve(vReg dst, vReg src, pRegGov pg, vReg tmp1, vReg tmp2) %{
 %}
 
 instruct vexpand_sve2_SD(vReg dst, vReg src, pRegGov pg) %{
-  predicate(UseSVE == 2 && type2aelembytes(Matcher::vector_element_basic_type(n)) >= 4);
+  predicate(UseSVE >= 2 && type2aelembytes(Matcher::vector_element_basic_type(n)) >= 4);
   match(Set dst (ExpandV src pg));
   effect(TEMP_DEF dst);
   format %{ "vexpand_sve2_SD $dst, $src, $pg" %}

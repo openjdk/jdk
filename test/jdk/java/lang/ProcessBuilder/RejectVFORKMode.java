@@ -27,6 +27,7 @@
  * @bug 8357089
  * @summary Check that specifying VFORK correctly falls back to FORK with a clear warning to stderr.
  * @requires (os.family == "linux")
+ * @requires vm.flagless
  * @library /test/lib
  * @run main RejectVFORKMode GRANDPARENT
  */

@@ -345,6 +345,11 @@ BufferedValueTypeBlob* SharedRuntime::generate_buffered_value_type_adapter(const
   return nullptr;
 }
 
+RuntimeStub* SharedRuntime::generate_buffer_value_args_stub(address destination, bool allocate_receiver) {
+  Unimplemented();
+  return nullptr;
+}
+
 // Patch the callers callsite with entry to compiled code if it exists.
 static void patch_callers_callsite(MacroAssembler *masm) {
   Label L;
@@ -554,10 +559,6 @@ void SharedRuntime::gen_i2c_adapter(MacroAssembler *masm,
     __ andi(sp, t0, -16);
   }
 
-  // Will jump to the compiled code just as if compiled code was doing it.
-  // Pre-load the register-jump target early, to schedule it better.
-  __ ld(t1, Address(xmethod, in_bytes(Method::from_compiled_value_offset())));
-
   int total_args_passed = sig->length();
 
   // Now generate the shuffle code.
@@ -587,8 +588,8 @@ void SharedRuntime::gen_i2c_adapter(MacroAssembler *masm,
       // Convert stack slot to an SP offset (+ wordSize to account for return address )
       int st_off = regs[i].first()->reg2stack() * VMRegImpl::stack_slot_size;
       if (!r_2->is_valid()) {
-        __ lw(t0, Address(esp, ld_off));
-        __ sd(t0, Address(sp, st_off), /*temp register*/t2);
+        __ lw(t0, Address(esp, ld_off), /*temp register*/ t1);
+        __ sd(t0, Address(sp, st_off), /*temp register*/ t1);
       } else {
         //
         // We are using two optoregs. This can be either T_OBJECT,
@@ -602,9 +603,9 @@ void SharedRuntime::gen_i2c_adapter(MacroAssembler *masm,
 
         // ld_off is MSW so get LSW
         const int offset = (bt == T_LONG || bt == T_DOUBLE) ? next_off : ld_off;
-        __ ld(t0, Address(esp, offset));
+        __ ld(t0, Address(esp, offset), /*temp register*/ t1);
         // st_off is LSW (i.e. reg.first())
-        __ sd(t0, Address(sp, st_off), /*temp register*/t2);
+        __ sd(t0, Address(sp, st_off), /*temp register*/ t1);
       }
     } else if (r_1->is_Register()) {  // Register argument
       Register r = r_1->as_Register();
@@ -647,6 +648,8 @@ void SharedRuntime::gen_i2c_adapter(MacroAssembler *masm,
 
   __ sd(xmethod, Address(xthread, JavaThread::callee_target_offset()));
 
+  // Jump to the compiled code just as if compiled code was doing it.
+  __ ld(t1, Address(xmethod, in_bytes(Method::from_compiled_value_offset())));
   __ jr(t1);
 }
 
@@ -1342,17 +1345,19 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
     assert(vep_offset != -1,        "Must be set");
 #endif
 
+    CodeOffsets offsets;
+    offsets.set_value(CodeOffsets::Verified_Entry, vep_offset);
+    offsets.set_value(CodeOffsets::Frame_Complete, frame_complete);
+    offsets.set_value(CodeOffsets::Exceptions, exception_offset);
     // Code will be copied. No ICache sync required.
     nmethod* nm = nmethod::new_native_nmethod(method,
                                               compile_id,
                                               masm->code(),
-                                              vep_offset,
-                                              frame_complete,
+                                              offsets,
                                               stack_slots,
                                               in_ByteSize(-1),
                                               in_ByteSize(-1),
-                                              oop_maps,
-                                              exception_offset);
+                                              oop_maps);
     if (nm == nullptr) return nm;
     if (method->is_continuation_enter_intrinsic()) {
       ContinuationEntry::set_enter_code(nm, interpreted_entry_offset);
@@ -1382,11 +1387,13 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
     int frame_complete = ((intptr_t)__ pc()) - start;  // not complete, period
     // Code will be copied. No ICache sync required.
     int stack_slots = SharedRuntime::out_preserve_stack_slots();  // no out slots at all, actually
+    CodeOffsets offsets;
+    offsets.set_value(CodeOffsets::Verified_Entry, vep_offset);
+    offsets.set_value(CodeOffsets::Frame_Complete, frame_complete);
     return nmethod::new_native_nmethod(method,
                                        compile_id,
                                        masm->code(),
-                                       vep_offset,
-                                       frame_complete,
+                                       offsets,
                                        stack_slots / VMRegImpl::slots_per_word,
                                        in_ByteSize(-1),
                                        in_ByteSize(-1),
@@ -2028,11 +2035,13 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
 
   // Code will be copied. No ICache sync required.
 
+  CodeOffsets offsets;
+  offsets.set_value(CodeOffsets::Verified_Entry, vep_offset);
+  offsets.set_value(CodeOffsets::Frame_Complete, frame_complete);
   nmethod *nm = nmethod::new_native_nmethod(method,
                                             compile_id,
                                             masm->code(),
-                                            vep_offset,
-                                            frame_complete,
+                                            offsets,
                                             stack_slots / VMRegImpl::slots_per_word,
                                             (is_static ? in_ByteSize(klass_offset) : in_ByteSize(receiver_offset)),
                                             in_ByteSize(lock_slot_offset*VMRegImpl::stack_slot_size),
