@@ -1954,8 +1954,9 @@ public:
     // Redistribute work over the queues, let no attached queue have work.
     // The iterator does not promise that all workers would show up, so we
     // want to start off with a small collection of stacks to work on.
-    _task_queues->resize(_num_workers);
+    // Slice the work in current queue, and then resize.
     while (_task_queues->queue(0)->share());
+    _task_queues->resize(_num_workers);
 
     _init_ready = true;
   }
