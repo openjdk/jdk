@@ -52,7 +52,10 @@ ShenandoahTaskQueue::~ShenandoahTaskQueue() {
 }
 
 bool ShenandoahTaskQueue::is_empty() {
-  return _stack_top == 0;
+  // This is the only place where we can read the value externally,
+  // make sure the read is atomic. Under concurrent update, this races
+  // with the actual update, which makes the answer non-precise.
+  return AtomicAccess::load(&_stack_top) == 0;
 }
 
 void ShenandoahTaskQueue::clear() {

@@ -457,7 +457,8 @@ public:
     return reinterpret_cast<ShenandoahTaskQueue*>(_queues_rs.base() + i * TQ_GRANULE);
   }
 
-  // Checks if the entire set is completely empty, including local queues
+  // Checks if the entire set is completely empty, including local queues.
+  // Gives precise answer only when queue set is quiescent.
   bool is_empty();
 
   // Checks if we (don't) have any shared work
