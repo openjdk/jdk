@@ -402,7 +402,8 @@ public class TypeAnnotations {
 
             if (sym.getKind() == ElementKind.METHOD) {
                 sym.type.asMethodType().restype = type;
-            } else if (sym.getKind() == ElementKind.PARAMETER && currentLambda == null) {
+            } else if (sym.getKind() == ElementKind.PARAMETER && currentLambda == null &&
+                       !(contextTree instanceof JCCatch c && c.param.sym == sym)) {
                 sym.type = type;
                 if (sym.getQualifiedName().equals(names._this)) {
                     sym.owner.type.asMethodType().recvtype = type;
@@ -448,9 +449,9 @@ public class TypeAnnotations {
                 // to allow output in Gen.normalizeDefs.
                 ClassSymbol cs = (ClassSymbol) sym.owner.owner;
                 if ((ownerFlags & Flags.STATIC) != 0) {
-                    cs.appendClassInitTypeAttributes(typeAnnotations);
+                    cs.appendUniqueClassInitTypeAttributes(typeAnnotations);
                 } else {
-                    cs.appendInitTypeAttributes(typeAnnotations);
+                    cs.appendUniqueInitTypeAttributes(typeAnnotations);
                 }
             } else {
                 sym.owner.appendUniqueTypeAttributes(typeAnnotations);
@@ -485,7 +486,7 @@ public class TypeAnnotations {
             if (type.hasTag(TypeTag.ARRAY)) {
                 ret = rewriteArrayType(typetree, (ArrayType)type, annotations, onlyTypeAnnotations, pos);
             } else if (type.hasTag(TypeTag.TYPEVAR)) {
-                ret = type.annotatedType(onlyTypeAnnotations);
+                ret = type.annotatedType(annotations);
             } else if (type.getKind() == TypeKind.UNION) {
                 // There is a TypeKind, but no TypeTag.
                 UnionClassType ut = (UnionClassType) type;
@@ -705,7 +706,7 @@ public class TypeAnnotations {
 
                 @Override
                 public Type visitType(Type t, List<TypeCompound> s) {
-                    return t.annotatedType(s);
+                    return t.hasTag(TypeTag.VOID) ? t : t.annotatedType(s);
                 }
             };
 
@@ -967,7 +968,13 @@ public class TypeAnnotations {
                     if (v.getKind() != ElementKind.FIELD) {
                         appendTypeAnnotationsToOwner(v, v.getRawTypeAttributes());
                     }
-                    switch (v.getKind()) {
+                    ElementKind vKind = v.getKind();
+                    if (vKind == ElementKind.PARAMETER && contextTree instanceof JCCatch c && c.param.sym == v) {
+                        vKind = ElementKind.EXCEPTION_PARAMETER;
+                    } else if (vKind == ElementKind.LOCAL_VARIABLE && contextTree instanceof JCTry t && t.resources.contains(frame)) {
+                        vKind = ElementKind.RESOURCE_VARIABLE;
+                    }
+                    switch (vKind) {
                         case BINDING_VARIABLE:
                         case LOCAL_VARIABLE:
                             return TypeAnnotationPosition
@@ -1233,27 +1240,9 @@ public class TypeAnnotations {
             try {
                 currentLambda = tree;
 
-                int i = 0;
-                for (JCVariableDecl param : tree.params) {
-                    if (!param.mods.annotations.isEmpty()) {
-                        // Nothing to do for separateAnnotationsKinds if
-                        // there are no annotations of either kind.
-                        final TypeAnnotationPosition pos =  TypeAnnotationPosition
-                                .methodParameter(tree, i, param.vartype.pos);
-                        push(param);
-                        try {
-                            if (!param.declaredUsingVar()) {
-                                separateAnnotationsKinds(param, param.vartype, param.sym.type, param.sym, pos);
-                            }
-                        } finally {
-                            pop();
-                        }
-                    }
-                    ++i;
-                }
-
                 scan(tree.body);
-                scan(tree.params);
+
+                //parameters are handled separately as variables
             } finally {
                 currentLambda = prevLambda;
             }
@@ -1278,8 +1267,12 @@ public class TypeAnnotations {
                             TypeAnnotationPosition.exceptionParameter(currentLambda,
                                                                       tree.pos);
                         separateAnnotationsKinds(tree, tree.vartype, tree.sym.type, tree.sym, pos);
+                    } else if (currentLambda != null && !tree.declaredUsingVar() && currentLambda.params.contains(tree)) {
+                        final TypeAnnotationPosition pos =  TypeAnnotationPosition
+                                .methodParameter(currentLambda, currentLambda.params.indexOf(tree), tree.vartype.pos);
+                        separateAnnotationsKinds(tree, tree.vartype, tree.sym.type, tree.sym, pos);
                     } else {
-                        // (real) parameters are handled in visitMethodDef or visitLambda.
+                        // method parameters are handled in visitMethodDef.
                     }
                 }
             } else if (tree.sym.getKind() == ElementKind.FIELD) {
@@ -1327,8 +1320,9 @@ public class TypeAnnotations {
             }
 
             scan(tree.mods);
-            scan(tree.vartype);
-            if (!sigOnly) {
+            if (sigOnly) {
+                scan(tree.vartype);
+            } else {
                 scan(tree.init);
             }
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -88,7 +88,12 @@ public enum ClassFileFormatVersion {
      *  21: no changes
      *  22: no changes
      *  23: no changes
-     *  24: no changes
+     *  24: no changes; (JEP 494 Module Import Declarations in 2nd Preview)
+     *  25: JEP 511: Module Import Declarations (ACC_TRANSITIVE may be set on
+     *      the requires entry for java.base)
+     *  26: no changes
+     *  27: no changes
+     *  28: no changes; (JEP 401 in preview, JEP 539 in preview)
      */
 
     /**
@@ -395,6 +400,30 @@ public enum ClassFileFormatVersion {
      * <cite>The Java Virtual Machine Specification, Java SE 27 Edition</cite></a>
      */
     RELEASE_27(71),
+
+    /**
+     * The version introduced by the Java Platform, Standard Edition
+     * 28.
+     *
+     * @since 28
+     *
+     * @see <a
+     * href="https://docs.oracle.com/en/java/javase/28/docs/specs/jvms/index.html">
+     * <cite>The Java Virtual Machine Specification, Java SE 28 Edition</cite></a>
+     */
+    RELEASE_28(72),
+
+    /**
+     * The version introduced by the Java Platform, Standard Edition
+     * 29.
+     *
+     * @since 29
+     *
+     * @see <a
+     * href="https://docs.oracle.com/en/java/javase/29/docs/specs/jvms/index.html">
+     * <cite>The Java Virtual Machine Specification, Java SE 29 Edition</cite></a>
+     */
+    RELEASE_29(73),
     ; // Reduce code churn when appending new constants
 
     // Note to maintainers: when adding constants for newer releases,
@@ -410,7 +439,7 @@ public enum ClassFileFormatVersion {
      * {@return the latest class file format version}
      */
     public static ClassFileFormatVersion latest() {
-        return RELEASE_27;
+        return RELEASE_29;
     }
 
     /**

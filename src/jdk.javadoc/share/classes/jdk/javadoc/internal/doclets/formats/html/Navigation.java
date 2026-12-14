@@ -48,6 +48,7 @@ import jdk.javadoc.internal.html.HtmlAttr;
 import jdk.javadoc.internal.html.HtmlId;
 import jdk.javadoc.internal.html.HtmlTag;
 import jdk.javadoc.internal.html.HtmlTree;
+import jdk.javadoc.internal.html.Script;
 import jdk.javadoc.internal.html.Text;
 
 /**
@@ -139,7 +140,6 @@ public class Navigation {
                 addIndexLink(target);
                 addSearchLink(target);
                 addHelpLink(target);
-                addThemeSwitcher(target);
                 break;
             case MODULE:
                 addOverviewLink(target);
@@ -151,7 +151,6 @@ public class Navigation {
                 addIndexLink(target);
                 addSearchLink(target);
                 addHelpLink(target);
-                addThemeSwitcher(target);
                 break;
             case PACKAGE:
                 addOverviewLink(target);
@@ -170,7 +169,6 @@ public class Navigation {
                 addIndexLink(target);
                 addSearchLink(target);
                 addHelpLink(target);
-                addThemeSwitcher(target);
                 break;
             case CLASS:
                 addOverviewLink(target);
@@ -189,7 +187,6 @@ public class Navigation {
                 addIndexLink(target);
                 addSearchLink(target);
                 addHelpLink(target);
-                addThemeSwitcher(target);
                 break;
             case USE:
                 addOverviewLink(target);
@@ -214,7 +211,6 @@ public class Navigation {
                 addIndexLink(target);
                 addSearchLink(target);
                 addHelpLink(target);
-                addThemeSwitcher(target);
                 break;
             case TREE:
                 addOverviewLink(target);
@@ -233,7 +229,6 @@ public class Navigation {
                 addIndexLink(target);
                 addSearchLink(target);
                 addHelpLink(target);
-                addThemeSwitcher(target);
                 break;
             case DEPRECATED:
             case INDEX:
@@ -276,7 +271,6 @@ public class Navigation {
                 } else {
                     addHelpLink(target);
                 }
-                addThemeSwitcher(target);
                 break;
             case ALL_CLASSES:
             case ALL_PACKAGES:
@@ -294,7 +288,6 @@ public class Navigation {
                 addIndexLink(target);
                 addSearchLink(target);
                 addHelpLink(target);
-                addThemeSwitcher(target);
                 break;
             case DOC_FILE:
                 addOverviewLink(target);
@@ -321,7 +314,6 @@ public class Navigation {
                 addIndexLink(target);
                 addSearchLink(target);
                 addHelpLink(target);
-                addThemeSwitcher(target);
                 break;
             default:
                 break;
@@ -402,17 +394,19 @@ public class Navigation {
         HtmlTree link = switch (elem) {
             case ModuleElement mdle -> links.createLink(pathToRoot.resolve(
                     docPaths.moduleSummary(mdle)),
-                    Text.of(mdle.getQualifiedName()));
+                    Text.of(mdle.getQualifiedName()),
+                    getTitle(elem));
             case PackageElement pkg -> links.createLink(pathToRoot.resolve(
                     docPaths.forPackage(pkg).resolve(DocPaths.PACKAGE_SUMMARY)),
                     pkg.isUnnamed()
                             ? configuration.contents.defaultPackageLabel
-                            : Text.of(pkg.getQualifiedName()));
+                            : Text.of(pkg.getQualifiedName()),
+                    getTitle(elem));
             // Breadcrumb navigation displays nested classes as separate links.
             // Enclosing classes may be undocumented, in which case we just display the class name.
             case TypeElement type -> (configuration.isGeneratedDoc(type) && !configuration.utils.isHidden(type))
-                    ? links.createLink(pathToRoot.resolve(
-                            docPaths.forClass(type)), type.getSimpleName().toString())
+                    ? links.createLink(pathToRoot.resolve(docPaths.forClass(type)),
+                                    Text.of(type.getSimpleName().toString()), getTitle(elem))
                     : HtmlTree.SPAN(Text.of(type.getSimpleName().toString()));
             default -> throw new IllegalArgumentException(Objects.toString(elem));
         };
@@ -420,6 +414,28 @@ public class Navigation {
             link.setStyle(HtmlStyles.currentSelection);
         }
         contents.add(link);
+    }
+
+    private String getTitle(Element elem) {
+        return switch (elem) {
+            case ModuleElement moduleElement -> contents.moduleLabel + " " + moduleElement.getQualifiedName();
+            case PackageElement packageElement ->  packageElement.isUnnamed()
+                    ? contents.defaultPackageLabel.toString()
+                    : contents.packageLabel + " " + configuration.utils.getPackageName(packageElement);
+            case TypeElement typeElement -> {
+                String key = switch (typeElement.getKind()) {
+                    case INTERFACE       -> "doclet.Interface";
+                    case ENUM            -> "doclet.Enum";
+                    case RECORD          -> "doclet.RecordClass";
+                    case ANNOTATION_TYPE -> "doclet.AnnotationType";
+                    case CLASS           -> "doclet.Class";
+                    default -> throw new IllegalStateException(typeElement.getKind() + " " + typeElement);
+                };
+                yield configuration.getDocResources().getText(key) + " "
+                    + configuration.utils.getSimpleName(typeElement);
+            }
+            default -> throw new IllegalArgumentException(Objects.toString(elem));
+        };
     }
 
     private void addPageElementLink(Content list) {
@@ -499,35 +515,12 @@ public class Navigation {
         }
     }
 
-    private void addThemeSwitcher(Content target) {
-        var selectTheme = contents.getContent("doclet.theme.select_theme");
-        target.add(HtmlTree.LI(HtmlTree.BUTTON(HtmlIds.THEME_BUTTON)
-                .put(HtmlAttr.ARIA_LABEL, selectTheme.toString())
-                .put(HtmlAttr.TITLE, selectTheme.toString())));
-    }
-
-    private void addThemePanel(Content target) {
-        var selectTheme = contents.getContent("doclet.theme.select_theme");
-        target.add(HtmlTree.DIV(HtmlIds.THEME_PANEL)
-                .add(HtmlTree.DIV(selectTheme))
-                .add(HtmlTree.DIV(HtmlTree.LABEL(HtmlIds.THEME_LIGHT.name(), Text.EMPTY)
-                                .add(HtmlTree.INPUT(HtmlAttr.InputType.RADIO, HtmlIds.THEME_LIGHT)
-                                        .put(HtmlAttr.NAME, "theme").put(HtmlAttr.VALUE, HtmlIds.THEME_LIGHT.name()))
-                                .add(HtmlTree.SPAN(contents.getContent("doclet.theme.light"))))
-                        .add(HtmlTree.LABEL(HtmlIds.THEME_DARK.name(), Text.EMPTY)
-                                .add(HtmlTree.INPUT(HtmlAttr.InputType.RADIO, HtmlIds.THEME_DARK)
-                                        .put(HtmlAttr.NAME, "theme").put(HtmlAttr.VALUE, HtmlIds.THEME_DARK.name()))
-                                .add(HtmlTree.SPAN(contents.getContent("doclet.theme.dark"))))
-                        .add(HtmlTree.LABEL(HtmlIds.THEME_OS.name(), Text.EMPTY)
-                                .add(HtmlTree.INPUT(HtmlAttr.InputType.RADIO, HtmlIds.THEME_OS)
-                                        .put(HtmlAttr.NAME, "theme").put(HtmlAttr.VALUE, HtmlIds.THEME_OS.name()))
-                                .add(HtmlTree.SPAN(contents.getContent("doclet.theme.system"))))));
-    }
-
     private void addSearch(Content target) {
         var resources = configuration.getDocResources();
+        var placeholder = resources.getText("doclet.search_placeholder");
         var inputText = HtmlTree.INPUT(HtmlAttr.InputType.TEXT, HtmlIds.SEARCH_INPUT)
-                .put(HtmlAttr.PLACEHOLDER, resources.getText("doclet.search_placeholder"))
+                .put(HtmlAttr.TITLE, placeholder)
+                .put(HtmlAttr.PLACEHOLDER, placeholder)
                 .put(HtmlAttr.ARIA_LABEL, resources.getText("doclet.search_in_documentation"))
                 .put(HtmlAttr.AUTOCOMPLETE, "off")
                 .put(HtmlAttr.SPELLCHECK, "false");
@@ -609,7 +602,7 @@ public class Navigation {
                 .put(HtmlAttr.TITLE, rowListTitle);
         addMainNavLinks(navList);
         navContent.add(navList);
-        addThemePanel(navContent);
+        navList.add(new Script().append("initTheme();").asContent());
         var aboutDiv = HtmlTree.DIV(HtmlStyles.aboutLanguage, aboutContent);
         navContent.add(aboutDiv);
         navigationBar.add(HtmlTree.DIV(HtmlStyles.topNav, navContent).setId(HtmlIds.NAVBAR_TOP));

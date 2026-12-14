@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -25,64 +25,65 @@
 /*
  * @test
  * @summary AOT resolution of VarHandle invocation
- * @bug 8343245
- * @requires vm.cds
- * @requires vm.cds.supports.aot.class.linking
+ * @bug 8343245 8398128
+ * @requires vm.cds.supports.aot.code.caching
  * @library /test/lib
- * @build AOTLinkedVarHandles
+ * @build AOTLinkedVarHandles jdk.test.whitebox.WhiteBox AppendixCompilationTest
  * @run driver jdk.test.lib.helpers.ClassFileInstaller -jar app.jar
  *                 AOTLinkedVarHandlesApp AOTLinkedVarHandlesApp$Data
- * @run driver AOTLinkedVarHandles
+ *                 AppendixCompilationTestRun AppendixCompilationTestRun$ThrowingRunnable
+ * @run driver jdk.test.lib.helpers.ClassFileInstaller -jar WhiteBox.jar jdk.test.whitebox.WhiteBox
+ * @run main/othervm -Xbootclasspath/a:WhiteBox.jar -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI AOTLinkedVarHandles
  */
 
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
-import jdk.test.lib.cds.CDSOptions;
-import jdk.test.lib.cds.CDSTestUtils;
+import jdk.test.lib.cds.SimpleCDSAppTester;
 import jdk.test.lib.helpers.ClassFileInstaller;
 import jdk.test.lib.process.OutputAnalyzer;
 
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.lang.reflect.Method;
+import java.util.List;
+
+import static java.lang.foreign.ValueLayout.JAVA_FLOAT;
+
 public class AOTLinkedVarHandles {
-    static final String classList = "AOTLinkedVarHandles.classlist";
     static final String appJar = ClassFileInstaller.getJarPath("app.jar");
     static final String mainClass = AOTLinkedVarHandlesApp.class.getName();
 
     public static void main(String[] args) throws Exception {
-        CDSTestUtils.dumpClassList(classList, "-cp", appJar, mainClass)
-            .assertNormalExit(output -> {
-                output.shouldContain("Hello AOTLinkedVarHandlesApp");
-            });
+        SimpleCDSAppTester t = AppendixCompilationSetup.forClassName("AOTLinkedVarHandlesApp")
+            .classpath(appJar)
+            .appCommandLine(mainClass)
+            .setAssemblyChecker((OutputAnalyzer output) -> {
+                var s = "archived method CP entry.* AOTLinkedVarHandlesApp ";
+                output.shouldMatch(s + "java/lang/invoke/VarHandle.compareAndExchangeAcquire:\\(\\[DIDI\\)D =>");
+                output.shouldMatch(s + "java/lang/invoke/VarHandle.get:\\(\\[DI\\)D => ");
+                AppendixCompilationSetup.assertMethodsCompiledIfC2Enabled(
+                    output, AOTLinkedVarHandlesApp.class.getName(), AOTLinkedVarHandlesApp.methodNames
+                );
 
-        CDSOptions opts = (new CDSOptions())
-            .addPrefix("-XX:ExtraSharedClassListFile=" + classList,
-                       "-XX:+AOTClassLinking",
-                       "-Xlog:aot+resolve=trace",
-                       "-Xlog:cds+class=debug",
-                       "-cp", appJar);
+            })
+            .runAOTTrainingAndAssemblyWorkflow();
 
-        String s = "archived method CP entry.* AOTLinkedVarHandlesApp ";
-        OutputAnalyzer dumpOut = CDSTestUtils.createArchiveAndCheck(opts);
-        dumpOut.shouldMatch(s + "java/lang/invoke/VarHandle.compareAndExchangeAcquire:\\(\\[DIDI\\)D =>");
-        dumpOut.shouldMatch(s + "java/lang/invoke/VarHandle.get:\\(\\[DI\\)D => ");
-        dumpOut.shouldNotContain("rejected .* CP entry.*");
-
-        CDSOptions runOpts = (new CDSOptions())
-            .setUseVersion(false)
-            .addPrefix("-Xlog:cds",
-                       "-esa",
-                       "-cp", appJar)
-            .addSuffix(mainClass);
-
-        CDSTestUtils.run(runOpts)
-            .assertNormalExit("Hello AOTLinkedVarHandlesApp");
+        AppendixCompilationTestRun.runProduction(t, "Hello AOTLinkedVarHandlesApp");
     }
+
 }
 
 class AOTLinkedVarHandlesApp {
     static final VarHandle initialized;
     static final VarHandle lazy;
+    static final int N = 1024;
+    static final float[] ARRAY = new float[N];
+    static final MemorySegment NATIVE = Arena.global().allocate(4L * N, 4);
+    static final VarHandle ARRAY_VH = MethodHandles.arrayElementVarHandle(float[].class);
     static long longField = 5678;
     static long seed;
+
+    static final List<String> methodNames = List.of("plainArray", "arrayVarHandle", "segmentGetNative");
 
     static {
         try {
@@ -93,13 +94,28 @@ class AOTLinkedVarHandlesApp {
         }
     }
 
-    static class Data {
-        static long longField = seed;
-    }
-
-    public static void main(String args[]) {
+    public static void main(String args[]) throws Throwable {
         seed = 1234;
         System.out.println("Hello AOTLinkedVarHandlesApp");
+        AppendixCompilationTestRun.runHotMethodsListWithForcedC2(
+            AOTLinkedVarHandlesApp::run,
+            methodNames.stream().map(AOTLinkedVarHandlesApp::getMethod).toArray(Method[]::new)
+        );
+    }
+
+    private static Method getMethod(String name) {
+        try {
+            return AOTLinkedVarHandlesApp.class.getDeclaredMethod(name);
+        } catch (NoSuchMethodException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static void run() {
+        double total = 0;
+        for (int r = 0; r < 30_000; r++) total += plainArray() + arrayVarHandle() + segmentGetNative();
+        System.out.println(total);
+
         long a = (long) lazy.get();
         long b = (long) initialized.get();
         System.out.println(a);
@@ -112,7 +128,7 @@ class AOTLinkedVarHandlesApp {
         }
 
         VarHandle vh = MethodHandles.arrayElementVarHandle(double[].class);
-        double[] array = new double[] {1.0};
+        double[] array = new double[]{1.0};
         int index = 0;
         int v = 4;
 
@@ -125,5 +141,30 @@ class AOTLinkedVarHandlesApp {
         if (r != 4.0) {
             throw new RuntimeException("Unexpected result: " + r);
         }
+    }
+
+    static float plainArray() {
+        float[] a = ARRAY;
+        float acc = 0f;
+        for (int i = 0; i < N; i++) acc += a[i];
+        return acc;
+    }
+
+    static float arrayVarHandle() {
+        float[] a = ARRAY;
+        float acc = 0f;
+        for (int i = 0; i < N; i++) acc += (float) ARRAY_VH.get(a, i);
+        return acc;
+    }
+
+    static float segmentGetNative() {
+        MemorySegment s = NATIVE;
+        float acc = 0f;
+        for (int i = 0; i < N; i++) acc += s.get(JAVA_FLOAT, 4L * i);
+        return acc;
+    }
+
+    static class Data {
+        static long longField = seed;
     }
 }
