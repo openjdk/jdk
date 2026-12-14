@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -68,6 +68,7 @@ abstract class ExchangeImpl<T> {
     final Exchange<T> exchange;
 
     private volatile boolean expectTimeoutRaised;
+    private volatile boolean ignore100;
 
     ExchangeImpl(Exchange<T> e) {
         // e == null means a http/2 pushed stream
@@ -80,10 +81,23 @@ abstract class ExchangeImpl<T> {
 
     final void setExpectTimeoutRaised() {
         expectTimeoutRaised = true;
+        // a second 100 coming after a first 100, or a first
+        // 100 coming after sending the body has started is ignored
+        ignore100 = true;
     }
 
     final boolean expectTimeoutRaised() {
         return expectTimeoutRaised;
+    }
+
+    final void stopWaitingFor100() {
+        // set when the expect timeout is fired, or when 100 is
+        // received, whatever comes first
+        ignore100 = true;
+    }
+
+    final boolean ignore100() {
+        return !exchange.request().expectContinue() || ignore100;
     }
 
     HttpClientImpl client() {
