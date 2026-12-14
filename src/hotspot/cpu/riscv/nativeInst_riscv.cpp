@@ -191,10 +191,10 @@ bool NativeCall::is_at(address addr) {
   // jal with jalr or vice versa. Unaligned runtime calls are never patched
   // concurrently.
   address jump = addr + 2 * instr_size;
-  uint32_t insn = is_aligned(jump, instr_size)
-                  ? AtomicAccess::load((uint32_t*)jump)
-                  : Assembler::ld_instr(jump);
-  address snapshot = (address)&insn;
+  const uint32_t insn = is_aligned(jump, instr_size)
+                        ? AtomicAccess::load((uint32_t*)jump)
+                        : Assembler::ld_instr(jump);
+  const address snapshot = (address)&insn;
 
   return MacroAssembler::extract_rd(snapshot) == x1 &&
          (MacroAssembler::is_jal_at(snapshot) ||
