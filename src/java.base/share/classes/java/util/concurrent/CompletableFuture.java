@@ -1906,6 +1906,7 @@ public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
         Signaller q = null;
         boolean queued = false;
         Object r;
+        Throwable ex = null;
         while ((r = result) == null) {
             if (q == null) {
                 q = new Signaller(this, interruptible, 0L, 0L);
@@ -1914,16 +1915,22 @@ public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
             }
             else if (!queued)
                 queued = tryPushStack(q);
-            else if (interruptible && q.interrupted) {
+            else if ((interruptible && q.interrupted) || ex != null) {
                 q.thread = null;
                 cleanStack();
+                if (ex != null) {
+                    if (q.interrupted)
+                        Thread.currentThread().interrupt();
+                    ForkJoinTask.rethrow(ex);
+                }
                 return null;
-            }
-            else {
+            } else {
                 try {
                     ForkJoinPool.managedBlock(q);
                 } catch (InterruptedException ie) { // currently cannot happen
                     q.interrupted = true;
+                } catch (Throwable t) {
+                    ex = t;
                 }
             }
         }
@@ -1946,10 +1953,11 @@ public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
         boolean interrupted = false, queued = false;
         Signaller q = null;
         Object r = null;
+        Throwable ex = null;
         for (;;) { // order of checking interrupt, result, timeout matters
             if (interrupted || (interrupted = Thread.interrupted()))
                 break;
-            else if ((r = result) != null)
+            else if ((r = result) != null || ex != null)
                 break;
             else if (nanos <= 0L)
                 break;
@@ -1963,11 +1971,13 @@ public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
             else {
                 try {
                     ForkJoinPool.managedBlock(q);
-                    interrupted = q.interrupted;
-                    nanos = q.nanos;
                 } catch (InterruptedException ie) {
                     interrupted = true;
+                } catch (Throwable t) {
+                    ex = t;
                 }
+                interrupted |= q.interrupted;
+                nanos = q.nanos;
             }
         }
         if (q != null) {
@@ -1976,14 +1986,16 @@ public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
                 cleanStack();
         }
         if (r != null) {
-            if (interrupted)
-                Thread.currentThread().interrupt();
             postComplete();
             return r;
+        } else if (ex != null) {
+            if (interrupted)
+                Thread.currentThread().interrupt();
+            ForkJoinTask.rethrow(ex);
         } else if (interrupted)
             return null;
-        else
-            throw new TimeoutException();
+
+        throw new TimeoutException();
     }
 
     /* ------------- public methods -------------- */
