@@ -41,6 +41,7 @@ import java.security.Signature;
 import java.security.SignatureException;
 import java.security.spec.NamedParameterSpec;
 
+import sun.security.provider.ML_DSA_Impls;
 import sun.security.provider.SHA3;
 import sun.security.util.InternalSignatureParameterSpec;
 import sun.security.x509.NamedX509Key;
@@ -66,7 +67,11 @@ public class Parameters {
 
         var s = Signature.getInstance("ML-DSA");
         var context = toByteArray("010203");
+
         var msg = toByteArray("111213");
+        byte[] mPrime = ML_DSA_Impls.mPrime(new byte[0], context, msg);
+        byte[] mu = sun.security.provider.ML_DSA.calculateMuFromPk(
+                new SHA3.SHAKE256(0), nk.getRawBytes(), mPrime);
 
         // Normal sign
         s.setParameter(new InternalSignatureParameterSpec(
@@ -74,30 +79,29 @@ public class Parameters {
         s.initSign(kp.getPrivate());
         s.update(msg);
         var sigNormal = s.sign();
+        s.initVerify(kp.getPublic());
+        s.update(msg);
+        Asserts.assertTrue(s.verify(sigNormal));
 
-        // "internal" sign
+        // "internal" sign. 0 for normal sign, 3 for context size
         s.setParameter(new InternalSignatureParameterSpec(
                 null, null, "deterministic", "internal"));
         s.initSign(kp.getPrivate());
-        s.update(new byte[] { 0, 3 }); // 0 for normal sign, 3 for context size
-        s.update(context);
-        s.update(msg);
+        s.update(mPrime);
         var sigInternal = s.sign();
+        s.initVerify(kp.getPublic());
+        s.update(mPrime);
+        Asserts.assertTrue(s.verify(sigInternal));
 
         // externalMu sign
         s.setParameter(new InternalSignatureParameterSpec(
                 null, null, "deterministic", "internal", "externalMu"));
         s.initSign(kp.getPrivate());
-        var shake = new SHA3.SHAKE256(64);
-        shake.update(nk.getRawBytes());
-        var tr = shake.digest();
-        shake.update(tr);
-        shake.update(new byte[] { 0, 3 }); // 0 for normal sign, 3 for context size
-        shake.update(context);
-        shake.update(msg);
-        var mu = shake.digest();
         s.update(mu);
         var sigExternalMu = s.sign();
+        s.initVerify(kp.getPublic());
+        s.update(mu);
+        Asserts.assertTrue(s.verify(sigExternalMu));
 
         Asserts.assertEqualsByteArray(sigNormal, sigInternal);
         Asserts.assertEqualsByteArray(sigNormal, sigExternalMu);
@@ -142,7 +146,7 @@ public class Parameters {
         s.update(msg);
         Asserts.assertEqualsByteArray(sig, s.sign());
 
-        // non-null context is different
+        // non-empty context is different
         s.setParameter(new InternalSignatureParameterSpec(null, new byte[1], "deterministic"));
         s.update(msg);
         var sigWithContext = s.sign();

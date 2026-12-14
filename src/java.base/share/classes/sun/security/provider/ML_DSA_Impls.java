@@ -186,6 +186,29 @@ public class ML_DSA_Impls {
         }
     }
 
+    /**
+     * Calculates M'.
+     *
+     * @param oid DER of the pre-hash object identifier if not empty, must not be null
+     * @param context the context string of 0~255 bytes, must not be null
+     * @param input M in ML-DSA.Sign (Algo 2) or PH(M) in HashML-DSA.Sign (Algo 4)
+     * @return M' in ML-DSA.Sign_internal (Algo 7)
+     */
+    public static byte[] mPrime(byte[] oid, byte[] context, byte[] input) {
+        var ctxLen = context.length;
+        var mPrime = new byte[input.length + 2 + ctxLen + oid.length];
+        mPrime[0] = oid.length > 0 ? (byte)1 : (byte)0;
+        mPrime[1] = (byte) ctxLen;
+        if (ctxLen > 0) {
+            System.arraycopy(context, 0, mPrime, 2, ctxLen);
+        }
+        if (oid.length > 0) {
+            System.arraycopy(oid, 0, mPrime, ctxLen + 2, oid.length);
+        }
+        System.arraycopy(input, 0, mPrime, ctxLen + 2 + oid.length, input.length);
+        return mPrime;
+    }
+
     public sealed static class SIG extends NamedSignature
             permits SIG2, SIG3, SIG5 {
 
@@ -244,21 +267,6 @@ public class ML_DSA_Impls {
             }
         }
 
-        private byte[] m(byte[] msg) {
-            var ctxLen = context.length;
-            var m = new byte[msg.length + 2 + ctxLen + oid.length];
-            m[0] = oid.length > 0 ? (byte)1 : (byte)0;
-            m[1] = (byte) ctxLen;
-            if (ctxLen > 0) {
-                System.arraycopy(context, 0, m, 2, ctxLen);
-            }
-            if (oid.length > 0) {
-                System.arraycopy(oid, 0, m, ctxLen + 2, oid.length);
-            }
-            System.arraycopy(msg, 0, m, ctxLen + 2 + oid.length, msg.length);
-            return m;
-        }
-
         @Override
         protected byte[] implSign(String pname, byte[] skBytes, Object sk2,
                 byte[] msg, SecureRandom sr) throws SignatureException {
@@ -275,7 +283,7 @@ public class ML_DSA_Impls {
             var mlDsa = new ML_DSA(size);
             ML_DSA.ML_DSA_Signature sig = mlDsa.signInternal(
                     externalMu,
-                    internal ? msg : m(msg), rnd, skBytes);
+                    internal ? msg : mPrime(oid, context, msg), rnd, skBytes);
             return mlDsa.sigEncode(sig);
         }
 
@@ -291,7 +299,7 @@ public class ML_DSA_Impls {
             var mlDsa = new ML_DSA(size);
             return mlDsa.verifyInternal(
                     pkBytes, externalMu,
-                    internal ? msg : m(msg), sigBytes);
+                    internal ? msg : mPrime(oid, context, msg), sigBytes);
         }
 
         @Override
