@@ -312,8 +312,6 @@ public:
   bool validate_settings();
   int compute_crc();
 
-  bool validate_aot_code_features() const;
-
   FileMapRegion* region_at(int i) {
     assert(is_valid_region(i), "invalid region");
     return FileMapRegion::cast(&_regions[i]);

@@ -514,6 +514,11 @@ AOTCodeCache::AOTCodeCache(bool is_dumping, bool is_using) :
       set_failed();
       return;
     }
+    // Verify CPU features
+    if (!verify_cpu_features()) {
+      set_failed();
+      return;
+    }
     // Verify recorded VM configuration
     if (!header->verify_config()) {
       set_failed();
@@ -700,6 +705,7 @@ void AOTCodeCache::Config::record() {
   _compressedOopBase     = CompressedOops::base();
   _compressedOopShift    = CompressedOops::shift();
   _compressedKlassBase   = CompressedKlassPointers::base();
+  _compressedKlassShift  = CompressedKlassPointers::shift();
   _codeCacheSize         = pointer_delta(CodeCache::high_bound(), CodeCache::low_bound(), 1);
 
 #if defined(X86) && !defined(ZERO)
@@ -784,7 +790,7 @@ bool AOTCodeCache::Header::verify_c2_state() const {
 }
 #endif // COMPILER2
 
-void AOTCodeCache::Header::print_cpu_features(outputStream* st, bool actual_jvm_setting) const {
+void AOTCodeCache::print_cpu_features(outputStream* st, bool actual_jvm_setting) {
   ResourceMark rm;
   stringStream ss;
   int archived_cpu_features_size;
@@ -801,7 +807,7 @@ void AOTCodeCache::Header::print_cpu_features(outputStream* st, bool actual_jvm_
   }
 }
 
-void AOTCodeCache::Header::log_cpu_features() const {
+void AOTCodeCache::log_cpu_features() {
   if (log_is_enabled(Info, aot, setting, required)) {
     LogStreamHandle(Info, aot, setting, required) aot_settings_log;
     print_cpu_features(&aot_settings_log, /* actual_jvm_setting */ false);
@@ -812,7 +818,7 @@ void AOTCodeCache::Header::log_cpu_features() const {
   }
 }
 
-bool AOTCodeCache::Header::verify_cpu_features() const {
+bool AOTCodeCache::verify_cpu_features() {
   LogStreamHandle(Debug, aot, codecache, init) log;
   int cpu_features_size;
   void* cached_cpu_features_buffer = AOTCacheAccess::archived_cpu_features(cpu_features_size);
@@ -960,6 +966,13 @@ void AOTCodeCache::Config::print_on(outputStream* st, bool actual_jvm_setting) c
 
   // Special configs that cannot be checked with macros.
   // Conditions for logging them should match with Config::verify().
+  // CompressedKlassPointers::base() and shift() are exception,
+  // they are not set when this logging is called and the enclosing
+  // AOT cache logging have them already.
+
+  print_config_value(st, "CompressedOops::base()", actual_jvm_setting ? CompressedOops::base() : _compressedOopBase);
+  print_config_value(st, "CompressedOops::shift()", actual_jvm_setting ? CompressedOops::shift() : _compressedOopShift);
+
 #if defined(X86) && !defined(ZERO)
   print_config_value(st, "UseUnalignedLoadStores", actual_jvm_setting ? UseUnalignedLoadStores : _useUnalignedLoadStores);
 #endif
@@ -1000,6 +1013,8 @@ bool AOTCodeCache::Config::verify() const {
   // Special configs that cannot be checked with macros
 #define COMPRESSED_OOPS_HINT "Consider adding -XX:+AOTCompatibleOopCompression when creating the AOT cache"
 
+  // Different base's values are allowed when both are not nullptr
+  // because assembler encoding will be the same.
   if ((_compressedOopBase == nullptr || CompressedOops::base() == nullptr) && (_compressedOopBase != CompressedOops::base())) {
     load_failure_log().print_cr("AOT Code Cache disabled: incompatible CompressedOops::base(): %p vs current %p",
                                 _compressedOopBase, CompressedOops::base());
@@ -1013,6 +1028,10 @@ bool AOTCodeCache::Config::verify() const {
   }
   if ((_compressedKlassBase == nullptr || CompressedKlassPointers::base() == nullptr) && (_compressedKlassBase != CompressedKlassPointers::base())) {
     load_failure_log().print_cr("AOT Code Cache disabled: incompatible CompressedKlassPointers::base(): %p vs current %p", _compressedKlassBase, CompressedKlassPointers::base());
+    return false;
+  }
+
+  if (!check_config(_compressedKlassShift, CompressedKlassPointers::shift(), "CompressedKlassPointers::shift()")) {
     return false;
   }
 

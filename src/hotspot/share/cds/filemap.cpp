@@ -1966,9 +1966,6 @@ bool FileMapInfo::open_as_input() {
       return false;
     }
   }
-  if (_is_static && !_header->validate_aot_code_features()) {
-    return false;
-  }
   return true;
 }
 
@@ -2141,52 +2138,6 @@ bool FileMapHeader::validate_settings() {
   return true;
 }
 
-bool FileMapHeader::validate_aot_code_features() const {
-  const char* file_type = CDSConfig::type_of_archive_being_loaded();
-  if (_aot_code_header_offset != -1) {
-    int ach_size = align_up((int)sizeof(AOTCodeCache::Header), HeapWordSize);
-    if (_aot_code_header_size != ach_size) {
-      AOTMetaspace::report_loading_error("The %s's AOT code header size (%d) does not match runtime value (%d).",
-                                         file_type, _aot_code_header_size, ach_size);
-      return false;
-    }
-    if ((_aot_code_header_offset < (int)sizeof(FileMapHeader)) ||
-        (_aot_code_header_offset > (int)header_size()) ||
-        (_aot_code_header_size > ((int)header_size() - _aot_code_header_offset))) {
-      AOTMetaspace::report_loading_error("The %s's AOT code header offset is invalid (%d)",
-                                         file_type, _aot_code_header_offset);
-      return false;
-    }
-    char* aot_code_header = ((char*)this) + _aot_code_header_offset;
-    if (!is_aligned(aot_code_header, HeapWordSize)) {
-      AOTMetaspace::report_loading_error("The %s's AOT code header offset is not aligned (%d)",
-                                         file_type, _aot_code_header_offset);
-      return false;
-    }
-  }
-  if (_cpu_features_offset != -1) {
-    if (_cpu_features_size != VM_Version::cpu_features_size()) {
-      AOTMetaspace::report_loading_error("The %s's cpu features size (%d) does not match runtime value (%d).",
-                                         file_type, _cpu_features_size, VM_Version::cpu_features_size());
-      return false;
-    }
-    if ((_cpu_features_offset < (int)sizeof(FileMapHeader)) ||
-        (_cpu_features_offset > (int)header_size()) ||
-        (_cpu_features_size > ((int)header_size() - _cpu_features_offset))) {
-      AOTMetaspace::report_loading_error("The %s's cpu features offset is invalid (%d)",
-                                         file_type, _cpu_features_offset);
-      return false;
-    }
-    char* cpu_features = ((char*)this) + _cpu_features_offset;
-    if (!is_aligned(cpu_features, VM_Version::cpu_features_alignment())) {
-      AOTMetaspace::report_loading_error("The %s's cpu features offset is not aligned (%d)",
-                                         file_type, _cpu_features_offset);
-      return false;
-    }
-  }
-  return true;
-}
-
 bool FileMapHeader::check_enable_preview() const {
   const char* err = nullptr;
   if (Arguments::is_valhalla_enabled()) {
@@ -2218,6 +2169,14 @@ bool FileMapInfo::validate_aot_cache_settings() {
   if (log_is_enabled(Info, aot, setting, selected)) {
     LogStreamHandle(Info, aot, setting, selected) os_config_out;
     print(&os_config_out, true, true);
+  }
+  if (is_static() && archived_cpu_features() != nullptr) {
+    AOTCodeCache::log_cpu_features();
+  }
+  // AOT code header is initialized only when there are AOT code entries
+  if (is_static() && aot_code_header() != nullptr &&
+      region_at(AOTMetaspace::ac)->used() != 0) {
+    ((AOTCodeCache::Header*)aot_code_header())->log_settings();
   }
 
   if (!header()->validate_settings()) {

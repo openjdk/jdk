@@ -472,7 +472,6 @@ public:
   do_var(bool,  CountCompiledCalls) \
   do_var(bool,  DTraceMethodProbes) \
   do_var(bool,  DTraceAllocProbes) \
-  do_fun(int,   CompressedKlassPointers_shift,          CompressedKlassPointers::shift()) \
   do_fun(bool,  JavaAssertions_systemClassDefault,      JavaAssertions::systemClassDefault()) \
   do_fun(bool,  JavaAssertions_userClassDefault,        JavaAssertions::userClassDefault()) \
   do_fun(bool,  COOP_use_implicit_null_checks,          CompressedOops::use_implicit_null_checks()) \
@@ -681,6 +680,7 @@ protected:
     address _compressedOopBase;
     int     _compressedOopShift;
     address _compressedKlassBase;
+    int     _compressedKlassShift;
     size_t  _codeCacheSize;
 
 #if defined(X86) && !defined(ZERO)
@@ -806,13 +806,10 @@ public:
                                          - _C1_blobs_count
                                          - _C2_blobs_count
                                          - _adapters_count; }
-    void print_cpu_features(outputStream* st, bool actual_jvm_setting) const;
-    void log_cpu_features() const;
 #ifdef COMPILER2
     bool verify_c2_state() const;
 #endif
     bool verify_jvmti_state(ciEnv* env) const;
-    bool verify_cpu_features() const;
     bool verify()  const;
     size_t verify_section(uint offset,
                           uint count,
@@ -820,14 +817,10 @@ public:
                           size_t low_limit,
                           const char* section_name) const;
     bool verify_config() const { // Called after GC settings are finalized
-      log_cpu_features();
-      _config.log_settings();
-      // check CPU features before checking flags that may be
-      // auto-configured in response to them
-      if (!verify_cpu_features()) {
-        return false;
-      }
       return _config.verify();
+    }
+    void log_settings() const {
+      _config.log_settings();
     }
   };
 
@@ -1091,6 +1084,7 @@ public:
   static void disable_caching() NOT_CDS_RETURN;
   static bool is_caching_enabled() NOT_CDS_RETURN_(false);
   static bool verify_jvmti_state(ciEnv* env) NOT_CDS_RETURN_(true);
+  static bool verify_cpu_features() NOT_CDS_RETURN_(false);;
 
   //Helper for logging
   static const char* get_kind_name(AOTCodeEntry::Kind kind);
@@ -1108,6 +1102,9 @@ public:
   static void print_on(outputStream* st) NOT_CDS_RETURN;
   static void print_statistics_on(outputStream* st) NOT_CDS_RETURN;
   static void print_timers_on(outputStream* st) NOT_CDS_RETURN;
+
+  static void print_cpu_features(outputStream* st, bool actual_jvm_setting) NOT_CDS_RETURN;
+  static void log_cpu_features() NOT_CDS_RETURN;
 
   typedef void (*embedded_stub_func)(intptr_t pointer, uint size, uint stub_id, const char* stub_name, uint entry_id) ;
   void iterate_embedded_stubs(const AOTCodeEntry* entry, embedded_stub_func func);
