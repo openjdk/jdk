@@ -58,11 +58,11 @@ public class LongExceptionEventLogTest {
                 .errorTo(System.out)
                 .shouldHaveExitValue(0)
                 .shouldNotContain("output truncated")
-                .shouldMatch("C \\.\\.\\. \\([0-9]+ characters omitted\\) \\.\\.\\. C+\\)'> \\(0x[0-9a-f]+\\) \\s*thrown \\[");
+                .shouldMatch("hashCode\\(HeadC+ \\.\\.\\. \\([0-9]+ characters omitted\\) \\.\\.\\. C+Tail\\)'> \\(0x[0-9a-f]+\\) \\s*thrown \\[");
     }
 
     private static void lookupMissingMethod() throws Throwable {
-        ClassDesc longName = ClassDesc.of("C".repeat(3000));
+        ClassDesc longName = ClassDesc.of("Head" + "C".repeat(3000) + "Tail");
         byte[] bytes = ClassFile.of().build(longName, cb -> cb
                 .withSuperclass(ConstantDescs.CD_Object)
                 .withMethodBody("m", MethodTypeDesc.of(ConstantDescs.CD_long, longName),
