@@ -187,22 +187,19 @@ bool NativeCall::is_at(address addr) {
     return false;
   }
 
-  // optimize_call() concurrently replaces the jump instruction with either
-  // jal or jalr. Take one snapshot so all predicates and field extractors below
-  // observe the same instruction rather than a mixture of the two forms.
+  // Take a single snapshot as optimize_call() may concurrently replace
+  // jal with jalr or vice versa. Unaligned runtime calls are never patched
+  // concurrently.
   address jump = addr + 2 * instr_size;
-  // Runtime calls can be 2-byte aligned without being 4-byte aligned, but
-  // their instructions are not modified after relocation. Other calls are
-  // 4-byte aligned; use an atomic load matching optimize_call()'s atomic store.
-  const uint32_t jump_snapshot = is_aligned(jump, instr_size)
-                         ? AtomicAccess::load((uint32_t*)jump)
-                         : Assembler::ld_instr(jump);
-  const address jump_snapshot_addr = (address)&jump_snapshot;
+  uint32_t insn = is_aligned(jump, instr_size)
+                  ? AtomicAccess::load((uint32_t*)jump)
+                  : Assembler::ld_instr(jump);
+  address snapshot = (address)&insn;
 
-  return MacroAssembler::extract_rd(jump_snapshot_addr) == x1 &&
-         (MacroAssembler::is_jal_at(jump_snapshot_addr) ||
-          (MacroAssembler::is_jalr_at(jump_snapshot_addr) &&
-           MacroAssembler::extract_rs1(jump_snapshot_addr) == x6));
+  return MacroAssembler::extract_rd(snapshot) == x1 &&
+         (MacroAssembler::is_jal_at(snapshot) ||
+          (MacroAssembler::is_jalr_at(snapshot) &&
+           MacroAssembler::extract_rs1(snapshot) == x6));
 }
 
 bool NativeCall::is_call_before(address return_address) {
