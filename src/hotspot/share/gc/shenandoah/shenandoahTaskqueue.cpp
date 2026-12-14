@@ -279,8 +279,8 @@ bool ShenandoahTaskTerminator::offer_termination(bool cancellable) {
   }
 
   // Need to leave the STS here otherwise it might block safepoints.
-  // Do it after the spins to avoid trashing the global STS lock,
-  // especially in very short final mark. This delays TTSP a bit.
+  // Do it after the spins to avoid trashing the global STS lock.
+  // This delays TTSP a bit, but provides faster termination.
   SuspendibleThreadSetLeaver stsl(cancellable);
 
   // Pessimistic: take a lock and spin hard inside of it. It naturally

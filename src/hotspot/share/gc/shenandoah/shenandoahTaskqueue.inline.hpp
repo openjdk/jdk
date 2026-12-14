@@ -215,7 +215,8 @@ void ShenandoahTaskQueueSet::try_grow(ShenandoahTaskQueueSegment* seen_head) {
 ShenandoahTaskTerminator::Action ShenandoahTaskTerminator::step(bool cancellable) {
   uint active = _active_workers.load_acquire();
   if (active == 0) {
-    // Consensus: everyone agrees to terminate.
+    // Consensus: everyone agrees to terminate. Zero active workers condition is sticky,
+    // so no workers can resume and publish more work.
     assert(_queues->has_no_shared_work(), "No more shared work");
     return Terminate;
   }
@@ -224,9 +225,9 @@ ShenandoahTaskTerminator::Action ShenandoahTaskTerminator::step(bool cancellable
     return Terminate;
   }
   if (_queues->has_shared_work()) {
-    // New work appeared, try to flip worker count back. We have already checked
-    // active is not zero, so we are not flipping the terminator back from
-    // termination consensus.
+    // New work appeared, try to resume. We have already checked active is not zero,
+    // so this update leaves zero active workers condition sticky, and we are not
+    // flipping the terminator back from termination consensus.
     assert(active > 0, "Must be");
     if (_active_workers.compare_set(active, active + 1, memory_order_seq_cst)) {
       return Resume;
