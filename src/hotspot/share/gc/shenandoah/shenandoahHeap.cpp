@@ -817,12 +817,6 @@ void ShenandoahHeap::consume_soft_max_change() {
   }
 }
 
-void ShenandoahHeap::handle_heap_changed() {
-  if (_uncommit_thread != nullptr) {
-    _uncommit_thread->on_heap_change();
-  }
-}
-
 void ShenandoahHeap::notify_heap_changed() {
   // Update monitoring counters when we took a new region. This amortizes the
   // update costs on slow path.

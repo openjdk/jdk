@@ -74,9 +74,6 @@ public:
   // Allows uncommit operations to happen, does not block
   void on_gc_cycle_end(bool prompt);
 
-  // Notify that heap have changed and need re-evaluation
-  void on_heap_change();
-
   // True if uncommit is allowed
   bool is_uncommit_allowed() const {
     return _uncommit_allowed.is_set();

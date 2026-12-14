@@ -216,7 +216,7 @@ void ShenandoahUncommitThread::uncommit() {
   double elapsed = os::elapsedTime() - start;
 
   if (uncommitted_count > 0) {
-    _heap->monitoring_support()->notify_heap_changed();
+    _heap->notify_heap_changed();
 
     log_info(gc)("Concurrent uncommit " PROPERFMT " (%zuM) %.3fms",
                  PROPERFMTARGS(uncommitted_count * ShenandoahHeapRegion::region_size_bytes()),
@@ -257,12 +257,6 @@ void ShenandoahUncommitThread::stop_service() {
   MonitorLocker locker(&_uncommit_lock, Mutex::_safepoint_check_flag);
   _uncommit_allowed.unset();
   _terminated.set();
-  locker.notify_all();
-}
-
-void ShenandoahUncommitThread::on_heap_change() {
-  MonitorLocker locker(&_uncommit_lock, Mutex::_no_safepoint_check_flag);
-  _replan_request.try_set();
   locker.notify_all();
 }
 
