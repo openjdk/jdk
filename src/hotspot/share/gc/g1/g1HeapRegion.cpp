@@ -176,7 +176,7 @@ void G1HeapRegion::set_survivor() {
 void G1HeapRegion::move_to_old() {
   G1HeapRegionTraceType::Type prev_trace_type = _type.get_trace_type();
   if (_type.relabel_as_old()) {
-    report_region_type_change(prev_trace_type);
+    report_region_type_change(prev_trace_type, get_trace_type());
   }
 }
 
@@ -272,8 +272,14 @@ void G1HeapRegion::initialize(bool clear_space, bool mangle_space) {
 }
 
 void G1HeapRegion::report_region_type_change(G1HeapRegionTraceType::Type to) {
+  report_region_type_change(get_trace_type(), to);
+}
+
+void G1HeapRegion::report_region_type_change(G1HeapRegionTraceType::Type from,
+                                             G1HeapRegionTraceType::Type to) {
+
   G1HeapRegionTracer::send_region_type_change(_hrm_index,
-                                              get_trace_type(),
+                                              from,
                                               to,
                                               (uintptr_t)bottom(),
                                               used());
