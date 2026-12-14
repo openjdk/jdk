@@ -24,7 +24,7 @@
 /*
  * @test
  * @bug 8389111
- * @requires vm.simpleArch == "x64" & vm.flavor == "server"
+ * @requires vm.simpleArch == "x64" & vm.flavor == "server" & vm.compiler2.enabled
  * @library /test/lib /
  * @modules java.base/jdk.internal.misc
  *          java.management
@@ -67,15 +67,15 @@ public class BzhiTestI extends BmiIntrinsicBase.BmiTestCase {
         instrMaskAPX = new byte[]{
                 (byte) 0xFF,
                 (byte) 0x07,
-                (byte) 0x00,
-                (byte) 0x00,
+                (byte) 0x87,
+                (byte) 0xF7,
                 (byte) 0xFF};
 
         instrPatternAPX = new byte[]{
                 (byte) 0x62, // fixed prefix byte 0x62 for extended EVEX instruction
                 (byte) 0x02, // 00010 implied 0F 38 leading opcode bytes
-                (byte) 0x00,
-                (byte) 0x00,
+                (byte) 0x04, // W0, fixed bit 2 (EEVEX.X=1) and no implied prefix
+                (byte) 0x00, // L'L=00, ND=0, NF=0 and no opmask; EVEX.V' (bit 3) varies with count reg
                 (byte) 0xF5};
     }
 
@@ -84,5 +84,6 @@ public class BzhiTestI extends BmiIntrinsicBase.BmiTestCase {
         BmiIntrinsicBase.verifyTestCase(BzhiTestI::new, TestBzhiI.BzhiICommutativeExpr.class.getDeclaredMethods());
         BmiIntrinsicBase.verifyTestCase(BzhiTestI::new, TestBzhiI.BzhiIShiftedSourceExpr.class.getDeclaredMethods());
         BmiIntrinsicBase.verifyTestCase(BzhiTestI::new, TestBzhiI.BzhiISameValueExpr.class.getDeclaredMethods());
+        BmiIntrinsicBase.verifyTestCase(BzhiTestI::new, TestBzhiI.BzhiIUsedCountExpr.class.getDeclaredMethods());
     }
 }

@@ -59,6 +59,9 @@ public class TestBzhiI {
         BMITestRunner.runTests(BzhiISameValueExpr.class, args,
                                "-XX:+IgnoreUnrecognizedVMOptions",
                                "-XX:+UseBMI2Instructions");
+        BMITestRunner.runTests(BzhiIUsedCountExpr.class, args,
+                               "-XX:+IgnoreUnrecognizedVMOptions",
+                               "-XX:+UseBMI2Instructions");
     }
 
     public static class BzhiIExpr extends Expr.BMIBinaryIntExpr {
@@ -128,6 +131,26 @@ public class TestBzhiI {
 
         public int intExpr(Expr.MemI src) {
             return src.value & ((1 << src.value) - 1);
+        }
+    }
+
+    // the count is used after the mask, so the masking node must not clobber it
+    public static class BzhiIUsedCountExpr extends Expr.BMIBinaryIntExpr {
+
+        public int intExpr(int src, int bits) {
+            return (src & ((1 << bits) - 1)) + bits;
+        }
+
+        public int intExpr(int src, Expr.MemI bits) {
+            return (src & ((1 << bits.value) - 1)) + bits.value;
+        }
+
+        public int intExpr(Expr.MemI src, int bits) {
+            return (src.value & ((1 << bits) - 1)) + bits;
+        }
+
+        public int intExpr(Expr.MemI src, Expr.MemI bits) {
+            return (src.value & ((1 << bits.value) - 1)) + bits.value;
         }
     }
 }

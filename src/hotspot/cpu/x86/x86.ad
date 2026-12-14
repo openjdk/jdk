@@ -12768,22 +12768,9 @@ instruct convI2LAndI_reg_immIbitmask(rRegL dst, rRegI src,  immI_Pow2M1 mask, rR
   ins_pipe(ialu_reg_reg);
 %}
 
-instruct andI_rReg_imm31(rRegI dst, rFlagsReg cr)
-%{
-  effect(USE_DEF dst, KILL cr);
-
-  format %{ "andl    $dst, 31" %}
-  ins_encode %{
-    __ andl($dst$$Register, 31);
-  %}
-  ins_pipe(ialu_reg);
-%}
-
-// Only used after andI_rReg_imm31 on the count, so the count is below 32 and CF is cleared
 instruct bzhiI_rReg_rReg_rReg(rRegI dst, rRegI src, rRegI count, rFlagsReg cr)
 %{
   effect(DEF dst, USE src, USE count, KILL cr);
-  flag(PD::Flag_sets_sign_flag, PD::Flag_sets_zero_flag, PD::Flag_clears_overflow_flag, PD::Flag_clears_carry_flag);
 
   format %{ "bzhil   $dst, $src, $count\t# low bits mask" %}
   ins_encode %{
@@ -12803,7 +12790,8 @@ instruct bzhiI_rReg_rReg(rRegI dst, rRegI src, rRegI count, immI_1 one, immI_M1 
 
   ins_cost(200);
   expand %{
-    andI_rReg_imm31(count, cr);
+    immI mask %{ 31 %}
+    andI_rReg_imm(count, mask, cr);
     bzhiI_rReg_rReg_rReg(dst, src, count, cr);
   %}
 %}
