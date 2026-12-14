@@ -46,10 +46,7 @@ import jdk.test.lib.SA.SATestUtils;
  * @requires (os.arch != "riscv64" | !(vm.cpu.features ~= ".*qemu.*"))
  * @summary Regression test for hprof export issue due to large heaps (>2G)
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.management/sun.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
+ * @modules java.management/sun.management
  * @build JMapHProfLargeHeapProc
  * @run driver JMapHProfLargeHeapTest
  */
