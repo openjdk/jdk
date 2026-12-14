@@ -269,10 +269,12 @@ size_t SerialHeap::max_capacity() const {
   return _young_gen->max_capacity() + _old_gen->max_capacity();
 }
 
-HeapWord* SerialHeap::expand_heap_and_allocate(size_t size, bool is_tlab) {
+HeapWord* SerialHeap::expand_heap_and_allocate(size_t size, bool is_tlab, bool expand_young_gen) {
   assert(Heap_lock->is_locked(), "precondition");
 
-  HeapWord* result = _young_gen->expand_and_allocate(size);
+  HeapWord* result = expand_young_gen
+                   ? _young_gen->expand_and_allocate(size)
+                   : _young_gen->par_allocate(size);
 
   if (result == nullptr && !is_tlab) {
     result = _old_gen->expand_and_allocate(size);
@@ -317,8 +319,9 @@ HeapWord* SerialHeap::mem_allocate_work(size_t size, bool is_tlab) {
       ConditionalMutexLocker ml_init(InitCompleted_lock, !is_init_completed(), Mutex::_no_safepoint_check_flag);
       if (!is_init_completed()) {
         // Rechecked !is_init_completed() implies we have mutual exclusion via
-        // `Heap_lock` and `InitCompleted_lock`
-        result = expand_heap_and_allocate(size, is_tlab);
+        // `Heap_lock` and `InitCompleted_lock`.
+        // Allow expansion of young gen here because we can't do GC yet.
+        result = expand_heap_and_allocate(size, is_tlab, true /* expand_young_gen */);
         // Return the result if it's tlab-allocation. If the result is null,
         // callers will retry non-tlab allocation.
         if (result != nullptr || is_tlab) {
@@ -447,20 +450,31 @@ void SerialHeap::prune_unlinked_nmethods() {
 HeapWord* SerialHeap::satisfy_failed_allocation(size_t size, bool is_tlab) {
   assert(size != 0, "precondition");
 
+  const size_t allocation_size_in_bytes = size * HeapWordSize;
+  const size_t expected_allocation_size_in_old = is_tlab 
+                                               ? 0
+                                               : allocation_size_in_bytes;
+
   HeapWord* result = nullptr;
   size_t old_capacity_at_collection_start = _old_gen->capacity();
 
   // If young-gen can handle this allocation, attempt young-gc firstly.
-  bool should_run_young_gc = is_tlab || (size * HeapWordSize) <= _young_gen->eden()->capacity();
-  bool ran_full_gc = collect_at_safepoint(!should_run_young_gc, old_capacity_at_collection_start);
+  bool should_run_young_gc = is_tlab || allocation_size_in_bytes <= _young_gen->eden()->capacity();
+  bool ran_full_gc = collect_at_safepoint(!should_run_young_gc, old_capacity_at_collection_start, expected_allocation_size_in_old);
+
+  result = _young_gen->par_allocate(size);
+  if (result != nullptr) {
+    return result;
+  }
 
   if (!ran_full_gc && should_upgrade_to_full_collection(old_capacity_at_collection_start)) {
     bool clear_soft_refs = GCCause::should_clear_all_soft_refs(_gc_cause);
-    do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start);
+    log_info(gc)("do internal full collection");
+    do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start, expected_allocation_size_in_old);
   }
 
   // Just finished a GC, try to satisfy this allocation, using expansion if needed.
-  result = expand_heap_and_allocate(size, is_tlab);
+  result = expand_heap_and_allocate(size, is_tlab, false /* expand_young_gen */);
   if (result != nullptr) {
     return result;
   }
@@ -473,11 +487,11 @@ HeapWord* SerialHeap::satisfy_failed_allocation(size_t size, bool is_tlab) {
   {
     UIntFlagSetting flag_change(MarkSweepAlwaysCompactCount, 1); // Make sure the heap is fully compacted
     const bool clear_all_soft_refs = true;
-    do_full_collection(clear_all_soft_refs);
+    do_full_collection_internal(clear_all_soft_refs, _old_gen->capacity(), expected_allocation_size_in_old);
   }
-
-  // The previous full-gc can shrink the heap, so re-expand it.
-  result = expand_heap_and_allocate(size, is_tlab);
+  // The previous full-gc can shrink the heap, so re-expand it. At this point, also allow
+  // expansion of young gen for the allocation.
+  result = expand_heap_and_allocate(size, is_tlab, true /* expand_young_gen */);
   if (result != nullptr) {
     return result;
   }
@@ -538,10 +552,10 @@ bool SerialHeap::should_upgrade_to_full_collection(size_t old_capacity_at_collec
 }
 
 void SerialHeap::collect_at_safepoint(bool full) {
-  collect_at_safepoint(full, _old_gen->capacity());
+  collect_at_safepoint(full, _old_gen->capacity(), 0);
 }
 
-bool SerialHeap::collect_at_safepoint(bool full, size_t old_capacity_at_collection_start) {
+bool SerialHeap::collect_at_safepoint(bool full, size_t old_capacity_at_collection_start, size_t allocation_size_in_old) {
   assert(!GCLocker::is_active(), "precondition");
   bool clear_soft_refs = GCCause::should_clear_all_soft_refs(_gc_cause);
 
@@ -551,7 +565,7 @@ bool SerialHeap::collect_at_safepoint(bool full, size_t old_capacity_at_collecti
       return false;
     }
   }
-  do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start);
+  do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start, allocation_size_in_old);
   return true;
 }
 
@@ -581,10 +595,10 @@ void SerialHeap::collect(GCCause::Cause cause) {
 }
 
 void SerialHeap::do_full_collection(bool clear_all_soft_refs) {
-  do_full_collection_internal(clear_all_soft_refs, _old_gen->capacity());
+  do_full_collection_internal(clear_all_soft_refs, _old_gen->capacity(), 0);
 }
 
-void SerialHeap::do_full_collection_internal(bool clear_all_soft_refs, size_t old_capacity_at_collection_start) {
+void SerialHeap::do_full_collection_internal(bool clear_all_soft_refs, size_t old_capacity_at_collection_start, size_t allocation_size) {
   IsSTWGCActiveMark gc_active_mark;
   SvcGCMarker sgcm(SvcGCMarker::FULL);
   GCIdMark gc_id_mark;
@@ -625,7 +639,7 @@ void SerialHeap::do_full_collection_internal(bool clear_all_soft_refs, size_t ol
   COMPILER2_PRESENT(DerivedPointerTable::update_pointers());
 
   // Adjust generation sizes.
-  _old_gen->compute_new_size(old_capacity_at_collection_start);
+  _old_gen->compute_new_size(old_capacity_at_collection_start, allocation_size);
   _young_gen->resize_after_full_gc();
 
   _old_gen->update_promote_stats(pre_gc_values.old_gen_used());
