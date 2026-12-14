@@ -168,7 +168,13 @@ ifeq ($(call isTargetOs, windows), true)
 endif
 
 ifeq ($(call isTargetOs, linux), true)
-  HOTSPOT_VERSION_SCRIPT := $(TOPDIR)/make/data/hotspot-symbols/version-script-$(TOOLCHAIN_TYPE).txt
+  ifeq ($(LD_TYPE), mold)
+    HOTSPOT_VERSION_SCRIPT_TYPE := clang
+  else
+    HOTSPOT_VERSION_SCRIPT_TYPE := $(TOOLCHAIN_TYPE)
+  endif
+
+  HOTSPOT_VERSION_SCRIPT := $(TOPDIR)/make/data/hotspot-symbols/version-script-$(HOTSPOT_VERSION_SCRIPT_TYPE).txt
 
   JVM_LDFLAGS += -Wl,-version-script=$(HOTSPOT_VERSION_SCRIPT)
 endif
