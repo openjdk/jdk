@@ -440,7 +440,7 @@ ShenandoahHeapRegion* ShenandoahFreeSet::steal_from_mutator(ShenandoahFreeSetPar
       } else {
         flip_to_gc(r);
       }
-      log_debug(gc, free)("Flipped region %zu to gc for request: " PTR_FORMAT, idx, p2i(&req));
+      log_debug(gc, free)("Flipped region %zd to gc for request: " PTR_FORMAT, idx, p2i(&req));
 
       r->try_recycle_under_lock();
       assert(r->is_empty(), "Must be empty");
@@ -801,7 +801,7 @@ void ShenandoahRegionPartitions::retire_range_from_partition(
   ShenandoahFreeSetPartitionId partition, idx_t low_idx, idx_t high_idx) {
 
   // Note: we may remove from free partition even if region is not entirely full, such as when available < PLAB::min_size()
-  assert ((low_idx < _max) && (high_idx < _max), "Both indices are sane: %zu and %zu < %zu",
+  assert ((low_idx < _max) && (high_idx < _max), "Both indices are sane: %zd and %zd < %zd",
           low_idx, high_idx, _max);
   assert (partition < NumPartitions, "Cannot remove from free partitions if not already free");
 
@@ -824,7 +824,7 @@ size_t ShenandoahRegionPartitions::retire_from_partition(ShenandoahFreeSetPartit
 
   size_t waste_bytes = 0;
   // Note: we may remove from free partition even if region is not entirely full, such as when available < PLAB::min_size()
-  assert (idx < _max, "index is sane: %zu < %zu", idx, _max);
+  assert (idx < _max, "index is sane: %zd < %zd", idx, _max);
   assert (partition < NumPartitions, "Cannot remove from free partitions if not already free");
   assert (in_free_set(partition, idx), "Must be in partition to remove from partition");
 
@@ -854,7 +854,7 @@ void ShenandoahRegionPartitions::unretire_to_partition(ShenandoahHeapRegion* r, 
 // same quantities for the original partition
 void ShenandoahRegionPartitions::make_free(idx_t idx, ShenandoahFreeSetPartitionId which_partition, size_t available) {
   shenandoah_assert_heaplocked();
-  assert (idx < _max, "index is sane: %zu < %zu", idx, _max);
+  assert (idx < _max, "index is sane: %zd < %zd", idx, _max);
   assert (membership(idx) == ShenandoahFreeSetPartitionId::NotFree, "Cannot make free if already free");
   assert (which_partition < NumPartitions, "selected free partition must be valid");
   assert (available <= _region_size_bytes, "Available cannot exceed region size");
@@ -953,7 +953,7 @@ const char* ShenandoahRegionPartitions::partition_membership_name(idx_t idx) con
 
 #ifdef ASSERT
 inline bool ShenandoahRegionPartitions::partition_id_matches(idx_t idx, ShenandoahFreeSetPartitionId test_partition) const {
-  assert (idx < _max, "index is sane: %zu < %zu", idx, _max);
+  assert (idx < _max, "index is sane: %zd < %zd", idx, _max);
   assert (test_partition < ShenandoahFreeSetPartitionId::NotFree, "must be a valid partition");
 
   return membership(idx) == test_partition;
@@ -2581,7 +2581,7 @@ size_t ShenandoahFreeSet::reserve_regions(size_t to_reserve, size_t to_reserve_o
           regions_to_old_collector++;
           empty_regions_to_old_collector++;
 
-          log_trace(gc, free)("  Shifting region %zu from mutator_free to old_collector_free", idx);
+          log_trace(gc, free)("  Shifting region %zd from mutator_free to old_collector_free", idx);
           log_trace(gc, free)("  Shifted Mutator range [%zd, %zd],"
                               "  Old Collector range [%zd, %zd]",
                               _partitions.leftmost(ShenandoahFreeSetPartitionId::Mutator),
@@ -2625,7 +2625,7 @@ size_t ShenandoahFreeSet::reserve_regions(size_t to_reserve, size_t to_reserve_o
         collector_available += ac;
         regions_to_collector++;
 
-        log_trace(gc, free)("  Shifting region %zu from mutator_free to collector_free", idx);
+        log_trace(gc, free)("  Shifting region %zd from mutator_free to collector_free", idx);
         log_trace(gc, free)("  Shifted Mutator range [%zd, %zd],"
                             "  Collector range [%zd, %zd]",
                             _partitions.leftmost(ShenandoahFreeSetPartitionId::Mutator),
