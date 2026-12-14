@@ -261,8 +261,8 @@ public:
 // TaskQueueSet is the overall structure that manages global state of the whole thing.
 //
 // Load balancing is driven by producing workers. When the local stack is full, the worker shares
-// a part of its own work as "shared" stack. This lets others discover the shared work and start
-// working on it. The publishing worker keeps working on the remaining part of its stack.
+// a part of its own work into a new "shared" stack. This lets others discover the shared work and
+// start working on it. The publishing worker keeps working on the remaining work in its stack.
 // Sharing the non-full stacks also help to mitigate edge effects when a worker taking a "full"
 // shared stack would have no space in it for pushes, prompting it to be "shared" again.
 //
@@ -480,6 +480,7 @@ class ShenandoahTaskTerminator {
   static constexpr size_t MAX_SPINS = 1024;
 
   enum Action {
+    Retry,
     Spin,
     Resume,
     Terminate,

@@ -273,9 +273,9 @@ bool ShenandoahTaskTerminator::offer_termination(bool cancellable) {
     switch (step(cancellable)) {
       case Terminate: return true;
       case Resume:    return false;
-      case Spin:      break;
+      case Spin:      SpinPause();
+      case Retry:     break;
     }
-    SpinPause();
   }
 
   // Need to leave the STS here otherwise it might block safepoints.
@@ -291,8 +291,8 @@ bool ShenandoahTaskTerminator::offer_termination(bool cancellable) {
     switch (step(cancellable)) {
       case Terminate: return true;
       case Resume:    return false;
-      case Spin:      break;
+      case Spin:      sw.wait();
+      case Retry:     break;
     }
-    sw.wait();
   }
 }
