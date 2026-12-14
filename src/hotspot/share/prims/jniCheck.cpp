@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2001, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2001, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -831,14 +831,14 @@ JNI_ENTRY_CHECKED(jboolean,
     functionEnterExceptionAllowed(thr);
     IN_VM(
       /* This JNI function can be used to compare weak global references
-       * to nullptr objects. If the handles are valid, but contain nullptr,
-       * then don't attempt to validate the object.
+       * to nullptr objects. Only the handles are validated. Resolving
+       * them would keep the referent alive.
        */
-      if (obj1 != nullptr && jniCheck::validate_handle(thr, obj1) != nullptr) {
-        jniCheck::validate_object(thr, obj1);
+      if (obj1 != nullptr && JNIHandles::handle_type(thr, obj1) == JNIInvalidRefType) {
+        ReportJNIFatalError(thr, fatal_bad_ref_to_jni);
       }
-      if (obj2 != nullptr && jniCheck::validate_handle(thr, obj2) != nullptr) {
-        jniCheck::validate_object(thr, obj2);
+      if (obj2 != nullptr && JNIHandles::handle_type(thr, obj2) == JNIInvalidRefType) {
+        ReportJNIFatalError(thr, fatal_bad_ref_to_jni);
       }
     )
     jboolean result = UNCHECKED()->IsSameObject(env,obj1,obj2);
@@ -2055,6 +2055,15 @@ JNI_ENTRY_CHECKED(jboolean,
     return result;
 JNI_END
 
+JNI_ENTRY_CHECKED(jboolean,
+  checked_jni_HasIdentity(JNIEnv *env,
+                            jobject obj))
+    functionEnter(thr);
+    jboolean result = UNCHECKED()->HasIdentity(env, obj);
+    functionExit(thr);
+    return result;
+JNI_END
+
 /*
  * Structure containing all checked jni functions
  */
@@ -2348,7 +2357,11 @@ struct JNINativeInterface_  checked_jni_NativeInterface = {
 
     // Large UTF8 support
 
-    checked_jni_GetStringUTFLengthAsLong
+    checked_jni_GetStringUTFLengthAsLong,
+
+    // Value classes
+
+    checked_jni_HasIdentity
 
 };
 

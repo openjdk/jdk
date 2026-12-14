@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2001, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2001, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -128,7 +128,7 @@ class CLDScanClosure: public CLDClosure {
     CLDOopClosure oop_closure{_g};
 
     // Clean the cld since we're going to scavenge all the metadata.
-    cld->oops_do(&oop_closure, ClassLoaderData::_claim_none, /*clear_modified_oops*/true);
+    cld->oops_do(&oop_closure, ClassLoaderData::_claim_none, true /* should_clear_modified_or_humongous_oops */);
 
     if (oop_closure._has_oops_into_young_gen) {
       cld->record_modified_oops();
@@ -698,7 +698,8 @@ void DefNewGeneration::handle_promotion_failure(oop old) {
 oop DefNewGeneration::copy_to_survivor_space(oop old) {
   assert(is_in_reserved(old) && !old->is_forwarded(),
          "shouldn't be scavenging this oop");
-  size_t s = old->size();
+  Klass* klass = old->klass();
+  size_t s = old->size_given_klass(klass);
   oop obj = nullptr;
 
   // Try allocating obj in to-space (unless too old)
@@ -725,7 +726,7 @@ oop DefNewGeneration::copy_to_survivor_space(oop old) {
   // Copy obj
   Copy::aligned_disjoint_words(cast_from_oop<HeapWord*>(old), cast_from_oop<HeapWord*>(obj), s);
 
-  ContinuationGCSupport::transform_stack_chunk(obj);
+  ContinuationGCSupport::transform_stack_chunk(obj, klass);
 
   if (!new_obj_is_tenured) {
     // Increment age if obj still in new generation
@@ -736,7 +737,7 @@ oop DefNewGeneration::copy_to_survivor_space(oop old) {
   // Done, insert forward pointer to obj in this header
   old->forward_to(obj);
 
-  if (SerialStringDedup::is_candidate_from_evacuation(obj, new_obj_is_tenured)) {
+  if (SerialStringDedup::is_candidate_from_evacuation(obj, klass, new_obj_is_tenured)) {
     // Record old; request adds a new weak reference, which reference
     // processing expects to refer to a from-space object.
     _string_dedup_requests.add(old);
