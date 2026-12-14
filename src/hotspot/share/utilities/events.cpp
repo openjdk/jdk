@@ -25,10 +25,12 @@
 #include "gc/shared/gc_globals.hpp"
 #include "memory/allocation.inline.hpp"
 #include "oops/instanceKlass.hpp"
+#include "oops/oop.inline.hpp"
 #include "oops/symbol.hpp"
 #include "runtime/atomic.hpp"
 #include "runtime/javaThread.hpp"
 #include "runtime/mutexLocker.hpp"
+#include "runtime/os.hpp"
 #include "runtime/osThread.hpp"
 #include "runtime/timer.hpp"
 #include "utilities/events.hpp"
@@ -163,21 +165,66 @@ void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
   _records[index].timestamp = timestamp;
   stringStream st(_records[index].data.buffer(),
                   _records[index].data.size());
+
+  // A record is laid out as
+  //   Exception <a 'NAME'{ADDR}: MESSAGE> (ADDR) \nthrown [FILE, line LINE]
+  // and has to fit a fixed size buffer, while NAME, MESSAGE and FILE have no
+  // upper bound. NAME and FILE are capped first, which bounds everything but
+  // MESSAGE, and MESSAGE then gets what is left. The caps are small enough
+  // that the trailer, which starts at "> (", always fits.
+  static const size_t max_name_len = 128;
+  static const size_t max_file_len = 160;
+
+  // If FILE is too long drop its directories, and if that is still not enough
+  // keep only its end, so that LINE is never cut off.
+  size_t file_len = strlen(file);
+  if (file_len > max_file_len) {
+    const char* last_separator = strrchr(file, os::file_separator()[0]);
+    if (last_separator != nullptr) {
+      file = last_separator + 1;
+      file_len = strlen(file);
+    }
+    if (file_len > max_file_len) {
+      file += file_len - max_file_len;
+    }
+  }
   char trailer[256];
-  jio_snprintf(trailer, sizeof(trailer),
-               "> (" PTR_FORMAT ") \n"
-               "thrown [%s, line %d]",
-               p2i(h_exception()), file, line);
-  st.print("Exception <");
-  h_exception->print_value_on(&st);
+  int printed = jio_snprintf(trailer, sizeof(trailer),
+                             "> (" PTR_FORMAT ") \n"
+                             "thrown [%s, line %d]",
+                             p2i(h_exception()), file, line);
+  assert(printed > 0, "the trailer is bounded and must fit");
+  const size_t trailer_len = printed > 0 ? printed : strlen(trailer);
+
+  // NAME is printed as oopDesc::print_value_on does, except that if it is too
+  // long only its end is kept, as that is where the class name proper is.
+  st.print_raw("Exception <");
+  Symbol* name = h_exception->klass()->name();
+  size_t name_len = name->utf8_length();
+  if (name_len <= max_name_len) {
+    h_exception->print_value_on(&st);
+  } else {
+    st.print_raw("a '...");
+    st.write((const char*)name->base() + name_len - max_name_len, max_name_len);
+    st.print_raw("'");
+    h_exception->print_address_on(&st);
+  }
+
   if (message != nullptr) {
-    static const char separator[] = ": ";
+    st.print_raw(": ");
+    // st.size() is what has been written so far, that is the prefix and the
+    // separator above. One byte of the buffer is kept for the terminating NUL.
+    const size_t capacity = _records[index].data.size() - 1;
+    const size_t used = st.size() + trailer_len;
+    const size_t available = capacity > used ? capacity - used : 0;
     size_t len = message_length_limit > 0 ? strnlen(message, message_length_limit) : strlen(message);
-    size_t remaining = (size_t)_records[index].data.size() - 1 - st.size();
-    size_t reserved = strlen(separator) + strlen(trailer);
-    size_t available = remaining > reserved ? remaining - reserved : 0;
-    st.print_raw(separator);
-    if (len > available) {
+    if (len <= available) {
+      st.write(message, len);
+    } else {
+      // MESSAGE does not fit: keep its start and its end and replace the
+      // middle by a marker. The marker is first sized with len, the largest
+      // count it can show, so the final one is never longer. If there is no
+      // room even for the marker, MESSAGE is left out.
       char marker[64];
       jio_snprintf(marker, sizeof(marker), " ... (%zu characters omitted) ... ", len);
       size_t marker_len = strlen(marker);
@@ -188,8 +235,6 @@ void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
         st.print_raw(marker);
         st.write(message + len - half, half);
       }
-    } else {
-      st.write(message, len);
     }
   }
   st.print_raw(trailer);

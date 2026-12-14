@@ -26,8 +26,10 @@
  * @bug 8397264
  * @summary Recording an exception with a very long message in the exceptions
  *          event log must not print output truncation warnings, and the
- *          record must elide the middle of the message and keep its trailer
+ *          record must elide the middle of the message, keep the end of a
+ *          long exception class name and keep its trailer
  * @requires vm.debug
+ * @modules java.base/jdk.internal.misc
  * @library /test/lib
  * @run driver LongExceptionEventLogTest
  */
@@ -39,6 +41,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 
+import jdk.internal.misc.Unsafe;
 import jdk.test.lib.dcmd.PidJcmdExecutor;
 import jdk.test.lib.process.ProcessTools;
 
@@ -47,10 +50,12 @@ public class LongExceptionEventLogTest {
     public static void main(String[] args) throws Throwable {
         if (args.length > 0) {
             lookupMissingMethod();
+            throwLongNamedException();
             new PidJcmdExecutor().execute("VM.events log=exc");
             return;
         }
-        ProcessTools.executeTestJava("-XX:+UnlockDiagnosticVMOptions",
+        ProcessTools.executeTestJava("--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
+                                     "-XX:+UnlockDiagnosticVMOptions",
                                      "-XX:LogEventsBufferEntries=1000",
                                      "-Dtest.jdk=" + System.getProperty("test.jdk"),
                                      LongExceptionEventLogTest.class.getName(), "child")
@@ -58,7 +63,8 @@ public class LongExceptionEventLogTest {
                 .errorTo(System.out)
                 .shouldHaveExitValue(0)
                 .shouldNotContain("output truncated")
-                .shouldMatch("hashCode\\(HeadC+ \\.\\.\\. \\([0-9]+ characters omitted\\) \\.\\.\\. C+Tail\\)'> \\(0x[0-9a-f]+\\) \\s*thrown \\[");
+                .shouldMatch("hashCode\\(HeadC+ \\.\\.\\. \\([0-9]+ characters omitted\\) \\.\\.\\. C+Tail\\)'> \\(0x[0-9a-f]+\\) \\s*thrown \\[[^\\]]*, line [0-9]+\\]")
+                .shouldMatch("Exception <a '\\.\\.\\.E+Tail'\\{0x[0-9a-f]+\\}> \\(0x[0-9a-f]+\\) \\s*thrown \\[[^\\]]*, line [0-9]+\\]");
     }
 
     private static void lookupMissingMethod() throws Throwable {
@@ -73,6 +79,28 @@ public class LongExceptionEventLogTest {
                                               MethodType.methodType(long.class, longNamed));
             throw new RuntimeException("Expected NoSuchMethodException");
         } catch (NoSuchMethodException expected) {
+        }
+    }
+
+    private static void throwLongNamedException() throws Throwable {
+        ClassDesc longName = ClassDesc.of("Head" + "E".repeat(3000) + "Tail");
+        ClassDesc superDesc = ClassDesc.of("java.lang.RuntimeException");
+        byte[] bytes = ClassFile.of().build(longName, cb -> cb
+                .withSuperclass(superDesc)
+                .withMethodBody(ConstantDescs.INIT_NAME, ConstantDescs.MTD_void,
+                                ClassFile.ACC_PUBLIC, code -> code
+                                        .aload(0)
+                                        .invokespecial(superDesc, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void)
+                                        .return_()));
+        Class<?> longNamed = MethodHandles.lookup().defineClass(bytes);
+        Throwable exception = (Throwable) longNamed.getConstructor().newInstance();
+        try {
+            Unsafe.getUnsafe().throwException(exception);
+            throw new RuntimeException("Expected " + exception);
+        } catch (RuntimeException expected) {
+            if (expected != exception) {
+                throw expected;
+            }
         }
     }
 }
