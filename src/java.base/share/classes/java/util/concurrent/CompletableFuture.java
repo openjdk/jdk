@@ -1850,13 +1850,16 @@ public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
     @SuppressWarnings("serial")
     static final class Signaller extends Completion
         implements ForkJoinPool.ManagedBlocker {
+        final CompletableFuture<?> src;
         long nanos;                    // remaining wait time if timed
         final long deadline;           // non-zero if timed
         final boolean interruptible;
         boolean interrupted;
         volatile Thread thread;
 
-        Signaller(boolean interruptible, long nanos, long deadline) {
+        Signaller(CompletableFuture<?> src,
+                  boolean interruptible, long nanos, long deadline) {
+            this.src = src;
             this.thread = Thread.currentThread();
             this.interruptible = interruptible;
             this.nanos = nanos;
@@ -1871,6 +1874,8 @@ public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
             return null;
         }
         public boolean isReleasable() {
+            if (src != null && src.result != null)
+                return true;
             if (Thread.interrupted())
                 interrupted = true;
             return ((interrupted && interruptible) ||
@@ -1903,7 +1908,7 @@ public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
         Object r;
         while ((r = result) == null) {
             if (q == null) {
-                q = new Signaller(interruptible, 0L, 0L);
+                q = new Signaller(this, interruptible, 0L, 0L);
                 if (Thread.currentThread() instanceof ForkJoinWorkerThread wt)
                     ForkJoinPool.helpAsyncBlocker(wt.pool, q);
             }
@@ -1949,7 +1954,7 @@ public class CompletableFuture<T> implements Future<T>, CompletionStage<T> {
             else if (nanos <= 0L)
                 break;
             else if (q == null) {
-                q = new Signaller(true, nanos, deadline);
+                q = new Signaller(this, true, nanos, deadline);
                 if (Thread.currentThread() instanceof ForkJoinWorkerThread wt)
                     ForkJoinPool.helpAsyncBlocker(wt.pool, q);
             }
