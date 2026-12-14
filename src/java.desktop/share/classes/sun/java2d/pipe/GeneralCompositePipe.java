@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -59,6 +59,7 @@ public class GeneralCompositePipe implements CompositePipe {
         }
     }
 
+    @Override
     public Object startSequence(SunGraphics2D sg, Shape s, Rectangle devR,
                                 int[] abox) {
         RenderingHints hints = sg.getRenderingHints();
@@ -73,6 +74,7 @@ public class GeneralCompositePipe implements CompositePipe {
         return new TileContext(sg, paintContext, compositeContext, model);
     }
 
+    @Override
     public boolean needTile(Object ctx, int x, int y, int w, int h) {
         return true;
     }
@@ -81,6 +83,7 @@ public class GeneralCompositePipe implements CompositePipe {
     * GeneralCompositePipe.renderPathTile works with custom composite operator
     * provided by an application
     */
+    @Override
     public void renderPathTile(Object ctx,
                                byte[] atile, int offset, int tilesize,
                                int x, int y, int w, int h) {
@@ -137,10 +140,12 @@ public class GeneralCompositePipe implements CompositePipe {
         }
     }
 
+    @Override
     public void skipTile(Object ctx, int x, int y) {
         return;
     }
 
+    @Override
     public void endSequence(Object ctx) {
         TileContext context = (TileContext) ctx;
         if (context.paintCtxt != null) {

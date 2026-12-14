@@ -27,10 +27,8 @@
  * @summary Get old method's stack trace elements after GC
  * @requires vm.jvmti
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
  * @modules java.compiler
  *          java.instrument
- *          jdk.jartool/sun.tools.jar
  * @run main RedefineClassHelper
  * @compile RedefineRunningMethodsWithBacktrace.java
  * @run main/othervm -javaagent:redefineagent.jar RedefineRunningMethodsWithBacktrace platform
@@ -130,7 +128,7 @@ public class RedefineRunningMethodsWithBacktrace {
                source.equals("RedefineRunningMethodsWithBacktrace_B.java");
     }
 
-    static final int firstLineNumber = 82;
+    static final int firstLineNumber = 80;
     static final int cleanedupLineNumber = -1;
     static final int rerunLineNumber = 13;
 

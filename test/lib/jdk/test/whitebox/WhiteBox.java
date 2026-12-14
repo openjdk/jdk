@@ -830,6 +830,12 @@ public class WhiteBox {
   public native boolean isSharedClass(Class<?> c);
   public native boolean isCDSIncluded();
   public native boolean isJFRIncluded();
+
+  // Flags returned by the JFR state queries, independent of the VM's tag layout.
+  public static final int JFR_SERIALIZED = 1;
+  public static final int JFR_CURRENT_EPOCH_CLEARED = 2;
+  public native int getJfrKlassState(Class<?> type);
+  public native int getJfrMethodState(Method method);
   public native boolean isDTraceIncluded();
   public native boolean canWriteJavaHeapArchive();
   public native boolean canWriteMappedJavaHeapArchive();

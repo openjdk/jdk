@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1999, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1999, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -138,6 +138,7 @@ public class RegionClipSpanIterator implements SpanIterator {
      * Gets the bbox of the available path segments, clipped to the
      * Region.
      */
+    @Override
     public void getPathBox(int[] pathbox) {
         int[] rgnbox = new int[4];
         rgn.getBounds(rgnbox);
@@ -165,6 +166,7 @@ public class RegionClipSpanIterator implements SpanIterator {
      * Returned spans are clipped to this region, or discarded
      * altogether if they lie outside it.
      */
+    @Override
     public void intersectClipBox(int lox, int loy, int hix, int hiy) {
         spanIter.intersectClipBox(lox, loy, hix, hiy);
     }
@@ -174,6 +176,7 @@ public class RegionClipSpanIterator implements SpanIterator {
      * Fetches the next span that needs to be operated on.
      * If the return value is false then there are no more spans.
      */
+    @Override
     public boolean nextSpan(int[] resultbox) {
         if (done) {
             return false;
@@ -359,6 +362,7 @@ public class RegionClipSpanIterator implements SpanIterator {
      * This method tells the iterator that it may skip all spans
      * whose Y range is completely above the indicated Y coordinate.
      */
+    @Override
     public void skipDownTo(int y) {
         spanIter.skipDownTo(y);
     }
@@ -374,6 +378,7 @@ public class RegionClipSpanIterator implements SpanIterator {
      *     src/share/native/sun/java2d/pipe/SpanIterator.h
      * </pre>
      */
+    @Override
     public long getNativeIterator() {
         return 0;
     }
