@@ -143,7 +143,7 @@ bool ConnectionGraph::compute_escape() {
   Unique_Node_List<Node> delayed_worklist;
   Unique_Node_List<PhiNode> reducible_merges;
   GrowableArray<Node*> alloc_worklist;
-  GrowableArray<Node*> ptr_cmp_worklist;
+  GrowableArray<CmpNode*> ptr_cmp_worklist;
   GrowableArray<MemBarStoreStoreNode*> storestore_worklist;
   GrowableArray<ArrayCopyNode*>  arraycopy_worklist;
   GrowableArray<PointsToNode*>   ptnodes_worklist;
@@ -152,7 +152,7 @@ bool ConnectionGraph::compute_escape() {
   GrowableArray<FieldNode*>      oop_fields_worklist;
   GrowableArray<SafePointNode*>  sfn_worklist;
   GrowableArray<MergeMemNode*>   mergemem_worklist;
-  DEBUG_ONLY( GrowableArray<Node*> addp_worklist; )
+  DEBUG_ONLY( GrowableArray<AddPNode*> addp_worklist; )
 
   { Compile::TracePhase tp(Phase::_t_connectionGraph);
 
@@ -224,7 +224,7 @@ bool ConnectionGraph::compute_escape() {
       case Op_CmpN:
         // Collect compare pointers nodes.
         if (OptimizePtrCompare) {
-          ptr_cmp_worklist.append(n);
+          ptr_cmp_worklist.append(n->as_Cmp());
         }
         break;
       case Op_MemBarStoreStore:
@@ -243,7 +243,7 @@ bool ConnectionGraph::compute_escape() {
 #ifdef ASSERT
       case Op_AddP:
         // Collect address nodes for graph verification.
-        addp_worklist.append(n);
+        addp_worklist.append(n->as_AddP());
         break;
 #endif
       case Op_ArrayCopy:
@@ -278,6 +278,7 @@ bool ConnectionGraph::compute_escape() {
 #endif
 
   if (non_escaped_allocs_worklist.length() == 0) {
+    DEBUG_ONLY(verify_global_escape_states(java_objects_worklist);)
     _collecting = false;
     NOT_PRODUCT(escape_state_statistics(java_objects_worklist);)
     return false; // Nothing to do.
@@ -321,11 +322,14 @@ bool ConnectionGraph::compute_escape() {
   if (!complete_connection_graph(ptnodes_worklist, non_escaped_allocs_worklist,
                                  java_objects_worklist, oop_fields_worklist)) {
     // All objects escaped or hit time or iterations limits.
+    // GlobalEscape states remain valid even if complete_connection_graph bails out. Check monotonicity.
+    DEBUG_ONLY(verify_global_escape_states(java_objects_worklist);)
     _collecting = false;
     NOT_PRODUCT(escape_state_statistics(java_objects_worklist);)
     return false;
   }
 
+  record_escape_states(java_objects_worklist);
   _compile->print_method(PHASE_EA_AFTER_COMPLETE_CONGRAPH, 4);
 
   // 3. Adjust scalar_replaceable state of nonescaping objects and push
@@ -336,12 +340,8 @@ bool ConnectionGraph::compute_escape() {
   bool found_nsr_alloc = false;
   for (int next = 0; next < non_escaped_length; next++) {
     JavaObjectNode* ptn = non_escaped_allocs_worklist.at(next);
-    bool noescape = (ptn->escape_state() == PointsToNode::NoEscape);
     Node* n = ptn->ideal_node();
-    if (n->is_Allocate()) {
-      n->as_Allocate()->_is_non_escaping = noescape;
-    }
-    if (noescape && ptn->scalar_replaceable()) {
+    if (ptn->escape_state() == PointsToNode::NoEscape && ptn->scalar_replaceable()) {
       adjust_scalar_replaceable_state(ptn, reducible_merges);
       if (ptn->scalar_replaceable()) {
         jobj_worklist.push(ptn);
@@ -2115,6 +2115,30 @@ void ConnectionGraph::add_final_edges(Node *n) {
   return;
 }
 
+void ConnectionGraph::record_escape_states(const GrowableArray<JavaObjectNode*>& java_objects_worklist) {
+  for (int i = 0; i < java_objects_worklist.length(); i++) {
+    JavaObjectNode* ptn = java_objects_worklist.at(i);
+    Node* n = ptn->ideal_node();
+    if (n->is_Allocate()) {
+      n->as_Allocate()->set_escape_state(ptn->escape_state());
+    }
+  }
+}
+
+#ifdef ASSERT
+void ConnectionGraph::verify_global_escape_states(const GrowableArray<JavaObjectNode*>& java_objects_worklist) {
+  for (int i = 0; i < java_objects_worklist.length(); i++) {
+    JavaObjectNode* ptn = java_objects_worklist.at(i);
+    Node* n = ptn->ideal_node();
+    if (ptn->escape_state() == PointsToNode::GlobalEscape && n->is_Allocate()) {
+      // Should never actually change the escape state. The only purpose is to
+      // trigger the monotonicity assert.
+      n->as_Allocate()->set_escape_state(ptn->escape_state());
+    }
+  }
+}
+#endif
+
 void ConnectionGraph::add_to_congraph_unsafe_access(Node* n, uint opcode, Unique_Node_List<Node>* delayed_worklist) {
   Node* adr = n->in(MemNode::Address);
   const Type* adr_type = _igvn->type(adr);
@@ -3607,11 +3631,10 @@ void ConnectionGraph::find_scalar_replaceable_allocs(GrowableArray<JavaObjectNod
 }
 
 #ifdef ASSERT
-void ConnectionGraph::verify_connection_graph(
-                         GrowableArray<PointsToNode*>&   ptnodes_worklist,
-                         GrowableArray<JavaObjectNode*>& non_escaped_allocs_worklist,
-                         GrowableArray<JavaObjectNode*>& java_objects_worklist,
-                         GrowableArray<Node*>& addp_worklist) {
+void ConnectionGraph::verify_connection_graph(GrowableArray<PointsToNode*>& ptnodes_worklist,
+                                              GrowableArray<JavaObjectNode*>& non_escaped_allocs_worklist,
+                                              GrowableArray<JavaObjectNode*>& java_objects_worklist,
+                                              GrowableArray<AddPNode*>& addp_worklist) {
   // Verify that graph is complete - no new edges could be added.
   int java_objects_length = java_objects_worklist.length();
   int non_escaped_length  = non_escaped_allocs_worklist.length();
@@ -3631,11 +3654,11 @@ void ConnectionGraph::verify_connection_graph(
   // Verify fields information.
   int addp_length = addp_worklist.length();
   for (int next = 0; next < addp_length; ++next ) {
-    Node* n = addp_worklist.at(next);
-    FieldNode* field = ptnode_adr(n->_idx)->as_Field();
+    AddPNode* addp = addp_worklist.at(next);
+    FieldNode* field = ptnode_adr(addp->_idx)->as_Field();
     if (field->is_oop()) {
       // Verify that field has all bases
-      Node* base = get_addp_base(n);
+      Node* base = get_addp_base(addp);
       PointsToNode* ptn = ptnode_adr(base->_idx);
       if (ptn->is_JavaObject()) {
         assert(field->has_base(ptn->as_JavaObject()), "sanity");
@@ -3678,7 +3701,7 @@ void ConnectionGraph::verify_connection_graph(
 #endif
 
 // Optimize ideal graph.
-void ConnectionGraph::optimize_ideal_graph(GrowableArray<Node*>& ptr_cmp_worklist,
+void ConnectionGraph::optimize_ideal_graph(GrowableArray<CmpNode*>& ptr_cmp_worklist,
                                            GrowableArray<MemBarStoreStoreNode*>& storestore_worklist) {
   Compile* C = _compile;
   PhaseIterGVN* igvn = _igvn;
@@ -3708,7 +3731,7 @@ void ConnectionGraph::optimize_ideal_graph(GrowableArray<Node*>& ptr_cmp_worklis
 
   if (OptimizePtrCompare) {
     for (int i = 0; i < ptr_cmp_worklist.length(); i++) {
-      Node *n = ptr_cmp_worklist.at(i);
+      CmpNode* n = ptr_cmp_worklist.at(i);
       assert(n->Opcode() == Op_CmpN || n->Opcode() == Op_CmpP, "must be");
       const TypeInt* tcmp = optimize_ptr_compare(n->in(1), n->in(2));
       if (tcmp->singleton()) {
@@ -3765,8 +3788,9 @@ void ConnectionGraph::optimize_flat_accesses(GrowableArray<SafePointNode*>& sfn_
       expanded = n->as_StoreFlat()->expand_non_atomic(igvn);
     }
     if (expanded) {
-      sfn_worklist.remove(n->as_SafePoint());
-      igvn.C->remove_flat_access(n);
+      SafePointNode* safepoint = n->as_SafePoint();
+      sfn_worklist.remove(safepoint);
+      igvn.C->remove_flat_access(safepoint);
     }
   });
   igvn.set_delay_transform(delay);
@@ -5097,14 +5121,14 @@ void ConnectionGraph::split_unique_types(GrowableArray<Node*>& alloc_worklist,
         if (alloc->is_Allocate()) {
           // Set the scalar_replaceable flag for allocation
           // so it could be eliminated if it has no uses.
-          alloc->as_Allocate()->_is_scalar_replaceable = true;
+          alloc->as_Allocate()->set_scalar_replaceable(true);
         }
         continue;
       }
       if (!n->is_CheckCastPP()) { // not unique CheckCastPP.
         // we could reach here for allocate case if one init is associated with many allocs.
         if (alloc->is_Allocate()) {
-          alloc->as_Allocate()->_is_scalar_replaceable = false;
+          alloc->as_Allocate()->set_scalar_replaceable(false);
         }
         continue;
       }
@@ -5146,7 +5170,7 @@ void ConnectionGraph::split_unique_types(GrowableArray<Node*>& alloc_worklist,
       if (alloc->is_Allocate()) {
         // Set the scalar_replaceable flag for allocation
         // so it could be eliminated.
-        alloc->as_Allocate()->_is_scalar_replaceable = true;
+        alloc->as_Allocate()->set_scalar_replaceable(true);
       }
       set_escape_state(ptnode_adr(n->_idx), es NOT_PRODUCT(COMMA trace_propagate_message(ptn))); // CheckCastPP escape state
       // in order for an object to be scalar-replaceable, it must be:
@@ -5728,6 +5752,10 @@ static const char *esc_names[] = {
 
 const char* PointsToNode::esc_name() const {
   return esc_names[(int)escape_state()];
+}
+
+const char* PointsToNode::esc_name(PointsToNode::EscapeState es) {
+  return esc_names[(int)es];
 }
 
 void PointsToNode::dump_header(bool print_state, outputStream* out) const {
