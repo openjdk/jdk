@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -33,7 +33,7 @@ public class SealedUnnamedModuleTest {
 
     public static void main(String args[]) throws Throwable {
 
-        // Classes Neptune, Mars, Pluto, and Charon all try to extend sealed class OuterPlanets.
+        // Classes Neptune, Mars%%, Pluto, and Charon all try to extend sealed class OuterPlanets.
         // Class OuterPlanets permits Nepturn, Pluto, and Charon.
 
         // Test permitted subclass and superclass in unnamed module and same package.
@@ -42,11 +42,12 @@ public class SealedUnnamedModuleTest {
 
         // Test unpermitted subclass and superclass in unnamed module and same package.
         // This should fail.
+        // Upon failure the class name should be properly preserved (if not truncated).
         try {
-            Class mars = Class.forName("planets.Mars");
+            Class mars = Class.forName("planets.Mars%%");
             throw new RuntimeException("Expected IncompatibleClassChangeError exception not thrown");
         } catch (IncompatibleClassChangeError e) {
-            if (!e.getMessage().equals("Failed listed permitted subclass check: class planets.Mars is " +
+            if (!e.getMessage().equals("Failed listed permitted subclass check: class planets.Mars%% is " +
                                        "not a permitted subclass of planets.OuterPlanets")) {
                 throw new RuntimeException("Wrong IncompatibleClassChangeError exception thrown: " + e.getMessage());
             }
