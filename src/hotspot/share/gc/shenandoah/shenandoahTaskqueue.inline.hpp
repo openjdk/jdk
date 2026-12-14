@@ -33,14 +33,6 @@
 #include "utilities/count_leading_zeros.hpp"
 #include "utilities/count_trailing_zeros.hpp"
 
-inline void ShenandoahTaskQueueStack::slice_top(ShenandoahTaskQueueStack* to_stack) {
-  assert(to_stack->is_empty(), "Must be empty");
-  size_t slice = _top / 2;
-  _top -= slice;
-  to_stack->_top = slice;
-  memcpy(to_stack->_tasks, &_tasks[_top], slice * sizeof(ShenandoahTask));
-}
-
 inline bool ShenandoahTaskQueueStack::push(ShenandoahTask* tasks, size_t& top, ShenandoahTask task) {
   if (top < MAX_SIZE) {
     tasks[top++] = task;
@@ -57,6 +49,14 @@ inline bool ShenandoahTaskQueueStack::pop(ShenandoahTask* tasks, size_t& top, Sh
   return false;
 }
 
+inline void ShenandoahTaskQueueStack::slice_top(ShenandoahTask* tasks, size_t& top, ShenandoahTaskQueueStack* to_stack) {
+  assert(to_stack->is_empty(), "Must be empty");
+  size_t slice = top / 2;
+  top -= slice;
+  to_stack->_top = slice;
+  memcpy(to_stack->_tasks, &tasks[top], slice * sizeof(ShenandoahTask));
+}
+
 inline void ShenandoahTaskQueue::attach(ShenandoahTaskQueueStack* stack) {
   _stack = stack;
   _stack_tasks = stack->_tasks;
@@ -65,6 +65,17 @@ inline void ShenandoahTaskQueue::attach(ShenandoahTaskQueueStack* stack) {
 
 inline void ShenandoahTaskQueue::detach() {
   _stack->_top = _stack_top;
+  if (_stack_top == 0) {
+    _qs->mark_free(_stack);
+  } else {
+    _qs->mark_shared(_stack);
+  }
+  _stack = nullptr;
+}
+
+inline void ShenandoahTaskQueue::reattach(ShenandoahTaskQueueStack* stack) {
+  detach();
+  attach(stack);
 }
 
 inline void ShenandoahTaskQueue::push(ShenandoahTask task) {
@@ -190,6 +201,21 @@ inline void ShenandoahTaskQueueSet::mark_shared(ShenandoahTaskQueueStack* stack)
 inline void ShenandoahTaskQueueSet::mark_free(ShenandoahTaskQueueStack* stack) {
   assert(stack->is_empty(), "Do not free non-empty stacks");
   stack->segment()->mark_free(stack);
+}
+
+inline ShenandoahTaskQueue* ShenandoahTaskQueueSet::queue(uint i) {
+  // Need to check online status to get acquire/release for queue state.
+  ShenandoahTaskQueue* q = queue_raw(i);
+  if (q->is_online()) {
+    return q;
+  }
+  assert(false, "Queue %u must be online; %u workers active", i, _active_workers.load_relaxed());
+  return nullptr;
+}
+
+inline ShenandoahTaskQueue* ShenandoahTaskQueueSet::queue_raw(uint i) {
+  assert(i < _queue_count, "OOB");
+  return reinterpret_cast<ShenandoahTaskQueue*>(_queues_rs.base() + i * TQ_GRANULE);
 }
 
 void ShenandoahTaskQueueSet::try_grow(ShenandoahTaskQueueSegment* seen_head) {

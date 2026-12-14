@@ -88,7 +88,7 @@ void ShenandoahSTWMark::mark() {
   start_mark();
 
   uint nworkers = heap->workers()->active_workers();
-  task_queues()->rebalance(nworkers);
+  task_queues()->resize(nworkers);
 
   {
     assert(_generation->is_global(), "Only full gc uses STW mark, generation must be global");

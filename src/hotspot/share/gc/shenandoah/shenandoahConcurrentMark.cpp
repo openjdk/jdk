@@ -112,6 +112,10 @@ ShenandoahMarkConcurrentRootsTask<GENERATION>::ShenandoahMarkConcurrentRootsTask
   _queue_set(qs),
   _old_queue_set(old),
   _rp(rp) {
+  _queue_set->resize(nworkers);
+  if (_old_queue_set != nullptr) {
+    _old_queue_set->resize(nworkers);
+  }
   assert(!ShenandoahHeap::heap()->has_forwarded_objects(), "Not expected");
 }
 
@@ -167,7 +171,10 @@ void ShenandoahConcurrentMark::concurrent_mark() {
   ShenandoahHeap* const heap = ShenandoahHeap::heap();
   WorkerThreads* workers = heap->workers();
   uint nworkers = workers->active_workers();
-  task_queues()->rebalance(nworkers);
+  task_queues()->resize(nworkers);
+  if (old_task_queues() != nullptr) {
+    old_task_queues()->resize(nworkers);
+  }
 
   ShenandoahGenerationType gen_type = _generation->type();
   if (gen_type == YOUNG) {
@@ -265,7 +272,10 @@ void ShenandoahConcurrentMark::finish_mark_work() {
     ShenandoahGCPhase phase(ShenandoahPhaseTimings::finish_mark);
 
     uint nworkers = heap->workers()->active_workers();
-    task_queues()->rebalance(nworkers);
+    task_queues()->resize(nworkers);
+    if (old_task_queues() != nullptr) {
+      old_task_queues()->resize(nworkers);
+    }
     ShenandoahTaskTerminator terminator(nworkers, task_queues());
 
     switch (_generation->type()) {

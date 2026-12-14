@@ -1943,8 +1943,9 @@ public:
 
     _task_queues = new ShenandoahTaskQueueSet(_num_workers);
 
+    _task_queues->resize(1);
     ObjectIterateScanRootClosure oops(_aux_bit_map, nullptr, _task_queues->queue(0));
-    _heap->scan_roots_for_iteration(&oops, _num_workers);
+    _heap->scan_roots_for_iteration(&oops, 1);
 
     if (_task_queues->is_empty()) {
       return;
@@ -1953,8 +1954,8 @@ public:
     // Redistribute work over the queues, let no attached queue have work.
     // The iterator does not promise that all workers would show up, so we
     // want to start off with a small collection of stacks to work on.
+    _task_queues->resize(_num_workers);
     while (_task_queues->queue(0)->share());
-    _task_queues->rebalance(_num_workers);
 
     _init_ready = true;
   }

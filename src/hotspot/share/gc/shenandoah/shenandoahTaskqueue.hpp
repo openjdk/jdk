@@ -292,6 +292,16 @@ class ShenandoahTaskQueue {
   // The whole queue set
   ShenandoahTaskQueueSet* const _qs;
 
+  // Whether this queue is online. Atomic serves as publication witness for queue state.
+  Atomic<bool> _online;
+
+  // Online/offline the queue. Should only be done at quiescence.
+  void online();
+  void offline();
+
+  // Checks if queue is online.
+  bool is_online();
+
   // Slow paths are not inlined to avoid inflating work loops.
   NOINLINE void push_slow(ShenandoahTask task);
   NOINLINE bool pop_slow(ShenandoahTask& task);
@@ -299,9 +309,9 @@ class ShenandoahTaskQueue {
 
   inline void attach(ShenandoahTaskQueueStack* stack);
   inline void detach();
+  inline void reattach(ShenandoahTaskQueueStack* stack);
 
-  ShenandoahTaskQueue(ShenandoahTaskQueueSet* qs);
-  ~ShenandoahTaskQueue();
+  ShenandoahTaskQueue(ShenandoahTaskQueueSet* qs) : _stack_top(0), _stack_tasks(nullptr), _stack(nullptr), _qs(qs), _online(false) {}
 
 public:
   ALWAYSINLINE
@@ -348,11 +358,12 @@ class ShenandoahTaskQueueStack {
   static bool pop(ShenandoahTask* tasks, size_t& top, ShenandoahTask& task);
 
   ALWAYSINLINE
+  static void slice_top(ShenandoahTask* tasks, size_t& top, ShenandoahTaskQueueStack* to_stack);
+
+  ALWAYSINLINE
   static bool can_slice(size_t top) {
     return top >= MIN_SIZE * 2;
   }
-
-  void slice_top(ShenandoahTaskQueueStack* to_stack);
 
 public:
   ShenandoahTaskQueueStack() : _segment(nullptr), _top(SIZE_MAX) {}
@@ -452,10 +463,8 @@ public:
   ShenandoahTaskQueueSet(uint queue_count);
   ~ShenandoahTaskQueueSet();
 
-  ShenandoahTaskQueue* queue(uint i) {
-    assert(i < _queue_count, "OOB");
-    return reinterpret_cast<ShenandoahTaskQueue*>(_queues_rs.base() + i * TQ_GRANULE);
-  }
+  inline ShenandoahTaskQueue* queue(uint i);
+  inline ShenandoahTaskQueue* queue_raw(uint i);
 
   // Checks if the entire set is completely empty, including local queues.
   // Gives precise answer only when queue set is quiescent.
@@ -471,7 +480,7 @@ public:
   void clear();
 
   // Rebalance the entire task queue, allow worker count change
-  void rebalance(uint active_workers);
+  void resize(uint new_active);
 
   // Trim memory storage, safe only during quiescence
   void trim();
