@@ -988,13 +988,15 @@ static const Node* get_base_and_offset(const MachNode* mach, intptr_t& offset) {
     return nullptr;
   }
 
-  if (offset == 0 && base->is_Mach() && base->as_Mach()->ideal_Opcode() == Op_AddP) {
-    // The memory address is computed by 'base' and fed to 'mach' via an
-    // indirect memory operand (indicated by offset == 0). The ultimate base and
-    // offset can be fetched directly from the inputs and Ideal type of 'base'.
+  if (is_concrete(offset) && base->is_Mach() && base->as_Mach()->ideal_Opcode() == Op_AddP) {
+    // The memory address is computed by 'base' (an AddP). The mach instruction
+    // may also carry a displacement in its memory operand (recovered via
+    // get_base_and_disp above), so 'offset' here may be non-zero. Combine it
+    // with the AddP's type offset to obtain the ultimate access offset;
+    // Type::Offset handles unknown and undefined offsets correctly.
     const TypeOopPtr* oopptr = base->bottom_type()->isa_oopptr();
     if (oopptr == nullptr) return nullptr;
-    offset = oopptr->offset();
+    offset = Type::Offset(oopptr->offset()).add(offset).get();
     // Even if 'base' is not an Ideal AddP node anymore, Matcher::ReduceInst()
     // guarantees that the base address is still available at the same slot.
     base = base->in(AddPNode::Base);
@@ -1173,7 +1175,7 @@ void BarrierSetC2::compute_liveness_at_stubs() const {
   Arena* const A = Thread::current()->resource_area();
   PhaseCFG* const cfg = C->cfg();
   PhaseRegAlloc* const regalloc = C->regalloc();
-  RegMask* const live = NEW_ARENA_ARRAY(A, RegMask, cfg->number_of_blocks() * sizeof(RegMask));
+  RegMask* const live = NEW_ARENA_ARRAY(A, RegMask, cfg->number_of_blocks());
   BarrierSetAssembler* const bs = BarrierSet::barrier_set()->barrier_set_assembler();
   BarrierSetC2State* bs_state = barrier_set_state();
   Block_List worklist;

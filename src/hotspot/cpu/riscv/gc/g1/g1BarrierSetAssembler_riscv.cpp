@@ -259,9 +259,9 @@ static void generate_post_barrier(MacroAssembler* masm,
   assert(thread == xthread, "must be");
   assert_different_registers(store_addr, new_val, thread, tmp1, tmp2, noreg);
   // Does store cross heap regions?
-  // AOT code needs to load the barrier grain shift from the aot
-  // runtime constants area in the code cache otherwise we can compile
-  // it as an immediate operand
+  // The barrier grain shift may differ between the AOT assembly phase
+  // and a production run. AOT code loads it from AOTRuntimeConstants;
+  // non-AOT code can embed the current value as an immediate operand.
   if (INCLUDE_CDS && use_aot_runtime_const) {
     __ xorr(tmp1, store_addr, new_val);
     __ lwu(tmp2, ExternalAddress(AOTRuntimeConstants::grain_shift_address()));

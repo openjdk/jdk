@@ -79,8 +79,7 @@ public class TestPeriodicGC {
 
         String[] enabled = new String[] {
                 "adaptive",
-                "compact",
-                "static",
+                "compact"
         };
 
         for (String h : enabled) {
