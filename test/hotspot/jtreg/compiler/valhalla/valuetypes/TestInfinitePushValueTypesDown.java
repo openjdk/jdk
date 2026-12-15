@@ -38,7 +38,7 @@ public class TestInfinitePushValueTypesDown {
             this.other = other;
         }
     }
-    
+
     static value class MyValue2 {
         MyValue2 other;
 
@@ -62,8 +62,8 @@ public class TestInfinitePushValueTypesDown {
         }
         return v;
     }
-    
-    
+
+
     public static void main(String[] args) {
         for (int i = 0; i < 50_000; i++) {
             test1();
@@ -71,4 +71,3 @@ public class TestInfinitePushValueTypesDown {
         }
     }
 }
-
