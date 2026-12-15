@@ -1,4 +1,4 @@
-File-Date: 2026-05-05
+File-Date: 2026-11-18
 %%
 Type: language
 Subtag: aa
@@ -91,6 +91,8 @@ Type: language
 Subtag: bh
 Description: Bihari languages
 Added: 2005-10-16
+Deprecated: 2026-06-14
+Preferred-Value: bih
 Scope: collection
 %%
 Type: language
@@ -4923,6 +4925,12 @@ Description: Biangai
 Added: 2009-07-29
 %%
 Type: language
+Subtag: bih
+Description: Bihari languages
+Added: 2026-06-14
+Scope: collection
+%%
+Type: language
 Subtag: bij
 Description: Vaghat-Ya-Bijim-Legeri
 Added: 2009-07-29
@@ -7615,7 +7623,7 @@ Added: 2009-07-29
 %%
 Type: language
 Subtag: cey
-Description: Ekai Chin
+Description: Laoktu Chin
 Added: 2019-04-16
 %%
 Type: language
@@ -22162,7 +22170,8 @@ Added: 2009-07-29
 %%
 Type: language
 Subtag: mgp
-Description: Eastern Magar
+Description: Magar
+Description: Magar Dhut
 Added: 2009-07-29
 %%
 Type: language
@@ -23504,6 +23513,8 @@ Type: language
 Subtag: mrd
 Description: Western Magar
 Added: 2009-07-29
+Deprecated: 2026-08-08
+Preferred-Value: mgp
 %%
 Type: language
 Subtag: mre
@@ -23522,7 +23533,8 @@ Added: 2009-07-29
 %%
 Type: language
 Subtag: mrh
-Description: Mara Chin
+Description: Mara
+Description: Shendu
 Added: 2009-07-29
 %%
 Type: language
@@ -31536,6 +31548,7 @@ Added: 2009-07-29
 Type: language
 Subtag: scs
 Description: North Slavey
+Description: Dene Kedé
 Added: 2009-07-29
 Macrolanguage: den
 %%
@@ -32013,6 +32026,8 @@ Type: language
 Subtag: shl
 Description: Shendu
 Added: 2009-07-29
+Deprecated: 2026-08-08
+Preferred-Value: mrh
 %%
 Type: language
 Subtag: shm
@@ -34179,6 +34194,7 @@ Added: 2009-07-29
 Type: language
 Subtag: tce
 Description: Southern Tutchone
+Description: Dän K'è
 Added: 2009-07-29
 %%
 Type: language
@@ -40263,6 +40279,7 @@ Comments: see also suj
 Type: language
 Subtag: xsl
 Description: South Slavey
+Description: Dene Zhatié
 Added: 2009-07-29
 Macrolanguage: den
 %%
@@ -47032,6 +47049,7 @@ Added: 2005-10-16
 %%
 Type: region
 Subtag: NR
+Description: Naoero
 Description: Nauru
 Added: 2005-10-16
 %%
@@ -47705,10 +47723,28 @@ Prefix: sl-rozaj-solba
 Comments: For standardized Resian an orthography was published in 1994.
 %%
 Type: variant
+Subtag: 1995
+Description: Uzbek Latin orthography of 1995
+Added: 2026-11-18
+Prefix: uz
+Prefix: uz-Latn
+Comments: Uzbek Latin orthography with the digraphs sh and ch and the
+  letters oʻ and gʻ
+%%
+Type: variant
 Subtag: 1996
 Description: German orthography of 1996
 Added: 2005-10-16
 Prefix: de
+%%
+Type: variant
+Subtag: 2026
+Description: Uzbek Latin orthography of 2026
+Added: 2026-11-18
+Prefix: uz
+Prefix: uz-Latn
+Comments: Uzbek Latin orthography with the letters ö, ğ, ş and ç in
+  place of oʻ, gʻ, sh and ch
 %%
 Type: variant
 Subtag: abl1943

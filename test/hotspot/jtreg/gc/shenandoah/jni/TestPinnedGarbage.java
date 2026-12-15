@@ -52,7 +52,7 @@
  * @requires vm.gc.Shenandoah
  * @library /test/lib
  * @run main/othervm/native -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions -Xmx128m
- *      -XX:+UseShenandoahGC
+ *      -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *      -XX:+ShenandoahVerify
  *      TestPinnedGarbage
  */

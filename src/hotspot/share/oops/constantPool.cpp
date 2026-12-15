@@ -22,6 +22,7 @@
  *
  */
 
+#include "cds/aotCacheAccess.hpp"
 #include "cds/aotConstantPoolResolver.hpp"
 #include "cds/aotHeap.hpp"
 #include "cds/aotSystemDictionary.hpp"
@@ -324,6 +325,25 @@ void ConstantPool::iterate_archivable_resolved_references(Function function) {
     }
   }
 }
+
+// For compiling MethodHandles and VarHandles, the AOT compiler needs to access
+// the method appendices using AOTCacheAccess::get_archived_object_permanent_index()
+void ConstantPool::assign_permanent_index_to_appendices() {
+  Array<ResolvedMethodEntry> *method_entries = pool_holder()->constants()->cache()->resolved_method_entries();
+  refArrayOop rr = AOTHeap::scratch_resolved_references(this);
+  if (method_entries != nullptr) {
+    for (int i = 0; i < method_entries->length(); i++) {
+      ResolvedMethodEntry* rme = method_entries->adr_at(i);
+      if (rme->has_appendix()) {
+        oop appendix = rr->obj_at(rme->resolved_references_index());
+        if (appendix != nullptr) {
+          AOTCacheAccess::assign_permanent_index(appendix);
+        }
+      }
+    }
+  }
+}
+
 
 // Returns the _resolved_reference array after removing unarchivable items from it.
 // Returns null if this class is not supported, or _resolved_reference doesn't exist.
