@@ -193,7 +193,8 @@ void MallocTracker::chunk_assigned_to_arena(void* memblock, MemTag new_tag, cons
   // Only decrement per-tag counters, leave the total malloc amounts unchanged.
   MallocMemorySummary::as_snapshot()->by_tag(header->mem_tag())->record_free(header->size());
 
-  // Arena only accounts for payload. Account for the header size and count. Attribute it to the arena's tag.
+  // The arena has already incremented its memtag's counters with the chunk payload size.
+  // So here we only need to account for the header size. Attribute it to the arena's tag.
   MallocMemorySummary::as_snapshot()->by_tag(new_tag)->record_malloc(Chunk::aligned_overhead_size());
 
   uint32_t new_mst_marker = 0;
@@ -214,6 +215,8 @@ void MallocTracker::add_chunk_to_pool(void* memblock, const NativeCallStack& new
 
   // Only increment mtChunk, leave the total malloc amounts unchanged.
   MallocMemorySummary::as_snapshot()->by_tag(mtChunk)->record_malloc(header->size());
+  // The arena has already decremented its memtag's counters with the chunk payload size.
+  // So here we only need to decrement the header size that we added earlier in chunk_assigned_to_arena.
   MallocMemorySummary::as_snapshot()->by_tag(header->mem_tag())->record_free(Chunk::aligned_overhead_size());
 
   uint32_t new_mst_marker = 0;
