@@ -1383,8 +1383,7 @@ void Parse::count_aot_code_calls() {
 
     // Carry bit is set when JIT re-compilation was requested, no need
     // to increment counter any more or request re-compilation if set.
-    // InvocationCounter::carry_mask is private, calculate it from step
-    int carry_mask = step - 1;
+    int carry_mask = InvocationCounter::carry_mask_value;
     Node* recomp_bit = intcon(carry_mask);
     Node* rbit = _gvn.transform( new AndINode(cnt, recomp_bit) );
     Node* chkr = _gvn.transform( new CmpINode(rbit, intcon(0)) );
