@@ -62,14 +62,14 @@ import jdk.test.lib.Asserts;
 
 public class TestAccSuperInterface {
 
-    static boolean previewMode = false;
-
     static void loadLegacy(String name) throws Exception {
         System.out.println("Loading interface: " + name);
         Class<?> intf = Class.forName(name);
-        AccessFlag f = previewMode ? AccessFlag.IDENTITY : AccessFlag.SUPER;
-        boolean set = intf.accessFlags().contains(f);
-        Asserts.assertFalse(set, "ACC_SUPER/ACC_IDENTITY bit should not be set");
+        boolean set = intf.accessFlags().contains(AccessFlag.SUPER);
+        Asserts.assertFalse(set, "ACC_SUPER bit should not be set");
+        set = intf.accessFlags().contains(AccessFlag.IDENTITY);
+        Asserts.assertFalse(set, "ACC_IDENTITY bit should not be set");
+        System.out.println(" - Succeeded");
     }
 
     static void loadIllegal(String name) throws Exception {
@@ -80,7 +80,7 @@ public class TestAccSuperInterface {
         }
         catch (ClassFormatError cfe) {
             if (cfe.getMessage().contains("Illegal class modifiers")) {
-                System.out.println("Got expected ClassFormatError");
+                System.out.println(" - Got expected ClassFormatError");
             } else {
                 throw new RuntimeException("Wrong ClassFormatError", cfe);
             }
@@ -89,9 +89,7 @@ public class TestAccSuperInterface {
 
     public static void main(String[] args) throws Exception {
         boolean topLevel = args[0].equals("top");
-        if (args.length > 1) {
-            previewMode = true;
-        }
+        boolean previewMode = args.length > 1;
 
         System.out.print("Testing " +
                          (previewMode ? "preview " : "non-preview ") + "mode ");
