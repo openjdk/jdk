@@ -464,7 +464,7 @@ private:
 
   virtual void metaspace_pointers_do(MetaspaceClosure *iter);
 
-  static void init_dumptime_table(TRAPS);
+  static void init_dumptime_table();
 
 #if INCLUDE_CDS
   virtual void remove_unshareable_info() {}
@@ -991,6 +991,7 @@ class MethodTrainingData : public TrainingData {
   }
 
   void notice_compilation(int level, bool inlined = false) {
+    TrainingDataLocker::assert_can_add();
     if (!inlined) {
       _iterations[NEXT]._was_toplevel = true;
     }
