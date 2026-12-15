@@ -258,7 +258,7 @@ void PackageEntry::remove_unshareable_info() {
     _qualified_exports->set_in_aot_cache();
   }
   _defined_by_cds_in_class_path = 0;
-  JFR_ONLY(set_trace_id(0);) // re-init at runtime
+  JFR_ONLY(init_trace_id(0, 0, 0);) // re-init at runtime
 }
 
 void PackageEntry::load_from_archive() {

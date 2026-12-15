@@ -58,23 +58,12 @@ class PackageEntry;
  *   ModuleEntry
  *   PackageEntry
  *
- * These classes have been extended to include a _traceid field (64-bits).
- *
- * Each instance is uniquely identified by a type-relative monotonic counter that is unique over the VM lifecycle.
- * "Tagging an instance" essentially means to set contextually determined (by epoch) marker bits in the _traceid field.
- * The constants associated with a tagged instance is a set of which is determined by a constant type definition,
- * and these constants are then serialized in an upcoming checkpoint event for the relevant chunk.
- *
- * Note that a "tagging" is relative to a chunk. Having serialized the tagged instance, the tag bits are reset (for that epoch).
- * As mentioned previously, the returned traceid is always the untagged value.
- *
- * We also use the _traceid field in Klass to quickly identify (bit check) if a newly loaded klass is of type jdk.jfr.Event.
- * (see jfr/instrumentation/jfrEventClassTransformer.cpp)
- *
- *
- * _traceid bit layout and description planned to go here
- *
- *
+ * Klass, ModuleEntry, PackageEntry and ClassLoaderData embed a JfrArtifactId.
+ * The numeric ID is a type-relative monotonic counter. Its two flag bytes
+ * record use in an epoch and serialization state independently of the ID.
+ * Klass also uses tag bits to classify JFR event classes during loading.
+ * Method embeds only JfrTraceFlag. Its numeric ID combines the holder ID
+ * with orig_method_idnum(). See jfr/support/jfrTraceIdExtension.hpp.
  */
 
 class JfrTraceId : public AllStatic {

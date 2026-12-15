@@ -36,6 +36,8 @@
 #include "runtime/jniHandles.inline.hpp"
 #include "utilities/growableArray.hpp"
 
+static_assert(JfrTraceFlag::cleared_epochs == (EPOCH_0_CLEARED_META_BIT | EPOCH_1_CLEARED_META_BIT));
+
 // returns updated value
 static traceid atomic_inc(traceid volatile* const dest, traceid stride = 1) {
   traceid compare_value;
@@ -49,22 +51,22 @@ static traceid atomic_inc(traceid volatile* const dest, traceid stride = 1) {
 
 static traceid next_class_id() {
   static volatile traceid class_id_counter = LAST_TYPE_ID + 1; // + 1 is for the void.class primitive
-  return (atomic_inc(&class_id_counter) << TRACE_ID_SHIFT) | EPOCH_CLEARED_BITS;
+  return atomic_inc(&class_id_counter);
 }
 
 static traceid next_module_id() {
   static volatile traceid module_id_counter = 0;
-  return (atomic_inc(&module_id_counter) << TRACE_ID_SHIFT) | EPOCH_CLEARED_BITS;
+  return atomic_inc(&module_id_counter);
 }
 
 static traceid next_package_id() {
   static volatile traceid package_id_counter = 0;
-  return (atomic_inc(&package_id_counter) << TRACE_ID_SHIFT) | EPOCH_CLEARED_BITS;
+  return atomic_inc(&package_id_counter);
 }
 
 static traceid next_class_loader_data_id() {
   static volatile traceid cld_id_counter = 0;
-  return (atomic_inc(&cld_id_counter) << TRACE_ID_SHIFT) | EPOCH_CLEARED_BITS;
+  return atomic_inc(&cld_id_counter);
 }
 
 static bool found_jdk_internal_event_klass = false;
@@ -110,7 +112,7 @@ static void check_klass(const Klass* klass) {
 void JfrTraceId::assign(const Klass* klass) {
   assert(klass != nullptr, "invariant");
   assert(klass->trace_id() == 0, "invariant");
-  klass->set_trace_id(next_class_id());
+  klass->init_trace_id(next_class_id());
   check_klass(klass);
   const Klass* const super = klass->super();
   if (super == nullptr) {
@@ -144,21 +146,19 @@ void JfrTraceId::assign(const Klass* klass) {
 
 void JfrTraceId::assign(const ModuleEntry* module) {
   assert(module != nullptr, "invariant");
-  module->set_trace_id(next_module_id());
+  module->init_trace_id(next_module_id());
 }
 
 void JfrTraceId::assign(const PackageEntry* package) {
   assert(package != nullptr, "invariant");
-  package->set_trace_id(next_package_id());
+  package->init_trace_id(next_package_id());
 }
 
 void JfrTraceId::assign(const ClassLoaderData* cld) {
   assert(cld != nullptr, "invariant");
-  if (cld->has_class_mirror_holder()) {
-    cld->set_trace_id(0);
-    return;
+  if (!cld->has_class_mirror_holder()) {
+    cld->init_trace_id(next_class_loader_data_id());
   }
-  cld->set_trace_id(next_class_loader_data_id());
 }
 
 traceid JfrTraceId::assign_primitive_klass_id() {
@@ -205,14 +205,14 @@ void JfrTraceId::remove(const Klass* k) {
   // This mechanism will retain the event specific flags
   // in the archive, allowing for event flag restoration
   // when renewing the traceid on klass revival.
-  k->set_trace_id(EPOCH_CLEARED_BITS | EVENT_KLASS_MASK(k));
+  k->init_trace_id(0, EVENT_KLASS_MASK(k));
 }
 
 // used by CDS / APPCDS as part of "remove_unshareable_info"
 void JfrTraceId::remove(const Method* method) {
   assert(method != nullptr, "invariant");
   // Clear tag bits and set epoch cleared bits.
-  method->set_trace_flags(static_cast<uint16_t>(EPOCH_CLEARED_BITS));
+  method->jfr_trace_flags().reset(0, JfrTraceFlag::cleared_epochs);
 }
 
 // used by CDS / APPCDS as part of "restore_unshareable_info"
@@ -221,9 +221,9 @@ void JfrTraceId::restore(const Klass* k) {
   if (IS_JDK_JFR_EVENT_KLASS(k)) {
     found_jdk_jfr_event_klass = true;
   }
-  const traceid event_flags = k->trace_id();
+  const u1 event_flags = EVENT_KLASS_MASK(k);
   // get a fresh traceid and restore the original event flags
-  k->set_trace_id(next_class_id() | event_flags);
+  k->init_trace_id(next_class_id(), event_flags);
   if (k->is_typeArray_klass()) {
     // the next id is reserved for the corresponding primitive class
     next_class_id();

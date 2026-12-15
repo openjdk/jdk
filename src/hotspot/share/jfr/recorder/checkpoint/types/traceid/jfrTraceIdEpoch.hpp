@@ -27,6 +27,7 @@
 
 #include "jfr/utilities/jfrSignal.hpp"
 #include "memory/allStatic.hpp"
+#include "oops/oopsHierarchy.hpp"
 
 #define BIT                                  1
 #define METHOD_BIT                           (BIT << 2)

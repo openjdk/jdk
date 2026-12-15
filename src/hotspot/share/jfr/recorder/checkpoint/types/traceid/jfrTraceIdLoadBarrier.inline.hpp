@@ -30,7 +30,6 @@
 #include "classfile/classLoaderData.hpp"
 #include "classfile/moduleEntry.hpp"
 #include "classfile/packageEntry.hpp"
-#include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdBits.inline.hpp"
 #include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdEpoch.hpp"
 #include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdMacros.hpp"
 #include "jfr/support/jfrKlassExtension.hpp"
@@ -39,21 +38,10 @@
 #include "runtime/javaThread.hpp"
 #include "utilities/debug.hpp"
 
-inline bool is_not_tagged(traceid value) {
-  const traceid this_epoch_bit = JfrTraceIdEpoch::this_epoch_bit();
-  return ((value & ((this_epoch_bit << META_SHIFT) | this_epoch_bit)) != this_epoch_bit);
-}
-
 template <typename T>
 inline bool should_tag(const T* t) {
   assert(t != nullptr, "invariant");
-  return is_not_tagged(TRACE_ID_RAW(t));
-}
-
-template <>
-inline bool should_tag<Method>(const Method* method) {
-  assert(method != nullptr, "invariant");
-  return is_not_tagged((traceid)method->trace_flags());
+  return t->jfr_trace_flags().should_tag(JfrTraceIdEpoch::this_epoch_bit());
 }
 
 template <typename T>
@@ -67,9 +55,7 @@ inline traceid set_used_and_get(const T* type) {
   return TRACE_ID(type);
 }
 
-// We set the 'method_and_class' bits to have a consistent
-// bit pattern set always. This is because the tag is non-atomic,
-// hence, we always need the same bit pattern in an epoch to avoid losing information.
+// Producers use the same bit pattern in an epoch because setting a tag uses a load and store.
 inline void JfrTraceIdLoadBarrier::load_barrier(const Klass* klass) {
   SET_METHOD_AND_CLASS_USED_THIS_EPOCH(klass);
   assert(METHOD_AND_CLASS_USED_THIS_EPOCH(klass), "invariant");
