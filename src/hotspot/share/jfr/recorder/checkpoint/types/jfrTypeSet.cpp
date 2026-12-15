@@ -328,7 +328,7 @@ static bool test_is_previous_epoch_cleared_bit_set(const T* ptr) {
 template <typename T>
 static void set_serialized(const T* ptr) {
   assert(ptr != nullptr, "invariant");
-  if (current_epoch()) {
+  if (flushpoint()) {
     CLEAR_THIS_EPOCH_CLEARED_BIT(ptr);
     assert(!IS_THIS_EPOCH_CLEARED_BIT_SET(ptr), "invariant");
   }
@@ -1027,7 +1027,7 @@ static bool test_is_previous_epoch_method_cleared_bit_set(MethodPtr method) {
 template <>
 void set_serialized<Method>(MethodPtr method) {
   assert(method != nullptr, "invariant");
-  if (current_epoch()) {
+  if (flushpoint()) {
     CLEAR_THIS_EPOCH_METHOD_CLEARED_BIT(method);
     assert(!IS_THIS_EPOCH_METHOD_CLEARED_BIT_SET(method), "invariant");
   }

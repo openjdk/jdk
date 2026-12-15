@@ -370,6 +370,7 @@ jint ShenandoahHeap::initialize() {
     os::commit_memory_or_exit(region_storage.base(), region_storage_size, region_page_size, false,
                               "Cannot commit region memory");
   }
+  _region_storage_base = region_storage.base();
 
   // Try to fit the collection set bitmap at lower addresses. This optimizes code generation for cset checks.
   // Go up until a sensible limit (subject to encoding constraints) and try to reserve the space there.
@@ -558,6 +559,7 @@ ShenandoahHeap::ShenandoahHeap() :
   _heap_region_special(false),
   _num_regions(0),
   _regions(nullptr),
+  _region_storage_base(nullptr),
   _affiliations(nullptr),
   _biased_affiliations(nullptr),
   _gc_state_changed(false),
@@ -1409,9 +1411,12 @@ oop ShenandoahHeap::try_evacuate_object(oop p, Thread* thread, ShenandoahHeapReg
     evac_tracker()->begin_evacuation(thread, size * HeapWordSize, from_region->affiliation(), target_gen);
   }
 
-  // Copy the object:
-  Copy::aligned_disjoint_words(cast_from_oop<HeapWord*>(p), copy, size);
-
+  // Copy the object. The first word is critical for correctness, as we are checking
+  // the forwarding pointer that can be concurrently updated. Copy it directly and atomically.
+  // Then copy the rest non-atomically.
+  assert(size > 0, "Should be at least one word");
+  AtomicAccess::store(copy, AtomicAccess::load(cast_from_oop<HeapWord*>(p)));
+  Copy::disjoint_words(cast_from_oop<HeapWord*>(p) + 1, copy + 1, size - 1);
   oop copy_val = cast_to_oop(copy);
 
   // Relativize stack chunks before publishing the copy. After the forwarding CAS,

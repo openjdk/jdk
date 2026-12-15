@@ -6387,7 +6387,7 @@ void ClassFileParser::post_process_parsed_stream(const ClassFileStream* const st
   // sort methods
   _method_ordering = sort_methods(_methods);
 
-  _all_mirandas = new GrowableArray<Method*>(20);
+  _all_mirandas = new GrowableArray<MirandaMethodRef>(20);
 
   Handle loader(THREAD, _loader_data->class_loader());
   klassVtable::compute_vtable_size_and_num_mirandas(&_vtable_size,
