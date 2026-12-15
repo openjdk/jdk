@@ -110,7 +110,7 @@ private:
   void do_full_collection(bool clear_all_soft_refs) override;
   void do_full_collection_internal(bool clear_all_soft_refs,
                                    size_t old_capacity_at_collection_start,
-                                   size_t allocation_size);
+                                   size_t old_allocation_size_in_bytes);
 
   bool is_young_gc_safe() const;
 
@@ -122,8 +122,8 @@ private:
 
   static void verify_not_in_native_if_java_thread() NOT_DEBUG_RETURN;
 
-  // Try to allocate space by expanding the heap. FIXME: comment
-  HeapWord* expand_heap_and_allocate(size_t size, bool is_tlab, bool expand_young_gen);
+  // Try to allocate space by expanding the heap.
+  HeapWord* expand_heap_and_allocate(size_t size, bool is_tlab);
 
   HeapWord* mem_allocate_cas_noexpand(size_t size, bool is_tlab);
   HeapWord* mem_allocate_work(size_t size, bool is_tlab);
@@ -136,9 +136,6 @@ private:
   void save_marks();
 
   bool should_upgrade_to_full_collection(size_t old_capacity_at_collection_start) const;
-
-  // Do a garbage collection. Returns whether a full gc has been executed.
-  bool collect_at_safepoint(bool full, size_t old_capacity_at_collection_start, size_t allocation_size_in_old);
 
 public:
   // Returns JNI_OK on success

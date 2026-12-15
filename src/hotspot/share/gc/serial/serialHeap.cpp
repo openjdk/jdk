@@ -269,12 +269,10 @@ size_t SerialHeap::max_capacity() const {
   return _young_gen->max_capacity() + _old_gen->max_capacity();
 }
 
-HeapWord* SerialHeap::expand_heap_and_allocate(size_t size, bool is_tlab, bool expand_young_gen) {
+HeapWord* SerialHeap::expand_heap_and_allocate(size_t size, bool is_tlab) {
   assert(Heap_lock->is_locked(), "precondition");
 
-  HeapWord* result = expand_young_gen
-                   ? _young_gen->expand_and_allocate(size)
-                   : _young_gen->par_allocate(size);
+  HeapWord* result = _young_gen->expand_and_allocate(size);
 
   if (result == nullptr && !is_tlab) {
     result = _old_gen->expand_and_allocate(size);
@@ -320,8 +318,7 @@ HeapWord* SerialHeap::mem_allocate_work(size_t size, bool is_tlab) {
       if (!is_init_completed()) {
         // Rechecked !is_init_completed() implies we have mutual exclusion via
         // `Heap_lock` and `InitCompleted_lock`.
-        // Allow expansion of young gen here because we can't do GC yet.
-        result = expand_heap_and_allocate(size, is_tlab, true /* expand_young_gen */);
+        result = expand_heap_and_allocate(size, is_tlab);
         // Return the result if it's tlab-allocation. If the result is null,
         // callers will retry non-tlab allocation.
         if (result != nullptr || is_tlab) {
@@ -451,30 +448,38 @@ HeapWord* SerialHeap::satisfy_failed_allocation(size_t size, bool is_tlab) {
   assert(size != 0, "precondition");
 
   const size_t allocation_size_in_bytes = size * HeapWordSize;
-  const size_t expected_allocation_size_in_old = is_tlab 
-                                               ? 0
-                                               : allocation_size_in_bytes;
+  const size_t old_allocation_size_in_bytes = !is_tlab
+                                            ? allocation_size_in_bytes
+                                            : 0;
 
   HeapWord* result = nullptr;
   size_t old_capacity_at_collection_start = _old_gen->capacity();
 
-  // If young-gen can handle this allocation, attempt young-gc firstly.
+  bool clear_soft_refs = GCCause::should_clear_all_soft_refs(_gc_cause);
+  // If young-gen can handle this allocation, attempt young-gc first.
   bool should_run_young_gc = is_tlab || allocation_size_in_bytes <= _young_gen->eden()->capacity();
-  bool ran_full_gc = collect_at_safepoint(!should_run_young_gc, old_capacity_at_collection_start, expected_allocation_size_in_old);
+  bool young_collection_succeeded = false;
 
+  if (should_run_young_gc) {
+    young_collection_succeeded = do_young_collection(clear_soft_refs);
+  }
+
+  bool should_upgrade = should_upgrade_to_full_collection(old_capacity_at_collection_start);
+  if (!should_upgrade && young_collection_succeeded) {
+    result = _young_gen->par_allocate(size);
+    if (result != nullptr) {
+      return result;
+    }
+  }
+
+  do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start, old_allocation_size_in_bytes);
+
+  // Just finished a full GC, try to satisfy this allocation in young, then use old gen
+  // expansion if needed.
   result = _young_gen->par_allocate(size);
-  if (result != nullptr) {
-    return result;
+  if (result == nullptr && !is_tlab) {
+    result = _old_gen->expand_and_allocate(size);
   }
-
-  if (!ran_full_gc && should_upgrade_to_full_collection(old_capacity_at_collection_start)) {
-    bool clear_soft_refs = GCCause::should_clear_all_soft_refs(_gc_cause);
-    log_info(gc)("do internal full collection");
-    do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start, expected_allocation_size_in_old);
-  }
-
-  // Just finished a GC, try to satisfy this allocation, using expansion if needed.
-  result = expand_heap_and_allocate(size, is_tlab, false /* expand_young_gen */);
   if (result != nullptr) {
     return result;
   }
@@ -487,11 +492,11 @@ HeapWord* SerialHeap::satisfy_failed_allocation(size_t size, bool is_tlab) {
   {
     UIntFlagSetting flag_change(MarkSweepAlwaysCompactCount, 1); // Make sure the heap is fully compacted
     const bool clear_all_soft_refs = true;
-    do_full_collection_internal(clear_all_soft_refs, _old_gen->capacity(), expected_allocation_size_in_old);
+    do_full_collection_internal(clear_all_soft_refs, _old_gen->capacity(), old_allocation_size_in_bytes);
   }
   // The previous full-gc can shrink the heap, so re-expand it. At this point, also allow
   // expansion of young gen for the allocation.
-  result = expand_heap_and_allocate(size, is_tlab, true /* expand_young_gen */);
+  result = expand_heap_and_allocate(size, is_tlab);
   if (result != nullptr) {
     return result;
   }
@@ -552,21 +557,18 @@ bool SerialHeap::should_upgrade_to_full_collection(size_t old_capacity_at_collec
 }
 
 void SerialHeap::collect_at_safepoint(bool full) {
-  collect_at_safepoint(full, _old_gen->capacity(), 0);
-}
-
-bool SerialHeap::collect_at_safepoint(bool full, size_t old_capacity_at_collection_start, size_t allocation_size_in_old) {
   assert(!GCLocker::is_active(), "precondition");
+
   bool clear_soft_refs = GCCause::should_clear_all_soft_refs(_gc_cause);
+  size_t old_capacity_at_collection_start = _old_gen->capacity();
 
   if (!full) {
     bool success = do_young_collection(clear_soft_refs);
     if (success) {
-      return false;
+      return;
     }
   }
-  do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start, allocation_size_in_old);
-  return true;
+  do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start, 0);
 }
 
 // public collection interfaces
@@ -598,7 +600,7 @@ void SerialHeap::do_full_collection(bool clear_all_soft_refs) {
   do_full_collection_internal(clear_all_soft_refs, _old_gen->capacity(), 0);
 }
 
-void SerialHeap::do_full_collection_internal(bool clear_all_soft_refs, size_t old_capacity_at_collection_start, size_t allocation_size) {
+void SerialHeap::do_full_collection_internal(bool clear_all_soft_refs, size_t old_capacity_at_collection_start, size_t old_allocation_size_in_bytes) {
   IsSTWGCActiveMark gc_active_mark;
   SvcGCMarker sgcm(SvcGCMarker::FULL);
   GCIdMark gc_id_mark;
@@ -639,7 +641,7 @@ void SerialHeap::do_full_collection_internal(bool clear_all_soft_refs, size_t ol
   COMPILER2_PRESENT(DerivedPointerTable::update_pointers());
 
   // Adjust generation sizes.
-  _old_gen->compute_new_size(old_capacity_at_collection_start, allocation_size);
+  _old_gen->compute_new_size(old_capacity_at_collection_start, old_allocation_size_in_bytes);
   _young_gen->resize_after_full_gc();
 
   _old_gen->update_promote_stats(pre_gc_values.old_gen_used());

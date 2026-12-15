@@ -124,7 +124,7 @@ public:
   inline HeapWord* par_allocate(size_t word_size);
 
   // Expand the old-gen then invoke allocate above.
-  HeapWord* expand_and_allocate(size_t size);
+  HeapWord* expand_and_allocate(size_t word_size);
 
   void gc_epilogue();
 

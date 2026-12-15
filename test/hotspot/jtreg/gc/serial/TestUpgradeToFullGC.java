@@ -43,40 +43,57 @@ import jdk.test.whitebox.WhiteBox;
  */
 public class TestUpgradeToFullGC {
 
-    private static final int ARRAYSIZE_IN_KB = 18 * 1024;
+    private static final int MB = 1024 * 1024;
     private static final String UPGRADE_STRING = "Upgrade to full collection";
+    private static enum TestCase {
+        AllocationFits,  // Allocation fits into old generation without expanding old gen. A young GC will NOT upgrade to full gc.
+        Upgrade,         // Allocation does not fit into old generation expands old gen. A young GC will upgrade to full gc.
+        WhiteBox         // Allocation does not fit into old generation expands old gen. A whitebox young GC will not upgrade to full gc anyway.
+    };
 
-    private static void runTest(boolean expectUpgradeToFull) throws Exception {
-        // We set up the heap so that after a retained 18MB array that has been allocated in young gen
-        // expands the old gen, that is only 2M in size initially.
+    private static void runTest(TestCase test) throws Exception {
         OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
-                "-Xms32m",
+                "-Xms34m",
                 "-Xmn30m",
-                "-Xmx64m",
+                "-Xmx128m",
                 "-XX:+UseSerialGC",
                 "-Xbootclasspath/a:.",
                 "-XX:+UnlockDiagnosticVMOptions", "-XX:+WhiteBoxAPI",
                 "-cp", System.getProperty("java.class.path"),
-                "-Xlog:gc=trace",
+                "-Xlog:gc=trace,gc+heap",
                 GCTest.class.getName(),
-                "" + expectUpgradeToFull);
+                test.name());
         System.out.println(output.getStdout());
-        if (expectUpgradeToFull) {
-            output.shouldContain("Pause Young (Allocation Failure)"); // Verify that the right kind of pause occurred.
-            output.shouldContain(UPGRADE_STRING);
-            output.shouldContain("Pause Full (Allocation Failure)"); // Observe the upgrade to full collection.
-        } else {
-            output.shouldContain("Pause Full (WhiteBox Initiated Full GC)");
-            output.shouldNotContain(UPGRADE_STRING);
-            output.shouldContain("Pause Young (WhiteBox Initiated Young GC)");
-            output.shouldNotContain("Pause Full (WhiteBox Initiated Young GC)");
+        System.out.println(output.getStderr());
+        System.out.flush();
+        switch (test) {
+            case AllocationFits: {
+                output.shouldContain("Pause Young (Allocation Failure)");
+                output.shouldNotContain(UPGRADE_STRING);
+                output.shouldNotContain("Pause Full (Allocation Failure)");
+                break;
+            }
+            case Upgrade: {
+                output.shouldContain("Pause Young (Allocation Failure)");
+                output.shouldContain(UPGRADE_STRING);
+                output.shouldContain("Pause Full (Allocation Failure)");
+                break;
+            }
+            case WhiteBox: {
+                output.shouldContain("Pause Full (WhiteBox Initiated Full GC)");
+                output.shouldNotContain(UPGRADE_STRING);
+                output.shouldContain("Pause Young (WhiteBox Initiated Young GC)");
+                output.shouldNotContain("Pause Full (WhiteBox Initiated Young GC)");
+                break;
+            }
         }
         output.shouldHaveExitValue(0);
     }
 
     public static void main(String args[]) throws Exception {
-        runTest(true);
-        runTest(false);
+        runTest(TestCase.AllocationFits);
+        runTest(TestCase.Upgrade);
+        runTest(TestCase.WhiteBox);
     }
 
     static class GCTest {
@@ -85,15 +102,38 @@ public class TestUpgradeToFullGC {
         static Object sink;
 
         public static void main(String[] args) {
+            System.out.println("Test case: " + args[0]);
             wb.fullGC();
-            Object obj = new byte[ARRAYSIZE_IN_KB * 1024]; // Allocated in young gen because it fits.
-            if (Boolean.parseBoolean(args[0])) {
-                // Induce a young collection with an allocation failure cause.
-                for (int i = 0; i < 10000; i++) {
-                    sink = new byte[1000];
+            Object obj = null;
+
+            switch (TestCase.valueOf(args[0])) {
+                case TestCase.AllocationFits: {
+                    // Can be allocated in Old gen without expansion, so no upgrade to full gc occurs.
+                    obj = new byte[2 * MB];
+                    // Induce a young collection with an allocation failure cause. Cause it by regular allocation
+                    // so that there is the possibility to upgrade to full gc (it should not).
+                    for (int i = 0; i < 100000; i++) {
+                        sink = new byte[1000];
+                    }
+                    break;
                 }
-            } else {
-                wb.youngGC();
+                case TestCase.Upgrade: {
+                    // Can not be allocated in Old gen without expansion, so upgrade to full gc occurs.
+                    obj = new byte[18 * MB];
+                    // Induce a young collection with an allocation failure cause. Cause it by regular allocation
+                    // so that Serial GC will upgrade to full gc as the promotion of obj will expand old gen.
+                    for (int i = 0; i < 10000; i++) {
+                        sink = new byte[1000];
+                    }
+                    break;
+                }
+                case TestCase.WhiteBox: {
+                    // Can not be allocated in Old gen without expansion, but since it is a whitebox induced
+                    // garbage collection, no upgrade to full gc occurs.
+                    obj = new byte[18 * MB];
+                    wb.youngGC();
+                    break;
+                }
             }
             Reference.reachabilityFence(obj);
         }
