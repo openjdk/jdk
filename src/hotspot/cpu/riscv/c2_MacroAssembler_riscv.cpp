@@ -3082,7 +3082,7 @@ void C2_MacroAssembler::char_array_compress_v(Register src, Register dst, Regist
 void C2_MacroAssembler::encode_iso_array_v(Register src, Register dst, Register len,
                                            Register result, Register tmp1,
                                            Register tmp2, Register tmp3, bool ascii) {
-  Label pair_loop, tail_entry, tail_loop, tail_fail, fail_pair, fail_pair_first, done;
+  Label pair_loop, tail_entry, tail_loop, tail_fail, tail_small, tail_small_fail, fail_pair, done;
 
   assert_different_registers(src, dst, len, result, tmp1, tmp2, tmp3, t0);
 
@@ -3091,44 +3091,32 @@ void C2_MacroAssembler::encode_iso_array_v(Register src, Register dst, Register 
   // Keep the comparison threshold in a register for both loops.
   mv(tmp1, ascii ? 0x7f : 0xff);
 
-  // Process two VLMAX blocks per iteration and switch from e16 to e8 once.
-  // VLMAX(e16,m2) == VLMAX(e8,m1), so both blocks use the same element count.
-  const int pair_chars  = 2 * MaxVectorSize;      // chars handled per pair iteration
-  const int block_bytes = 2 * MaxVectorSize;      // one block: VLMAX e16 chars
-  const int pair_bytes  = 2 * block_bytes;
+  // One e16/m4 block per iteration with a single e16->e8 switch.
+  // VLMAX(e16,m4) == VLMAX(e8,m2) == 2*MaxVectorSize.
+  const int pair_chars  = 2 * MaxVectorSize;      // chars handled per iteration
+  const int pair_bytes  = 2 * pair_chars;         // e16 source bytes per iteration
 
   li(tmp3, pair_chars);                           // loop-invariant char count
   bltu(len, tmp3, tail_entry);                    // small input: straight to tail
 
   bind(pair_loop);
-  // Probe both blocks before storing; masked prefix stores are used only on failure.
-  vsetvli(t0, x0, Assembler::e16, Assembler::m2, Assembler::ma, Assembler::ta);
-  vle16_v(v2, src);
-  if (is_simm12(block_bytes)) {
-    addi(tmp2, src, block_bytes);                 // second block: src + VLMAX chars
-  } else {
-    li(tmp2, block_bytes);
-    add(tmp2, src, tmp2);
-  }
-  vle16_v(v4, tmp2);
-  vmsgtu_vx(v1, v2, tmp1);
-  vmsgtu_vx(v6, v4, tmp1);
-  vmor_mm(v7, v1, v6);                            // OR: fires if EITHER block has a bad char
-  vfirst_m(tmp2, v7);
+  // Probe the whole block before storing; masked prefix store only on failure.
+  vsetvli(t0, x0, Assembler::e16, Assembler::m4, Assembler::ma, Assembler::ta);
+  vle16_v(v4, src);
+  vmsgtu_vx(v1, v4, tmp1);
+  vfirst_m(tmp2, v1);
   bgez(tmp2, fail_pair);
 
-  vsetvli(t0, x0, Assembler::e8, Assembler::m1, Assembler::ma, Assembler::ta);
-  vncvt_x_x_w(v1, v2);                            // unmasked narrow, block 1
-  vncvt_x_x_w(v6, v4);                            // unmasked narrow, block 2
-  vse8_v(v1, dst);
-  addi(dst, dst, MaxVectorSize);                  // one e8 block = MaxVectorSize bytes
-  vse8_v(v6, dst);
-  addi(dst, dst, MaxVectorSize);
+  vsetvli(t0, x0, Assembler::e8, Assembler::m2, Assembler::ma, Assembler::ta);
+  // Independent destination: overlapping narrow costs ~2-4% on K3.
+  vncvt_x_x_w(v2, v4);
+  vse8_v(v2, dst);
 
   add(result, result, tmp3);                      // tmp3 == pair_chars, loop-invariant
+  add(dst, dst, tmp3);                            // one e8 block = pair_chars bytes
   sub(len, len, tmp3);
   if (is_simm12(pair_bytes)) {
-    addi(src, src, pair_bytes);                   // advance 2 blocks
+    addi(src, src, pair_bytes);
   } else {
     li(tmp2, pair_bytes);
     add(src, src, tmp2);
@@ -3136,46 +3124,35 @@ void C2_MacroAssembler::encode_iso_array_v(Register src, Register dst, Register 
   bltu(len, tmp3, tail_entry);
   j(pair_loop);
 
+  // The fail index is global to the m4 block; one prefix mask suffices.
   bind(fail_pair);
-  vsetvli(t0, x0, Assembler::e8, Assembler::m1, Assembler::ma, Assembler::ta);
-  vfirst_m(tmp2, v1);                             // block 1 fail index, or -1
-  bgez(tmp2, fail_pair_first);
-  // block 1 fully encodable: store it unmasked, then block 2's failing prefix
-  vncvt_x_x_w(v7, v2);
-  vse8_v(v7, dst);
-  add(result, result, t0);
-  add(dst, dst, t0);
-  vmsbf_m(v0, v6);
-  vfirst_m(tmp2, v6);                             // reuse: block1 index no longer needed
-  vncvt_x_x_w(v7, v4);
-  vse8_v(v7, dst, Assembler::v0_t);
-  add(result, result, tmp2);
-  j(done);
-
-  bind(fail_pair_first);
+  vsetvli(t0, x0, Assembler::e8, Assembler::m2, Assembler::ma, Assembler::ta);
   vmsbf_m(v0, v1);
-  vncvt_x_x_w(v7, v2);
-  vse8_v(v7, dst, Assembler::v0_t);
+  vncvt_x_x_w(v2, v4, Assembler::v0_t);
+  vse8_v(v2, dst, Assembler::v0_t);
   add(result, result, tmp2);
   j(done);
 
   bind(tail_entry);
   beqz(len, done);
+  // Vector cost scales with LMUL, not vl: keep the m2 tail for small
+  // remainders; larger ones take the m4 tail (one iteration instead of two).
+  li(tmp2, MaxVectorSize);
+  bleu(len, tmp2, tail_small);
 
   bind(tail_loop);
-  // Handle the remaining block with the prefix-store semantics.
-  vsetvli(t0, len, Assembler::e16, Assembler::m2, Assembler::ma, Assembler::ta);
-  vle16_v(v2, src);
+  // m4 covers any remainder < pair_chars in one iteration.
+  vsetvli(t0, len, Assembler::e16, Assembler::m4, Assembler::ma, Assembler::ta);
+  vle16_v(v4, src);
 
-  vmsgtu_vx(v1, v2, tmp1);
+  vmsgtu_vx(v1, v4, tmp1);
   vfirst_m(tmp3, v1);
 
-  vsetvli(zr, zr, Assembler::e8, Assembler::m1, Assembler::ma, Assembler::ta);
-
-  vncvt_x_x_w(v4, v2);
+  vsetvli(zr, zr, Assembler::e8, Assembler::m2, Assembler::ma, Assembler::ta);
+  vncvt_x_x_w(v2, v4);
 
   bgez(tmp3, tail_fail);
-  vse8_v(v4, dst);                      // exactly vl valid bytes
+  vse8_v(v2, dst);                      // exactly vl valid bytes
   add(result, result, t0);
   add(dst, dst, t0);
   sub(len, len, t0);
@@ -3184,6 +3161,32 @@ void C2_MacroAssembler::encode_iso_array_v(Register src, Register dst, Register 
   j(done);
 
   bind(tail_fail);
+  vmsbf_m(v0, v1);
+  vse8_v(v2, dst, Assembler::v0_t);
+  add(result, result, tmp3);
+  j(done);
+
+  // Small remainder: single m2 iteration, half the per-op beats of m4.
+  bind(tail_small);
+  vsetvli(t0, len, Assembler::e16, Assembler::m2, Assembler::ma, Assembler::ta);
+  vle16_v(v2, src);
+
+  vmsgtu_vx(v1, v2, tmp1);
+  vfirst_m(tmp3, v1);
+
+  vsetvli(zr, zr, Assembler::e8, Assembler::m1, Assembler::ma, Assembler::ta);
+  vncvt_x_x_w(v4, v2);
+
+  bgez(tmp3, tail_small_fail);
+  vse8_v(v4, dst);
+  add(result, result, t0);
+  add(dst, dst, t0);
+  sub(len, len, t0);
+  shift_left_add(src, t0, src, 1, t0);
+  bnez(len, tail_small);
+  j(done);
+
+  bind(tail_small_fail);
   vmsbf_m(v0, v1);
   vse8_v(v4, dst, Assembler::v0_t);
   add(result, result, tmp3);
