@@ -4103,16 +4103,15 @@ static bool validate_thps_configured() {
 //   https://github.com/torvalds/linux/commit/c4608d1bf7c6536d1a3d233eb21e50678681564e
 //   https://www.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.7.6
 // - glibc >= 2.9, which creates thread stacks with MAP_STACK.
-//   musl and older glibc do not pass MAP_STACK, so it returns false.
+//   The glibc version check is omitted since glibc >= 2.9 is available on most currently supported
+//   Linux distributions. musl does not pass MAP_STACK, so it returns false.
 static bool os_prevents_thp_in_stack() {
-#ifndef __GLIBC__
-  return false; // musl
-#elif __GLIBC_PREREQ(2, 9)
+#ifdef __GLIBC__
   long major, minor, patch;
   os::Linux::kernel_version(&major, &minor, &patch);
   return os::Linux::kernel_version_compare(major, minor, patch, 6, 7, 6) >= 0;
 #else
-  return false; // glibc < 2.9
+  return false; // musl
 #endif
 }
 
