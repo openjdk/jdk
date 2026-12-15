@@ -382,7 +382,7 @@ class DumpThreads {
                 assertFalse(ti.ownedMonitors().values().stream()
                               .flatMap(List::stream)
                               .anyMatch(lockAsString::equals),
-                        "Waiting thread should not own the monitor");
+                        "Blocked thread should not own the monitor");
             }
         } finally {
             thread.interrupt();
