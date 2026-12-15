@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 8225056
+ * @bug 8225056 8399857
  * @compile planets/OuterPlanets.jcod planets/Mars.jcod
  * @compile planets/Neptune.java asteroids/Pluto.java asteroids/Charon.java
  * @run main/othervm SealedUnnamedModuleTest
