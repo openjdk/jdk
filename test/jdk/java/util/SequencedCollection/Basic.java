@@ -180,7 +180,8 @@ public class Basic {
                 new Object[] { "LinkedHashSet", new LinkedHashSet<>(ORIGINAL), ORIGINAL },
                 new Object[] { "TreeSet", new TreeSet<>(ORIGINAL), ORIGINAL },
                 new Object[] { "SetFromMap", setFromMap(ORIGINAL), ORIGINAL },
-                new Object[] { "SimpleSortedSet", new SimpleSortedSet<>(ORIGINAL), ORIGINAL }
+                new Object[] { "SimpleSortedSet", new SimpleSortedSet<>(ORIGINAL), ORIGINAL },
+                new Object[] { "SynchronizedSortedSet", Collections.synchronizedSortedSet(new TreeSet<>(ORIGINAL)), ORIGINAL }
         ).iterator();
     }
 
