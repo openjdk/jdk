@@ -54,6 +54,7 @@
 
 /*
  * @test
+ * @bug 8400037
  * @modules java.base/com.sun.crypto.provider
  * @summary Unit test for IntrinsicCandidate in com.sun.crypto.provider.Poly1305.
  * @run main/othervm -Xcomp -XX:-TieredCompilation -XX:+UnlockDiagnosticVMOptions -XX:+ForceUnreachable java.base/com.sun.crypto.provider.Poly1305KAT

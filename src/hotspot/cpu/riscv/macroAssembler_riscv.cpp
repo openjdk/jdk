@@ -6179,15 +6179,7 @@ void MacroAssembler::adc(Register dst, Register src1, Register src2, Register ca
 }
 
 // add two unsigned input with carry and output carry
-void MacroAssembler::cadc(Register dst, Register src1, Register src2, Register carry,
-                          bool src2_plus_carry_may_overflow, Register tmp) {
-  if (!src2_plus_carry_may_overflow) {
-    assert_different_registers(src1, carry);
-    add(carry, src2, carry);
-    cad(dst, src1, carry, carry);
-    return;
-  }
-
+void MacroAssembler::cadc(Register dst, Register src1, Register src2, Register carry, Register tmp) {
   assert(tmp != noreg, "need a temporary to retain the first carry");
   assert_different_registers(tmp, carry);
   cad(dst, src1, src2, tmp);
@@ -6326,9 +6318,8 @@ void MacroAssembler::multiply_128_x_128_loop(Register y, Register z,
   cad(tmp3, tmp3, carry, carry);
   add(tmp4, tmp4, carry);
   cad(tmp3, tmp3, t0, t0);
-  // tmp4 + t0 is the high word of the first product plus two unsigned words.
-  // With B = 2^64, their sum is at most (B - 1)^2 + 2*(B - 1) = B^2 - 1.
-  cadc(tmp4, tmp, tmp4, t0, /* src2_plus_carry_may_overflow */ false);
+  add(t0, tmp4, t0);
+  cad(tmp4, tmp, t0, t0);
   add(carry, carry2, t0);
   cad(tmp4, tmp4, t1, carry2);
   add(carry, carry, carry2);
