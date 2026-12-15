@@ -29,7 +29,7 @@ package com.sun.jdi;
  * Provides access to a {@code void} value in the target VM.
  * A {@code void} value represents the absence of a return value (a method whose
  * return type is {@code void} and for which  {@link Method#returnType()}
- * returns a {@link VoidType}.
+ * returns a {@link VoidType}).
  *
  * @see VoidType
  * @see Method#returnType()
