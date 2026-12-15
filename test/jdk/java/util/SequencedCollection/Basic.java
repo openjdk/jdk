@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -391,7 +391,10 @@ public class Basic {
         var list3 = Arrays.asList(seq.toArray());
         assertEquals(list3, ref);
 
-        var list4 = Arrays.asList(seq.toArray(new String[0]));
+        String[] arr = new String[seq.size()];
+        String[] seqArr = seq.toArray(arr);
+        assertSame(arr, seqArr);
+        var list4 = Arrays.asList(seqArr);
         assertEquals(list4, ref);
 
         var list5 = Arrays.asList(seq.toArray(String[]::new));
