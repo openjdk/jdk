@@ -1,5 +1,6 @@
 /*
  * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -39,5 +40,20 @@ public class SecureRandomBench {
     @Benchmark
     public SecureRandom create() throws Exception {
         return new SecureRandom();
+    }
+
+    @Benchmark
+    public int nextInt() throws Exception {
+        return new SecureRandom().nextInt();
+    }
+
+    @Benchmark
+    public SecureRandom drbg() throws Exception {
+        return SecureRandom.getInstance("DRBG");
+    }
+
+    @Benchmark
+    public int drbgNextInt() throws Exception {
+        return drbg().nextInt();
     }
 }

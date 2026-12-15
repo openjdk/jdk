@@ -1397,14 +1397,8 @@ void PSParallelCompact::forward_to_new_addr() {
                                       HeapWord* start,
                                       HeapWord* end,
                                       HeapWord* destination) {
-      HeapWord* cur_addr = start;
       HeapWord* new_addr = destination;
-
-      while (cur_addr < end) {
-        cur_addr = mark_bitmap()->find_obj_beg(cur_addr, end);
-        if (cur_addr >= end) {
-          return;
-        }
+      _mark_bitmap.marked_object_iterate([&](HeapWord* cur_addr, size_t obj_size) {
         assert(mark_bitmap()->is_marked(cur_addr), "inv");
         assert(new_addr <= cur_addr, "must forward to lower addr");
         oop obj = cast_to_oop(cur_addr);
@@ -1416,10 +1410,8 @@ void PSParallelCompact::forward_to_new_addr() {
 
           FullGCForwarding::forward_to(obj, cast_to_oop(new_addr));
         }
-        size_t obj_size = obj->size();
         new_addr += obj_size;
-        cur_addr += obj_size;
-      }
+      }, start, end);
     }
 
     void work(uint worker_id) override {
@@ -2173,7 +2165,7 @@ void PSParallelCompact::fill_region(ParCompactionManager* cm, MoveAndUpdateClosu
 
 void PSParallelCompact::fill_and_update_region(ParCompactionManager* cm, size_t region_idx)
 {
-  MoveAndUpdateClosure cl(mark_bitmap(), region_idx);
+  MoveAndUpdateClosure cl(region_idx);
   fill_region(cm, cl, region_idx);
 }
 
@@ -2184,11 +2176,11 @@ void PSParallelCompact::fill_and_update_unavailable_region(ParCompactionManager*
   size_t shadow_region_idx = ParCompactionManager::pop_shadow_region_mt_safe(target);
   // InvalidShadow means the target region can now be filled directly.
   if (shadow_region_idx == ParCompactionManager::InvalidShadow) {
-    MoveAndUpdateClosure cl(mark_bitmap(), target_region_idx);
+    MoveAndUpdateClosure cl(target_region_idx);
     target->shadow_claimed_to_normal();
     return fill_region(cm, cl, target_region_idx);
   } else {
-    MoveAndUpdateShadowClosure cl(mark_bitmap(), target_region_idx, shadow_region_idx);
+    MoveAndUpdateShadowClosure cl(target_region_idx, shadow_region_idx);
     return fill_region(cm, cl, target_region_idx);
   }
 }

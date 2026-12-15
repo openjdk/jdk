@@ -26,6 +26,7 @@ package gc.metaspace;
 import java.util.ArrayList;
 import java.util.List;
 import jdk.test.lib.Asserts;
+import jdk.test.lib.Platform;
 import jdk.test.lib.process.ProcessTools;
 import jdk.test.lib.process.OutputAnalyzer;
 
@@ -45,6 +46,8 @@ public class TestMetaspaceSizeFlags {
   public static final long MAX_ALIGNMENT = 32 * M;
   // The minimum MaxMetaspaceSize is specified in globals.hpp:
   public static final long MIN_MAXMETASPACE_SIZE = 128L * K;
+  // On AIX we have different requirements, because we have no CDS
+  public static final long MIN_MAXMETASPACE_SIZE_AIX = 5L * M;
 
   public static void main(String [] args) throws Exception {
     testMaxMetaspaceSizeEQMetaspaceSize(MAX_ALIGNMENT, MAX_ALIGNMENT);
@@ -57,9 +60,13 @@ public class TestMetaspaceSizeFlags {
     testMaxMetaspaceSizeIsOutOfRange(0);
     // Test minimum MaxMetaspaceSize value for both flags in either
     // order.
-    testEQFlagValues(MIN_MAXMETASPACE_SIZE);
-    // Test MaxMetaspaceSize just below minimum and verify a range failure.
-    testMaxMetaspaceSizeIsOutOfRange(MIN_MAXMETASPACE_SIZE - 1);
+    if (Platform.isAix()) {
+        testEQFlagValues(MIN_MAXMETASPACE_SIZE_AIX);
+    } else {
+        testEQFlagValues(MIN_MAXMETASPACE_SIZE);
+        // Test MaxMetaspaceSize just below minimum and verify a range failure.
+        testMaxMetaspaceSizeIsOutOfRange(MIN_MAXMETASPACE_SIZE - 1);
+    }
   }
 
   // Test equal flag values for MetaspaceSize and MaxMetaspaceSize
