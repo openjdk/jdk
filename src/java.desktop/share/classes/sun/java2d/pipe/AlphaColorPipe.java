@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2011, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -38,15 +38,18 @@ public class AlphaColorPipe implements CompositePipe, ParallelogramPipe {
     public AlphaColorPipe() {
     }
 
+    @Override
     public Object startSequence(SunGraphics2D sg, Shape s, Rectangle dev,
                                 int[] abox) {
         return sg;
     }
 
+    @Override
     public boolean needTile(Object context, int x, int y, int w, int h) {
         return true;
     }
 
+    @Override
     public void renderPathTile(Object context,
                                byte[] atile, int offset, int tilesize,
                                int x, int y, int w, int h) {
@@ -57,14 +60,17 @@ public class AlphaColorPipe implements CompositePipe, ParallelogramPipe {
                               atile, offset, tilesize);
     }
 
+    @Override
     public void skipTile(Object context, int x, int y) {
         return;
     }
 
+    @Override
     public void endSequence(Object context) {
         return;
     }
 
+    @Override
     public void fillParallelogram(SunGraphics2D sg,
                                   double ux1, double uy1,
                                   double ux2, double uy2,
@@ -76,6 +82,7 @@ public class AlphaColorPipe implements CompositePipe, ParallelogramPipe {
                                  x, y, dx1, dy1, dx2, dy2);
     }
 
+    @Override
     public void drawParallelogram(SunGraphics2D sg,
                                   double ux1, double uy1,
                                   double ux2, double uy2,
