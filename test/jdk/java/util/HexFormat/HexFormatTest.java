@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -140,11 +140,19 @@ public class HexFormatTest {
 
     @Test
     static void testToHex() {
-        HexFormat hex = HexFormat.of();
-        for (int i = 0; i < 32; i++) {
-            char c = hex.toLowHexDigit((byte)i);
-            String expected = Integer.toHexString(i & 0xf);
-            assertEquals(c, expected.charAt(0), "toHex formatting");
+        HexFormat lower = HexFormat.of();
+        HexFormat upper = HexFormat.of().withUpperCase();
+        for (int i = -512; i < 512; i++) {
+            char low = Integer.toHexString(i & 0xf).charAt(0);
+            char high = Integer.toHexString((i >> 4) & 0xf).charAt(0);
+            assertEquals(lower.toLowHexDigit(i), low,
+                    "toLowHexDigit lowercase: " + i);
+            assertEquals(lower.toHighHexDigit(i), high,
+                    "toHighHexDigit lowercase: " + i);
+            assertEquals(upper.toLowHexDigit(i), Character.toUpperCase(low),
+                    "toLowHexDigit uppercase: " + i);
+            assertEquals(upper.toHighHexDigit(i), Character.toUpperCase(high),
+                    "toHighHexDigit uppercase: " + i);
         }
     }
 

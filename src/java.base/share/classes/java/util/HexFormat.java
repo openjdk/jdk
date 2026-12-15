@@ -622,14 +622,7 @@ public final class HexFormat {
      * @return the hexadecimal character for the low 4 bits {@code 0-3} of the value
      */
     public char toLowHexDigit(int value) {
-        value = value & 0xf;
-        if (value < 10) {
-            return (char)('0' + value);
-        }
-        if (!ucase) {
-            return (char)('a' - 10 + value);
-        }
-        return (char)('A' - 10 + value);
+        return (char)(HexDigits.digitPair(value, ucase) >> 8);
     }
 
     /**
@@ -643,14 +636,7 @@ public final class HexFormat {
      * @return the hexadecimal character for the bits {@code 4-7} of the value
      */
     public char toHighHexDigit(int value) {
-        value = (value >> 4) & 0xf;
-        if (value < 10) {
-            return (char)('0' + value);
-        }
-        if (!ucase) {
-            return (char)('a' - 10 + value);
-        }
-        return (char)('A' - 10 + value);
+        return (char)(HexDigits.digitPair(value, ucase) & 0xff);
     }
 
     /**
