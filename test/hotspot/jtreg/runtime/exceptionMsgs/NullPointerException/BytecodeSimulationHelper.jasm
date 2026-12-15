@@ -1,0 +1,224 @@
+/*
+ * Copyright (c) 2026 SAP SE. All rights reserved.
+ * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
+ *
+ * This code is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License version 2 only, as
+ * published by the Free Software Foundation.
+ *
+ * This code is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License
+ * version 2 for more details (a copy is included in the LICENSE file that
+ * accompanied this code).
+ *
+ * You should have received a copy of the GNU General Public License version
+ * 2 along with this work; if not, write to the Free Software Foundation,
+ * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
+ *
+ * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
+ */
+
+/* Holds test code for BytecodeSimulationTest which cannot be created by javac.
+ *
+ * The ldc tests check that specific ldc arguments properly push the loaded type
+ * onto the stack.
+ *
+ * The switch tests check that both tableswitch and lookupswitch are guaranteed
+ * to jump to one of their targets and never fall through.
+ */
+public class BytecodeSimulationHelper
+  version 55:0
+{
+    static Field nullField:"Ljava/lang/Object;";
+    static Field nullArray:"[Ljava/lang/Object;";
+
+    public static Method testMethodHandleInLdc:"()V"
+      stack 3 locals 0
+    {
+        // The field which gets the NPE when the ldc doesn't push the method handle onto the stack.
+        getstatic Field nullArray:"[Ljava/lang/Object;";
+
+        // The field which causes the NPE.
+        getstatic Field nullField:"Ljava/lang/Object;";
+
+        // The ldc variant we want to test.
+        ldc MethodHandle REF_invokeStatic:BytecodeSimulationHelper.testMethodHandleInLdc:"()V";
+        pop;
+
+        // Cause the NPE on nullField.
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    public static Method testMethodTypeInLdc:"()V"
+      stack 3 locals 0
+    {
+        // The field which gets the NPE when the ldc doesn't push the method type onto the stack.
+        getstatic Field nullArray:"[Ljava/lang/Object;";
+
+        // The field which causes the NPE.
+        getstatic Field nullField:"Ljava/lang/Object;";
+
+        // The ldc variant we want to test.
+        ldc_w MethodType "()V";
+        pop;
+
+        // Cause the NPE on nullField.
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    // Bootstrap method which throws a LinkageError.
+    public static Method failedBootstrap:"(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;)I"
+      stack 2 locals 3
+    {
+        new class java/lang/LinkageError;
+        dup;
+        invokespecial Method java/lang/LinkageError."<init>":"()V";
+        athrow;
+    }
+
+    public static Method testDynamicInErrorInLdc:"(Z)V"
+      stack 3 locals 1
+    {
+        // The field which gets the NPE when the ldc doesn't push the dynamic value onto the stack.
+        getstatic Field nullArray:"[Ljava/lang/Object;";
+
+        // The field which causes the NPE.
+        getstatic Field nullField:"Ljava/lang/Object;";
+
+        // We do the (failing) ldc when the boolean flag is true.
+        iload_0;
+        ifeq L_cause_NPE;
+
+        // Trigger the failed bootstrapping, so the tag should be DynamicInError
+        ldc Dynamic REF_invokeStatic:BytecodeSimulationHelper.failedBootstrap:"(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/Class;)I":dummy:"I";
+        pop;
+
+      L_cause_NPE:
+        stack_frame_type full;
+        locals_map int;
+        stack_map class java/lang/Object, class java/lang/Object;
+
+        // Cause the NPE on nullField.
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    public static Method testMethodHandleInErrorInLdc:"(Z)V"
+      stack 3 locals 1
+    {
+        // The field which gets the NPE when the ldc doesn't push the method handle onto the stack.
+        getstatic Field nullArray:"[Ljava/lang/Object;";
+
+        // The field which causes the NPE.
+        getstatic Field nullField:"Ljava/lang/Object;";
+
+        // We do the (failing) ldc when the boolean flag is true.
+        iload_0;
+        ifeq L_cause_NPE;
+
+        // Trigger the failure, so the tag should be MethodHandleInError.
+        ldc MethodHandle REF_invokeStatic:ClassWhichCannotBeFound.invalidMethod:"()V";
+        pop;
+
+      L_cause_NPE:
+        stack_frame_type full;
+        locals_map int;
+        stack_map class java/lang/Object, class java/lang/Object;
+
+        // Cause the NPE on nullField.
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    public static Method testMethodTypeInErrorInLdc:"(Z)V"
+      stack 3 locals 1
+    {
+        // The field which gets the NPE when the ldc doesn't push the method type onto the stack.
+        getstatic Field nullArray:"[Ljava/lang/Object;";
+
+        // The field which causes the NPE.
+        getstatic Field nullField:"Ljava/lang/Object;";
+
+        // We do the (failing) ldc when the boolean flag is true.
+        iload_0;
+        ifeq L_cause_NPE;
+
+        // Trigger failure, so the tag should be MethodTypeInError.
+        ldc MethodType "(LClassWhichCannotBeFound;)V";
+        pop;
+
+      L_cause_NPE:
+        stack_frame_type full;
+        locals_map int;
+        stack_map class java/lang/Object, class java/lang/Object;
+
+        // Cause the NPE on nullField.
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+    }
+
+    public static Method testTableswitchDoesntFallThrough:"()V"
+      stack 2 locals 0
+    {
+        // The field which gets the NPE when the tableswitch is assumed to fall through.
+        getstatic Field nullArray:"[Ljava/lang/Object;";
+
+        iconst_0;
+        tableswitch {
+            0: L_setup;
+            default: L_setup
+        };
+
+      L_cause_NPE:
+        // Only reachable via goto from L_setup.
+        stack_frame_type full;
+        stack_map class java/lang/Object;
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+
+      L_setup:
+        stack_frame_type full;
+        stack_map class java/lang/Object;
+        pop;
+        getstatic Field nullField:"Ljava/lang/Object;";
+        // Since the code for the NPE message stops the analysis if it hits the bci of the NPE and knows the stack,
+        // it never considers that the NPE could be caused by the nullField.
+        // But if the tableswitch doesn't fall through, this goto is the only path to the NPE bci with a known stack.
+        goto L_cause_NPE;
+    }
+
+    public static Method testLookupswitchDoesntFallThrough:"()V"
+      stack 2 locals 0
+    {
+        // The field which gets the NPE when the lookupswitch is assumed to fall through.
+        getstatic Field nullArray:"[Ljava/lang/Object;";
+
+        iconst_0;
+        lookupswitch {
+            0: L_setup;
+            default: L_setup
+        };
+
+      L_cause_NPE:
+        // Only reachable via goto from L_setup.
+        stack_frame_type full;
+        stack_map class java/lang/Object;
+        invokevirtual Method java/lang/Object.notify:"()V";
+        return;
+
+      L_setup:
+        stack_frame_type full;
+        stack_map class java/lang/Object;
+        pop;
+        getstatic Field nullField:"Ljava/lang/Object;";
+        // Since the code for the NPE message stops the analysis if it hits the bci of the NPE and knows the stack,
+        // it never considers that the NPE could be caused by the nullField.
+        // But if the lookupswitch doesn't fall through, this goto is the only path to the NPE bci with a known stack.
+        goto L_cause_NPE;
+    }
+}
