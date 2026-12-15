@@ -103,7 +103,7 @@ instruct zLoadP(iRegPNoSp dst, memory mem, iRegPNoSp tmp, rFlagsReg cr)
   effect(TEMP dst, TEMP tmp, KILL cr);
   ins_is_late_expanded_null_check_candidate(true);
 
-  ins_cost(4 * DEFAULT_COST);
+  ins_cost(LOAD_COST);
 
   format %{ "ld  $dst, $mem, #@zLoadP" %}
 
@@ -143,7 +143,7 @@ instruct zStoreP(memory mem, iRegP src, iRegPNoSp tmp1, iRegPNoSp tmp2, rFlagsRe
   match(Set mem (StoreP mem src));
   effect(TEMP tmp1, TEMP tmp2, KILL cr);
 
-  ins_cost(125); // XXX
+  ins_cost(STORE_COST + DEFAULT_COST); // Ensure more expensive than zStorePNull
   format %{ "sd    $mem, $src\t# ptr" %}
   ins_encode %{
     const Address ref_addr(as_Register($mem$$base), $mem$$disp);
@@ -176,7 +176,7 @@ instruct zStorePVolatile(indirect mem, iRegP src, iRegPNoSp tmp1, iRegPNoSp tmp2
   match(Set mem (StoreP mem src));
   effect(TEMP tmp1, TEMP tmp2, KILL cr);
 
-  ins_cost(VOLATILE_REF_COST);
+  ins_cost(VOLATILE_REF_COST + DEFAULT_COST); // Ensure more expensive than zStorePVolatileNull
   format %{ "sd.rl  $mem, $src\t# ptr, #@zStorePVolatile" %}
   ins_encode %{
     guarantee($mem$$disp == 0, "impossible encoding");

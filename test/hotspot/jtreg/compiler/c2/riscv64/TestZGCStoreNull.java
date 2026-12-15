@@ -1,5 +1,6 @@
 /*
- * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Institute of Software, Chinese Academy of Sciences.
+ * All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -27,7 +28,7 @@
  * @summary RISC-V ZGC constant null stores do not need a register holding null
  * @requires vm.gc.Z & vm.compiler2.enabled & (os.arch == "riscv64")
  * @library /test/lib /
- * @run driver compiler.gcbarriers.TestZGCStoreNull -XX:-UseZalasr
+ * @run driver compiler.c2.riscv64.TestZGCStoreNull -XX:-UseZalasr
  */
 
 /*
@@ -37,10 +38,10 @@
  * @requires vm.gc.Z & vm.compiler2.enabled & (os.arch == "riscv64")
  * @requires vm.cpu.features ~= ".*zalasr.*"
  * @library /test/lib /
- * @run driver compiler.gcbarriers.TestZGCStoreNull -XX:+UseZalasr
+ * @run driver compiler.c2.riscv64.TestZGCStoreNull -XX:+UseZalasr
  */
 
-package compiler.gcbarriers;
+package compiler.c2.riscv64;
 
 import compiler.lib.ir_framework.*;
 import java.lang.invoke.MethodHandles;
