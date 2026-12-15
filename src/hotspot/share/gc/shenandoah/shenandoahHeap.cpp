@@ -1411,9 +1411,12 @@ oop ShenandoahHeap::try_evacuate_object(oop p, Thread* thread, ShenandoahHeapReg
     evac_tracker()->begin_evacuation(thread, size * HeapWordSize, from_region->affiliation(), target_gen);
   }
 
-  // Copy the object:
-  Copy::aligned_disjoint_words(cast_from_oop<HeapWord*>(p), copy, size);
-
+  // Copy the object. The first word is critical for correctness, as we are checking
+  // the forwarding pointer that can be concurrently updated. Copy it directly and atomically.
+  // Then copy the rest non-atomically.
+  assert(size > 0, "Should be at least one word");
+  AtomicAccess::store(copy, AtomicAccess::load(cast_from_oop<HeapWord*>(p)));
+  Copy::disjoint_words(cast_from_oop<HeapWord*>(p) + 1, copy + 1, size - 1);
   oop copy_val = cast_to_oop(copy);
 
   // Relativize stack chunks before publishing the copy. After the forwarding CAS,
