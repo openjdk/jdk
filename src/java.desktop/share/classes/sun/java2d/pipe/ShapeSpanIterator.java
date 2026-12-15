@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1998, 2018, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1998, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -149,6 +149,7 @@ public final class ShapeSpanIterator
      * Gets the bbox of the available path segments, clipped to the
      * OutputArea.
      */
+    @Override
     public native void getPathBox(int[] pathbox);
 
     /*
@@ -156,18 +157,21 @@ public final class ShapeSpanIterator
      * Returned spans are clipped to this region, or discarded
      * altogether if they lie outside it.
      */
+    @Override
     public native void intersectClipBox(int lox, int loy, int hix, int hiy);
 
     /*
      * Fetches the next span that needs to be operated on.
      * If the return value is false then there are no more spans.
      */
+    @Override
     public native boolean nextSpan(int[] spanbox);
 
     /**
      * This method tells the iterator that it may skip all spans
      * whose Y range is completely above the indicated Y coordinate.
      */
+    @Override
     public native void skipDownTo(int y);
 
     /**
@@ -181,6 +185,7 @@ public final class ShapeSpanIterator
      *     src/share/native/sun/java2d/pipe/SpanIterator.h
      * </pre>
      */
+    @Override
     public native long getNativeIterator();
 
     /*
@@ -188,14 +193,21 @@ public final class ShapeSpanIterator
      */
     public native void dispose();
 
+    @Override
     public native void moveTo(float x, float y);
+    @Override
     public native void lineTo(float x, float y);
+    @Override
     public native void quadTo(float x1, float y1,
                               float x2, float y2);
+    @Override
     public native void curveTo(float x1, float y1,
                                float x2, float y2,
                                float x3, float y3);
+    @Override
     public native void closePath();
+    @Override
     public native void pathDone();
+    @Override
     public native long getNativeConsumer();
 }
