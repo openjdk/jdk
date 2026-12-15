@@ -69,7 +69,7 @@ void NativeCall::print() {
 void NativeCall::optimize_call(address dest, bool mt_safe) {
   // Skip over auipc + ld
   address jmp_ins_pc = instruction_address() + 2 * NativeInstruction::instruction_size;
-  // Rutime calls may be unaligned, but they are never changed after relocation.
+  // Runtime calls may be unaligned, but they are never changed after relocation.
   assert(!mt_safe || is_aligned(jmp_ins_pc, NativeInstruction::instruction_size), "Must be naturally aligned: %p", jmp_ins_pc);
   // If reachable use JAL
   if (Assembler::reachable_from_branch_at(jmp_ins_pc, dest)) {
