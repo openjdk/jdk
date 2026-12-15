@@ -1505,7 +1505,9 @@ INSN(sd_release, sd, sd_rl);
   void wide_madd(Register sum_lo, Register sum_hi, Register n,
                  Register m, Register tmp1, Register tmp2);
   void cad(Register dst, Register src1, Register src2, Register carry);
-  void cadc(Register dst, Register src1, Register src2, Register carry);
+  // tmp is required when src2 + the incoming carry can overflow.
+  void cadc(Register dst, Register src1, Register src2, Register carry,
+            bool src2_plus_carry_may_overflow, Register tmp = noreg);
   void adc(Register dst, Register src1, Register src2, Register carry);
   void add2_with_carry(Register final_dest_hi, Register dest_hi, Register dest_lo,
                        Register src1, Register src2, Register carry);

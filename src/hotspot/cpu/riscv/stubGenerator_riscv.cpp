@@ -4963,7 +4963,7 @@ class StubGenerator: public StubCodeGenerator {
       // cad(zr, tmp0, Rlo_mn);
       subi(t0, tmp0, 1);
       sltu(t0, t0, tmp0); // Set carry iff tmp0 is nonzero
-      cadc(tmp0, tmp1, Rhi_mn, t0);
+      cadc(tmp0, tmp1, Rhi_mn, t0, /* src2_plus_carry_may_overflow */ false);
       add(tmp1, tmp2, t0);
       mv(tmp2, zr);
     }
@@ -5016,7 +5016,7 @@ class StubGenerator: public StubCodeGenerator {
       sd(tmp0, Address(Rj));
 
       // tmp0 = tmp1; tmp1 = tmp2; tmp2 = 0;
-      cadc(tmp0, tmp1, Rhi_mn, t0); // The pending m*n, high part
+      cadc(tmp0, tmp1, Rhi_mn, t0, /* src2_plus_carry_may_overflow */ false); // The pending m*n, high part
       add(tmp1, tmp2, t0);
       mv(tmp2, zr);
     }
@@ -5153,7 +5153,7 @@ class StubGenerator: public StubCodeGenerator {
       // cad(zr, tmp, Rlo_mn);
       subi(t0, tmp0, 1);
       sltu(t0, t0, tmp0); // Set carry iff tmp0 is nonzero
-      cadc(tmp0, tmp1, Rhi_mn, t0);
+      cadc(tmp0, tmp1, Rhi_mn, t0, /* src2_plus_carry_may_overflow */ false);
       add(tmp1, tmp2, t0);
       mv(tmp2, zr);
     }
@@ -5162,7 +5162,9 @@ class StubGenerator: public StubCodeGenerator {
     void acc(Register Rhi, Register Rlo,
              Register tmp0, Register tmp1, Register tmp2) {
       cad(tmp0, tmp0, Rlo, t0);
-      cadc(tmp1, tmp1, Rhi, t0);
+      // The high word of an unsigned 64x64 product is at most 2^64 - 2,
+      // so adding the carry bit to Rhi cannot overflow.
+      cadc(tmp1, tmp1, Rhi, t0, /* src2_plus_carry_may_overflow */ false);
       add(tmp2, tmp2, t0);
     }
 
@@ -7890,7 +7892,8 @@ static const int64_t right_3_bits = right_n_bits(3);
       __ ld(S_1, Address(input_start, wordSize));
 
       __ cad(S_0, S_0, U_0, t1); // Add U_0 to S_0 with carry output to t1
-      __ cadc(S_1, S_1, U_1, t1); // Add U_1 with carry to S_1 with carry output to t1
+      // Add U_1 with carry to S_1 with carry output to t1
+      __ cadc(S_1, S_1, U_1, t1, /* src2_plus_carry_may_overflow */ true, S_2);
       __ add(S_2, U_2, t1);
 
       __ addi(S_2, S_2, 1);
