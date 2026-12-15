@@ -1269,9 +1269,10 @@ private:
           // the monitor is associated with an object, i.e., it is locked
 
           if (depth == 0 && _blocker.is_empty()) {
-            ObjectMonitor* pending_monitor = java_lang_VirtualThread::is_instance(_thread_h())
-              ? java_lang_VirtualThread::current_pending_monitor(_thread_h())
-              : jvf->thread()->current_pending_monitor();
+            // A pinned virtual thread records its pending monitor on the carrier.
+            ObjectMonitor* pending_monitor = _java_thread != nullptr
+              ? _java_thread->current_pending_monitor()
+              : java_lang_VirtualThread::current_pending_monitor(_thread_h());
 
             markWord mark = monitor->owner()->mark();
             // The first stage of async deflation does not affect any field
@@ -1377,29 +1378,30 @@ public:
 
     _frame_count = total_count;
 
-    if (_thread_status == JavaThreadStatus::BLOCKED_ON_MONITOR_ENTER) {
-      if (_blocker.is_empty()) {
-        // ObjectMonitor::enter_with_contention_mark() clears the pending monitor
-        // before restoring thread status.
-        if (_java_thread != nullptr &&
-            _java_thread->current_pending_monitor() == nullptr &&
-            _java_thread->current_waiting_monitor() == nullptr) {
-          _thread_status = JavaThreadStatus::RUNNABLE;
-        }
-      } else if (_blocker._type == Blocker::WAITING_ON) {
-        // The waiter can reacquire the monitor while its state still reads BLOCKED.
-        if (_wait_monitor_state == WaitMonitorState::OWNED) {
-          // Clear the blocker and ensure the state is RUNNABLE if the sample
-          // found that the waiter owned the monitor.
-          _thread_status = JavaThreadStatus::RUNNABLE;
-          _blocker._obj.release(oop_storage());
-          _blocker = Blocker();
-        } else {
-          _blocker._type = Blocker::WAITING_TO_LOCK;
-        }
+    // Adjust the thread status and blocker to account for monitor entry and reentry.
+    bool blocked_on_enter = _thread_status == JavaThreadStatus::BLOCKED_ON_MONITOR_ENTER;
+    if (_blocker._type == Blocker::WAITING_ON) {
+      // ObjectMonitor::wait() can reacquire the monitor before restoring
+      // the thread status, including after a timeout or interrupt.
+      if (_wait_monitor_state == WaitMonitorState::OWNED &&
+          (blocked_on_enter ||
+           _thread_status == JavaThreadStatus::IN_OBJECT_WAIT ||
+           _thread_status == JavaThreadStatus::IN_OBJECT_WAIT_TIMED)) {
+        _thread_status = JavaThreadStatus::RUNNABLE;
+        _blocker._obj.release(oop_storage());
+        _blocker = Blocker();
+      } else if (blocked_on_enter) {
+        _blocker._type = Blocker::WAITING_TO_LOCK;
+      }
+    } else if (blocked_on_enter && _blocker.is_empty()) {
+      // ObjectMonitor::enter_with_contention_mark() clears the pending monitor
+      // before restoring thread status.
+      if (_java_thread != nullptr &&
+          _java_thread->current_pending_monitor() == nullptr &&
+          _java_thread->current_waiting_monitor() == nullptr) {
+        _thread_status = JavaThreadStatus::RUNNABLE;
       }
     }
-
   }
 };
 
