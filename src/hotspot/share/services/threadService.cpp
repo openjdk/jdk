@@ -1127,6 +1127,8 @@ ThreadsListEnumerator::ThreadsListEnumerator(Thread* cur_thread,
 // jdk.internal.vm.ThreadSnapshot support
 class GetThreadSnapshotHandshakeClosure: public HandshakeClosure {
 private:
+  enum class WaitMonitorState { UNKNOWN, OWNED, RELEASED };
+
   static OopStorage* oop_storage() {
     assert(_thread_service_storage != nullptr, "sanity");
     return _thread_service_storage;
@@ -1183,6 +1185,7 @@ public:
   OopHandle _carrier_thread;
   GrowableArray<OwnedLock>* _locks;
   Blocker _blocker;
+  WaitMonitorState _wait_monitor_state;
   bool _processed;
 
   GetThreadSnapshotHandshakeClosure(Handle thread_h):
@@ -1190,7 +1193,8 @@ public:
     _thread_h(thread_h), _java_thread(nullptr),
     _frame_count(0), _methods(nullptr), _bcis(nullptr),
     _thread_status(JavaThreadStatus::NEW), _thread_name(nullptr),
-    _locks(nullptr), _blocker(), _processed(false) {
+    _locks(nullptr), _blocker(), _wait_monitor_state(WaitMonitorState::UNKNOWN),
+    _processed(false) {
   }
   virtual ~GetThreadSnapshotHandshakeClosure() {
     delete _methods;
@@ -1235,6 +1239,10 @@ private:
           }
         } else {
           lock_object = OopHandle(oop_storage(), waiting_monitor->object());
+          bool owns_monitor = _java_thread != nullptr
+              ? waiting_monitor->is_entered(_java_thread)
+              : waiting_monitor->owner() == ObjectMonitor::owner_id_from(_thread_h());
+          _wait_monitor_state = owns_monitor ? WaitMonitorState::OWNED : WaitMonitorState::RELEASED;
         }
         _blocker = Blocker(Blocker::WAITING_ON, lock_object);
       }
@@ -1281,14 +1289,9 @@ private:
               }
             }
           }
-          // Don't report the monitor as owned by this thread if it is doing wait() and has released it.
-          // Check the actual owning thread as we can dump the stack before the actual release happens.
-          // If waiting_monitor is null then we definitely haven't released it. If there is no java_thread
-          // then we have an unmounted vthread but it could still be the owner.
-          if (_blocker._type == Blocker::WAITING_ON && _blocker._obj.resolve() == monitor->owner() &&
-              waiting_monitor != nullptr &&
-              (_java_thread != nullptr ? !waiting_monitor->is_entered(_java_thread)
-                                       : waiting_monitor->owner() != ObjectMonitor::owner_id_from(_thread_h()))) {
+          // Skip adding the wait object to the owned-monitor list if
+          // it was still released when ownership was sampled.
+          if (_wait_monitor_state == WaitMonitorState::RELEASED && _blocker._obj.resolve() == monitor->owner()) {
             // skip
           } else {
             _locks->push(OwnedLock(depth, OwnedLock::LOCKED, OopHandle(oop_storage(), monitor->owner())));
@@ -1374,28 +1377,29 @@ public:
 
     _frame_count = total_count;
 
-    // The stack walk records the Object.wait() monitor as a WAITING_ON
-    // blocker and includes it in the owned-lock list only if the waiter
-    // holds the monitor. On reenter, the waiter may already hold the
-    // monitor while its thread status is still BLOCKED. Check ownership
-    // directly because the stack trace may omit the acquiring frame.
-    // Clear the blocker if the waiter holds the monitor. Otherwise,
-    // report it as WAITING_TO_LOCK.
-    if (_thread_status == JavaThreadStatus::BLOCKED_ON_MONITOR_ENTER && _blocker._type == Blocker::WAITING_ON) {
-      ObjectMonitor* wait_obj = _java_thread != nullptr
-          ? _java_thread->current_waiting_monitor()
-          : java_lang_VirtualThread::current_waiting_monitor(_thread_h());
-      //
-      if (wait_obj != nullptr &&
-          (_java_thread != nullptr
-           ? wait_obj->is_entered(_java_thread)
-           : wait_obj->owner() == ObjectMonitor::owner_id_from(_thread_h()))) {
-        _blocker._obj.release(oop_storage());
-        _blocker = Blocker();
-      } else {
-        _blocker._type = Blocker::WAITING_TO_LOCK;
+    if (_thread_status == JavaThreadStatus::BLOCKED_ON_MONITOR_ENTER) {
+      if (_blocker.is_empty()) {
+        // ObjectMonitor::enter_with_contention_mark() clears the pending monitor
+        // before restoring thread status.
+        if (_java_thread != nullptr &&
+            _java_thread->current_pending_monitor() == nullptr &&
+            _java_thread->current_waiting_monitor() == nullptr) {
+          _thread_status = JavaThreadStatus::RUNNABLE;
+        }
+      } else if (_blocker._type == Blocker::WAITING_ON) {
+        // The waiter can reacquire the monitor while its state still reads BLOCKED.
+        if (_wait_monitor_state == WaitMonitorState::OWNED) {
+          // Clear the blocker and ensure the state is RUNNABLE if the sample
+          // found that the waiter owned the monitor.
+          _thread_status = JavaThreadStatus::RUNNABLE;
+          _blocker._obj.release(oop_storage());
+          _blocker = Blocker();
+        } else {
+          _blocker._type = Blocker::WAITING_TO_LOCK;
+        }
       }
     }
+
   }
 };
 
