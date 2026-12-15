@@ -5788,6 +5788,12 @@ class StubGenerator: public StubCodeGenerator {
     //   c_rarg2   - int     offset
     //   c_rarg3   - int     limit
     //
+    // vluxei8 byte offsets selecting {f,e,b,a} / {h,g,d,c} from the H array
+    // for e32 / e64 state elements.
+    static int64_t sha2_state_indexes(Assembler::SEW sew) {
+      return sew == Assembler::e32 ? 0x00041014ul : 0x00082028ul;
+    }
+
     address generate_sha2_implCompress(Assembler::SEW vset_sew, StubId stub_id) {
       const int const_add = vset_sew == Assembler::e32 ? 16 : 32;
 
@@ -5818,10 +5824,11 @@ class StubGenerator: public StubCodeGenerator {
       if (start != nullptr) {
         return start;
       }
-      // LMUL=1 leaves room for every round constant across the block loop.
-      // The SHA512 LMUL=2 path retains the streamed layout.
-      const bool use_resident_constants = multi_block &&
-                            !(vset_sew == Assembler::e64 && MaxVectorSize == 16);
+      // The resident layout keeps the schedule, state and scratch at LMUL=1,
+      // so the four-word element group (EGW = 4*SEW) must fit in one physical
+      // register. SHA512 at VLEN=128 fails this and uses the streamed layout.
+      const int group_bytes = (vset_sew == Assembler::e32) ? 16 : 32;
+      const bool use_resident_constants = multi_block && MaxVectorSize >= group_bytes;
       if (use_resident_constants) {
         return generate_sha2_resident(vset_sew, stub_id, const_add);
       } else {
@@ -5846,11 +5853,10 @@ class StubGenerator: public StubCodeGenerator {
       Register limit = c_rarg3;
       Register consts =  t2; // caller saved
       Register state_c = x28; // caller saved
-      const bool wide_load = VM_Version::initial_vector_length() == 32;
       VectorRegister vindex = v30;
       VectorRegister vW0 = v20;
-      VectorRegister vW1 = (wide_load && vset_sew == Assembler::e32) ? v22 : v21;
-      VectorRegister vW2 = (wide_load && vset_sew == Assembler::e32) ? v21 : v22;
+      VectorRegister vW1 = v21;
+      VectorRegister vW2 = v22;
       VectorRegister vW3 = v23;
       VectorRegister vState0 = v24;
       VectorRegister vState1 = v25;
@@ -5884,7 +5890,7 @@ class StubGenerator: public StubCodeGenerator {
       __ vid_v(v0);
       __ vmseq_vi(v0, v0, 0);
 
-      int64_t indexes = vset_sew == Assembler::e32 ? 0x00041014ul : 0x00082028ul;
+      int64_t indexes = sha2_state_indexes(vset_sew);
       __ li(t0, indexes);
       __ vmv_v_x(vindex, t0);
 
@@ -5902,38 +5908,19 @@ class StubGenerator: public StubCodeGenerator {
       __ vmv_v_v(vHash1, vState1);
 
       // Load the 512/1024-bit message block into vW0..vW3 and byte-swap each
-      // element. At VLEN=256 the whole block fits one wide load.
-      if (wide_load) {
-        // The complete block occupies v20:v21 (SHA256) or v20..v23 (SHA512).
-        __ vsetivli(x0, 16, vset_sew,
-                    vset_sew == Assembler::e32 ? Assembler::m2 : Assembler::m4,
-                    Assembler::ma, Assembler::ta);
-        __ vleXX_v(vset_sew, v20, buf);
-        __ vrev8_v(v20, v20);
-        __ addi(buf, buf, const_add * 4);
-        // Return to VL=4 for the SHA-2 round instructions. The slides below
-        // read source words [4..7], beyond VL but within VLMAX; those words
-        // stay valid because the block was loaded at VL=16 and vsetivli only
-        // changes vl/vtype, leaving the source registers untouched.
-        __ vsetivli(x0, 4, vset_sew, Assembler::m1, Assembler::ma, Assembler::ta);
-        if (vset_sew == Assembler::e32) {
-          __ vslidedown_vi(v22, v20, 4);
-          __ vslidedown_vi(v23, v21, 4);
-        }
-      } else {
-        __ vleXX_v(vset_sew, vW0, buf);
-        __ vrev8_v(vW0, vW0);
-        __ addi(buf, buf, const_add);
-        __ vleXX_v(vset_sew, vW1, buf);
-        __ vrev8_v(vW1, vW1);
-        __ addi(buf, buf, const_add);
-        __ vleXX_v(vset_sew, vW2, buf);
-        __ vrev8_v(vW2, vW2);
-        __ addi(buf, buf, const_add);
-        __ vleXX_v(vset_sew, vW3, buf);
-        __ vrev8_v(vW3, vW3);
-        __ addi(buf, buf, const_add);
-      }
+      // element.
+      __ vleXX_v(vset_sew, vW0, buf);
+      __ vrev8_v(vW0, vW0);
+      __ addi(buf, buf, const_add);
+      __ vleXX_v(vset_sew, vW1, buf);
+      __ vrev8_v(vW1, vW1);
+      __ addi(buf, buf, const_add);
+      __ vleXX_v(vset_sew, vW2, buf);
+      __ vrev8_v(vW2, vW2);
+      __ addi(buf, buf, const_add);
+      __ vleXX_v(vset_sew, vW3, buf);
+      __ vrev8_v(vW3, vW3);
+      __ addi(buf, buf, const_add);
 
       VectorRegister rotation_regs[] = {vW0, vW1, vW2, vW3};
       const int qr_end = vset_sew == Assembler::e32 ? 12 : 16;
@@ -6025,18 +6012,54 @@ class StubGenerator: public StubCodeGenerator {
       address constant_table = vset_sew == Assembler::e32 ? (address)_sha256_round_consts : (address)_sha512_round_consts;
       la(consts, ExternalAddress(constant_table));
 
-      // vW0..vW3 hold the message schedule words Wt; vState0={f,e,b,a},
-      // vState1={h,g,d,c}; vHash0/vHash1 capture the initial H; v0 is the
-      // first-word vmerge mask; vTmp0/vTmp1 hold Wt+Kt and Kt. Each vector holds
-      // four e32/e64 elements (EGW=4*SEW) for vsha2ch/vsha2cl.
-      // SHA-512 at VLEN=128 requires LMUL=2 to reach EGW=256; otherwise LMUL=1.
+      // Register use in this function:
+      //
+      // VECTORS
+      //  vW0 - vW3 (512/1024-bits / 4*128/256 bits / 4*4*32/65 bits), hold the message
+      //             schedule words (Wt). They start with the message block
+      //             content (W0 to W15), then further words in the message
+      //             schedule generated via vsha2ms from previous Wt.
+      //   Initially:
+      //     vW0 = W[  3:0] = { W3,  W2,  W1,  W0}
+      //     vW1 = W[  7:4] = { W7,  W6,  W5,  W4}
+      //     vW2 = W[ 11:8] = {W11, W10,  W9,  W8}
+      //     vW3 = W[15:12] = {W15, W14, W13, W12}
+      //
+      //  vState0 - vState1 hold the working state variables (a, b, ..., h)
+      //    vState0 = {f[t],e[t],b[t],a[t]}
+      //    vState1 = {h[t],g[t],d[t],c[t]}
+      //   Initially:
+      //    vState0 = {H5i-1, H4i-1, H1i-1 , H0i-1}
+      //    vState1 = {H7i-i, H6i-1, H3i-1 , H2i-1}
+      //
+      //  v0 = masks for vrgather/vmerge. Single value during the 16 rounds.
+      //
+      //  vTmp0 = temporary, Wt+Kt
+      //  vTmp1 = temporary, Kt
+      //
+      //  vHash0/vHash1 = hold the initial values of the hash, byte-swapped.
+      //
+      // During most of the function the vector state is configured so that each
+      // vector is interpreted as containing four 32/64 bits (e32/e64) elements (128/256 bits).
+
+      // vsha2ch/vsha2cl uses EGW of 4*SEW.
+      // SHA256 SEW = e32, EGW = 128-bits
+      // SHA512 SEW = e64, EGW = 256-bits
+      //
+      // VLEN is required to be at least 128.
+      // For the case of VLEN=128 and SHA512 we need LMUL=2 to work with 4*e64 (EGW = 256)
+      //
+      // m1: LMUL=1/2
+      // ta: tail agnostic (don't care about those lanes)
+      // ma: mask agnostic (don't care about those lanes)
+      // x0 is not written, we known the number of vector elements.
       if (vset_sew == Assembler::e64 && MaxVectorSize == 16) { // SHA512 and VLEN = 128
         __ vsetivli(x0, 4, vset_sew, Assembler::m2, Assembler::ma, Assembler::ta);
       } else {
         __ vsetivli(x0, 4, vset_sew, Assembler::m1, Assembler::ma, Assembler::ta);
       }
 
-      int64_t indexes = vset_sew == Assembler::e32 ? 0x00041014ul : 0x00082028ul;
+      int64_t indexes = sha2_state_indexes(vset_sew);
       __ li(t0, indexes);
       __ vmv_v_x(vindex, t0);
 
@@ -6054,7 +6077,7 @@ class StubGenerator: public StubCodeGenerator {
       __ vmv_v_v(vHash1, vState1);
 
       // Load the 512/1024-bit message block into vW0..vW3 and byte-swap each
-      // element (four separate loads; the streamed path never uses wide_load).
+      // element.
       __ vleXX_v(vset_sew, vW0, buf);
       __ vrev8_v(vW0, vW0);
       __ addi(buf, buf, const_add);
