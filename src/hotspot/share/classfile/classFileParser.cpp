@@ -3150,13 +3150,13 @@ u2 ClassFileParser::parse_classfile_inner_classes_attribute(const ClassFileStrea
       flags = cfs->get_u2_fast() & RECOGNIZED_INNER_CLASS_MODIFIERS;
     }
 
-    if ((flags & JVM_ACC_INTERFACE) && _major_version < JAVA_6_VERSION) {
+    const bool is_interface = (flags & JVM_ACC_INTERFACE) != 0;
+    if (is_interface && _major_version < JAVA_6_VERSION) {
       // Set abstract bit for old class files for backward compatibility
       flags |= JVM_ACC_ABSTRACT;
     }
 
     // Fixing ACC_SUPER/ACC_IDENTITY for old class files
-    const bool is_interface = (flags & JVM_ACC_INTERFACE) != 0;
     if (!supports_value_types()) {
       const bool is_module = (flags & JVM_ACC_MODULE) != 0;
       if (!is_module && !is_interface) {
@@ -6088,13 +6088,14 @@ void ClassFileParser::parse_stream(const ClassFileStream* const stream,
     flags = stream->get_u2_fast() & JVM_RECOGNIZED_CLASS_MODIFIERS;
   }
 
-  if ((flags & JVM_ACC_INTERFACE) && _major_version < JAVA_6_VERSION) {
+  const bool is_interface = (flags & JVM_ACC_INTERFACE) != 0;
+
+  if (is_interface && _major_version < JAVA_6_VERSION) {
     // Set abstract bit for old class files for backward compatibility
     flags |= JVM_ACC_ABSTRACT;
   }
 
   // Fixing ACC_SUPER/ACC_IDENTITY for old class files
-  const bool is_interface = (flags & JVM_ACC_INTERFACE) != 0;
   if (!supports_value_types()) {
     const bool is_module = (flags & JVM_ACC_MODULE) != 0;
     if (!is_module && !is_interface) {
