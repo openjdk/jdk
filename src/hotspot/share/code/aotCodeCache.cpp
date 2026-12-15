@@ -705,6 +705,7 @@ void AOTCodeCache::Config::record() {
   _compressedOopBase     = CompressedOops::base();
   _compressedOopShift    = CompressedOops::shift();
   _compressedKlassBase   = CompressedKlassPointers::base();
+  assert(_compressedKlassBase != nullptr, "enforced by AOTMetaspace::map_archives()");
   _compressedKlassShift  = CompressedKlassPointers::shift();
   _codeCacheSize         = pointer_delta(CodeCache::high_bound(), CodeCache::low_bound(), 1);
 
@@ -970,7 +971,12 @@ void AOTCodeCache::Config::print_on(outputStream* st, bool actual_jvm_setting) c
   // they are not set when this logging is called and the enclosing
   // AOT cache logging have them already.
 
-  print_config_value(st, "CompressedOops::base()", actual_jvm_setting ? CompressedOops::base() : _compressedOopBase);
+  // Different COOP base's values are allowed when both are not nullptr
+  // because assembler encoding will be the same.
+  // Log base's values only if they are nullptr, they should match in such case.
+  if (_compressedOopBase == nullptr || CompressedOops::base() == nullptr) {
+    print_config_value(st, "CompressedOops::base()", actual_jvm_setting ? CompressedOops::base() : _compressedOopBase);
+  }
   print_config_value(st, "CompressedOops::shift()", actual_jvm_setting ? CompressedOops::shift() : _compressedOopShift);
 
 #if defined(X86) && !defined(ZERO)
@@ -1026,14 +1032,14 @@ bool AOTCodeCache::Config::verify() const {
     load_failure_log().print_cr(COMPRESSED_OOPS_HINT);
     return false;
   }
-  if ((_compressedKlassBase == nullptr || CompressedKlassPointers::base() == nullptr) && (_compressedKlassBase != CompressedKlassPointers::base())) {
-    load_failure_log().print_cr("AOT Code Cache disabled: incompatible CompressedKlassPointers::base(): %p vs current %p", _compressedKlassBase, CompressedKlassPointers::base());
-    return false;
-  }
 
-  if (!check_config(_compressedKlassShift, CompressedKlassPointers::shift(), "CompressedKlassPointers::shift()")) {
-    return false;
-  }
+  // AOTMetaspace::map_archives() guarantees that CompressedKlassPointers::base()
+  // is not nullptr and shift() are the same in assembly phase and production run.
+  // Different base's values are allowed when both are not nullptr
+  // because assembler encoding will be the same.
+  assert(CompressedKlassPointers::base() != nullptr, "enforced by AOTMetaspace::map_archives() in production run");
+  assert(_compressedKlassBase != nullptr, "enforced by AOTMetaspace::map_archives() when AOT archive was created");
+  assert(CompressedKlassPointers::shift() == _compressedKlassShift, "enforced by AOTMetaspace::map_archives()");
 
 #if defined(X86) && !defined(ZERO)
   // switching off UseUnalignedLoadStores can affect validity of fill
