@@ -62,7 +62,6 @@ import jdk.internal.net.http.common.OperationTrackers.Tracker;
 import jdk.httpclient.test.lib.http2.Http2TestServer;
 import jdk.httpclient.test.lib.http2.Http2TestExchange;
 import jdk.httpclient.test.lib.http2.Http2Handler;
-import jdk.test.lib.Utils;
 import jdk.test.lib.net.SimpleSSLContext;
 import static java.lang.System.out;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -150,14 +149,14 @@ public class MappingResponseSubscriber {
             Tracker tracker = TRACKER.getTracker(client);
             client = null;
             System.gc();
-            AssertionError error = TRACKER.check(tracker, Utils.adjustTimeout(1500));
+            AssertionError error = TRACKER.check(tracker, 1500);
             if (error != null) throw error; // the client didn't shut down properly
         }
         if (sameClient) {
             Tracker tracker = TRACKER.getTracker(client);
             client = null;
             System.gc();
-            AssertionError error = TRACKER.check(tracker, Utils.adjustTimeout(1500));
+            AssertionError error = TRACKER.check(tracker, 1500);
             if (error != null) throw error; // the client didn't shut down properly
         }
     }

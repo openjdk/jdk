@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,6 +23,7 @@
 
 import jdk.internal.net.http.common.OperationTrackers;
 import jdk.internal.net.http.common.OperationTrackers.Tracker;
+import jdk.test.lib.Utils;
 
 import java.io.PrintStream;
 import java.lang.management.LockInfo;
@@ -233,6 +234,7 @@ public class ReferenceTracker {
                                 String description,
                                 boolean printThreads) {
         AssertionError fail = null;
+        graceDelayMs = Utils.adjustTimeout(graceDelayMs);
         graceDelayMs = Math.max(graceDelayMs, 100);
         long delay = Math.min(graceDelayMs, 10);
         var count = delay > 0 ? graceDelayMs / delay : 1;
@@ -294,6 +296,7 @@ public class ReferenceTracker {
                                 String description,
                                 boolean printThreads) {
         AssertionError fail = null;
+        graceDelayMs = Utils.adjustTimeout(graceDelayMs);
         graceDelayMs = Math.max(graceDelayMs, 100);
         long waitStart = System.nanoTime();
         long delay = Math.min(graceDelayMs, 10);
