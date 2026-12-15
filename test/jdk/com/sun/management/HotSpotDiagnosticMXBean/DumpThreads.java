@@ -347,12 +347,12 @@ class DumpThreads {
                 assertNotNull(ti, "thread not found");
                 assertEquals(ti.isVirtual(), thread.isVirtual());
                 assertEquals("WAITING", ti.state());
+                assertNull(ti.blockedOn());
+                assertEquals(lockAsString, ti.waitingOn());
                 assertFalse(ti.ownedMonitors().values().stream()
                               .flatMap(List::stream)
                               .anyMatch(lockAsString::equals),
                             "Waiting thread should not own the monitor");
-                assertNull(ti.blockedOn());
-                assertEquals(lockAsString, ti.waitingOn());
                 if (pinned) {
                     long carrierTid = ti.carrier().orElse(-1L);
                     assertNotEquals(-1L, carrierTid, "carrier not found");
@@ -379,6 +379,10 @@ class DumpThreads {
                 assertEquals("BLOCKED", ti.state());
                 assertEquals(lockAsString, ti.blockedOn());
                 assertNull(ti.waitingOn());
+                assertFalse(ti.ownedMonitors().values().stream()
+                              .flatMap(List::stream)
+                              .anyMatch(lockAsString::equals),
+                        "Waiting thread should not own the monitor");
             }
         } finally {
             thread.interrupt();
