@@ -188,8 +188,11 @@ bool NativeCall::is_at(address addr) {
   }
 
   // Take a single snapshot as optimize_call() may concurrently replace
-  // jal with jalr or vice versa. Unaligned runtime calls are never patched
-  // concurrently.
+  // jal with jalr or vice versa. For aligned jumps, we rely on the compiler
+  // to emit a single load for the volatile 32-bit access in AtomicAccess::load().
+  // RVWMO guarantees single-copy atomicity for this naturally aligned load.
+  // Unaligned runtime calls are never patched concurrently, so it is safe
+  // to read them with Assembler::ld_instr().
   address jump = addr + 2 * instr_size;
   const uint32_t insn = is_aligned(jump, instr_size)
                         ? AtomicAccess::load((uint32_t*)jump)
