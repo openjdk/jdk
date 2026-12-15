@@ -26,12 +26,16 @@ package jdk.jfr.jvm;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import jdk.jfr.Event;
 import jdk.jfr.EventType;
+import jdk.jfr.FlightRecorder;
 import jdk.jfr.Name;
 import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordedClass;
@@ -65,6 +69,8 @@ public class TestClassUnloadDuringRotation {
     private static final String UNLOAD = "jdk.ClassUnload";
     private static final WhiteBox WB = WhiteBox.getWhiteBox();
 
+    static class PeriodicEvent extends Event { }
+
     @Name("test.ClassWitness")
     static class ClassWitness extends Event {
         Class<?> target;
@@ -84,34 +90,50 @@ public class TestClassUnloadDuringRotation {
         var witnessType = withLoader ? ClassAndLoaderWitness.class : ClassWitness.class;
         VarHandle generation = MethodHandles.privateLookupIn(StringPool.class, MethodHandles.lookup())
             .findStaticVarHandle(StringPool.class, "generation", short.class);
+        var periodicEntered = new CountDownLatch(1);
+        var releasePeriodic = new CountDownLatch(1);
+        var pausePeriodic = new FutureTask<Void>(() -> {
+            periodicEntered.countDown();
+            releasePeriodic.await();
+            return null;
+        });
         try (var recording = new Recording(); var boundary = new Recording()) {
-            var outer = PrivateAccess.getInstance().getPlatformRecording(recording);
-            outer.setFlushInterval(null);
-            PrivateAccess.getInstance().getPlatformRecording(boundary).setFlushInterval(null);
-            recording.enable(witnessType).withoutStackTrace();
-            recording.enable(UNLOAD).withoutStackTrace();
-            recording.start();
+            FlightRecorder.addPeriodicEvent(PeriodicEvent.class, pausePeriodic);
+            try {
+                recording.enable(PeriodicEvent.class).withPeriod(Duration.ofMillis(100));
+                recording.enable(witnessType).withoutStackTrace();
+                recording.enable(UNLOAD).withoutStackTrace();
+                recording.start();
 
-            // The only strong reference to the class after recordClass returns.
-            var keepAlive = recordClass(withLoader);
-            var rotate = new FutureTask<Void>(boundary::start, null);
-            var rotator = Thread.ofPlatform().unstarted(rotate);
-            WB.withJfrStringPoolBuffer(() -> {
-                short previous = (short) generation.getVolatile();
-                rotator.start();
-                // Rotation shifts the epoch, then drains the old string pool before write_type_set().
-                // Our lease keeps it there until the synchronous Serial full GC finishes.
-                Asserts.assertTrue(Utils.waitForCondition(
-                    () -> (short) generation.getVolatile() != previous || rotate.isDone(),
-                    Utils.adjustTimeout(30_000)), "Timed out waiting for the JFR epoch shift");
-                Asserts.assertFalse(rotate.isDone(), "Rotation finished while the buffer was leased");
-                keepAlive.set(null);
-                WB.fullGC();
-            });
-            rotate.get();
-            boundary.stop();
+                // The periodic thread runs its flush after the callback returns.
+                Asserts.assertTrue(periodicEntered.await(Utils.adjustTimeout(30_000), TimeUnit.MILLISECONDS),
+                    "Timed out waiting for the periodic callback");
 
-            var chunks = outer.getChunks();
+                // The only strong reference to the class after recordClass returns.
+                var keepAlive = recordClass(withLoader);
+                var rotate = new FutureTask<Void>(boundary::start, null);
+                var rotator = Thread.ofPlatform().unstarted(rotate);
+                WB.withJfrStringPoolBuffer(() -> {
+                    short previous = (short) generation.getVolatile();
+                    rotator.start();
+                    // Rotation shifts the epoch, then drains the old string pool before write_type_set().
+                    // Our lease keeps it there until the synchronous Serial full GC finishes.
+                    Asserts.assertTrue(Utils.waitForCondition(
+                        () -> (short) generation.getVolatile() != previous || rotate.isDone(),
+                        Utils.adjustTimeout(30_000)), "Timed out waiting for the JFR epoch shift");
+                    Asserts.assertFalse(rotate.isDone(), "Rotation finished while the buffer was leased");
+                    keepAlive.set(null);
+                    WB.fullGC();
+                });
+                rotate.get();
+                boundary.stop();
+            } finally {
+                releasePeriodic.countDown();
+                FlightRecorder.removePeriodicEvent(pausePeriodic);
+            }
+            pausePeriodic.get();
+
+            var chunks = PrivateAccess.getInstance().getPlatformRecording(recording).getChunks();
             Asserts.assertEQ(chunks.size(), 2, "Expected the two completed chunks");
             var witness = onlyEvent(chunks.get(0).getFile(), EventType.getEventType(witnessType).getName());
             var unload = onlyEvent(chunks.get(1).getFile(), UNLOAD);
