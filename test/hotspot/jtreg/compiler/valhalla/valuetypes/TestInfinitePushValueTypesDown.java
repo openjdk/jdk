@@ -23,9 +23,9 @@
 
 /**
  * @test
- * @bug 8392784
+ * @bug 8392784 8399619
  * @enablePreview
- * @run main/othervm -Xbatch -XX:CompileCommand=compileonly,${test.main.class}::test ${test.main.class}
+ * @run main/othervm -Xbatch -XX:CompileCommand=compileonly,${test.main.class}::test* ${test.main.class}
  * @run main ${test.main.class}
  */
 
@@ -39,19 +39,14 @@ public class TestInfinitePushValueTypesDown {
         }
     }
     
-    value record C(C f0, long f1) {}
+    static value class MyValue2 {
+        MyValue2 other;
 
-    static long test2(int n) {
-        long h = 0;
-        C la = null;
-        for (int j = 0; j < 10; j++) {
-            la = new C(la, j + n);
-            h = h * 31 + la.f1();
+        MyValue2(MyValue2 other) {
+            this.other = other;
         }
-        return h;
     }
-    
-    
+
     static Object test1() {
         Object other = null;
         for (int i = 0; i < 1; i++) {
@@ -60,10 +55,19 @@ public class TestInfinitePushValueTypesDown {
         return other;
     }
 
+    static MyValue2 test2() {
+        MyValue2 v = null;
+        for (int j = 0; j < 10; j++) {
+            v = new MyValue2(v);
+        }
+        return v;
+    }
+    
+    
     public static void main(String[] args) {
         for (int i = 0; i < 50_000; i++) {
             test1();
-            test2(40);
+            test2();
         }
     }
 }
