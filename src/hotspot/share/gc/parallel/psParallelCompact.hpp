@@ -710,7 +710,7 @@ protected:
   HeapWord*               _source;          // Next addr that would be read.
   HeapWord*               _destination;     // Next addr to be written.
   ObjectStartArray* const _start_array;
-  size_t                  _offset;
+  const size_t            _offset;
 
   inline void decrement_words_remaining(size_t words);
   // Update variables to indicate that word_count words were processed.
@@ -729,7 +729,7 @@ public:
   // destination, update the interior oops and the start array.
   void do_addr(HeapWord* addr, size_t words, markWord mark);
 
-  inline MoveAndUpdateClosure(size_t region_idx);
+  inline MoveAndUpdateClosure(size_t region_idx, size_t offset = 0);
 
   // Accessors.
   HeapWord* destination() const         { return _destination; }
@@ -761,12 +761,12 @@ static ObjectStartArray* start_array_for_addr(void* addr) {
 }
 
 inline
-MoveAndUpdateClosure::MoveAndUpdateClosure(size_t region_idx) :
+MoveAndUpdateClosure::MoveAndUpdateClosure(size_t region_idx, size_t offset) :
   _words_remaining(calculate_words_remaining(region_idx)),
   _source(nullptr),
   _destination(PSParallelCompact::summary_data().region_to_addr(region_idx)),
   _start_array(start_array_for_addr(_destination)),
-  _offset(0) {}
+  _offset(offset) {}
 
 inline void MoveAndUpdateClosure::update_state(size_t words)
 {
@@ -778,7 +778,7 @@ inline void MoveAndUpdateClosure::update_state(size_t words)
 class MoveAndUpdateShadowClosure: public MoveAndUpdateClosure {
   size_t _shadow_region_idx;
 
-  inline size_t calculate_shadow_offset(size_t region_idx, size_t shadow_region_idx);
+  static inline size_t calculate_shadow_offset(size_t region_idx, size_t shadow_region_idx);
 
 public:
   inline MoveAndUpdateShadowClosure(size_t region_idx, size_t shadow_region_idx);
@@ -794,12 +794,9 @@ inline size_t MoveAndUpdateShadowClosure::calculate_shadow_offset(size_t region_
   return pointer_delta(shadow_addr, dest_addr);
 }
 
-inline
-MoveAndUpdateShadowClosure::MoveAndUpdateShadowClosure(size_t region_idx, size_t shadow_region_idx) :
-  MoveAndUpdateClosure(region_idx),
-  _shadow_region_idx(shadow_region_idx) {
-  _offset = calculate_shadow_offset(region_idx, shadow_region_idx);
-}
+inline MoveAndUpdateShadowClosure::MoveAndUpdateShadowClosure(size_t region_idx, size_t shadow_region_idx) :
+  MoveAndUpdateClosure(region_idx, calculate_shadow_offset(region_idx, shadow_region_idx)),
+  _shadow_region_idx(shadow_region_idx) {}
 
 void steal_marking_work(TaskTerminator& terminator, uint worker_id);
 
