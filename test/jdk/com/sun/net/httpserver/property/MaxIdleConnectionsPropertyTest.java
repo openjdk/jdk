@@ -58,9 +58,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * @comment This is a timing-sensitive test, avoid exotic configurations.
  * @requires !vm.debug & vm.compMode == "Xmixed"
  *
- * @modules jdk.httpserver/sun.net.httpserver:+open
  * @library /test/lib
- * @build WallClock
+ * @modules jdk.httpserver/sun.net.httpserver:+open
  *
  * @run junit/othervm
  *      ${test.main.class}
@@ -76,9 +75,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * @comment This is a timing-sensitive test, avoid exotic configurations.
  * @requires !vm.debug & vm.compMode == "Xmixed"
  *
- * @modules jdk.httpserver/sun.net.httpserver:+open
  * @library /test/lib
- * @build WallClock
+ * @modules jdk.httpserver/sun.net.httpserver:+open
  *
  * @run junit/othervm
  *      -Dsun.net.httpserver.maxIdleConnections=-1
@@ -94,9 +92,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * @comment This is a timing-sensitive test, avoid exotic configurations.
  * @requires !vm.debug & vm.compMode == "Xmixed"
  *
- * @modules jdk.httpserver/sun.net.httpserver:+open
  * @library /test/lib
- * @build WallClock
+ * @modules jdk.httpserver/sun.net.httpserver:+open
  *
  * @run junit/othervm
  *      -Dsun.net.httpserver.maxIdleConnections=0
@@ -114,9 +111,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * @comment This is a timing-sensitive test, avoid exotic configurations.
  * @requires !vm.debug & vm.compMode == "Xmixed"
  *
- * @modules jdk.httpserver/sun.net.httpserver:+open
  * @library /test/lib
- * @build WallClock
+ * @modules jdk.httpserver/sun.net.httpserver:+open
  *
  * @run junit/othervm
  *      -Dsun.net.httpserver.maxIdleConnections=3
@@ -191,7 +187,7 @@ class MaxIdleConnectionsPropertyTest {
             // asynchronous task that starts with the exchange sending an
             // `ExchangeFinished` event. Hence, pause a bit to give this
             // asynchronous task some time to take effect.
-            WallClock.sleep(Utils.adjustTimeout(500));
+            Thread.sleep(Utils.adjustTimeout(500));
             assertThrows(SocketException.class, lastRequestor::exchange);
 
             // Verify that all requestors admitted to the pool can still

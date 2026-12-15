@@ -57,7 +57,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @requires !vm.debug & vm.compMode == "Xmixed"
  *
  * @library /test/lib
- * @build WallClock
  *
  * @comment Why do we configure `sun.net.httpserver.clockTick`?
  *
@@ -275,14 +274,14 @@ class MaxReqTimePropertyTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("args")
     void testToleratedPause(String description, boolean excessivePauseFails, String request)
-            throws IOException {
+            throws IOException, InterruptedException {
         sendRequest(clientSocket, request, TOLERATED_PAUSE_DURATION);
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("args")
     void testExcessivePause(String description, boolean excessivePauseFails, String request)
-            throws IOException {
+            throws IOException, InterruptedException {
         if (excessivePauseFails) {
             assertThrows(
                     SocketException.class,
@@ -294,13 +293,13 @@ class MaxReqTimePropertyTest {
 
     private static void sendRequest(
             Socket clientSocket, String request, Duration pauseDuration)
-            throws IOException {
+            throws IOException, InterruptedException {
         LOGGER.info("Sending request");
         var socketOutput = clientSocket.getOutputStream();
         for (int i = 0; i < request.length(); i++) {
             var c = request.charAt(i);
             if (c == PAUSE_DIRECTIVE) {
-                WallClock.sleep(pauseDuration);
+                Thread.sleep(pauseDuration);
             } else {
                 socketOutput.write(c);
             }
