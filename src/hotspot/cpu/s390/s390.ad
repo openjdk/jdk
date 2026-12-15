@@ -11734,7 +11734,7 @@ instruct vneg(vecX dst, vecX src) %{
   match(Set dst (NegVD src));
   size(6);
   ins_cost(DEFAULT_COST);
-  format %{ "VFLN $dst,$src\t// negate packed" %}
+  format %{ "VFLC $dst,$src\t// negate packed" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     switch (bt) {
@@ -11788,7 +11788,7 @@ instruct vmin_reg(vecX dst, vecX src1, vecX src2) %{
   match(Set dst (MinV src1 src2));
   ins_cost(DEFAULT_COST);
   size(6);
-  format %{ "VMIN  $dst,$src1,$src2\t// vector max" %}
+  format %{ "VMIN  $dst,$src1,$src2\t// vector min" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     switch (bt) {
@@ -11848,7 +11848,7 @@ instruct vminu_reg(vecX dst, vecX src1, vecX src2) %{
   match(Set dst (UMinV src1 src2));
   ins_cost(DEFAULT_COST);
   size(6);
-  format %{ "VMINU  $dst,$src1,$src2\t// vector unsigned max" %}
+  format %{ "VMINU  $dst,$src1,$src2\t// vector unsigned min" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     switch (bt) {
@@ -11910,24 +11910,11 @@ instruct vfma4F(vecX dst, vecX src1, vecX src2) %{
   match(Set dst (FmaVF dst (Binary src1 src2)));
   predicate(n->as_Vector()->length() == 4);
   ins_cost(DEFAULT_COST);
+  format %{ "VFMASB $dst, $src1, $src2" %}
   size(6);
   ins_encode %{
     __ z_vfmasb($dst$$VectorRegister,  $src1$$VectorRegister,
                 $src2$$VectorRegister, $dst$$VectorRegister);
-  %}
-  ins_pipe(pipe_class_dummy);
-%}
-
-// src1 * (-src2) + dst
-// "(-src1) * src2 + dst" has been idealized to "src2 * (-src1) + dst"
-instruct vfnms4F(vecX dst, vecX src1, vecX src2) %{
-  match(Set dst (FmaVF dst (Binary src1 (NegVF src2))));
-  predicate(n->as_Vector()->length() == 4);
-  size(6);
-  ins_cost(DEFAULT_COST);
-  ins_encode %{
-    __ z_vfnmssb($dst$$VectorRegister,  $src1$$VectorRegister,
-                 $src2$$VectorRegister, $dst$$VectorRegister);
   %}
   ins_pipe(pipe_class_dummy);
 %}
@@ -11937,6 +11924,7 @@ instruct vfms4F(vecX dst, vecX src1, vecX src2) %{
   match(Set dst (FmaVF (NegVF dst) (Binary src1 src2)));
   predicate(n->as_Vector()->length() == 4);
   ins_cost(DEFAULT_COST);
+  format %{ "VFMSSB $dst, $src1, $src2" %}
   size(6);
   ins_encode %{
     __ z_vfmssb($dst$$VectorRegister,  $src1$$VectorRegister,
@@ -11945,22 +11933,11 @@ instruct vfms4F(vecX dst, vecX src1, vecX src2) %{
   ins_pipe(pipe_class_dummy);
 %}
 
-instruct vfnma4F(vecX dst, vecX src1, vecX src2) %{
-  match(Set dst (FmaVF (NegVF dst) (Binary src1 (NegVF src2))));
-  predicate(n->as_Vector()->length() == 4);
-  ins_cost(DEFAULT_COST);
-  size(6);
-  ins_encode %{
-    __ z_vfnmasb($dst$$VectorRegister,  $src1$$VectorRegister,
-                 $src2$$VectorRegister, $dst$$VectorRegister);
-  %}
-  ins_pipe(pipe_class_dummy);
-%}
-
 instruct vfma2D(vecX dst, vecX src1, vecX src2) %{
   match(Set dst (FmaVD  dst (Binary src1 src2)));
   predicate(n->as_Vector()->length() == 2);
   ins_cost(DEFAULT_COST);
+  format %{ "VFMADB $dst, $src1, $src2" %}
   size(6);
   ins_encode %{
     __ z_vfmadb($dst$$VectorRegister,  $src1$$VectorRegister,
@@ -11969,38 +11946,15 @@ instruct vfma2D(vecX dst, vecX src1, vecX src2) %{
   ins_pipe(pipe_class_dummy);
 %}
 
-instruct vfnms2D(vecX dst, vecX src1, vecX src2) %{
-  match(Set dst (FmaVD dst (Binary src1 (NegVD src2))));
-  predicate(n->as_Vector()->length() == 2);
-  ins_cost(DEFAULT_COST);
-  size(6);
-  ins_encode %{
-    __ z_vfnmsdb($dst$$VectorRegister,  $src1$$VectorRegister,
-                 $src2$$VectorRegister, $dst$$VectorRegister);
-  %}
-  ins_pipe(pipe_class_dummy);
-%}
-
 instruct vfms2D(vecX dst, vecX src1, vecX src2) %{
   match(Set dst (FmaVD (NegVD dst) (Binary src1 src2)));
   predicate(n->as_Vector()->length() == 2);
   ins_cost(DEFAULT_COST);
+  format %{ "VFMSDB $dst, $src1, $src2" %}
   size(6);
   ins_encode %{
     __ z_vfmsdb($dst$$VectorRegister,  $src1$$VectorRegister,
                 $src2$$VectorRegister, $dst$$VectorRegister);
-  %}
-  ins_pipe(pipe_class_dummy);
-%}
-
-instruct vfnma2D(vecX dst, vecX src1, vecX src2) %{
-  match(Set dst (FmaVD (NegVD dst) (Binary src1 (NegVD src2))));
-  predicate(n->as_Vector()->length() == 2);
-  ins_cost(DEFAULT_COST);
-  size(6);
-  ins_encode %{
-    __ z_vfnmadb($dst$$VectorRegister,  $src1$$VectorRegister,
-                 $src2$$VectorRegister, $dst$$VectorRegister);
   %}
   ins_pipe(pipe_class_dummy);
 %}
@@ -12011,6 +11965,7 @@ instruct vshiftcntL(vecX dst, iRegI cnt) %{
   match(Set dst (LShiftCntV cnt));
   ins_cost(2 * DEFAULT_COST);
   size(12);
+  format %{ "vshiftcntL $dst, $cnt" %}
   ins_encode %{
     __ z_vlvgf($dst$$VectorRegister, $cnt$$Register, 0); // insert into byte element 0
     __ z_vrepf($dst$$VectorRegister, $dst$$VectorRegister, 0); // replicate to all 16 bytes
@@ -12020,8 +11975,9 @@ instruct vshiftcntL(vecX dst, iRegI cnt) %{
 
 instruct vshiftcntR(vecX dst, iRegI cnt) %{
   match(Set dst (RShiftCntV cnt));
-  ins_cost(DEFAULT_COST);
+  ins_cost(2 * DEFAULT_COST);
   size(12);
+  format %{ "vshiftcntR $dst, $cnt" %}
   ins_encode %{
     __ z_vlvgf($dst$$VectorRegister, $cnt$$Register, 0);
     __ z_vrepf($dst$$VectorRegister, $dst$$VectorRegister, 0);
@@ -12034,6 +11990,7 @@ instruct vlShift4I(vecX dst, vecX src, vecX shift) %{
   predicate(n->as_Vector()->length() == 4);
   ins_cost(DEFAULT_COST);
   size(6);
+  format %{ "vLshiftI $dst, $src, $shift" %}
   ins_encode %{
     __ z_veslvf($dst$$VectorRegister, $src$$VectorRegister, $shift$$VectorRegister);
   %}
@@ -12044,6 +12001,7 @@ instruct vlShift2L(vecX dst, vecX src, vecX shift) %{
   match(Set dst (LShiftVL src shift));
   predicate(n->as_Vector()->length() == 2);
   ins_cost(DEFAULT_COST);
+  format %{ "vLshiftL $dst, $src, $shift" %}
   size(6);
   ins_encode %{
     __ z_veslvg($dst$$VectorRegister, $src$$VectorRegister, $shift$$VectorRegister);
@@ -12055,6 +12013,7 @@ instruct vrShift4I(vecX dst, vecX src, vecX shift) %{
   match(Set dst (RShiftVI src shift));
   predicate(n->as_Vector()->length() == 4);
   ins_cost(DEFAULT_COST);
+  format %{ "vRshiftI $dst, $src, $shift" %}
   size(6);
   ins_encode %{
     __ z_vesravf($dst$$VectorRegister, $src$$VectorRegister, $shift$$VectorRegister);
@@ -12066,6 +12025,7 @@ instruct vrShift2L(vecX dst, vecX src, vecX shift) %{
   match(Set dst (RShiftVL src shift));
   predicate(n->as_Vector()->length() == 2);
   ins_cost(DEFAULT_COST);
+  format %{ "vRshiftL $dst, $src, $shift" %}
   size(6);
   ins_encode %{
     __ z_vesravg($dst$$VectorRegister, $src$$VectorRegister, $shift$$VectorRegister);
@@ -12077,6 +12037,7 @@ instruct vurShift4I(vecX dst, vecX src, vecX shift) %{
   match(Set dst (URShiftVI src shift));
   predicate(n->as_Vector()->length() == 4);
   ins_cost(DEFAULT_COST);
+  format %{ "vURshiftI $dst, $src, $shift" %}
   size(6);
   ins_encode %{
     __ z_vesrlvf($dst$$VectorRegister, $src$$VectorRegister, $shift$$VectorRegister);
@@ -12088,6 +12049,7 @@ instruct vurShift2L(vecX dst, vecX src, vecX shift) %{
   match(Set dst (URShiftVL src shift));
   predicate(n->as_Vector()->length() == 2);
   ins_cost(DEFAULT_COST);
+  format %{ "vURshiftL $dst, $src, $shift" %}
   size(6);
   ins_encode %{
     __ z_vesrlvg($dst$$VectorRegister, $src$$VectorRegister, $shift$$VectorRegister);
