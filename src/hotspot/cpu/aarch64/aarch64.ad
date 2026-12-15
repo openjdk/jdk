@@ -2683,85 +2683,27 @@ static bool is_vector_mask_not_operand_in_andnot_pattern(Node* n, Node* m) {
   return false;
 }
 
-// Match AndL(x, 0xFFFFFFFFL) so umull/umaddl/umsubl/umnegl can subsume it.
-static bool is_uint32_mask(const Node* n) {
-  if (n != nullptr && n->Opcode() == Op_AndL && n->in(2)->is_Con()) {
-    const TypeLong* t = n->in(2)->bottom_type()->isa_long();
-    return t != nullptr && t->is_con() && t->get_con() == 0xFFFFFFFFL;
-  }
-  return false;
-}
-
-static bool is_neg_uint32_mask(const Node* n) {
-  if (n != nullptr && n->Opcode() == Op_SubL && n->in(1)->is_Con() &&
-      is_uint32_mask(n->in(2))) {
-    const TypeLong* t = n->in(1)->bottom_type()->isa_long();
-    return t != nullptr && t->is_con() && t->get_con() == 0L;
-  }
-  return false;
-}
-
-// Check that 'mul' can match umull/umaddl/umsubl/umnegl if 'm' is cloned into
-// it: the peer operand must either be 'm' itself (squaring) or a single-use
-// mask/negated mask that cannot be shared elsewhere.
-static bool is_clonable_uint32_mul_use(const Node* mul, const Node* use_in, const Node* m) {
-  if (mul == nullptr || mul->Opcode() != Op_MulL) {
+// True if 'm' is AndL(x, 0xFFFFFFFFL) used only as both operands of one MulL
+// (squaring u * u). Restricting cloning to this case guarantees umull/umaddl/
+// umsubl/umnegl absorbs both uses; cloning a mask shared elsewhere could
+// duplicate the conversion instead of eliminating it.
+static bool is_uint32_square_mask(const Node* m) {
+  if (m == nullptr || m->Opcode() != Op_AndL || m->outcnt() != 2 ||
+      m->in(2) == nullptr || !m->in(2)->is_Con() ||
+      m->in(2)->find_long_con(0) != 0xFFFFFFFFL) {
     return false;
   }
-  const Node* other = (mul->in(1) == use_in) ? mul->in(2) : mul->in(1);
-  if (use_in == m) {
-    if (other == m) {
-      return true;
-    }
-    if (is_uint32_mask(other) && other->outcnt() == 1) {
-      return true;
-    }
-    if (is_neg_uint32_mask(other) && other->outcnt() == 1 &&
-        (other->in(2) == m || other->in(2)->outcnt() == 1)) {
-      return true;
-    }
-    return false;
-  }
-  // use_in is SubL(0, m), so the peer operand must be a non-negated mask.
-  return (other == m) || (is_uint32_mask(other) && other->outcnt() == 1);
+  const Node* mul = m->raw_out(0);
+  return mul->Opcode() == Op_MulL && m->raw_out(1) == mul;
 }
 
-static bool can_clone_uint32_mask(const Node* m) {
-  // Bound the scan so high-fan-out masks do not cause quadratic matcher work.
-  const uint max_clone_uses = 32;
-  if (!is_uint32_mask(m) || m->outcnt() <= 1 || m->outcnt() > max_clone_uses) {
-    return false;
-  }
-  for (DUIterator_Fast imax, i = m->fast_outs(imax); i < imax; i++) {
-    const Node* u = m->fast_out(i);
-    if (is_neg_uint32_mask(u)) {
-      if (u->outcnt() != 1 || !is_clonable_uint32_mul_use(u->unique_out(), u, m)) {
-        return false;
-      }
-    } else if (!is_clonable_uint32_mul_use(u, m, m)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-// Clone AndL(..., 0xFFFFFFFFL) and its single-use ConvI2L/ConvL2I input when
-// every user is an unsigned 32-bit widening multiply whose peer operand is
-// also absorbable (such as squaring u * u, (-u) * u, or an unrolled loop
-// sharing a masked limb).
 static bool is_uint32_mul_operand_pattern(Node* n, Node* m) {
   switch (n->Opcode()) {
     case Op_MulL:
-      return can_clone_uint32_mask(m);
-    case Op_SubL:
-      return n->in(2) == m && is_neg_uint32_mask(n) && can_clone_uint32_mask(m);
+      return is_uint32_square_mask(m);
     case Op_AndL:
       return n->in(1) == m && m->Opcode() == Op_ConvI2L &&
-             m->outcnt() == 1 && can_clone_uint32_mask(n);
-    case Op_ConvI2L:
-      return n->in(1) == m && m->Opcode() == Op_ConvL2I &&
-             m->outcnt() == 1 && n->outcnt() == 1 &&
-             can_clone_uint32_mask(n->unique_out());
+             m->outcnt() == 1 && is_uint32_square_mask(n);
     default:
       return false;
   }
@@ -5991,13 +5933,6 @@ operand iRegUI2L(iRegI reg, immL_32bits mask) %{
   interface(REG_INTER)
 %}
 
-operand iRegUL2I2L(iRegLNoSp reg, immL_32bits mask) %{
-  op_cost(0);
-  match(AndL (ConvI2L (ConvL2I reg)) mask);
-  format %{ "ul2i2l($reg)" %}
-  interface(REG_INTER)
-%}
-
 // Slightly higher op_cost than iRegUI2L so ConvI2L(LoadI) prefers loadI (ldrw)
 // via iRegUI2L rather than tying with loadI2L (ldrsw) via iRegUL32.
 operand iRegUL32(iRegLNoSp reg, immL_32bits mask) %{
@@ -6055,7 +5990,7 @@ opclass memory(indirect, indIndexScaled, indIndexScaledI2L, indIndexI2L, indInde
 
 opclass iRegIorL2I(iRegI, iRegL2I);
 opclass iRegPorL2P(iRegP, iRegL2P);
-opclass iRegU32(iRegUI2L, iRegUL2I2L, iRegUL32);
+opclass iRegU32(iRegUI2L, iRegUL32);
 
 //----------PIPELINE-----------------------------------------------------------
 // Rules which define the behavior of the target architectures pipeline.

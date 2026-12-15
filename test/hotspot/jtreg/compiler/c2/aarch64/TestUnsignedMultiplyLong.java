@@ -48,8 +48,6 @@ public class TestUnsignedMultiplyLong {
     private static final String UMSUBL = "\\bumsubL\\b";
     private static final String UMNEGL = "\\bumnegL(_[01])?\\b";
     private static final String CONV_UI2L = "\\bconvUI2L_reg_reg\\b";
-    private static final String CONV_I2L = "\\bconvI2L_reg_reg\\b";
-    private static final String CONV_L2I = "\\bconvL2I_reg\\b";
     private static final String AND_L_IMM = "\\bandL_reg_imm\\b";
     private static final String LOAD_I2L = "\\bloadI2L\\b";
     private static final String LOAD_I_VOLATILE = "\\bloadI_volatile\\b";
@@ -192,7 +190,7 @@ public class TestUnsignedMultiplyLong {
         return -((a & 0xffffffffL) * (b & 0xffffffffL));
     }
 
-    // --- mixed int x masked long and ConvL2I ---
+    // --- mixed int x masked long ---
 
     @Test
     @IR(counts = {UMULL, "1"},
@@ -210,15 +208,6 @@ public class TestUnsignedMultiplyLong {
         applyIfPlatform = {"aarch64", "true"})
     static long umaddlLongInt(long a, int b, long c) {
         return c + (a & 0xffffffffL) * Integer.toUnsignedLong(b);
-    }
-
-    @Test
-    @IR(counts = {UMULL, "1"},
-        failOn = {CONV_UI2L, CONV_I2L, CONV_L2I, AND_L_IMM, MUL_L},
-        phase = CompilePhase.FINAL_CODE,
-        applyIfPlatform = {"aarch64", "true"})
-    static long umullLongCastInt(long a, long b) {
-        return Integer.toUnsignedLong((int) a) * Integer.toUnsignedLong((int) b);
     }
 
     // --- squaring (shared operand cloned for umull) ---
@@ -241,16 +230,6 @@ public class TestUnsignedMultiplyLong {
     static long umullSquareLong(long a) {
         long u = a & 0xffffffffL;
         return u * u;
-    }
-
-    @Test
-    @IR(counts = {UMNEGL, "1"},
-        failOn = {CONV_UI2L, MSUB_L, MNEG_L},
-        phase = CompilePhase.FINAL_CODE,
-        applyIfPlatform = {"aarch64", "true"})
-    static long umneglSquareNegLeft(int a) {
-        long u = Integer.toUnsignedLong(a);
-        return (-u) * u;
     }
 
     @Test
@@ -300,21 +279,7 @@ public class TestUnsignedMultiplyLong {
         return (u * v) ^ (u * w);
     }
 
-    // --- array loads and BigInteger-style mulAdd loop ---
-
-    @Test
-    @IR(counts = {UMADDL, ">= 1"},
-        failOn = {CONV_UI2L, LOAD_I2L, MADD_L},
-        phase = CompilePhase.FINAL_CODE,
-        applyIfPlatform = {"aarch64", "true"})
-    static long mulAddLoopRegLimb(int[] a, int mult) {
-        long carry = 0L;
-        for (int i = 0; i < a.length; i++) {
-            long prod = Integer.toUnsignedLong(a[i]) * Integer.toUnsignedLong(mult) + carry;
-            carry = prod >>> 32;
-        }
-        return carry;
-    }
+    // --- array load dot-product loop ---
 
     @Test
     @IR(counts = {UMADDL, ">= 1"},
@@ -334,10 +299,10 @@ public class TestUnsignedMultiplyLong {
         "umullIntInt", "umaddlIntInt", "umaddlIntIntCommuted",
         "umsublIntInt", "umneglIntIntNegProduct", "umneglIntIntNegLeft", "umneglIntIntNegRight",
         "umullLongLong", "umaddlLongLong", "umsublLongLong", "umneglLongLong",
-        "umullIntLong", "umaddlLongInt", "umullLongCastInt",
-        "umullSquareInt", "umullSquareLong", "umneglSquareNegLeft", "umneglSquareNegProduct",
+        "umullIntLong", "umaddlLongInt",
+        "umullSquareInt", "umullSquareLong", "umneglSquareNegProduct",
         "umullSquareVolatile", "sharedOutsideMul", "sharedPeerOperands",
-        "mulAddLoopRegLimb", "dotProductLoop"
+        "dotProductLoop"
     })
     static void runTests() {
         for (int a : INT_EDGE_VALUES) {
@@ -378,9 +343,6 @@ public class TestUnsignedMultiplyLong {
             verifySquareLong(al);
         }
 
-        for (int m : INT_EDGE_VALUES) {
-            Asserts.assertEQ(mulAddLoopRegLimb(ARR_A, m), refMulAddLoopRegLimb(ARR_A, m));
-        }
         Asserts.assertEQ(dotProductLoop(ARR_A, ARR_B), refDotProductLoop(ARR_A, ARR_B));
     }
 
@@ -405,7 +367,6 @@ public class TestUnsignedMultiplyLong {
         Asserts.assertEQ(umaddlLongLong(a, b, c), c + ua * ub);
         Asserts.assertEQ(umsublLongLong(a, b, c), c - ua * ub);
         Asserts.assertEQ(umneglLongLong(a, b), -(ua * ub));
-        Asserts.assertEQ(umullLongCastInt(a, b), Integer.toUnsignedLong((int) a) * Integer.toUnsignedLong((int) b));
     }
 
     @DontCompile
@@ -420,7 +381,6 @@ public class TestUnsignedMultiplyLong {
     static void verifySquareInt(int a) {
         long u = Integer.toUnsignedLong(a);
         Asserts.assertEQ(umullSquareInt(a), u * u);
-        Asserts.assertEQ(umneglSquareNegLeft(a), (-u) * u);
         Asserts.assertEQ(umneglSquareNegProduct(a), -(u * u));
         volatileInt = a;
         Asserts.assertEQ(umullSquareVolatile(), u * u);
@@ -440,17 +400,6 @@ public class TestUnsignedMultiplyLong {
     static void verifySquareLong(long a) {
         long u = a & 0xffffffffL;
         Asserts.assertEQ(umullSquareLong(a), u * u);
-    }
-
-    @DontCompile
-    static long refMulAddLoopRegLimb(int[] a, int mult) {
-        long carry = 0L;
-        long m = Integer.toUnsignedLong(mult);
-        for (int i = 0; i < a.length; i++) {
-            long prod = Integer.toUnsignedLong(a[i]) * m + carry;
-            carry = prod >>> 32;
-        }
-        return carry;
     }
 
     @DontCompile

@@ -39,7 +39,6 @@ public class UnsignedMultiplyLong {
 
     private int[] intsA = new int[SIZE];
     private int[] intsB = new int[SIZE];
-    private int[] intsOut = new int[SIZE];
     private long[] longsA = new long[SIZE];
     private int mult;
 
@@ -113,7 +112,7 @@ public class UnsignedMultiplyLong {
     public long umullSquareDependent() {
         long acc = 3L;
         for (int i = 0; i < SIZE; i++) {
-            long u = Integer.toUnsignedLong((int) acc);
+            long u = acc & 0xffffffffL;
             acc = (u * u) ^ longsA[i];
         }
         return acc;
@@ -128,19 +127,5 @@ public class UnsignedMultiplyLong {
             sum += Integer.toUnsignedLong(intsA[i]) * Integer.toUnsignedLong(intsB[i]);
         }
         return sum;
-    }
-
-    // BigInteger-style limb multiply-accumulate loop
-    @Benchmark
-    @OperationsPerInvocation(SIZE)
-    public long mulAddLimbs() {
-        long carry = 0L;
-        int m = mult;
-        for (int i = 0; i < SIZE; i++) {
-            long prod = Integer.toUnsignedLong(intsA[i]) * Integer.toUnsignedLong(m) + carry;
-            intsOut[i] = (int) prod;
-            carry = prod >>> 32;
-        }
-        return carry;
     }
 }
