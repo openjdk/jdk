@@ -31,25 +31,39 @@
 
 public class TestInfinitePushValueTypesDown {
 
-    static value class MyValue {
+    static value class MyValue1 {
         Object other;
 
-        MyValue(Object other) {
+        MyValue1(Object other) {
             this.other = other;
         }
     }
+    
+    value record C(C f0, long f1) {}
 
-    static Object test() {
+    static long test2(int n) {
+        long h = 0;
+        C la = null;
+        for (int j = 0; j < 10; j++) {
+            la = new C(la, j + n);
+            h = h * 31 + la.f1();
+        }
+        return h;
+    }
+    
+    
+    static Object test1() {
         Object other = null;
         for (int i = 0; i < 1; i++) {
-            other = new MyValue(other);
+            other = new MyValue1(other);
         }
         return other;
     }
 
     public static void main(String[] args) {
         for (int i = 0; i < 50_000; i++) {
-            test();
+            test1();
+            test2(40);
         }
     }
 }

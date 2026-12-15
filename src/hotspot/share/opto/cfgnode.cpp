@@ -2952,11 +2952,7 @@ private:
         for (uint j = 0; j < value_type->field_count(); ++j) {
           Node* field = value_type->field_value(j);
           const Type* field_type = _phase->type(field);
-          // if (field_type->is_instptr() && !field_type->is_valueklassptr() && field_type->as_instptr()->can_be_value_type()) {
           if (field_type->is_instptr() && !value_type->field(j)->is_flat() && field_type->as_instptr()->can_be_value_type()) {
-            // if (!(field_type->is_instptr() && !field_type->is_valueklassptr() && field_type->as_instptr()->can_be_value_type())) {
-              // tty->print("XXX"); field->dump(2);
-            // }
             _nodes_from_phi.push(field);
           }
         }
