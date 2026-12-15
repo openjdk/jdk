@@ -53,3 +53,49 @@ innerclass innerClass jdk/internal/foreign/ArenaImpl$OfConfined outerClass jdk/i
 innerclass innerClass java/lang/invoke/MethodHandles$Lookup outerClass java/lang/invoke/MethodHandles innerClassName Lookup flags 19
 method name asArena descriptor ()Ljdk/internal/foreign/ArenaImpl; flags 1
 
+class name jdk/internal/foreign/abi/AbstractLinker
+header extends java/lang/Object implements java/lang/foreign/Linker sealed true permittedSubclasses jdk/internal/foreign/abi/aarch64/linux/LinuxAArch64Linker,jdk/internal/foreign/abi/aarch64/macos/MacOsAArch64Linker,jdk/internal/foreign/abi/x64/sysv/SysVx64Linker,jdk/internal/foreign/abi/aarch64/windows/WindowsAArch64Linker,jdk/internal/foreign/abi/x64/windows/Windowsx64Linker,jdk/internal/foreign/abi/ppc64/aix/AixPPC64Linker,jdk/internal/foreign/abi/ppc64/linux/LinuxPPC64Linker,jdk/internal/foreign/abi/ppc64/linux/LinuxPPC64leLinker,jdk/internal/foreign/abi/riscv64/linux/LinuxRISCV64Linker,jdk/internal/foreign/abi/s390/linux/LinuxS390Linker,jdk/internal/foreign/abi/fallback/FallbackLinker flags 421
+innerclass innerClass java/lang/foreign/Linker$Option outerClass java/lang/foreign/Linker innerClassName Option flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfShort outerClass java/lang/foreign/ValueLayout innerClassName OfShort flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/invoke/MethodHandles$Lookup outerClass java/lang/invoke/MethodHandles innerClassName Lookup flags 19
+field name UBYTE descriptor Ljava/lang/foreign/ValueLayout$OfByte; flags 19
+field name USHORT descriptor Ljava/lang/foreign/ValueLayout$OfShort; flags 19
+field name UINT descriptor Ljava/lang/foreign/ValueLayout$OfInt; flags 19
+field name ULONG descriptor Ljava/lang/foreign/ValueLayout$OfLong; flags 19
+method name maybeEraseSign descriptor (Ljava/lang/foreign/ValueLayout;)Ljava/lang/foreign/ValueLayout; flags 4
+
+class name jdk/internal/foreign/abi/aarch64/linux/LinuxAArch64Linker
+header extends jdk/internal/foreign/abi/AbstractLinker flags 31
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+
+class name jdk/internal/foreign/abi/aarch64/macos/MacOsAArch64Linker
+header extends jdk/internal/foreign/abi/AbstractLinker flags 31
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+method name maybeEraseSign descriptor (Ljava/lang/foreign/ValueLayout;)Ljava/lang/foreign/ValueLayout; flags 4
+
+class name jdk/internal/foreign/abi/x64/sysv/SysVx64Linker
+header extends jdk/internal/foreign/abi/AbstractLinker flags 31
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+method name maybeEraseSign descriptor (Ljava/lang/foreign/ValueLayout;)Ljava/lang/foreign/ValueLayout; flags 4
+
+class name jdk/internal/foreign/abi/x64/windows/Windowsx64Linker
+header extends jdk/internal/foreign/abi/AbstractLinker flags 31
+innerclass innerClass java/lang/foreign/ValueLayout$OfInt outerClass java/lang/foreign/ValueLayout innerClassName OfInt flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfLong outerClass java/lang/foreign/ValueLayout innerClassName OfLong flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfByte outerClass java/lang/foreign/ValueLayout innerClassName OfByte flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfChar outerClass java/lang/foreign/ValueLayout innerClassName OfChar flags 609
+innerclass innerClass java/lang/foreign/ValueLayout$OfIntegral outerClass java/lang/foreign/ValueLayout innerClassName OfIntegral flags 609
+

@@ -128,7 +128,8 @@ FileMapInfo* AOTMetaspace::_output_mapinfo = nullptr;
 //     rw  - read-write metadata
 //     ro  - read-only metadata and read-only tables
 //     hp  - heap region
-//     bm  - bitmap for relocating the above 7 regions.
+//     ac  - aot code
+//     bm  - bitmap for relocating the above regions.
 //
 // The rw and ro regions are linearly allocated, in the order of rw->ro.
 // These regions are aligned with AOTMetaspace::core_region_alignment().
@@ -807,9 +808,11 @@ void VM_PopulateDumpSharedSpace::doit() {
   DEBUG_ONLY(AOTSystemDictionary::NoClassLoadingMark nclm);
 
   _pending_method_handle_intrinsics = new (mtClassShared) GrowableArray<Method*>(256, mtClassShared);
-  if (CDSConfig::is_dumping_method_handles()) {
-    // When dumping AOT-linked classes, some classes may have direct references to a method handle
-    // intrinsic. The easiest thing is to save all of them into the AOT cache.
+  if (CDSConfig::is_dumping_aot_configuration() || CDSConfig::is_dumping_aot_linked_classes()) {
+    // (a) Save all method handle intrinsics in the AOT config file, as we need them
+    //     for doing AOT compilation during the assembly phase.
+    // (b) When dumping AOT-linked classes, some classes may have direct references to a method handle
+    //     intrinsic. The easiest thing is to save all of them into the AOT cache.
     SystemDictionary::get_all_method_handle_intrinsics(_pending_method_handle_intrinsics);
   }
 

@@ -97,11 +97,6 @@ private:
 
   void check_null(Register tmp, Label &update, intptr_t current_klass, Address mdo_addr, bool do_update, Label &next);
 
-  void (MacroAssembler::*add)(Register prev, RegisterOrConstant incr, Register addr);
-  void (MacroAssembler::*xchg)(Register prev, Register newv, Register addr);
-
-  void get_op(BasicType type);
-
   // emit_typecheck_helper sub functions
   void data_check(LIR_OpTypeCheck *op, ciMethodData **md, ciProfileData **data);
   void typecheck_helper_slowcheck(ciKlass* k, Register obj, Register Rtmp1,

@@ -1046,7 +1046,7 @@ void ZBarrierSetAssembler::check_oop(MacroAssembler* masm, Register obj, Registe
   uintptr_t shifted_base_mask = shifted_base_start_mask ^ shifted_base_end_mask;
 
   uintptr_t shifted_address_end_mask = (UCONST64(1) << (color_bits + 1)) - 1;
-  uintptr_t shifted_address_mask = shifted_base_end_mask ^ (uintptr_t)CONST64(-1);
+  uintptr_t shifted_address_mask = shifted_address_end_mask ^ (uintptr_t)CONST64(-1);
 
   // Check colored null
   __ mv(tmp1, shifted_address_mask);

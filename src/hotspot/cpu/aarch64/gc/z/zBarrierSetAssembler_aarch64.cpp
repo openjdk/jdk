@@ -202,7 +202,10 @@ void ZBarrierSetAssembler::store_barrier_fast(MacroAssembler* masm,
     assert_different_registers(rnew_zaddress, rnew_zpointer);
     __ relocate(barrier_Relocation::spec(), ZBarrierRelocationFormatStoreGoodBeforeMov);
     __ movzw(rnew_zpointer, barrier_Relocation::unpatched);
-    __ orr(rnew_zpointer, rnew_zpointer, rnew_zaddress, Assembler::LSL, ZPointerLoadShift);
+
+    if (rnew_zaddress != noreg) {
+      __ orr(rnew_zpointer, rnew_zpointer, rnew_zaddress, Assembler::LSL, ZPointerLoadShift);
+    }
   } else {
     assert(!is_atomic, "atomics outside of nmethods not supported");
     __ lea(rtmp, ref_addr);
@@ -1366,7 +1369,7 @@ void ZBarrierSetAssembler::try_peek_weak_handle_in_nmethod(MacroAssembler* masm,
 
 void ZBarrierSetAssembler::check_oop(MacroAssembler* masm, Register obj, Register tmp1, Register tmp2, Label& error) {
   assert_different_registers(obj, tmp1, tmp2);
-  // C1 calls verfy_oop in the middle of barriers, before they have been uncolored
+  // C1 calls verify_oop in the middle of barriers, before they have been uncolored
   // and after being colored. Therefore, we must deal with colored oops as well.
   Label done;
   Label check_oop;
