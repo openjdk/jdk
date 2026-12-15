@@ -58,6 +58,14 @@ inline JfrVframeStream::JfrVframeStream(JavaThread* jt, const frame& fr, bool in
   }
   _frame = fr;
   _stop_at_java_call_stub = stop_at_java_call_stub;
+  if (_vthread && Continuation::is_continuation_enterSpecial(_frame)
+      && jt == Thread::current() && _frame.sp() == jt->last_Java_sp() && _reg_map.walk_cont()) {
+    // The vthread called here from JRT_BLOCK_END in freeze_internal() or when
+    // posting events after preemption. Since all continuation frames are in
+    // the heap, we get the top frame from the stackChunk instead.
+    _frame = Continuation::last_frame(java_lang_VirtualThread::continuation(jt->vthread()), &_reg_map);
+    assert(!_frame.is_empty(), "");
+  }
   while (!fill_from_frame()) {
     _frame = _frame.sender(&_reg_map);
   }
