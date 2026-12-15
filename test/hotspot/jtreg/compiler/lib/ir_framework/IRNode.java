@@ -1879,6 +1879,46 @@ public class IRNode {
         vectorNode(POPCOUNT_VL, "PopCountVL", TYPE_LONG);
     }
 
+    public static final String AARCH64_POPCOUNT_I_NEON = PREFIX + "AARCH64_POPCOUNT_I_NEON" + POSTFIX;
+    static {
+        machOnlyNameRegex(AARCH64_POPCOUNT_I_NEON, "popCountI_neon");
+    }
+
+    public static final String AARCH64_POPCOUNT_I_MEM_NEON = PREFIX + "AARCH64_POPCOUNT_I_MEM_NEON" + POSTFIX;
+    static {
+        machOnlyNameRegex(AARCH64_POPCOUNT_I_MEM_NEON, "popCountI_mem_neon");
+    }
+
+    public static final String AARCH64_POPCOUNT_L_NEON = PREFIX + "AARCH64_POPCOUNT_L_NEON" + POSTFIX;
+    static {
+        machOnlyNameRegex(AARCH64_POPCOUNT_L_NEON, "popCountL_neon");
+    }
+
+    public static final String AARCH64_POPCOUNT_L_MEM_NEON = PREFIX + "AARCH64_POPCOUNT_L_MEM_NEON" + POSTFIX;
+    static {
+        machOnlyNameRegex(AARCH64_POPCOUNT_L_MEM_NEON, "popCountL_mem_neon");
+    }
+
+    public static final String AARCH64_POPCOUNT_I_SVE = PREFIX + "AARCH64_POPCOUNT_I_SVE" + POSTFIX;
+    static {
+        machOnlyNameRegex(AARCH64_POPCOUNT_I_SVE, "popCountI_sve");
+    }
+
+    public static final String AARCH64_POPCOUNT_I_MEM_SVE = PREFIX + "AARCH64_POPCOUNT_I_MEM_SVE" + POSTFIX;
+    static {
+        machOnlyNameRegex(AARCH64_POPCOUNT_I_MEM_SVE, "popCountI_mem_sve");
+    }
+
+    public static final String AARCH64_POPCOUNT_L_SVE = PREFIX + "AARCH64_POPCOUNT_L_SVE" + POSTFIX;
+    static {
+        machOnlyNameRegex(AARCH64_POPCOUNT_L_SVE, "popCountL_sve");
+    }
+
+    public static final String AARCH64_POPCOUNT_L_MEM_SVE = PREFIX + "AARCH64_POPCOUNT_L_MEM_SVE" + POSTFIX;
+    static {
+        machOnlyNameRegex(AARCH64_POPCOUNT_L_MEM_SVE, "popCountL_mem_sve");
+    }
+
     public static final String COUNT_TRAILING_ZEROS_I = PREFIX + "COUNT_TRAILING_ZEROS_I" + POSTFIX;
     static {
         beforeMatchingNameRegex(COUNT_TRAILING_ZEROS_I, "CountTrailingZerosI");

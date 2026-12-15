@@ -34,7 +34,7 @@ import java.util.random.RandomGeneratorFactory;
 @Warmup(iterations = 4, time = 2, timeUnit = TimeUnit.SECONDS)
 @Measurement(iterations = 4, time = 2, timeUnit = TimeUnit.SECONDS)
 public abstract class VectorBitCount {
-    @Param({"1024"})
+    @Param({"64", "128", "256", "300", "512", "1024"})
     public int SIZE;
 
     @Param("0")
@@ -58,7 +58,7 @@ public abstract class VectorBitCount {
     @Benchmark
     public int[] intBitCount() {
         for (int i = 0; i < SIZE; i++) {
-            bitCounts[i] = Integer.bitCount(bufferRandInts[i]);
+            bitCounts[i] = Integer.bitCount(bufferRandInts[i] + 1);
         }
         return bitCounts;
     }
@@ -66,24 +66,38 @@ public abstract class VectorBitCount {
     @Benchmark
     public int[] longBitCount() {
         for (int i = 0; i < SIZE; i++) {
+            bitCounts[i] = Long.bitCount(bufferRandLongs[i] + 1);
+        }
+        return bitCounts;
+    }
+
+    @Benchmark
+    public int[] intBitCountLoad() {
+        for (int i = 0; i < SIZE; i++) {
+            bitCounts[i] = Integer.bitCount(bufferRandInts[i]);
+        }
+        return bitCounts;
+    }
+
+    @Benchmark
+    public int[] longBitCountLoad() {
+        for (int i = 0; i < SIZE; i++) {
             bitCounts[i] = Long.bitCount(bufferRandLongs[i]);
         }
         return bitCounts;
     }
 
-
-    @Fork(value = 2, jvmArgs = {
+    @Fork(value = 2, jvmArgsAppend = {
         "-XX:+UseSuperWord"
     })
     public static class WithSuperword extends VectorBitCount {
 
     }
 
-    @Fork(value = 2, jvmArgs = {
+    @Fork(value = 2, jvmArgsAppend = {
         "-XX:-UseSuperWord"
     })
     public static class NoSuperword extends VectorBitCount {
     }
 
 }
-
