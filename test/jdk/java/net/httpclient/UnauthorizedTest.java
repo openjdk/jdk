@@ -37,6 +37,7 @@
  *       ${test.main.class}
  */
 
+import jdk.test.lib.Utils;
 import jdk.test.lib.net.SimpleSSLContext;
 
 import javax.net.ssl.SSLContext;
@@ -250,7 +251,7 @@ public class UnauthorizedTest implements HttpServerAdapters {
         TRACKER.track(noAuthClient);
         authClient = noAuthClient = null;
         System.gc();
-        var error = TRACKER.check(1000);
+        var error = TRACKER.check(Utils.adjustTimeout(1000));
 
         httpTestServer.stop();
         httpsTestServer.stop();

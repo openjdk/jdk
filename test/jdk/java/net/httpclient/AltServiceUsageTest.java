@@ -35,6 +35,7 @@ import java.util.OptionalLong;
 
 import javax.net.ssl.SSLContext;
 
+import jdk.test.lib.Utils;
 import jdk.test.lib.net.SimpleSSLContext;
 import jdk.httpclient.test.lib.common.HttpServerAdapters;
 import static java.net.http.HttpClient.Version.HTTP_2;
@@ -294,7 +295,7 @@ public class AltServiceUsageTest implements HttpServerAdapters {
         var tracker = TRACKER.getTracker(client);
         client = null;
         System.gc();
-        var error = TRACKER.check(tracker, 1500);
+        var error = TRACKER.check(tracker, Utils.adjustTimeout(1500));
         if (error != null) throw error;
     }
 
@@ -341,7 +342,7 @@ public class AltServiceUsageTest implements HttpServerAdapters {
         var tracker = TRACKER.getTracker(client);
         client = null;
         System.gc();
-        var error = TRACKER.check(tracker, 1500);
+        var error = TRACKER.check(tracker, Utils.adjustTimeout(1500));
         if (error != null) throw error;
     }
 
@@ -393,7 +394,7 @@ public class AltServiceUsageTest implements HttpServerAdapters {
         var TRACKER = ReferenceTracker.INSTANCE;
         var tracker = TRACKER.getTracker(client);
         client = null;
-        var error = TRACKER.check(tracker, 1500);
+        var error = TRACKER.check(tracker, Utils.adjustTimeout(1500));
         if (error != null) throw error;
     }
 
@@ -460,7 +461,7 @@ public class AltServiceUsageTest implements HttpServerAdapters {
         var tracker = TRACKER.getTracker(client);
         System.gc();
         client = null;
-        var error = TRACKER.check(tracker, 1500);
+        var error = TRACKER.check(tracker, Utils.adjustTimeout(1500));
         if (error != null) throw error;
     }
 

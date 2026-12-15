@@ -54,6 +54,7 @@ import java.util.stream.Stream;
 import javax.net.ssl.SSLContext;
 
 import jdk.httpclient.test.lib.common.HttpServerAdapters;
+import jdk.test.lib.Utils;
 import jdk.test.lib.net.SimpleSSLContext;
 import sun.net.NetProperties;
 import sun.net.www.HeaderParser;
@@ -329,7 +330,7 @@ public class DigestEchoClient {
             throw t;
         } finally {
             Thread.sleep(100);
-            AssertionError trackFailed = TRACKER.check(1000);
+            AssertionError trackFailed = TRACKER.check(Utils.adjustTimeout(1000));
             EchoServers.stop();
             System.out.println(" ---------------------------------------------------------- ");
             System.out.println(String.format("DigestEchoClient %s %s", useSSL ? "SSL" : "CLEAR", types));
@@ -573,7 +574,7 @@ public class DigestEchoClient {
                     System.gc();
                     if (queue.remove(100) == ref) break;
                 }
-                var error = TRACKER.checkShutdown(tracker, 900, false);
+                var error = TRACKER.checkShutdown(tracker, Utils.adjustTimeout(900), false);
                 if (error != null) {
                     if (failed != null) error.addSuppressed(failed);
                     throw error;
@@ -769,7 +770,7 @@ public class DigestEchoClient {
                     System.gc();
                     if (queue.remove(100) == ref) break;
                 }
-                var error = TRACKER.checkShutdown(tracker, 900, false);
+                var error = TRACKER.checkShutdown(tracker, Utils.adjustTimeout(900), false);
                 if (error != null) {
                     if (failed != null) {
                         error.addSuppressed(failed);
