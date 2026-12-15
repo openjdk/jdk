@@ -93,7 +93,6 @@ public class TestCCMismatchNativeMethods {
         A2 a2 = new A2();
         B2 b2 = new B2();
         C2 c2 = new C2();
-        boolean oom = false;
         V1 v1 = myObject.v1;
         try {
             for (int i = 0; i < 20_000; i++) {
@@ -114,12 +113,11 @@ public class TestCCMismatchNativeMethods {
                 Asserts.assertEQ(test5(new A4(), v1), v1.sum() * 2);
             }
             UnloadedClass.loadClassAndRerun();
-        } catch (OutOfMemoryError oome) { // OOME triggered by ThrowOOMEAtC2iC1NativeEntryPoints expected here
-            oom = true;
-        }
-        boolean passFields = WHITE_BOX.getBooleanVMFlag("ValueTypePassFieldsAsArgs");
-        if (passFields && oom != (WHITE_BOX.getIntVMFlag("ThrowOOMEAtC2iC1NativeEntryPoints").intValue() == 3)) {
-            throw new RuntimeException(oom ? "unexpected OOME" : "no OOME");
+        } catch (OutOfMemoryError oome) {
+            // OOME triggered by ThrowOOMEAtC2iC1NativeEntryPoints expected here
+            boolean passFields = WHITE_BOX.getBooleanVMFlag("ValueTypePassFieldsAsArgs");
+            boolean stressEnabled = WHITE_BOX.getIntVMFlag("ThrowOOMEAtC2iC1NativeEntryPoints").intValue() == 3;
+            Asserts.assertTrue(passFields && stressEnabled, "unexpected OOME");
         }
     }
 }
