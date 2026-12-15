@@ -22,13 +22,16 @@
  *
  */
 
-
+#include "gc/shared/gc_globals.hpp"
 #include "gc/shenandoah/heuristics/shenandoahAggressiveHeuristics.hpp"
 #include "gc/shenandoah/shenandoahCollectionSet.hpp"
 #include "gc/shenandoah/shenandoahHeapRegion.inline.hpp"
-#include "logging/log.hpp"
-#include "logging/logTag.hpp"
-#include "runtime/os.hpp"
+#include "runtime/globals.hpp"
+#include "runtime/globals_extension.hpp"
+#include "runtime/java.hpp"
+#include "utilities/formatBuffer.hpp"
+
+class ShenandoahSpaceInfo;
 
 void ShenandoahAggressiveHeuristics::configure() {
   if (!UnlockDiagnosticVMOptions) {
@@ -64,4 +67,3 @@ bool ShenandoahAggressiveHeuristics::should_start_gc() {
   accept_trigger();
   return true;
 }
-

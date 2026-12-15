@@ -24,15 +24,28 @@
  *
  */
 
+#include "c1/c1_Decorators.hpp"
+#include "c1/c1_Defs.hpp"
 #include "c1/c1_IR.hpp"
+#include "c1/c1_Runtime1.hpp"
+#include "ci/ciField.hpp"
+#include "ci/ciType.hpp"
 #include "ci/ciValueKlass.hpp"
+#include "code/codeBlob.hpp"
+#include "gc/shared/barrierSet.hpp"
+#include "gc/shared/cardTable.hpp"
+#include "gc/shared/gc_globals.hpp"
 #include "gc/shared/satbMarkQueue.hpp"
 #include "gc/shenandoah/c1/shenandoahBarrierSetC1.hpp"
 #include "gc/shenandoah/mode/shenandoahMode.hpp"
 #include "gc/shenandoah/shenandoahBarrierSet.hpp"
 #include "gc/shenandoah/shenandoahBarrierSetAssembler.hpp"
-#include "gc/shenandoah/shenandoahHeap.inline.hpp"
+#include "gc/shenandoah/shenandoahHeap.hpp"
 #include "gc/shenandoah/shenandoahThreadLocalData.hpp"
+#include "runtime/stubInfo.hpp"
+#include "utilities/sizes.hpp"
+
+class LIR_Assembler;
 
 #ifdef ASSERT
 #define __ gen->lir(__FILE__, __LINE__)->

@@ -34,8 +34,12 @@
 #include "gc/shenandoah/shenandoahHeap.hpp"
 #include "gc/shenandoah/shenandoahScanRemembered.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.hpp"
+#include "memory/allocation.hpp"
+#include "oops/oopsHierarchy.hpp"
+#include "utilities/globalDefinitions.hpp"
 
 class ShenandoahMarkingContext;
+class ShenandoahMarkTask;
 
 // Base class for mark
 // Mark class does not maintain states. Instead, mark states are

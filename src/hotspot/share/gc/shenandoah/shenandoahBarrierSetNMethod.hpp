@@ -27,6 +27,7 @@
 
 #include "gc/shared/barrierSetNMethod.hpp"
 #include "memory/allocation.hpp"
+#include "oops/oopsHierarchy.hpp"
 
 class nmethod;
 class ShenandoahHeap;

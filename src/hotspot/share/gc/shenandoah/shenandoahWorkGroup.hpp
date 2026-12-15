@@ -28,8 +28,8 @@
 #include "gc/shared/workerThread.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.hpp"
 #include "memory/allocation.hpp"
-
-class ShenandoahObjToScanQueueSet;
+#include "utilities/debug.hpp"
+#include "utilities/globalDefinitions.hpp"
 
 class ShenandoahWorkerScope : public StackObj {
 private:
