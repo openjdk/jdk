@@ -1342,7 +1342,7 @@ INSN(sd_release, sd, sd_rl);
   void far_jump(const Address &entry, Register tmp = t1);
 
   static int far_branch_size() {
-      return 2 * MacroAssembler::instruction_size;  // auipc + jalr, see far_call() & far_jump()
+      return 2 * MacroAssembler::instruction_size;  // auipc + jalr/jal, see far_call() & far_jump()
   }
 
   void load_byte_map_base(Register reg);
@@ -1792,6 +1792,8 @@ public:
   };
 
   static bool is_load_pc_relative_at(address branch);
+  static bool is_far_jump_direct_at(address instr);
+  static bool is_far_jump_indirect_at(address instr);
   static bool is_li16u_at(address instr);
 
   static bool is_jal_at(address instr)        { assert_cond(instr != nullptr); return extract_opcode(instr) == 0b1101111; }

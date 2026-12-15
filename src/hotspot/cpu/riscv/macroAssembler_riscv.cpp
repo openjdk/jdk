@@ -116,6 +116,22 @@ bool MacroAssembler::is_load_pc_relative_at(address instr) {
          check_load_pc_relative_data_dependency(instr);
 }
 
+// auipc(tmp, 0) + jal(x0, offset)
+bool MacroAssembler::is_far_jump_direct_at(address instr) {
+  address jump = instr + instruction_size;
+  return is_auipc_at(instr) &&
+         Assembler::extract(Assembler::ld_instr(instr), 31, 12) == 0 &&
+         is_jal_at(jump) && extract_rd(jump) == x0;
+}
+
+// auipc(tmp, hi20) + jalr(x0, tmp, lo12)
+bool MacroAssembler::is_far_jump_indirect_at(address instr) {
+  address jump = instr + instruction_size;
+  return is_auipc_at(instr) &&
+         is_jalr_at(jump) && extract_rd(jump) == x0 &&
+         check_pc_relative_data_dependency(instr);
+}
+
 bool MacroAssembler::is_movptr1_at(address instr) {
   return is_lui_at(instr) && // Lui
          is_addi_at(instr + MacroAssembler::instruction_size) && // Addi
@@ -1102,6 +1118,10 @@ void MacroAssembler::li(Register Rd, int64_t imm) {
   }
 }
 
+static bool is_valid_jal_offset(int64_t offset) {
+  return Assembler::is_simm21(offset) && (offset % 2 == 0);
+}
+
 void MacroAssembler::j(const address dest, Register temp) {
   assert(CodeCache::contains(dest), "Must be");
   assert_cond(dest != nullptr);
@@ -1109,7 +1129,7 @@ void MacroAssembler::j(const address dest, Register temp) {
 
   // We can't patch C, i.e. if Label wasn't bound we need to patch this jump.
   IncompressibleScope scope(this);
-  if (is_simm21(distance) && ((distance % 2) == 0)) {
+  if (is_valid_jal_offset(distance)) {
     Assembler::jal(x0, distance);
   } else {
     assert(temp != noreg && temp != x0, "Expecting a register");
@@ -3049,7 +3069,7 @@ void MacroAssembler::pop_CPU_state(bool restore_vectors, int vector_size_in_byte
 }
 
 static int patch_offset_in_jal(address branch, int64_t offset) {
-  guarantee(Assembler::is_simm21(offset) && ((offset % 2) == 0),
+  guarantee(is_valid_jal_offset(offset),
             "offset (%ld) is too large to be patched in one jal instruction!", offset);
   Assembler::patch(branch, 31, 31, (offset >> 20) & 0x1);                       // offset[20]    ==> branch[31]
   Assembler::patch(branch, 30, 21, (offset >> 1)  & 0x3ff);                     // offset[10:1]  ==> branch[30:21]
@@ -3066,6 +3086,26 @@ static int patch_offset_in_conditional_branch(address branch, int64_t offset) {
   Assembler::patch(branch, 7,  7,  (offset >> 11) & 0x1);                       // offset[11]    ==> branch[7]
   Assembler::patch(branch, 11, 8,  (offset >> 1)  & 0xf);                       // offset[4:1]   ==> branch[11:8]
   return MacroAssembler::instruction_size;                                   // only one instruction
+}
+
+// CodeBuffer expansion and installation can each change the reachability
+// of the target. Only rewrite the pair while the code is not executing.
+static int patch_offset_in_far_jump(address branch, int64_t offset) {
+  address jump = branch + MacroAssembler::instruction_size;
+  int64_t jal_offset = offset - MacroAssembler::instruction_size;
+  if (is_valid_jal_offset(jal_offset)) {
+    Assembler::patch(branch, 31, 12, 0);
+    Assembler::sd_instr(jump, Assembler::encode_jal(x0, (int32_t)jal_offset));
+  } else {
+    guarantee(MacroAssembler::is_valid_32bit_offset(offset),
+              "offset " INT64_FORMAT " out of range for auipc", offset);
+    Register tmp = MacroAssembler::extract_rd(branch);
+    int32_t lo12 = Assembler::sextract((uint32_t)offset, 11, 0);
+    uint32_t hi20 = (uint32_t)((offset + 0x800) >> 12) & 0xfffff;
+    Assembler::patch(branch, 31, 12, hi20);
+    Assembler::sd_instr(jump, Assembler::encode_jalr(x0, tmp, lo12));
+  }
+  return MacroAssembler::far_branch_size();
 }
 
 static int patch_offset_in_pc_relative(address branch, int64_t offset) {
@@ -3195,6 +3235,9 @@ int MacroAssembler::pd_patch_instruction_size(address instruction_address, addre
     return patch_offset_in_jal(instruction_address, offset);
   } else if (MacroAssembler::is_branch_at(instruction_address)) {               // beq/bge/bgeu/blt/bltu/bne
     return patch_offset_in_conditional_branch(instruction_address, offset);
+  } else if (MacroAssembler::is_far_jump_direct_at(instruction_address) ||
+             MacroAssembler::is_far_jump_indirect_at(instruction_address)) {
+    return patch_offset_in_far_jump(instruction_address, offset);
   } else if (MacroAssembler::is_pc_relative_at(instruction_address)) {          // auipc, addi/jalr/load
     return patch_offset_in_pc_relative(instruction_address, offset);
   } else if (MacroAssembler::is_movptr1_at(instruction_address)) {              // movptr1
@@ -3225,6 +3268,9 @@ address MacroAssembler::target_addr_for_insn(address insn_addr) {
     offset = get_offset_of_jal(insn_addr);
   } else if (MacroAssembler::is_branch_at(insn_addr)) {           // beq/bge/bgeu/blt/bltu/bne
     offset = get_offset_of_conditional_branch(insn_addr);
+  } else if (MacroAssembler::is_far_jump_direct_at(insn_addr)) {   // auipc + jal
+    address jal_addr = insn_addr + MacroAssembler::instruction_size;
+    offset = MacroAssembler::instruction_size + get_offset_of_jal(jal_addr);
   } else if (MacroAssembler::is_pc_relative_at(insn_addr)) {      // auipc, addi/jalr/load
     offset = get_offset_of_pc_relative(insn_addr);
   } else if (MacroAssembler::is_movptr1_at(insn_addr)) {          // movptr1
@@ -4978,20 +5024,28 @@ void MacroAssembler::atomic_cas(Register prev, Register newv, Register addr,
 }
 
 void MacroAssembler::far_jump(const Address &entry, Register tmp) {
+  assert(tmp != noreg && tmp != x0, "expecting a register");
+  assert(tmp != x1 && tmp != x5, "tmp register must not be x1/x5.");
   assert(CodeCache::contains(entry.target()),
          "destination of far jump not found in code cache");
   assert(entry.rspec().type() == relocInfo::external_word_type
         || entry.rspec().type() == relocInfo::runtime_call_type
         || entry.rspec().type() == relocInfo::none, "wrong entry relocInfo type");
-  // Fixed length: see MacroAssembler::far_branch_size()
-  // We can use auipc + jr here because we know that the total size of
-  // the code cache cannot exceed 2Gb.
+  // Use a direct jump when possible. Keep the auipc to preserve both
+  // far_branch_size() and the scratch register encoding in rd in case
+  // relocation needs to restore the indirect jump.
   relocate(entry.rspec(), [&] {
     int64_t distance = entry.target() - pc();
-    int32_t offset = ((int32_t)distance << 20) >> 20;
-    assert(is_valid_32bit_offset(distance), "Far jump using wrong instructions.");
-    auipc(tmp, (int32_t)distance + 0x800);
-    jr(tmp, offset);
+    int64_t jal_offset = distance - instruction_size; // jal follows auipc
+    if (is_valid_jal_offset(jal_offset)) {
+      auipc(tmp, 0);
+      Assembler::jal(x0, (int32_t)jal_offset);
+    } else {
+      assert(is_valid_32bit_offset(distance), "Far jump using wrong instructions.");
+      int32_t lo12 = Assembler::sextract((uint32_t)distance, 11, 0);
+      auipc(tmp, (int32_t)distance + 0x800);
+      jr(tmp, lo12);
+    }
   });
 }
 
@@ -5931,8 +5985,7 @@ int MacroAssembler::ic_check(int end_alignment) {
 
   Label ic_hit;
   beq(tmp1, tmp2, ic_hit);
-  // Note, far_jump is not fixed size.
-  // Is this ever generates a movptr alignment/size will be off.
+  // Both forms of far_jump must match far_branch_size() in ic_check_size().
   far_jump(RuntimeAddress(SharedRuntime::get_ic_miss_stub()));
   bind(ic_hit);
 
