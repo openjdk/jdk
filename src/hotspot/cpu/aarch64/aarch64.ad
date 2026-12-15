@@ -2683,13 +2683,98 @@ static bool is_vector_mask_not_operand_in_andnot_pattern(Node* n, Node* m) {
   return false;
 }
 
+// Match AndL(x, 0xFFFFFFFFL) so umull/umaddl/umsubl/umnegl can subsume it.
+static bool is_uint32_mask(const Node* n) {
+  if (n != nullptr && n->Opcode() == Op_AndL && n->in(2)->is_Con()) {
+    const TypeLong* t = n->in(2)->bottom_type()->isa_long();
+    return t != nullptr && t->is_con() && t->get_con() == 0xFFFFFFFFL;
+  }
+  return false;
+}
+
+static bool is_neg_uint32_mask(const Node* n) {
+  if (n != nullptr && n->Opcode() == Op_SubL && n->in(1)->is_Con() &&
+      is_uint32_mask(n->in(2))) {
+    const TypeLong* t = n->in(1)->bottom_type()->isa_long();
+    return t != nullptr && t->is_con() && t->get_con() == 0L;
+  }
+  return false;
+}
+
+// Check that 'mul' can match umull/umaddl/umsubl/umnegl if 'm' is cloned into
+// it: the peer operand must either be 'm' itself (squaring) or a single-use
+// mask/negated mask that cannot be shared elsewhere.
+static bool is_clonable_uint32_mul_use(const Node* mul, const Node* use_in, const Node* m) {
+  if (mul == nullptr || mul->Opcode() != Op_MulL) {
+    return false;
+  }
+  const Node* other = (mul->in(1) == use_in) ? mul->in(2) : mul->in(1);
+  if (use_in == m) {
+    if (other == m) {
+      return true;
+    }
+    if (is_uint32_mask(other) && other->outcnt() == 1) {
+      return true;
+    }
+    if (is_neg_uint32_mask(other) && other->outcnt() == 1 &&
+        (other->in(2) == m || other->in(2)->outcnt() == 1)) {
+      return true;
+    }
+    return false;
+  }
+  // use_in is SubL(0, m), so the peer operand must be a non-negated mask.
+  return (other == m) || (is_uint32_mask(other) && other->outcnt() == 1);
+}
+
+static bool can_clone_uint32_mask(const Node* m) {
+  // Bound the scan so high-fan-out masks do not cause quadratic matcher work.
+  const uint max_clone_uses = 32;
+  if (!is_uint32_mask(m) || m->outcnt() <= 1 || m->outcnt() > max_clone_uses) {
+    return false;
+  }
+  for (DUIterator_Fast imax, i = m->fast_outs(imax); i < imax; i++) {
+    const Node* u = m->fast_out(i);
+    if (is_neg_uint32_mask(u)) {
+      if (u->outcnt() != 1 || !is_clonable_uint32_mul_use(u->unique_out(), u, m)) {
+        return false;
+      }
+    } else if (!is_clonable_uint32_mul_use(u, m, m)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Clone AndL(..., 0xFFFFFFFFL) and its single-use ConvI2L/ConvL2I input when
+// every user is an unsigned 32-bit widening multiply whose peer operand is
+// also absorbable (such as squaring u * u, (-u) * u, or an unrolled loop
+// sharing a masked limb).
+static bool is_uint32_mul_operand_pattern(Node* n, Node* m) {
+  switch (n->Opcode()) {
+    case Op_MulL:
+      return can_clone_uint32_mask(m);
+    case Op_SubL:
+      return n->in(2) == m && is_neg_uint32_mask(n) && can_clone_uint32_mask(m);
+    case Op_AndL:
+      return n->in(1) == m && m->Opcode() == Op_ConvI2L &&
+             m->outcnt() == 1 && can_clone_uint32_mask(n);
+    case Op_ConvI2L:
+      return n->in(1) == m && m->Opcode() == Op_ConvL2I &&
+             m->outcnt() == 1 && n->outcnt() == 1 &&
+             can_clone_uint32_mask(n->unique_out());
+    default:
+      return false;
+  }
+}
+
 // Should the matcher clone input 'm' of node 'n'?
 bool Matcher::pd_clone_node(Node* n, Node* m, Matcher::MStack& mstack) {
   if (is_vshift_con_pattern(n, m) ||
       is_vector_bitwise_not_pattern(n, m) ||
       is_vector_mask_not_operand_in_andnot_pattern(n, m) ||
       is_valid_sve_arith_imm_pattern(n, m) ||
-      is_encode_and_store_pattern(n, m)) {
+      is_encode_and_store_pattern(n, m) ||
+      is_uint32_mul_operand_pattern(n, m)) {
     mstack.push(m, Visit);
     return true;
   }
@@ -5896,6 +5981,32 @@ operand iRegL2P(iRegL reg) %{
   interface(REG_INTER)
 %}
 
+// Operands matching an unsigned 32-bit value zero-extended to long.
+// Used by widening unsigned multiply instructions (umull/umaddl/umsubl/umnegl),
+// which read only the low 32 bits of their source registers.
+operand iRegUI2L(iRegI reg, immL_32bits mask) %{
+  op_cost(0);
+  match(AndL (ConvI2L reg) mask);
+  format %{ "ui2l($reg)" %}
+  interface(REG_INTER)
+%}
+
+operand iRegUL2I2L(iRegLNoSp reg, immL_32bits mask) %{
+  op_cost(0);
+  match(AndL (ConvI2L (ConvL2I reg)) mask);
+  format %{ "ul2i2l($reg)" %}
+  interface(REG_INTER)
+%}
+
+// Slightly higher op_cost than iRegUI2L so ConvI2L(LoadI) prefers loadI (ldrw)
+// via iRegUI2L rather than tying with loadI2L (ldrsw) via iRegUL32.
+operand iRegUL32(iRegLNoSp reg, immL_32bits mask) %{
+  op_cost(1);
+  match(AndL reg mask);
+  format %{ "ul32($reg)" %}
+  interface(REG_INTER)
+%}
+
 opclass vmem2(indirect, indIndex, indOffI2, indOffL2);
 opclass vmem4(indirect, indIndex, indOffI4, indOffL4);
 opclass vmem8(indirect, indIndex, indOffI8, indOffL8);
@@ -5944,6 +6055,7 @@ opclass memory(indirect, indIndexScaled, indIndexScaledI2L, indIndexI2L, indInde
 
 opclass iRegIorL2I(iRegI, iRegL2I);
 opclass iRegPorL2P(iRegP, iRegL2P);
+opclass iRegU32(iRegUI2L, iRegUL2I2L, iRegUL32);
 
 //----------PIPELINE-----------------------------------------------------------
 // Rules which define the behavior of the target architectures pipeline.
@@ -9426,6 +9538,21 @@ instruct smulI(iRegLNoSp dst, iRegIorL2I src1, iRegIorL2I src2) %{
   ins_pipe(imul_reg_reg);
 %}
 
+instruct umulI(iRegLNoSp dst, iRegU32 src1, iRegU32 src2) %{
+  match(Set dst (MulL src1 src2));
+
+  ins_cost(INSN_COST * 3);
+  format %{ "umull  $dst, $src1, $src2" %}
+
+  ins_encode %{
+    __ umull(as_Register($dst$$reg),
+             as_Register($src1$$reg),
+             as_Register($src2$$reg));
+  %}
+
+  ins_pipe(imul_reg_reg);
+%}
+
 // Long Multiply
 
 instruct mulL(iRegLNoSp dst, iRegL src1, iRegL src2) %{
@@ -9619,6 +9746,56 @@ instruct smnegL(iRegLNoSp dst, iRegIorL2I src1, iRegIorL2I src2, immL0 zero) %{
 
   ins_encode %{
     __ smnegl(as_Register($dst$$reg),
+              as_Register($src1$$reg),
+              as_Register($src2$$reg));
+  %}
+
+  ins_pipe(imac_reg_reg);
+%}
+
+// Combine Integer Unsigned Multiply & Add/Sub/Neg Long
+
+instruct umaddL(iRegLNoSp dst, iRegU32 src1, iRegU32 src2, iRegLNoSp src3) %{
+  match(Set dst (AddL src3 (MulL src1 src2)));
+
+  ins_cost(INSN_COST * 3);
+  format %{ "umaddl  $dst, $src1, $src2, $src3" %}
+
+  ins_encode %{
+    __ umaddl(as_Register($dst$$reg),
+              as_Register($src1$$reg),
+              as_Register($src2$$reg),
+              as_Register($src3$$reg));
+  %}
+
+  ins_pipe(imac_reg_reg);
+%}
+
+instruct umsubL(iRegLNoSp dst, iRegU32 src1, iRegU32 src2, iRegLNoSp src3) %{
+  match(Set dst (SubL src3 (MulL src1 src2)));
+
+  ins_cost(INSN_COST * 3);
+  format %{ "umsubl  $dst, $src1, $src2, $src3" %}
+
+  ins_encode %{
+    __ umsubl(as_Register($dst$$reg),
+              as_Register($src1$$reg),
+              as_Register($src2$$reg),
+              as_Register($src3$$reg));
+  %}
+
+  ins_pipe(imac_reg_reg);
+%}
+
+instruct umnegL(iRegLNoSp dst, iRegU32 src1, iRegU32 src2, immL0 zero) %{
+  match(Set dst (MulL (SubL zero src1) src2));
+  match(Set dst (SubL zero (MulL src1 src2)));
+
+  ins_cost(INSN_COST * 3);
+  format %{ "umnegl  $dst, $src1, $src2" %}
+
+  ins_encode %{
+    __ umnegl(as_Register($dst$$reg),
               as_Register($src1$$reg),
               as_Register($src2$$reg));
   %}
