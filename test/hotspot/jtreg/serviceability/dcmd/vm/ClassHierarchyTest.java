@@ -25,7 +25,7 @@
  * @test
  * @summary Test of diagnostic command VM.class_hierarchy
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @run testng ClassHierarchyTest
  */
 

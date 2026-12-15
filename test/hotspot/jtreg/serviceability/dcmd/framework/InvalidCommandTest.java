@@ -35,7 +35,7 @@ import org.testng.annotations.Test;
  * @library /test/lib
  *          /vmTestbase
  * @requires vm.flagless
- * @modules java.management
+ * @modules jdk.management
  * @run testng/othervm -XX:+UsePerfData InvalidCommandTest
  */
 public class InvalidCommandTest {

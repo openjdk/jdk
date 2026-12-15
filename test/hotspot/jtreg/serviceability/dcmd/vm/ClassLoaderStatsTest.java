@@ -25,7 +25,7 @@
  * @test
  * @summary Test of diagnostic command VM.classloader_stats
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @run testng/othervm ClassLoaderStatsTest
  */
 

@@ -32,7 +32,7 @@ package gc;
  * @requires vm.opt.ClassUnloading != false
  * @requires vm.opt.MethodFlushing != false
  * @library /test/lib /
- * @modules java.management
+ * @modules jdk.management
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
  * @run main/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions
@@ -49,7 +49,7 @@ package gc;
  * @requires vm.opt.ClassUnloading != false
  * @requires vm.opt.MethodFlushing != false
  * @library /test/lib /
- * @modules java.management
+ * @modules jdk.management
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
  * @run main/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions
@@ -66,7 +66,7 @@ package gc;
  * @requires vm.opt.ClassUnloading != false
  * @requires vm.opt.MethodFlushing != false
  * @library /test/lib /
- * @modules java.management
+ * @modules jdk.management
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
  * @run main/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions
@@ -83,7 +83,7 @@ package gc;
  * @requires vm.opt.ClassUnloading != false
  * @requires vm.opt.MethodFlushing != false
  * @library /test/lib /
- * @modules java.management
+ * @modules jdk.management
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
  * @run main/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions
@@ -100,7 +100,7 @@ package gc;
  * @requires vm.opt.ClassUnloading != false
  * @requires vm.opt.MethodFlushing != false
  * @library /test/lib /
- * @modules java.management
+ * @modules jdk.management
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
  * @run main/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions
