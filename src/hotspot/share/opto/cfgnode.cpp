@@ -3002,6 +3002,8 @@ private:
   }
 
   void update_clone_node_edges() {
+    // Find nodes that can be reached from the phi and are in the nodes to clone set. This is used to check if a
+    // ValueTpe node is indeed in a cycle that goes through the Phi
     Unique_Node_List<Node> nodes_from_phi;
     nodes_from_phi.push(_root_phi);
     for (uint i = 0; i < nodes_from_phi.size(); ++i) {
@@ -3044,6 +3046,9 @@ private:
         for (uint j = 0; j < value_type->field_count(); ++j) {
           Node* field = value_type->field_value(j);
           Node* field_clone = get_clone(field);
+          // Only make a change if the field is in a cycle that goes through the Phi we're going to push through: a non
+          // flat value field should point to a ValueType node, and we don't want to update the field to point to the
+          // ValueType's buffer unless there's indeed a cycle.
           if (field_clone != nullptr && nodes_from_phi.member(field)) {
             _phase->is_IterGVN()->rehash_node_delayed(n);
             value_type->set_field_value(j, field_clone);
