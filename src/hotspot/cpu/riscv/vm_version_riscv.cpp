@@ -662,7 +662,7 @@ void VM_Version::print_feature_name(stringStream& ss, RVFeatureValue* feature) {
   if (strlen(pretty) == 1) {
     ss.print("rv%s", pretty);
   } else {
-    ss.print("%c%s", (char)tolower((unsigned char)pretty[0]), &pretty[1]);
+    ss.print("%c%s", (char)tolower(pretty[0]), &pretty[1]);
   }
 }
 

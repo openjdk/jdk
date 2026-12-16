@@ -166,7 +166,7 @@ static int filename_to_pid(const char* filename) {
   // a filename that doesn't begin with a digit is not a
   // candidate for conversion.
   //
-  if (!isdigit((unsigned char)*filename)) {
+  if (!isdigit(*filename)) {
     return 0;
   }
 
