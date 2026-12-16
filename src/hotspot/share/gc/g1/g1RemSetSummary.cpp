@@ -208,20 +208,20 @@ class G1HeapRegionStatsClosure: public G1HeapRegionClosure {
   size_t _max_card_set_bytes;
   G1CardSetGroup* _max_card_set_bytes_group;
 
-  size_t total_card_set_unused_bytes() const     { return _all.card_set_unused_bytes(); }
-  size_t total_rs_mem_sz() const            { return _all.rs_mem_size(); }
-  size_t total_cards_occupied() const       { return _all.card_set_num_cards(); }
+  size_t total_card_set_unused_bytes() const        { return _all.card_set_unused_bytes(); }
+  size_t total_rs_mem_sz() const                    { return _all.rs_mem_size(); }
+  size_t total_cards_occupied() const               { return _all.card_set_num_cards(); }
 
-  size_t max_hrrs_bytes() const              { return _max_hrrs_bytes; }
-  G1HeapRegion* max_hrrs_bytes_region() const  { return _max_hrrs_bytes_region; }
+  size_t max_hrrs_bytes() const                     { return _max_hrrs_bytes; }
+  G1HeapRegion* max_hrrs_bytes_region() const       { return _max_hrrs_bytes_region; }
 
   size_t max_card_set_bytes() const                 { return _max_card_set_bytes; }
   G1CardSetGroup* max_card_set_bytes_group() const  { return _max_card_set_bytes_group; }
 
-  size_t total_code_roots_bytes() const     { return _all.code_roots_bytes(); }
-  size_t total_code_roots_length() const      { return _all.code_roots_length(); }
+  size_t total_code_roots_bytes() const             { return _all.code_roots_bytes(); }
+  size_t total_code_roots_length() const            { return _all.code_roots_length(); }
 
-  size_t max_code_roots_bytes() const       { return _max_code_roots_bytes; }
+  size_t max_code_roots_bytes() const               { return _max_code_roots_bytes; }
   G1HeapRegion* max_code_roots_bytes_region() const { return _max_code_roots_bytes_region; }
 
 public:
