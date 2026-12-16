@@ -195,7 +195,6 @@ private:
   AOTMappedHeapHeader _mapped_heap_header;
   AOTStreamedHeapHeader _streamed_heap_header;
 
-  int    _aot_code_header_size;
   int    _aot_code_header_offset;
 
   int    _cpu_features_size;
@@ -319,8 +318,7 @@ public:
 
   void populate(FileMapInfo *info, size_t core_region_alignment, size_t header_size,
                 size_t base_archive_name_size, size_t base_archive_name_offset,
-                int aot_code_header_size, int aot_code_header_offset,
-                int cpu_features_size, int cpu_features_offset);
+                int aot_code_header_offset, int cpu_features_size, int cpu_features_offset);
   static bool is_valid_region(int region) {
     return (0 <= region && region < NUM_CDS_REGIONS);
   }

@@ -255,7 +255,6 @@ void FileMapInfo::populate_header(size_t core_region_alignment) {
   size_t header_size;
   size_t base_archive_name_size = 0;
   size_t base_archive_name_offset = 0;
-  int aot_code_header_size = 0;
   int aot_code_header_offset = -1;
   int cpu_features_size = 0;
   int cpu_features_offset = -1;
@@ -263,7 +262,7 @@ void FileMapInfo::populate_header(size_t core_region_alignment) {
     c_header_size = sizeof(FileMapHeader);
     header_size = c_header_size;
     if (CDSConfig::new_aot_flags_used() && AOTCodeCache::is_caching_enabled()) {
-      aot_code_header_size  += align_up((int)sizeof(AOTCodeCache::Header), HeapWordSize);
+      int aot_code_header_size = align_up((int)sizeof(AOTCodeCache::Header), HeapWordSize);
       aot_code_header_offset = align_up((int)c_header_size, HeapWordSize);
       cpu_features_size += VM_Version::cpu_features_size();
       cpu_features_offset = align_up((aot_code_header_offset + aot_code_header_size),
@@ -290,7 +289,6 @@ void FileMapInfo::populate_header(size_t core_region_alignment) {
                     header_size,
                     base_archive_name_size,
                     base_archive_name_offset,
-                    aot_code_header_size,
                     aot_code_header_offset,
                     cpu_features_size,
                     cpu_features_offset);
@@ -298,8 +296,7 @@ void FileMapInfo::populate_header(size_t core_region_alignment) {
 
 void FileMapHeader::populate(FileMapInfo *info, size_t core_region_alignment,
                              size_t header_size, size_t base_archive_name_size,
-                             size_t base_archive_name_offset,
-                             int aot_code_header_size, int aot_code_header_offset,
+                             size_t base_archive_name_offset, int aot_code_header_offset,
                              int cpu_features_size, int cpu_features_offset) {
   // 1. We require _generic_header._magic to be at the beginning of the file
   // 2. FileMapHeader also assumes that _generic_header is at the beginning of the file
@@ -363,7 +360,6 @@ void FileMapHeader::populate(FileMapInfo *info, size_t core_region_alignment,
   _requested_base_address = (char*)SharedBaseAddress;
   _mapped_base_address = (char*)SharedBaseAddress;
   _must_match.init();
-  _aot_code_header_size = aot_code_header_size;
   _aot_code_header_offset = aot_code_header_offset;
   _cpu_features_size = cpu_features_size;
   _cpu_features_offset = cpu_features_offset;
@@ -2170,13 +2166,17 @@ bool FileMapInfo::validate_aot_cache_settings() {
     LogStreamHandle(Info, aot, setting, selected) os_config_out;
     print(&os_config_out, true, true);
   }
-  if (is_static() && archived_cpu_features() != nullptr) {
-    AOTCodeCache::log_cpu_features();
-  }
-  // AOT code header is initialized only when there are AOT code entries
-  if (is_static() && aot_code_header() != nullptr &&
-      region_at(AOTMetaspace::ac)->used() != 0) {
-    ((AOTCodeCache::Header*)aot_code_header())->log_settings();
+  if (AOTCodeCache::is_caching_enabled()) {
+    if (archived_cpu_features() != nullptr) {
+      assert(is_static(), "should be");
+      AOTCodeCache::log_cpu_features();
+    }
+    // AOT code header is initialized only when there are AOT code entries
+    if (aot_code_header() != nullptr &&
+        region_at(AOTMetaspace::ac)->used() != 0) {
+      assert(is_static(), "should be");
+      ((AOTCodeCache::Header*)aot_code_header())->log_settings();
+    }
   }
 
   if (!header()->validate_settings()) {
