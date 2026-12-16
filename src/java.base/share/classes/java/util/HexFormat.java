@@ -783,9 +783,14 @@ public final class HexFormat {
         if (digits == 0)
             return "";
         byte[] rep = new byte[digits];
-        for (int i = rep.length - 1; i >= 0; i--) {
-            rep[i] = (byte)toLowHexDigit((byte)(value));
-            value = value >>> 4;
+        for (int i = rep.length - 1; i > 0; i -= 2) {
+            short pair = HexDigits.digitPair((byte)(value), ucase);
+            rep[i - 1] = (byte)pair;
+            rep[i] = (byte)(pair >>> 8);
+            value = value >>> 8;
+        }
+        if (digits % 2 != 0) {
+            rep[0] = (byte)toLowHexDigit((byte)value);
         }
         return jla.uncheckedNewStringWithLatin1Bytes(rep);
     }
