@@ -200,13 +200,16 @@ bool NativeCall::is_at(address addr) {
   // jal  ra, offset
   // jalr ra, offset(t1)
 
-  if (MacroAssembler::extract_rd(snapshot) != ra) {
-    return false;
+  if (MacroAssembler::is_jal_at(snapshot)) {
+    return MacroAssembler::extract_rd(snapshot) == ra;
   }
 
-  return MacroAssembler::is_jal_at(snapshot) ||
-         (MacroAssembler::is_jalr_at(snapshot) &&
-          MacroAssembler::extract_rs1(snapshot) == t1);
+  if (MacroAssembler::is_jalr_at(snapshot)) {
+    return MacroAssembler::extract_rd(snapshot) == ra &&
+           MacroAssembler::extract_rs1(snapshot) == t1;
+  }
+
+  return false;
 }
 
 bool NativeCall::is_call_before(address return_address) {
