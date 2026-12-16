@@ -42,6 +42,9 @@ public class TestMetaspaceSizeFlags {
   public static final long K = 1024L;
   public static final long M = 1024L * K;
 
+  // commit_alignment() is defined in a roundabout way that leads to
+  // _commit_granule_bytes in metaspaceSettings.hpp:
+  public static final long COMMIT_ALIGNMENT = 64L * K;
   // HotSpot uses a number of different values to align memory size flags.
   // This is currently the largest alignment (unless huge large pages are used).
   public static final long MAX_ALIGNMENT = 32 * M;
@@ -103,6 +106,10 @@ public class TestMetaspaceSizeFlags {
     // resulting MetaspaceSize matches the default MetaspaceSize.
     testMaxMetaspaceSizeLTDefaultMetaspaceSizeTwice(LOWER_THAN_DEFAULT1,
                                                     HIGHER_THAN_DEFAULT);
+    // Verify that setting MetaspaceSize to an unaligned value
+    // (MAX_ALIGNMENT + 1) results in it being rounded down to
+    // MAX_ALIGNMENT (which is aligned).
+    testUnalignedMetaspaceSize(MAX_ALIGNMENT);
   }
 
   // Test equal flag values for MetaspaceSize and MaxMetaspaceSize
@@ -187,6 +194,16 @@ public class TestMetaspaceSizeFlags {
     }
   }
 
+  private static void testUnalignedMetaspaceSize(long metaspaceSize) throws Exception {
+    List<String> command = new ArrayList<String>();
+    Asserts.assertEQ(0L, (long)(metaspaceSize % COMMIT_ALIGNMENT));
+    // Make the supplied metaspaceSize unaligned:
+    command.addFirst("-XX:MetaspaceSize=" + (metaspaceSize + 1));
+    MetaspaceFlags mf = runAndGetValue(command);
+    Asserts.assertEQ(-1L, mf.maxMetaspaceSize);
+    Asserts.assertEQ(metaspaceSize, mf.metaspaceSize);
+  }
+
   private static void runAndFailWithBadOption(List<String> command) throws Exception {
     OutputAnalyzer output = run(command);
     // AfterErgo constraint functions produce output for each constraint
@@ -214,7 +231,10 @@ public class TestMetaspaceSizeFlags {
     String stringMaxMetaspaceSize = output.firstMatch(".* MaxMetaspaceSize .* = (\\d+).*", 1);
     String stringMetaspaceSize = output.firstMatch(".* MetaspaceSize .* = (\\d+).*", 1);
 
-    return new MetaspaceFlags(Long.parseLong(stringMaxMetaspaceSize),
+    // Use Long.parseUnsignedLong(stringMaxMetaspaceSize) because the
+    // default value is 18446744073709551615 which is 0xFFFFFFFFFFFFFFFF
+    // (AKA -1) which is larger than Long.MAX_VALUE (2^63-1).
+    return new MetaspaceFlags(Long.parseUnsignedLong(stringMaxMetaspaceSize),
                               Long.parseLong(stringMetaspaceSize));
   }
 
