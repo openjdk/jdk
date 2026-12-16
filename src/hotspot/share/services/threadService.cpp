@@ -1192,7 +1192,7 @@ public:
     HandshakeClosure("GetThreadSnapshotHandshakeClosure"),
     _thread_h(thread_h), _java_thread(nullptr),
     _frame_count(0), _methods(nullptr), _bcis(nullptr),
-    _thread_status(JavaThreadStatus::NEW), _thread_name(nullptr),
+    _thread_status(JavaThreadStatus::NEW), _thread_name(nullptr), _carrier_thread(nullptr),
     _locks(nullptr), _blocker(), _wait_monitor_state(WaitMonitorState::UNKNOWN),
     _processed(false) {
   }
@@ -1200,6 +1200,7 @@ public:
     delete _methods;
     delete _bcis;
     _thread_name.release(oop_storage());
+    _carrier_thread.release(oop_storage());
     if (_locks != nullptr) {
       for (int i = 0; i < _locks->length(); i++) {
         _locks->at(i)._obj.release(oop_storage());
