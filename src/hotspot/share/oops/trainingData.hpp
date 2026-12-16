@@ -923,6 +923,11 @@ class MethodTrainingData : public TrainingData {
 
   KlassTrainingData* _klass;
   Method* _holder;
+
+  // The compilation policy reads CURRENT, which starts with this method's
+  // compilation history from the input archive, or starts empty if there is none.
+  // NEXT records compilation activity from this training run. At the dump
+  // safepoint we merge NEXT into CURRENT for the output archive.
   enum { CURRENT = 0, NEXT = 1  };
   struct TrainingIteration {
     CompileTrainingData* _last_toplevel_compiles[CompLevel_count - 1];
