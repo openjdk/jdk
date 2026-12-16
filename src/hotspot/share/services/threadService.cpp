@@ -1214,10 +1214,6 @@ private:
   void detect_locks(javaVFrame* jvf, int depth) {
     Thread* current = Thread::current();
 
-    ObjectMonitor* waiting_monitor = _java_thread == nullptr ?
-                                         java_lang_VirtualThread::current_waiting_monitor(_thread_h()) :
-                                         jvf->thread()->current_waiting_monitor();
-
     // Note we may have a waiting_monitor for internal waits i.e. class initialization waiting, and we
     // don't want to report that as-if Object::wait was called. So we check the frame information directly.
     if (depth == 0 && _blocker.is_empty()) {
@@ -1226,9 +1222,13 @@ private:
       if (jvf->method()->name() == vmSymbols::wait_name() &&
         jvf->method()->method_holder()->name() == vmSymbols::java_lang_Object()) {
         OopHandle lock_object;
+        ObjectMonitor* waiting_monitor = _java_thread == nullptr
+            ? java_lang_VirtualThread::current_waiting_monitor(_thread_h())
+            : jvf->thread()->current_waiting_monitor();
         if (waiting_monitor == nullptr) {
-          // We have started the native part of wait0() but have not yet set the current
-          // waiting monitor, so we need to extract the receiver directly from the frame.
+          // The waiting monitor can be null before starting the native part of wait0()
+          // or after it completes, while wait0() is returning to Java, so we need to
+          // extract the receiver directly from the frame.
           StackValueCollection* locs = jvf->locals();
           if (!locs->is_empty()) {
             StackValue* sv = locs->at(0);
@@ -1381,12 +1381,16 @@ public:
     // Adjust the thread status and blocker to account for monitor entry and reentry.
     bool blocked_on_enter = _thread_status == JavaThreadStatus::BLOCKED_ON_MONITOR_ENTER;
     if (_blocker._type == Blocker::WAITING_ON) {
+      bool in_object_wait = _thread_status == JavaThreadStatus::IN_OBJECT_WAIT ||
+                            _thread_status == JavaThreadStatus::IN_OBJECT_WAIT_TIMED;
+      bool owns_wait_monitor = _wait_monitor_state == WaitMonitorState::OWNED;
+      if (_java_thread != nullptr && in_object_wait && _wait_monitor_state == WaitMonitorState::UNKNOWN) {
+        // The thread is in a window where it still holds the monitor.
+        owns_wait_monitor = true;
+      }
       // ObjectMonitor::wait() can reacquire the monitor before restoring
       // the thread status, including after a timeout or interrupt.
-      if (_wait_monitor_state == WaitMonitorState::OWNED &&
-          (blocked_on_enter ||
-           _thread_status == JavaThreadStatus::IN_OBJECT_WAIT ||
-           _thread_status == JavaThreadStatus::IN_OBJECT_WAIT_TIMED)) {
+      if (owns_wait_monitor && (blocked_on_enter || in_object_wait)) {
         _thread_status = JavaThreadStatus::RUNNABLE;
         _blocker._obj.release(oop_storage());
         _blocker = Blocker();
