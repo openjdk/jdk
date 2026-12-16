@@ -31,6 +31,7 @@ import java.security.*;
 import java.security.interfaces.*;
 import java.security.spec.*;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.function.Function;
 import javax.crypto.SecretKey;
 import javax.crypto.interfaces.DHKey;
@@ -58,12 +59,12 @@ public final class KeyUtil {
      * <p>
      * Traditionally, the key size of an asymmetric key refers to the size of
      * its modulus. For example, a 2048-bit RSA key or a 256-bit NIST P-256 EC
-     * key. However, new algorithms based on lattice cryptography,
-     * such as ML-KEM, do not use a modulus, and the sizes of their public and
-     * private keys can differ significantly from their security strength.
-     * Instead of specifying a key length, NIST assigns a security category to
-     * each standardized parameter set. For example, ML-KEM-768 is assigned to
-     * category 3, and ML-DSA-87 to category 5.
+     * key. However, for new algorithms based on lattice cryptography,
+     * the modulus size (For example, q = 3329 for ML-KEM) does not directly
+     * reflect the security strength, nor does the size of the private or
+     * public key. Instead of specifying a key length, NIST assigns a security
+     * category to each standardized parameter set. For example, ML-KEM-768 is
+     * assigned to category 3, and ML-DSA-87 to category 5.
      *
      * @param key the key object, cannot be null
      * @return the key size of the given key object in bits, or -1 if the key
@@ -153,7 +154,7 @@ public final class KeyUtil {
                     && ak.getParams() instanceof NamedParameterSpec nps)
                 ? nps.getName()
                 : k.getAlgorithm();
-        return switch (pname) {
+        return switch (pname.toUpperCase(Locale.ROOT)) {
             case "ML-KEM-512" -> 1;
             case "ML-DSA-44" -> 2;
             case "ML-KEM-768", "ML-DSA-65" -> 3;
