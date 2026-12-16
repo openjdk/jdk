@@ -447,6 +447,21 @@ class CheckpointWriteOp {
   size_t processed() const { return _processed; }
 };
 
+class CopyCheckpointBufferOp {
+ private:
+  JfrChunkWriter& _writer;
+ public:
+  explicit CopyCheckpointBufferOp(JfrChunkWriter& writer) : _writer(writer) {}
+  bool process(BufferPtr buffer) {
+    const u1* const top = buffer->top();
+    const size_t size = get_unflushed_size(top, buffer);
+    if (size > 0) {
+      write_checkpoints(_writer, top, size);
+    }
+    return true;
+  }
+};
+
 // This op will collapse all individual vthread checkpoints into a single checkpoint.
 template <typename T>
 class VirtualThreadLocalCheckpointWriteOp {
@@ -623,6 +638,13 @@ void JfrCheckpointManager::write_type_set() {
     }
     JfrDeprecationManager::on_type_set(_chunkwriter, thread);
   }
+  // Following an epoch shift, class unloading may interleave and serialize metadata
+  // for a Klass utilized by the closing chunk into a global buffer for the current epoch.
+  // Draining only the buffers from the previous epoch would omit this metadata.
+  // Therefore, copy committed checkpoints from global buffers of the current epoch into
+  // the closing chunk without advancing the top, thereby preserving data for the subsequent chunk.
+  CopyCheckpointBufferOp copy(chunkwriter());
+  process_live_list(copy, _global_mspace);
   write();
 }
 

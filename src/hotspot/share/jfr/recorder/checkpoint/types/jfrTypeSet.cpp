@@ -93,7 +93,7 @@ static inline bool used(const T* ptr) {
     return USED_THIS_EPOCH(ptr);
   }
   if (unloading()) {
-    return USED_THIS_EPOCH(ptr) || USED_PREVIOUS_EPOCH(ptr);
+    return USED_ANY_EPOCH(ptr);
   }
   return USED_PREVIOUS_EPOCH(ptr);
 }
@@ -105,7 +105,10 @@ static inline bool not_used(const T* ptr) {
 
 template <typename T>
 static void do_artifact(const T* ptr) {
-  if (used(ptr)) {
+  assert(previous_epoch(), "invariant");
+  // Also visit artifacts already serialized in the closing epoch so cleanup can
+  // clear their serialized bit even if they have no use tag for that epoch.
+  if (used(ptr) || IS_SERIALIZED_PREVIOUS_EPOCH(ptr)) {
     _subsystem_callback->do_artifact(ptr);
   }
 }
@@ -162,7 +165,7 @@ static inline bool should_do_cld_klass(const Klass* cld_klass, bool leakp) {
 
 static inline bool should_enqueue(const Klass* cld_klass) {
   assert(cld_klass != nullptr, "invariant");
-  if (unloading() || previous_epoch()) {
+  if (previous_epoch()) {
     return false;
   }
   CldPtr cld = get_cld(cld_klass);
@@ -173,14 +176,12 @@ static inline KlassPtr get_cld_klass(CldPtr cld, bool leakp) {
   if (cld == nullptr) {
     return nullptr;
   }
-  assert(leakp ? IS_LEAKP(cld) : used(cld), "invariant");
+  assert(leakp ? IS_LEAKP(cld) : (unloading() || used(cld)), "invariant");
   KlassPtr cld_klass = cld->class_loader_klass();
   if (!should_do_cld_klass(cld_klass, leakp)) {
     return nullptr;
   }
   if (should_enqueue(cld_klass)) {
-    // This will enqueue the klass, which is important for
-    // reachability when doing clear and reset at rotation.
     JfrTraceId::load(cld_klass);
    } else {
      artifact_tag(cld_klass, leakp);
@@ -201,9 +202,15 @@ static inline KlassPtr get_module_cld_klass(KlassPtr klass, bool leakp) {
   return get_cld_klass(get_cld(get_module(get_package(klass))), leakp);
 }
 
+// Unloading need not tag these artifacts here.
+template <typename T>
+static traceid dependency_id(const T* ptr, bool leakp) {
+  return unloading() ? artifact_id(ptr) : artifact_tag(ptr, leakp);
+}
+
 static traceid cld_id(CldPtr cld, bool leakp) {
   assert(cld != nullptr, "invariant");
-  return artifact_tag(cld, leakp);
+  return dependency_id(cld, leakp);
 }
 
 static traceid module_id(PkgPtr pkg, bool leakp) {
@@ -216,7 +223,7 @@ static traceid module_id(PkgPtr pkg, bool leakp) {
   if (cld != nullptr) {
     cld_id(cld, leakp);
   }
-  return artifact_tag(mod, leakp);
+  return dependency_id(mod, leakp);
 }
 
 static traceid package_id(KlassPtr klass, bool leakp) {
@@ -225,9 +232,9 @@ static traceid package_id(KlassPtr klass, bool leakp) {
   if (pkg == nullptr) {
     return 0;
   }
-  // Ensure module and its CLD gets tagged.
+  // Follow the package's module and its defining CLD.
   module_id(pkg, leakp);
-  return artifact_tag(pkg, leakp);
+  return dependency_id(pkg, leakp);
 }
 
 static traceid method_id(KlassPtr klass, MethodPtr method) {
@@ -265,7 +272,7 @@ class ModuleFieldSelector {
     if (pkg == nullptr) {
       return nullptr;
     }
-    assert(IS_SERIALIZED(pkg), "invariant");
+    assert(IS_SERIALIZED(pkg, previous_epoch()), "invariant");
     return pkg->module();
   }
 };
@@ -288,7 +295,7 @@ class ModuleCldFieldSelector {
     if (mod == nullptr) {
       return nullptr;
     }
-    assert(IS_SERIALIZED(mod), "invariant");
+    assert(IS_SERIALIZED(mod, previous_epoch()), "invariant");
     return mod->loader_data();
   }
 };
@@ -300,7 +307,7 @@ class SerializePredicate {
   SerializePredicate(bool class_unload) : _class_unload(class_unload) {}
   bool operator()(T const& value) {
     assert(value != nullptr, "invariant");
-    return _class_unload ? true : IS_NOT_SERIALIZED(value);
+    return _class_unload ? true : IS_NOT_SERIALIZED(value, previous_epoch());
   }
 };
 
@@ -311,7 +318,7 @@ public:
   SerializePredicate(bool class_unload) : _class_unload(class_unload) {}
   bool operator()(const Method* method) {
     assert(method != nullptr, "invariant");
-    return _class_unload ? true : METHOD_IS_NOT_SERIALIZED(method);
+    return _class_unload ? true : METHOD_IS_NOT_SERIALIZED(method, previous_epoch());
   }
 };
 
@@ -333,8 +340,8 @@ static void set_serialized(const T* ptr) {
     assert(!IS_THIS_EPOCH_CLEARED_BIT_SET(ptr), "invariant");
   }
   assert(test_is_previous_epoch_cleared_bit_set(ptr), "invariant");
-  SET_SERIALIZED(ptr);
-  assert(IS_SERIALIZED(ptr), "invariant");
+  SET_SERIALIZED(ptr, previous_epoch());
+  assert(IS_SERIALIZED(ptr, previous_epoch()), "invariant");
 }
 
 /*
@@ -377,12 +384,13 @@ static void do_write_klass(JfrCheckpointWriter* writer, CldPtr cld, KlassPtr kla
     return;
   }
   assert(used(klass), "invariant");
-  assert(unloading() || IS_NOT_SERIALIZED(klass), "invariant");
+  assert(unloading() || IS_NOT_SERIALIZED(klass, previous_epoch()), "invariant");
   set_serialized(klass);
 }
 
 static inline bool should_write_cld_klass(KlassPtr klass, bool leakp) {
-  return klass != nullptr && (leakp ? IS_LEAKP(klass) : unloading() || IS_NOT_SERIALIZED(klass));
+  return klass != nullptr &&
+    (leakp ? IS_LEAKP(klass) : unloading() || IS_NOT_SERIALIZED(klass, previous_epoch()));
 }
 
 static void write_klass(JfrCheckpointWriter* writer, KlassPtr klass, bool leakp, int& elements) {
@@ -891,7 +899,7 @@ static int write_cld(JfrCheckpointWriter* writer, CldPtr cld, bool leakp) {
     writer->write((traceid)0);  // class loader type id (absence of)
     writer->write(get_bootstrap_name(leakp)); // maps to synthetic name -> "bootstrap"
   } else {
-    assert(IS_SERIALIZED(class_loader_klass), "invariant");
+    assert(IS_SERIALIZED(class_loader_klass, previous_epoch()), "invariant");
     writer->write(artifact_id(cld)); // class loader instance id
     writer->write(artifact_id(class_loader_klass)); // class loader type id
     writer->write(mark_symbol(cld->name(), leakp)); // class loader instance name
@@ -966,9 +974,9 @@ static void do_clds(CldWriter& cldw) {
   if (is_initial_typeset_for_chunk()) {
     CldPtr bootloader = get_cld(Universe::boolArrayKlass());
     assert(bootloader != nullptr, "invariant");
-    if (IS_NOT_SERIALIZED(bootloader)) {
+    if (IS_NOT_SERIALIZED(bootloader, previous_epoch())) {
       write__cld(_writer, bootloader);
-      assert(IS_SERIALIZED(bootloader), "invariant");
+      assert(IS_SERIALIZED(bootloader, previous_epoch()), "invariant");
       cldw.add(1);
     }
   }
@@ -1032,9 +1040,9 @@ void set_serialized<Method>(MethodPtr method) {
     assert(!IS_THIS_EPOCH_METHOD_CLEARED_BIT_SET(method), "invariant");
   }
   assert(test_is_previous_epoch_method_cleared_bit_set(method), "invariant");
-  assert(unloading() || METHOD_IS_NOT_SERIALIZED(method), "invariant");
-  SET_METHOD_SERIALIZED(method);
-  assert(METHOD_IS_SERIALIZED(method), "invariant");
+  assert(unloading() || METHOD_IS_NOT_SERIALIZED(method, previous_epoch()), "invariant");
+  SET_METHOD_SERIALIZED(method, previous_epoch());
+  assert(METHOD_IS_SERIALIZED(method, previous_epoch()), "invariant");
 }
 
 static inline u1 get_visibility(MethodPtr method) {
@@ -1049,7 +1057,7 @@ static int write_method(JfrCheckpointWriter* writer, MethodPtr method, bool leak
   KlassPtr klass = method->method_holder();
   assert(klass != nullptr, "invariant");
   assert(used(klass), "invariant");
-  assert(IS_SERIALIZED(klass), "invariant");
+  assert(IS_SERIALIZED(klass, previous_epoch()), "invariant");
   writer->write(method_id(klass, method));
   writer->write(artifact_id(klass));
   writer->write(mark_symbol(method->name(), leakp));

@@ -101,7 +101,7 @@ bool JfrArtifactSet::should_do_cld_klass(const Klass* k, bool leakp) {
 
 void JfrArtifactSet::register_klass(const Klass* k) {
   assert(k != nullptr, "invariant");
-  assert(IS_SERIALIZED(k), "invariant");
+  assert(IS_SERIALIZED(k, _previous_epoch), "invariant");
   assert(_klass_set != nullptr, "invariant");
   _klass_set->add(k);
 }
