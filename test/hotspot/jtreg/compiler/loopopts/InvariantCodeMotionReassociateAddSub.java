@@ -70,6 +70,7 @@ public class InvariantCodeMotionReassociateAddSub {
                 + ", inv2=" + inv2 + ", size=" + size);
     }
 
+    @DontCompile
     public void check(int returnValue, int expected) {
         if (returnValue != expected) {
             fail(returnValue);
