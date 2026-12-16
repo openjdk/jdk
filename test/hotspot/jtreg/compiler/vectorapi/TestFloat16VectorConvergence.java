@@ -32,7 +32,7 @@ import java.util.Random;
  * @bug 8387698
  * @summary C2 VectorAPI: Float16Vector::indexInRange hits fatal error: Not monotonic.
  * @modules jdk.incubator.vector
- * @requires vm.debug == true
+ * @requires vm.debug == true & vm.compiler2.enabled
  * @run main ${test.main.class}
  * @run main/othervm -XX:-UncommonNullCast -Xbatch
  *                   -XX:CompileCommand=compileonly,${test.main.class}::test

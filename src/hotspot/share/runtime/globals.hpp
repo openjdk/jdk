@@ -1095,9 +1095,6 @@ const int ObjectAlignmentInBytes = 8;
   product(bool, RangeCheckElimination, true,                                \
           "Eliminate range checks")                                         \
                                                                             \
-  develop_pd(bool, UncommonNullCast,                                        \
-          "track occurrences of null in casts; adjust compiler tactics")    \
-                                                                            \
   develop(bool, TypeProfileCasts,  true,                                    \
           "treat casts like calls for purposes of type profiling")          \
                                                                             \
