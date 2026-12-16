@@ -65,7 +65,6 @@ public class TestFlatEscapeState {
     @Test
     // With a second iteration of escape analysis, after flat access expansion,
     // we can scalarize the allocations.
-    @IR(failOn = {IRNode.ALLOC, IRNode.ALLOC_ARRAY})
     static int testFlatInitializedLoad() {
         IdentityObject io = new IdentityObject();
         io.val = 5;

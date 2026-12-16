@@ -3249,7 +3249,6 @@ void Compile::Optimize() {
 
     bool progress;
     do {
-      int flat_access_count = _flat_access_nodes.length();
       ConnectionGraph::do_analysis(this, &igvn);
 
       if (failing())  return;
@@ -3279,10 +3278,10 @@ void Compile::Optimize() {
       if (failing())  return;
 
       progress = do_iterative_escape_analysis() &&
-                 (macro_count() < mcount || _flat_access_nodes.length() < flat_access_count) &&
+                 (macro_count() < mcount) &&
                  ConnectionGraph::has_candidates(this);
       // Try again if candidates exist and made progress
-      // by removing allocations or locks, or by expanding flat accesses.
+      // by removing some allocations and/or locks.
     } while (progress);
   }
 
