@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -470,6 +470,9 @@ void PhaseIdealLoop::Dominators() {
       NTarjan *u = vx->EVAL();
       vx->_dom = (u->_semi < vx->_semi) ? u : w->_parent;
     }
+
+    // Clear this bucket when all entries are processed
+    w->_parent->_bucket = nullptr;
 
     // Cleanup any unreachable loops now.  Unreachable loops are loops that
     // flow into the main graph (and hence into ROOT) but are not reachable
