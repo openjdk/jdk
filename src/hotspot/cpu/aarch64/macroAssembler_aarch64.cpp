@@ -7218,6 +7218,9 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
     if (reg_state[to->value()] == reg_readonly) {
       return false; // Not yet writable
     }
+    // The calling convention always passes uncompressed oops
+    bool is_dbl_word = is_double_word_type(bt) || is_reference_type(bt);
+    assert(bt != T_ADDRESS, "would require update to formula above");
     if (from->is_reg()) {
       if (to->is_reg()) {
         if (from->is_Register() && to->is_Register()) {
@@ -7238,7 +7241,11 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
              strs(from->as_FloatRegister(), to_addr);
           }
         } else {
-          str(from->as_Register(), to_addr);
+          if (is_dbl_word) {
+            str(from->as_Register(), to_addr);
+          } else {
+            strw(from->as_Register(), to_addr);
+          }
         }
       }
     } else {
@@ -7252,12 +7259,21 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
             ldrs(to->as_FloatRegister(), from_addr);
           }
         } else {
-          ldr(to->as_Register(), from_addr);
+          if (is_dbl_word) {
+            ldr(to->as_Register(), from_addr);
+          } else {
+            ldrw(to->as_Register(), from_addr);
+          }
         }
       } else {
         int st_off = to->reg2stack() * VMRegImpl::stack_slot_size;
-        ldr(rscratch1, from_addr);
-        str(rscratch1, Address(sp, st_off));
+        if (is_dbl_word) {
+          ldr(rscratch1, from_addr);
+          str(rscratch1, Address(sp, st_off));
+        } else {
+          ldrw(rscratch1, from_addr);
+          strw(rscratch1, Address(sp, st_off));
+        }
       }
     }
   }
