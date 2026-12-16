@@ -72,14 +72,14 @@ template <class T> inline void G1FullGCMarker::mark_and_push(T* p) {
   if (!CompressedOops::is_null(heap_oop)) {
     oop obj = CompressedOops::decode_not_null(heap_oop);
     if (mark_object(obj)) {
-      _task_queue.push(ScannerTask(obj));
+      _task_queue->push(ScannerTask(obj));
     }
     assert(_bitmap->is_marked(obj), "Must be marked");
   }
 }
 
 inline bool G1FullGCMarker::is_task_queue_empty() {
-  return _task_queue.is_empty();
+  return _task_queue->is_empty();
 }
 
 inline void G1FullGCMarker::process_array_chunk(objArrayOop obj, size_t start, size_t end) {
@@ -108,12 +108,12 @@ inline void G1FullGCMarker::dispatch_task(const ScannerTask& task, bool stolen) 
 
 inline void G1FullGCMarker::publish_and_drain_oop_tasks() {
   ScannerTask task;
-  while (_task_queue.pop_overflow(task)) {
-    if (!_task_queue.try_push_to_taskqueue(task)) {
+  while (_task_queue->pop_overflow(task)) {
+    if (!_task_queue->try_push_to_taskqueue(task)) {
       dispatch_task(task, false);
     }
   }
-  while (_task_queue.pop_local(task)) {
+  while (_task_queue->pop_local(task)) {
     dispatch_task(task, false);
   }
 }

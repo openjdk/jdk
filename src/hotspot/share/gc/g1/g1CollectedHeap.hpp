@@ -44,6 +44,7 @@
 #include "gc/g1/g1MonotonicArenaFreeMemoryTask.hpp"
 #include "gc/g1/g1MonotonicArenaFreePool.hpp"
 #include "gc/g1/g1NUMA.hpp"
+#include "gc/g1/g1ScannerTaskQueue.hpp"
 #include "gc/g1/g1YoungGCAllocationFailureInjector.hpp"
 #include "gc/g1/g1YoungRegions.hpp"
 #include "gc/shared/barrierSet.hpp"
@@ -86,9 +87,6 @@ class nmethod;
 class ReferenceProcessor;
 class STWGCTimer;
 class WorkerThreads;
-
-typedef OverflowTaskQueue<ScannerTask, mtGC>           G1ScannerTasksQueue;
-typedef GenericTaskQueueSet<G1ScannerTasksQueue, mtGC> G1ScannerTasksQueueSet;
 
 typedef int CardIdx_t;     // needs to hold [ 0..CardsPerRegion )
 

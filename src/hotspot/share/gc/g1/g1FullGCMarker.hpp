@@ -28,6 +28,7 @@
 #include "gc/g1/g1FullGCOopClosures.hpp"
 #include "gc/g1/g1OopClosures.hpp"
 #include "gc/g1/g1RegionMarkStatsCache.hpp"
+#include "gc/g1/g1ScannerTaskQueue.hpp"
 #include "gc/shared/partialArraySplitter.hpp"
 #include "gc/shared/partialArrayState.hpp"
 #include "gc/shared/stringdedup/stringDedup.hpp"
@@ -40,14 +41,9 @@
 #include "utilities/growableArray.hpp"
 #include "utilities/stack.hpp"
 
-
-
 class G1CMBitMap;
 class G1FullCollector;
 class TaskTerminator;
-
-typedef OverflowTaskQueue<ScannerTask, mtGC>        G1MarkTasksQueue;
-typedef GenericTaskQueueSet<G1MarkTasksQueue, mtGC> G1MarkTasksQueueSet;
 
 class G1FullGCMarker : public CHeapObj<mtGC> {
   G1FullCollector*   _collector;
@@ -57,8 +53,8 @@ class G1FullGCMarker : public CHeapObj<mtGC> {
   G1CMBitMap*        _bitmap;
 
   // Mark stack
-  G1MarkTasksQueue     _task_queue;
-  PartialArraySplitter _partial_array_splitter;
+  G1ScannerTasksQueue*  _task_queue;
+  PartialArraySplitter  _partial_array_splitter;
 
   // Marking closures
   G1MarkAndPushClosure  _mark_closure;
@@ -88,14 +84,14 @@ public:
                  G1RegionMarkStats* mark_stats);
   ~G1FullGCMarker();
 
-  G1MarkTasksQueue* task_queue() { return &_task_queue; }
+  G1ScannerTasksQueue* task_queue() { return _task_queue; }
   PartialArraySplitter& partial_array_splitter() { return _partial_array_splitter; }
 
   // Marking entry points
   template <class T> inline void mark_and_push(T* p);
 
   inline void process_marking_stacks();
-  void complete_marking(G1MarkTasksQueueSet* task_queues,
+  void complete_marking(G1ScannerTasksQueueSet* task_queues,
                         TaskTerminator* terminator);
 
   // Closure getters
