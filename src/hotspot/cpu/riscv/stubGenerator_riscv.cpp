@@ -5780,6 +5780,16 @@ class StubGenerator: public StubCodeGenerator {
       }
     }
 
+    // The SHA-2 state is laid out as [a,b,c,d,e,f,g,h].
+    // The vector lookup selects [f,e,b,a], whose byte offsets are
+    // [5,4,1,0] * word_bytes. The offsets are packed by byte.
+    static int64_t sha2_state_indexes(Assembler::SEW sew) {
+      const int word_bytes = sew == Assembler::e32 ? 4 : 8;
+      return (5 * word_bytes)
+           | ((4 * word_bytes) << 8)
+           | ((1 * word_bytes) << 16);
+    }
+
     // Arguments:
     //
     // Inputs:
@@ -5788,12 +5798,6 @@ class StubGenerator: public StubCodeGenerator {
     //   c_rarg2   - int     offset
     //   c_rarg3   - int     limit
     //
-    // vluxei8 byte offsets selecting {f,e,b,a} / {h,g,d,c} from the H array
-    // for e32 / e64 state elements.
-    static int64_t sha2_state_indexes(Assembler::SEW sew) {
-      return sew == Assembler::e32 ? 0x00041014ul : 0x00082028ul;
-    }
-
     address generate_sha2_implCompress(Assembler::SEW vset_sew, StubId stub_id) {
       const int const_add = vset_sew == Assembler::e32 ? 16 : 32;
 
@@ -5863,7 +5867,6 @@ class StubGenerator: public StubCodeGenerator {
       VectorRegister vHash0  = v26;
       VectorRegister vHash1  = v27;
       VectorRegister vTmp0   = v28;
-      VectorRegister vTmp1   = v29;
 
       Label multi_block_loop;
 
@@ -5875,8 +5878,8 @@ class StubGenerator: public StubCodeGenerator {
       // vW0..vW3 hold the message schedule words Wt (initially W[3:0], W[7:4],
       // W[11:8], W[15:12]); vState0={f,e,b,a}, vState1={h,g,d,c}; vHash0/vHash1
       // capture the initial H for the final H'=H+state; v0 is the first-word
-      // vmerge mask; vTmp0/vTmp1 alternate Wt+Kt. Each vector holds four e32/e64
-      // elements (EGW=4*SEW) for vsha2ch/vsha2cl.
+      // vmerge mask; vTmp0 holds Wt+Kt, then the vmerge scratch. Each vector
+      // holds four e32/e64 elements (EGW=4*SEW) for vsha2ch/vsha2cl.
       __ vsetivli(x0, 4, vset_sew, Assembler::m1, Assembler::ma, Assembler::ta);
 
       // Preload every round constant; v1..v19 and v31 are disjoint from the
@@ -5926,32 +5929,23 @@ class StubGenerator: public StubCodeGenerator {
       const int qr_end = vset_sew == Assembler::e32 ? 12 : 16;
       const int qr_c_end = qr_end + 4;
       int rot_pos = 0;
-      __ vadd_vv(vTmp0, v1, rotation_regs[0]);
       // Quad-round #0 (+0, vW0->vW1->vW2->vW3) ... #11 (+3, vW3->vW0->vW1->vW2)
       for (int i = 0; i < qr_end; i++) {
-        VectorRegister sum = (i & 1) == 0 ? vTmp0 : vTmp1;
-        VectorRegister next_sum = (i & 1) == 0 ? vTmp1 : vTmp0;
-        VectorRegister w0 = rotation_regs[(rot_pos + 0) & 3];
-        VectorRegister w1 = rotation_regs[(rot_pos + 1) & 3];
-        __ vmerge_vvm(next_sum, rotation_regs[(rot_pos + 2) & 3], w1);
-        __ vsha2cl_vv(vState1, vState0, sum);
-        __ vsha2ms_vv(w0, next_sum, rotation_regs[(rot_pos + 3) & 3]);
-        // The merge scratch is dead; w1 still holds the next quad-round's words.
-        __ vadd_vv(next_sum, as_VectorRegister(i + 2), w1);
-        __ vsha2ch_vv(vState0, vState1, sum);
+        VectorRegister k = as_VectorRegister(i == 19 ? 31 : i + 1);
+        __ vadd_vv(vTmp0, k, rotation_regs[(rot_pos + 0) & 3]);
+        __ vsha2cl_vv(vState1, vState0, vTmp0);
+        __ vsha2ch_vv(vState0, vState1, vTmp0);
+        __ vmerge_vvm(vTmp0, rotation_regs[(rot_pos + 2) & 3], rotation_regs[(rot_pos + 1) & 3]);
+        __ vsha2ms_vv(rotation_regs[(rot_pos + 0) & 3], vTmp0, rotation_regs[(rot_pos + 3) & 3]);
         ++rot_pos;
       }
       // Quad-round #12 ... #15: stop generating schedule words, all consumed
       // words (W[63:60]) are already produced.
       for (int i = qr_end; i < qr_c_end; i++) {
-        VectorRegister sum = (i & 1) == 0 ? vTmp0 : vTmp1;
-        VectorRegister next_sum = (i & 1) == 0 ? vTmp1 : vTmp0;
-        __ vsha2cl_vv(vState1, vState0, sum);
-        if (i + 1 < qr_c_end) {
-          VectorRegister next_k = as_VectorRegister(i + 1 == 19 ? 31 : i + 2);
-          __ vadd_vv(next_sum, next_k, rotation_regs[(rot_pos + 1) & 3]);
-        }
-        __ vsha2ch_vv(vState0, vState1, sum);
+        VectorRegister k = as_VectorRegister(i == 19 ? 31 : i + 1);
+        __ vadd_vv(vTmp0, k, rotation_regs[(rot_pos + 0) & 3]);
+        __ vsha2cl_vv(vState1, vState0, vTmp0);
+        __ vsha2ch_vv(vState0, vState1, vTmp0);
         ++rot_pos;
       }
 
