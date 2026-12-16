@@ -32,6 +32,8 @@ public class ValueTypes {
     public static final long rL = Utils.getRandomInstance().nextLong() % 1000;
     public static final double rD = Utils.getRandomInstance().nextDouble() % 1000;
 
+    private static final int WARM_UP = 251;
+
     public static final Scenario[] DEFAULT_SCENARIOS = {
             new Scenario(0,
                          "-XX:-UseACmpProfile",
@@ -113,21 +115,29 @@ public class ValueTypes {
     static {
         // Add common flags
         for (Scenario scenario : DEFAULT_SCENARIOS) {
-            scenario.prependFlags("--enable-preview",
-                                  "--add-exports", "java.base/jdk.internal.value=ALL-UNNAMED",
-                                  "--add-exports", "java.base/jdk.internal.vm.annotation=ALL-UNNAMED",
-                                  "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED",
-                                  "-XX:+UnlockDiagnosticVMOptions",
-                                  "-XX:+UnlockExperimentalVMOptions",
-                                  // Force inline the methods called by ValueClass::validateArrayArguments used by the array factories
-                                  "-XX:CompileCommand=inline,jdk.internal.value.ValueClass::isConcreteValueClass",
-                                  "-XX:CompileCommand=inline,java.lang.Class::isValue",
-                                  "-XX:CompileCommand=inline,java.lang.reflect.Modifier::isAbstract");
+            prependValhallaFlags(scenario);
         }
+    }
+
+    public static void prependValhallaFlags(Scenario scenario) {
+        scenario.prependFlags("--enable-preview",
+                              "--add-exports", "java.base/jdk.internal.value=ALL-UNNAMED",
+                              "--add-exports", "java.base/jdk.internal.vm.annotation=ALL-UNNAMED",
+                              "--add-exports", "java.base/jdk.internal.misc=ALL-UNNAMED",
+                              "-XX:+UnlockDiagnosticVMOptions",
+                              "-XX:+UnlockExperimentalVMOptions",
+                              // Force inline the methods called by ValueClass::validateArrayArguments used by the array factories
+                              "-XX:CompileCommand=inline,jdk.internal.value.ValueClass::isConcreteValueClass",
+                              "-XX:CompileCommand=inline,java.lang.Class::isValue",
+                              "-XX:CompileCommand=inline,java.lang.reflect.Modifier::isAbstract");
     }
 
     public static TestFramework getFramework() {
         StackWalker walker = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
-        return new TestFramework(walker.getCallerClass()).setDefaultWarmup(251);
+        return getFramework(walker.getCallerClass());
+    }
+
+    public static TestFramework getFramework(Class<?> testClass) {
+        return new TestFramework(testClass).setDefaultWarmup(WARM_UP);
     }
 }

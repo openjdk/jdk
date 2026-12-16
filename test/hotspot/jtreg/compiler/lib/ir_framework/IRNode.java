@@ -2409,6 +2409,11 @@ public class IRNode {
         trapNodes(TRAP, "reason");
     }
 
+    public static final String TRAP_WITH = COMPOSITE_PREFIX + "TRAP_WITH" + POSTFIX;
+    static {
+        trapNodes(TRAP_WITH, IS_REPLACED);
+    }
+
     public static final String DIV_HF = PREFIX + "DIV_HF" + POSTFIX;
     static {
         beforeMatchingNameRegex(DIV_HF, "DivHF");
@@ -3801,8 +3806,8 @@ public class IRNode {
                                                                           CompilePhase.AFTER_LOOP_OPTS));
     }
 
-    private static void trapNodes(String irNodePlaceholder, String trapReason) {
-        String regex = START + "CallStaticJava" + MID + "uncommon_trap.*" + trapReason + END;
+    private static void trapNodes(String irNodePlaceholder, String properties) {
+        String regex = START + "CallStaticJava" + MID + "uncommon_trap.*" + properties + END;
         beforeMatching(irNodePlaceholder, regex);
     }
 
