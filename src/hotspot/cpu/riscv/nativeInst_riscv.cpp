@@ -179,11 +179,8 @@ bool NativeCall::is_at(address addr) {
 
   // The auipc + ld prefix is changed only by non-MT-safe relocation or patching.
   // Concurrent verification can therefore read it directly.
-  if (!MacroAssembler::is_auipc_at(addr) ||
-      !MacroAssembler::is_ld_at(addr + instr_size) ||
-      MacroAssembler::extract_rd(addr) != x6 ||
-      MacroAssembler::extract_rd(addr + instr_size) != x6 ||
-      MacroAssembler::extract_rs1(addr + instr_size) != x6) {
+  if (!MacroAssembler::is_load_pc_relative_at(addr) ||
+      MacroAssembler::extract_rd(addr) != t1) {
     return false;
   }
 
@@ -199,10 +196,10 @@ bool NativeCall::is_at(address addr) {
                         : Assembler::ld_instr(jump);
   const address snapshot = (address)&insn;
 
-  return MacroAssembler::extract_rd(snapshot) == x1 &&
+  return MacroAssembler::extract_rd(snapshot) == ra &&
          (MacroAssembler::is_jal_at(snapshot) ||
           (MacroAssembler::is_jalr_at(snapshot) &&
-           MacroAssembler::extract_rs1(snapshot) == x6));
+           MacroAssembler::extract_rs1(snapshot) == t1));
 }
 
 bool NativeCall::is_call_before(address return_address) {
