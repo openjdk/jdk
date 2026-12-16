@@ -37,20 +37,20 @@ struct JfrKlassQueueEntryHeader {
   u4 uncompressed : 1;
   u4 id_low : id_bits;
 
-  constexpr JfrKlassQueueEntryHeader(traceid id, bool wide) :
+  JfrKlassQueueEntryHeader(traceid id, bool wide) :
       unloaded(0), uncompressed(wide), id_low(static_cast<u4>(id & (narrow_id_limit - 1))) {}
 
-  constexpr void set_unloaded() const { unloaded = 1; }
+  void set_unloaded() const { unloaded = 1; }
 };
 
 struct JfrEpochQueueNarrowKlassElement {
   JfrKlassQueueEntryHeader header;
   narrowKlass compressed_klass;
 
-  constexpr JfrEpochQueueNarrowKlassElement(traceid id, narrowKlass klass) :
+  JfrEpochQueueNarrowKlassElement(traceid id, narrowKlass klass) :
       header(id, false), compressed_klass(klass) {}
 
-  constexpr traceid id() const { return header.id_low; }
+  traceid id() const { return header.id_low; }
 };
 
 struct alignas(traceid) JfrEpochQueueKlassElement {
@@ -58,10 +58,10 @@ struct alignas(traceid) JfrEpochQueueKlassElement {
   u4 id_high;
   const Klass* klass;
 
-  constexpr JfrEpochQueueKlassElement(traceid id, const Klass* klass) :
+  JfrEpochQueueKlassElement(traceid id, const Klass* klass) :
       header(id, true), id_high(static_cast<u4>(id >> JfrKlassQueueEntryHeader::id_bits)), klass(klass) {}
 
-  constexpr traceid id() const {
+  traceid id() const {
     return (traceid(id_high) << JfrKlassQueueEntryHeader::id_bits) | header.id_low;
   }
 };
