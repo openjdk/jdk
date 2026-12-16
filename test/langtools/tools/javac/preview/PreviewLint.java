@@ -37,6 +37,14 @@ import toolbox.Task;
 import toolbox.TestRunner;
 import toolbox.ToolBox;
 
+import java.lang.classfile.Annotation;
+import java.lang.classfile.AnnotationElement;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.FieldModel;
+import java.lang.classfile.FieldTransform;
+import java.lang.classfile.attribute.RuntimeInvisibleAnnotationsAttribute;
+import java.lang.constant.ClassDesc;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
@@ -66,6 +74,7 @@ public class PreviewLint extends TestRunner {
                           """
                           package preview.api;
                           public enum PreviewEnum {
+                              @Deprecated
                               @jdk.internal.javac.PreviewFeature(feature=jdk.internal.javac.PreviewFeature.Feature.TEST, reflective=true)
                               VALUE
                           }
@@ -99,15 +108,94 @@ public class PreviewLint extends TestRunner {
                 .outdir(base.resolve("test-classes"))
                 .options("--patch-module", "java.base=" + apiClasses,
                          "--add-exports", "java.base/preview.api=ALL-UNNAMED",
-                         "-Xlint:preview", "-XDrawDiagnostics")
+                         "-Xlint:preview,deprecation", "-XDrawDiagnostics")
                 .files(tb.findJavaFiles(testSrc))
                 .run()
                 .writeAll()
                 .getOutputLines(Task.OutputKind.DIRECT);
 
-        tb.checkEqual(List.of("Test.java:5:18: compiler.warn.is.preview.reflective: VALUE",
+        tb.checkEqual(List.of("Test.java:5:18: compiler.warn.has.been.deprecated: VALUE, preview.api.PreviewEnum",
+                              "Test.java:5:18: compiler.warn.is.preview.reflective: VALUE",
+                              "Test.java:10:29: compiler.warn.has.been.deprecated: VALUE, preview.api.PreviewEnum",
                               "Test.java:10:29: compiler.warn.is.preview.reflective: VALUE",
-                              "2 warnings"), log);
+                              "4 warnings"), log);
+    }
+
+    @Test
+    public void legacyEnumConstant(Path base) throws Exception {
+        Path apiSrc = base.resolve("api-src");
+        tb.writeJavaFiles(apiSrc, "public enum E { VALUE }");
+        Path apiClasses = base.resolve("api-classes");
+        new JavacTask(tb, Task.Mode.CMDLINE)
+                .outdir(apiClasses)
+                .options("--release", "8", "-Xlint:-options")
+                .files(tb.findJavaFiles(apiSrc))
+                .run();
+
+        Path enumClass = apiClasses.resolve("E.class");
+        ClassFile cf = ClassFile.of();
+        var annotations = RuntimeInvisibleAnnotationsAttribute.of(
+                Annotation.of(ClassDesc.of("sun.Proprietary+Annotation")),
+                Annotation.of(ClassDesc.of("jdk.Profile+Annotation"),
+                              AnnotationElement.ofInt("value", 2)));
+        Files.write(enumClass, cf.transformClass(cf.parse(enumClass), (builder, element) -> {
+            if (element instanceof FieldModel field && field.fieldName().equalsString("VALUE")) {
+                builder.transformField(field, FieldTransform.endHandler(b -> b.with(annotations)));
+            } else {
+                builder.with(element);
+            }
+        }));
+
+        Path testSrc = base.resolve("test-src");
+
+        // The compact profile check uses Java 8, where enum case labels must be unqualified.
+        // 8 source level for sun.Proprietary and jdk.Profile annotations
+        tb.writeJavaFiles(testSrc, """
+                class Test {
+                    int test(E e) {
+                        switch (e) {
+                            case VALUE: return 1;
+                            default: return 0;
+                        }
+                    }
+                }
+                """);
+        List<String> log = new JavacTask(tb, Task.Mode.CMDLINE)
+                .outdir(base.resolve("test-classes"))
+                .classpath(apiClasses)
+                .options("--release", "8", "-profile", "compact1", "-Xlint:-options", "-XDrawDiagnostics")
+                .files(tb.findJavaFiles(testSrc))
+                .run(Task.Expect.FAIL)
+                .writeAll()
+                .getOutputLines(Task.OutputKind.DIRECT);
+
+        tb.checkEqual(List.of("Test.java:4:18: compiler.warn.sun.proprietary: VALUE",
+                              "Test.java:4:18: compiler.err.not.in.profile: VALUE, compact1",
+                              "1 error",
+                              "1 warning"), log);
+
+        // current source level for a sun.Proprietary annotation
+        tb.writeJavaFiles(testSrc, """
+                class Test2 {
+                    int test(E e) {
+                        switch (e) {
+                            case E.VALUE: return 1;
+                            default: return 0;
+                        }
+                    }
+                }
+                """);
+        List<String> qualifiedLog = new JavacTask(tb, Task.Mode.CMDLINE)
+                .outdir(base.resolve("test-classes"))
+                .classpath(apiClasses)
+                .options("-XDrawDiagnostics")
+                .files(testSrc.resolve("Test2.java"))
+                .run()
+                .writeAll()
+                .getOutputLines(Task.OutputKind.DIRECT);
+
+        tb.checkEqual(List.of("Test2.java:4:19: compiler.warn.sun.proprietary: VALUE",
+                              "1 warning"), qualifiedLog);
     }
 
     @Test

@@ -3831,6 +3831,13 @@ public class Check {
         }
     }
 
+    void checkSymbolUse(DiagnosticPosition pos, Symbol owner, Type site, Symbol sym) {
+        checkDeprecated(pos, owner, sym);
+        checkSunAPI(pos, sym);
+        checkProfile(pos, sym);
+        checkPreview(pos, owner, site, sym);
+    }
+
     void checkPreview(DiagnosticPosition pos, Symbol other, Symbol s) {
         checkPreview(pos, other, Type.noType, s);
     }
