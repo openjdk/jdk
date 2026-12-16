@@ -158,9 +158,12 @@ public:
   inline void set_deopt_on_thaw(bool value);
 
   inline bool has_thaw_slowpath_condition() const;
-  inline void force_slow_path();
 
   inline bool requires_barriers();
+
+  inline bool may_be_scanned_concurrently();
+
+  inline void deoptimize(const frame& fr);
 
   template <BarrierType>
   void do_barriers();
