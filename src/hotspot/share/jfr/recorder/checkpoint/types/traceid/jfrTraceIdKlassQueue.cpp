@@ -144,6 +144,9 @@ inline void JfrEpochQueueKlassPolicy<Buffer>::set_thread_local_storage(Buffer* b
   }
 }
 
+// The gtest also invokes the iterator from a separate translation unit.
+template size_t JfrEpochQueueKlassPolicy<JfrBuffer>::operator()(const u1*, KlassFunctor&, bool);
+
 JfrTraceIdKlassQueue::JfrTraceIdKlassQueue() : _queue() {}
 
 JfrTraceIdKlassQueue::~JfrTraceIdKlassQueue() {

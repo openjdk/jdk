@@ -71,6 +71,8 @@ class alignas(2) JfrTraceFlag {
   }
 
   void set_tag(u1 bits) { set_bits(_tag, bits); }
+  // Writers of the meta byte hold ClassLoaderDataGraph_lock or have exclusive
+  // access at a safepoint. The load and store in set_bits() rely on this.
   void set_meta(u1 bits) { set_bits(_meta, bits); }
   void mask_tag(u1 mask) { keep_bits(_tag, mask); }
   void mask_meta(u1 mask) { keep_bits(_meta, mask); }

@@ -22,7 +22,14 @@
  *
  */
 
+#include "classfile/vmClasses.hpp"
+#include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdKlassQueue.hpp"
 #include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdKlassQueueEntry.hpp"
+#include "jfr/recorder/storage/jfrStorageUtils.inline.hpp"
+#include "oops/compressedKlass.inline.hpp"
+#include "oops/instanceKlass.hpp"
+#include "runtime/interfaceSupport.inline.hpp"
+#include "runtime/mutexLocker.hpp"
 #include "unittest.hpp"
 
 template <typename Entry>
@@ -59,3 +66,75 @@ TEST(JfrKlassQueueEntry, wide_unloaded_preserves_id) {
     EXPECT_EQ(klass, entry.klass);
   }
 }
+
+#if INCLUDE_CLASS_SPACE
+namespace {
+  static Klass* visited_klasses[3];
+  static size_t visited_count;
+
+  static void record_visited_klass(Klass* klass) {
+    ASSERT_LT(visited_count, ARRAY_SIZE(visited_klasses));
+    visited_klasses[visited_count++] = klass;
+  }
+
+  class KlassQueueIterator {
+    JfrEpochQueueKlassPolicy<JfrBuffer> _policy;
+    KlassFunctor _callback;
+
+   public:
+    typedef JfrBuffer Type;
+
+    explicit KlassQueueIterator(klass_callback callback) : _callback(callback) {}
+
+    size_t operator()(const u1* pos, bool previous_epoch) {
+      return _policy(pos, _callback, previous_epoch);
+    }
+  };
+}
+
+TEST_VM(JfrKlassQueueEntry, iterate_mixed_entries) {
+  const traceid limit = JfrKlassQueueEntryHeader::narrow_id_limit;
+  const size_t narrow = sizeof(JfrEpochQueueNarrowKlassElement);
+  const size_t wide = sizeof(JfrEpochQueueKlassElement);
+  const size_t size = narrow + wide + narrow;
+  alignas(JfrBuffer) u1 storage[sizeof(JfrBuffer) + size];
+  JfrBuffer* const buffer = new (storage) JfrBuffer();
+  buffer->initialize(sizeof(JfrBuffer), size);
+
+  // Use synthetic IDs at the format boundary without changing any live Klass.
+  ThreadInVMfromNative transition(JavaThread::current());
+  Klass* const first = vmClasses::Object_klass();
+  Klass* const second = vmClasses::Class_klass();
+  Klass* const third = vmClasses::String_klass();
+  new (buffer->pos()) JfrEpochQueueNarrowKlassElement(limit - 1, CompressedKlassPointers::encode(first));
+  buffer->set_pos(narrow);
+  JfrEpochQueueKlassElement* const middle = new (buffer->pos()) JfrEpochQueueKlassElement(limit, second);
+  buffer->set_pos(wide);
+  new (buffer->pos()) JfrEpochQueueNarrowKlassElement(1, CompressedKlassPointers::encode(third));
+  buffer->set_pos(narrow);
+
+  visited_count = 0;
+  KlassQueueIterator iterator(record_visited_klass);
+
+  MutexLocker lock(ClassLoaderDataGraph_lock);
+  EpochDispatchOp<KlassQueueIterator> current(iterator, false /* previous_epoch */);
+  ASSERT_TRUE(current.process(buffer));
+  ASSERT_EQ(3u, current.elements());
+  ASSERT_EQ(buffer->end(), buffer->top());
+  ASSERT_EQ(3u, visited_count);
+  EXPECT_EQ(first, visited_klasses[0]);
+  EXPECT_EQ(second, visited_klasses[1]);
+  EXPECT_EQ(third, visited_klasses[2]);
+
+  // The closing walk starts at the beginning and must step over the entire unloaded entry.
+  middle->header.set_unloaded();
+  visited_count = 0;
+  EpochDispatchOp<KlassQueueIterator> closing(iterator, true /* previous_epoch */);
+  ASSERT_TRUE(closing.process(buffer));
+  ASSERT_EQ(3u, closing.elements());
+  ASSERT_EQ(2u, visited_count);
+  EXPECT_EQ(first, visited_klasses[0]);
+  EXPECT_EQ(third, visited_klasses[1]);
+  EXPECT_EQ(limit, middle->id());
+}
+#endif // INCLUDE_CLASS_SPACE
