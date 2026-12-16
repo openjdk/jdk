@@ -42,6 +42,7 @@
 #include "oops/klass.inline.hpp"
 #include "oops/method.inline.hpp"
 #include "prims/methodHandles.hpp"
+#include "registerSaver_aarch64.hpp"
 #include "runtime/continuation.hpp"
 #include "runtime/continuationEntry.inline.hpp"
 #include "runtime/globals.hpp"
@@ -72,43 +73,6 @@
 #endif
 
 const int StackAlignmentInSlots = StackAlignmentInBytes / VMRegImpl::stack_slot_size;
-
-// FIXME -- this is used by C1
-class RegisterSaver {
-  const bool _save_vectors;
- public:
-  RegisterSaver(bool save_vectors) : _save_vectors(save_vectors) {}
-
-  OopMap* save_live_registers(MacroAssembler* masm, int additional_frame_words, int* total_frame_words);
-  void restore_live_registers(MacroAssembler* masm);
-
-  // Offsets into the register save area
-  // Used by deoptimization when it is managing result register
-  // values on its own
-
-  int reg_offset_in_bytes(Register r);
-  int r0_offset_in_bytes()    { return reg_offset_in_bytes(r0); }
-  int rscratch1_offset_in_bytes()    { return reg_offset_in_bytes(rscratch1); }
-  int v0_offset_in_bytes();
-
-  // Total stack size in bytes for saving sve predicate registers.
-  int total_sve_predicate_in_bytes();
-
-  // Capture info about frame layout
-  // Note this is only correct when not saving full vectors.
-  enum layout {
-                fpu_state_off = 0,
-                fpu_state_end = fpu_state_off + FPUStateSizeInWords - 1,
-                // The frame sender code expects that rfp will be in
-                // the "natural" place and will override any oopMap
-                // setting for it. We must therefore force the layout
-                // so that it agrees with the frame sender code.
-                r0_off = fpu_state_off + FPUStateSizeInWords,
-                rfp_off = r0_off + (Register::number_of_registers - 2) * Register::max_slots_per_register,
-                return_off = rfp_off + Register::max_slots_per_register,      // slot for return address
-                reg_save_size = return_off + Register::max_slots_per_register};
-
-};
 
 int RegisterSaver::reg_offset_in_bytes(Register r) {
   // The integer registers are located above the floating point
@@ -645,7 +609,7 @@ static void gen_c2i_adapter(MacroAssembler *masm,
       // compiled code so we may not have buffers to back the value
       // objects. Allocate the buffers here with a runtime call for
       // the value arguments that needs a buffer.
-      RegisterSaver reg_save(true /* save_vectors */);
+      RegisterSaver reg_save(false /* save_vectors */);
       OopMap* map = reg_save.save_live_registers(masm, 0, &frame_size_in_words);
 
       frame_complete = __ offset();
@@ -1612,17 +1576,19 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
     assert(vep_offset != -1,        "Must be set");
 #endif
 
+    CodeOffsets offsets;
+    offsets.set_value(CodeOffsets::Verified_Entry, vep_offset);
+    offsets.set_value(CodeOffsets::Frame_Complete, frame_complete);
+    offsets.set_value(CodeOffsets::Exceptions, exception_offset);
     // Code will be copied. No ICache sync required.
     nmethod* nm = nmethod::new_native_nmethod(method,
                                               compile_id,
                                               masm->code(),
-                                              vep_offset,
-                                              frame_complete,
+                                              offsets,
                                               stack_slots,
                                               in_ByteSize(-1),
                                               in_ByteSize(-1),
-                                              oop_maps,
-                                              exception_offset);
+                                              oop_maps);
     if (nm == nullptr) return nm;
     if (method->is_continuation_enter_intrinsic()) {
       ContinuationEntry::set_enter_code(nm, interpreted_entry_offset);
@@ -1648,11 +1614,13 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
     int frame_complete = ((intptr_t)__ pc()) - start;  // not complete, period
     // Code will be copied. No ICache sync required.
     int stack_slots = SharedRuntime::out_preserve_stack_slots();  // no out slots at all, actually
+    CodeOffsets offsets;
+    offsets.set_value(CodeOffsets::Verified_Entry, vep_offset);
+    offsets.set_value(CodeOffsets::Frame_Complete, frame_complete);
     return nmethod::new_native_nmethod(method,
                                        compile_id,
                                        masm->code(),
-                                       vep_offset,
-                                       frame_complete,
+                                       offsets,
                                        stack_slots / VMRegImpl::slots_per_word,
                                        in_ByteSize(-1),
                                        in_ByteSize(-1),
@@ -1771,15 +1739,12 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
   // as far as the interpreter and the compiler(s) are concerned.
 
   const Register receiver = j_rarg0;
+  assert_different_registers(receiver, rscratch1);
 
   Label exception_pending;
-
-  assert_different_registers(receiver, rscratch1);
-  __ verify_oop(receiver);
-  __ ic_check(8 /* end_alignment */);
-
-  // Verified entry point must be aligned
-  int vep_offset = ((intptr_t)__ pc()) - start;
+  Label verified_value_entry;
+  CodeOffsets offsets;
+  emit_std_entries(masm, method, oop_maps, stack_size, receiver, verified_value_entry, offsets);
 
   // If we have to make this method not-entrant we'll overwrite its
   // first instruction with a jump.  For this action to be legal we
@@ -1808,6 +1773,7 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
   BarrierSetAssembler* bs = BarrierSet::barrier_set()->barrier_set_assembler();
   bs->nmethod_entry_barrier(masm, nullptr /* slow_path */, nullptr /* continuation */, nullptr /* guard */);
 
+  __ bind(verified_value_entry);
   // Frame is now completed as far as size and linkage.
   int frame_complete = ((intptr_t)__ pc()) - start;
 
@@ -2133,6 +2099,17 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
   __ ldr(r2, Address(rthread, JavaThread::active_handles_offset()));
   __ str(zr, Address(r2, JNIHandleBlock::top_offset()));
 
+  if (ValueTypeReturnedAsFields) {
+    ValueKlass* vk = method->returned_value_klass();
+    if (vk != nullptr && vk->can_be_returned_as_fields()) {
+      address unpack_handler = vk->unpack_handler();
+      assert(unpack_handler != nullptr, "must be");
+      __ far_call(RuntimeAddress(unpack_handler));
+    } else if (method->is_returning_oop() && (method->may_return_value_type() || StressCallingConvention)) {
+      __ maybe_return_value_as_fields();
+    }
+  }
+
   __ leave();
 
   #if INCLUDE_JFR
@@ -2312,13 +2289,19 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
     }
   }
 
-  // Code will be copied. No ICache sync required.
+  if (method()->has_scalarized_args() && ValueTypePassFieldsAsArgs) {
+    offsets.set_value(CodeOffsets::Exceptions, __ offset());
+    __ leave();
+    __ str(r0, Address(rthread, in_bytes(Thread::pending_exception_offset())));
+    __ far_jump(RuntimeAddress(StubRoutines::forward_exception_entry()));
+  }
 
+// Code will be copied. No ICache sync required.
+  offsets.set_value(CodeOffsets::Frame_Complete, frame_complete);
   nmethod *nm = nmethod::new_native_nmethod(method,
                                             compile_id,
                                             masm->code(),
-                                            vep_offset,
-                                            frame_complete,
+                                            offsets,
                                             stack_slots / VMRegImpl::slots_per_word,
                                             (is_static ? in_ByteSize(klass_offset) : in_ByteSize(receiver_offset)),
                                             in_ByteSize(lock_slot_offset*VMRegImpl::stack_slot_size),
@@ -2339,6 +2322,93 @@ int Deoptimization::last_frame_adjust(int callee_parameters, int callee_locals) 
   return align_up(diff, 2);
 }
 
+void SharedRuntime::emit_std_entries(MacroAssembler* masm, const methodHandle& method, OopMapSet* oop_maps, int stack_size, Register receiver, Label& verified_value_entry, CodeOffsets& offsets) {
+  if (method()->has_scalarized_args()) {
+    assert(ValueTypePassFieldsAsArgs, "must be");
+    CompiledEntrySignature ces(method());
+    ces.compute_calling_conventions(false);
+    CodeOffsets::Entries ro_entry_type = ces.c1_and_native_value_ro_entry_type();
+
+    __ align(CodeEntryAlignment);
+    // UEP: check icache and fall-through
+    if (ro_entry_type != CodeOffsets::Verified_Value_Entry) {
+      offsets.set_value(CodeOffsets::Entry, __ offset());
+      if (!method->is_static()) {
+        __ verify_oop(receiver);
+        __ ic_check(8 /* end_alignment */);
+      }
+    }
+
+    // VIEP_RO: pack all value parameters, except the receiver
+    if (ro_entry_type == CodeOffsets::Verified_Value_Entry_RO) {
+      offsets.set_value(CodeOffsets::Verified_Value_Entry_RO, __ offset());
+      // Entry point emitted in generate_native_wrapper() right after this call starts with a nop (see comment there).
+      // Add one here as well because the runtime logic for nmethod barriers expect all barriers in a nmethod to be at
+      // an identical offset of their entry point.
+      __ nop();
+      assert(!(VM_Version::supports_fast_class_init_checks() && method->needs_clinit_barrier()), "");
+      int offset = __ scalarized_entry(&ces, stack_size, stack_size, -1, verified_value_entry, true, true);
+      OopMap* oop_map = new OopMap(0, 0);
+      oop_maps->add_gc_map(offset, oop_map);
+    }
+    // VEP: pack all value parameters
+    __ align(CodeEntryAlignment);
+    offsets.set_value(CodeOffsets::Verified_Entry, __ offset());
+    // Same as above: all nmethod barriers need to be an identical offset from their entry point. If one has a nop, they
+    // all need one.
+    __ nop();
+    if (method->needs_clinit_barrier()) {
+      assert(VM_Version::supports_fast_class_init_checks(), "sanity");
+      Label L_skip_barrier;
+      __ mov_metadata(rscratch2, method->method_holder()); // InstanceKlass*
+      __ clinit_barrier(rscratch2, rscratch1, &L_skip_barrier);
+      __ far_jump(RuntimeAddress(SharedRuntime::get_handle_wrong_method_stub()));
+
+      __ bind(L_skip_barrier);
+    }
+    int offset = __ scalarized_entry(&ces, stack_size, stack_size, -1, verified_value_entry, false, true);
+    OopMap* oop_map = new OopMap(0, 0);
+    oop_maps->add_gc_map(offset, oop_map);
+
+    // UIEP: check icache and fall-through
+    __ align(CodeEntryAlignment);
+    offsets.set_value(CodeOffsets::Value_Entry, __ offset());
+    if (ro_entry_type == CodeOffsets::Verified_Value_Entry) {
+      // Special case if we have VIEP == VIEP(RO):
+      // this means UIEP (called by C1) == UEP (called by C2).
+      offsets.set_value(CodeOffsets::Entry, __ offset());
+    }
+    if (!method->is_static()) {
+      __ verify_oop(receiver);
+      __ ic_check(8 /* end_alignment */);
+    }
+
+    // VIEP: all value parameters are passed as refs - no packing.
+    __ align(CodeEntryAlignment);
+    offsets.set_value(CodeOffsets::Verified_Value_Entry, __ offset());
+
+
+    if (ro_entry_type != CodeOffsets::Verified_Value_Entry_RO) {
+      // The VIEP(RO) is the same as VEP or VIEP
+      assert(ro_entry_type == CodeOffsets::Verified_Entry ||
+             ro_entry_type == CodeOffsets::Verified_Value_Entry, "must be");
+      offsets.set_value(CodeOffsets::Verified_Value_Entry_RO,
+                        offsets.value(ro_entry_type));
+    }
+  } else {
+    offsets.set_value(CodeOffsets::Entry, __ offset());
+    offsets.set_value(CodeOffsets::Value_Entry, __ offset());
+
+    if (!method->is_static()) {
+      __ verify_oop(receiver);
+      __ ic_check(8 /* end_alignment */);
+    }
+
+    offsets.set_value(CodeOffsets::Verified_Entry, __ offset());
+    offsets.set_value(CodeOffsets::Verified_Value_Entry_RO, __ offset());
+    offsets.set_value(CodeOffsets::Verified_Value_Entry, __ offset());
+  }
+}
 
 //------------------------------generate_deopt_blob----------------------------
 void SharedRuntime::generate_deopt_blob() {
@@ -2372,7 +2442,7 @@ void SharedRuntime::generate_deopt_blob() {
   // In the case of an exception pending when deoptimizing, we enter
   // with a return address on the stack that points after the call we patched
   // into the exception handler. We have the following register state from,
-  // e.g., the forward exception stub (see stubGenerator_x86_64.cpp).
+  // e.g., the forward exception stub (see stubGenerator_aarch64.cpp).
   //    r0: exception oop
   //    r19: exception handler
   //    r3: throwing pc
@@ -2927,7 +2997,7 @@ BufferedValueTypeBlob* SharedRuntime::generate_buffered_value_type_adapter(const
   Register Rresult = r14;  // See StubGenerator::generate_call_stub().
   __ ldr(r0, Address(Rresult));
   __ resolve_jobject(r0 /* value */,
-                     rthread /* thread */,
+                     r11 /* tmp */,
                      r12 /* tmp */);
   __ str(r0, Address(Rresult));
 
@@ -3306,6 +3376,75 @@ RuntimeStub* SharedRuntime::generate_return_value_stub(address destination) {
   RuntimeStub* stub = RuntimeStub::new_runtime_stub(name, &code, frame_complete, frame_size_in_words, oop_maps, false);
   AOTCodeCache::store_code_blob(*stub, AOTCodeEntry::SharedBlob, StubInfo::blob(id));
   return stub;
+}
+
+RuntimeStub* SharedRuntime::generate_buffer_value_args_stub(address destination, bool allocate_receiver) {
+  StubId id = allocate_receiver ? StubId::shared_buffer_value_args_id : StubId::shared_buffer_value_args_no_receiver_id;
+
+  const char* name = SharedRuntime::stub_name(id);
+  CodeBlob* blob = AOTCodeCache::load_code_blob(AOTCodeEntry::SharedBlob, StubInfo::blob(id));
+  if (blob != nullptr) {
+    return blob->as_runtime_stub();
+  }
+
+  ResourceMark rm;
+  CodeBuffer buffer(name, 1000, 512);
+  MacroAssembler* masm = new MacroAssembler(&buffer);
+
+  int frame_size_in_words;
+  RegisterSaver reg_save(false /* save_vectors */);
+
+  OopMapSet *oop_maps = new OopMapSet();
+  OopMap* map = nullptr;
+
+  int start = __ offset();
+
+  map = reg_save.save_live_registers(masm, 0, &frame_size_in_words);
+
+  int frame_complete = __ offset();
+
+  {
+    Label retaddr;
+    __ set_last_Java_frame(sp, noreg, retaddr, rscratch1);
+
+    __ mov(c_rarg0, rthread);
+    __ mov(c_rarg1, r19);
+    __ mov(c_rarg2, allocate_receiver);
+
+    __ lea(rscratch1, RuntimeAddress(destination));
+
+    __ blr(rscratch1);
+    __ bind(retaddr);
+  }
+
+  // Set an oopmap for the call site.
+  // We need this not only for callee-saved registers, but also for volatile
+  // registers that the compiler might be keeping live across a safepoint.
+
+  oop_maps->add_gc_map( __ offset() - start, map);
+
+  // clear last_Java_sp
+  __ reset_last_Java_frame(false);
+
+  reg_save.restore_live_registers(masm);
+
+  Label no_exception;
+  __ ldr(rscratch1, Address(rthread, Thread::pending_exception_offset()));
+  __ cbz(rscratch1, no_exception);
+
+  __ str(zr, Address(rthread, JavaThread::vm_result_oop_offset()));
+  __ ldr(r0, Address(rthread, Thread::pending_exception_offset()));
+  __ far_jump(RuntimeAddress(StubRoutines::forward_exception_entry()));
+
+  __ bind(no_exception);
+
+  __ get_vm_result_oop(r20, rthread);
+  __ ret(lr);
+
+  RuntimeStub* rs_blob = RuntimeStub::new_runtime_stub(name, &buffer, frame_complete, frame_size_in_words, oop_maps, false);
+
+  AOTCodeCache::store_code_blob(*rs_blob, AOTCodeEntry::SharedBlob, StubInfo::blob(id));
+  return rs_blob;
 }
 
 #if INCLUDE_JFR

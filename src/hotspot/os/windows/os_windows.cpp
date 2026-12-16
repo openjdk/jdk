@@ -40,6 +40,7 @@
 #include "nmt/memTracker.hpp"
 #include "oops/oop.inline.hpp"
 #include "os_windows.inline.hpp"
+#include "pdh_interface.hpp"
 #include "prims/jniFastGetField.hpp"
 #include "prims/jvm_misc.hpp"
 #include "runtime/arguments.hpp"
@@ -864,6 +865,89 @@ static jlong initial_performance_count;
 static jlong performance_frequency;
 static double nanos_per_count; // NANOSECS_PER_SEC / performance_frequency
 
+static PlatformMutex* file_cache_lock = nullptr;
+static HQUERY file_cache_query = nullptr;
+static HCOUNTER file_cache_counter = nullptr;
+static bool file_cache_query_initialized = false;
+
+static void initialize_file_cache_query() {
+  precond(!file_cache_query_initialized);
+  file_cache_query_initialized = true;
+  if (PdhDll::PdhAttach()) {
+    HQUERY query = nullptr;
+    HCOUNTER counter = nullptr;
+    if (PdhDll::PdhOpenQuery(nullptr, 0, &query) == ERROR_SUCCESS &&
+        PdhDll::PdhAddEnglishCounterW(query, L"\\Memory\\System Cache Resident Bytes",
+                                     0, &counter) == ERROR_SUCCESS) {
+      file_cache_query = query;
+      file_cache_counter = counter;
+      return;
+    }
+    if (query != nullptr) {
+      PdhDll::PdhCloseQuery(query);
+    }
+  }
+  PdhDll::PdhDetach();
+}
+
+static void close_file_cache_query() {
+  PlatformMutex* const lock = file_cache_lock;
+  if (VMError::is_error_reported() || lock == nullptr || !lock->try_lock()) {
+    return;
+  }
+  if (file_cache_query != nullptr) {
+    PdhDll::PdhCloseQuery(file_cache_query);
+    file_cache_query = nullptr;
+    file_cache_counter = nullptr;
+    PdhDll::PdhDetach();
+  }
+  lock->unlock();
+}
+
+static size_t reclaimable_file_cache(uint64_t total_physical) {
+  PlatformMutex* const lock = file_cache_lock;
+
+  if (VMError::is_error_reported() || lock == nullptr) {
+    return 0;
+  }
+
+  lock->lock();
+
+  if (!file_cache_query_initialized) {
+    initialize_file_cache_query();
+  }
+
+  PDH_RAW_COUNTER cache = {};
+  DWORD type = 0;
+  const bool valid = file_cache_query != nullptr &&
+      PdhDll::PdhCollectQueryData(file_cache_query) == ERROR_SUCCESS &&
+      PdhDll::PdhGetRawCounterValue(file_cache_counter, &type, &cache) == ERROR_SUCCESS;
+
+  lock->unlock();
+
+  const bool valid_status = cache.CStatus == PDH_CSTATUS_VALID_DATA ||
+                            cache.CStatus == PDH_CSTATUS_NEW_DATA;
+  const bool valid_type = type == PERF_COUNTER_LARGE_RAWCOUNT ||
+                          type == PERF_COUNTER_RAWCOUNT;
+
+  if (!valid || !valid_status || !valid_type ||
+      cache.FirstValue < 0 ||
+      static_cast<uint64_t>(cache.FirstValue) > total_physical) {
+    return 0;
+  }
+
+  SIZE_T minimum = 0;
+  SIZE_T maximum = 0;
+  DWORD flags = 0;
+  if (!GetSystemFileCacheSize(&minimum, &maximum, &flags)) {
+    return 0;
+  }
+  const size_t resident = static_cast<size_t>(cache.FirstValue);
+  const size_t protected_size = (flags & FILE_CACHE_MIN_HARD_ENABLE) != 0 ? minimum : 0;
+
+  return resident > protected_size ? resident - protected_size : 0;
+}
+
 jlong os::elapsed_counter() {
   LARGE_INTEGER count;
   QueryPerformanceCounter(&count);
@@ -885,16 +969,31 @@ bool os::Machine::available_memory(physical_memory_size_type& value) {
 }
 
 bool os::free_memory(physical_memory_size_type& value) {
-  return win32::available_memory(value);
+  return win32::free_memory(value);
 }
 
 bool os::Machine::free_memory(physical_memory_size_type& value) {
-  return win32::available_memory(value);
+  return win32::free_memory(value);
 }
 
 bool os::win32::available_memory(physical_memory_size_type& value) {
+  const physical_memory_size_type total = physical_memory();
+  const physical_memory_size_type cache = reclaimable_file_cache(total);
+
+  if (!free_memory(value)) {
+    return false;
+  }
+
+  if (value <= total) {
+    value += MIN2(cache, total - value);
+  }
+  return true;
+}
+
+bool os::win32::free_memory(physical_memory_size_type& value) {
   // Use GlobalMemoryStatusEx() because GlobalMemoryStatus() may return incorrect
   // value if total memory is larger than 4GB
+
   MEMORYSTATUSEX ms;
   ms.dwLength = sizeof(ms);
   BOOL res = GlobalMemoryStatusEx(&ms);
@@ -902,7 +1001,7 @@ bool os::win32::available_memory(physical_memory_size_type& value) {
     value = static_cast<physical_memory_size_type>(ms.ullAvailPhys);
     return true;
   } else {
-    assert(false, "GlobalMemoryStatusEx failed in os::win32::available_memory(): %lu", ::GetLastError());
+    assert(false, "GlobalMemoryStatusEx failed in os::win32::free_memory(): %lu", ::GetLastError());
     return false;
   }
 }
@@ -1256,24 +1355,24 @@ FILETIME java_to_windows_time(jlong l) {
   return result;
 }
 
-double os::elapsed_process_cpu_time() {
+bool os::elapsed_process_cpu_time(double& value) {
   FILETIME create;
   FILETIME exit;
   FILETIME kernel;
   FILETIME user;
 
   if (GetProcessTimes(GetCurrentProcess(), &create, &exit, &kernel, &user) == 0) {
-    return -1;
+    return false;
   }
 
   SYSTEMTIME user_total;
   if (FileTimeToSystemTime(&user, &user_total) == 0) {
-    return -1;
+    return false;
   }
 
   SYSTEMTIME kernel_total;
   if (FileTimeToSystemTime(&kernel, &kernel_total) == 0) {
-    return -1;
+    return false;
   }
 
   double user_seconds =
@@ -1285,7 +1384,8 @@ double os::elapsed_process_cpu_time() {
                           double(kernel_total.wSecond) +
                           double(kernel_total.wMilliseconds) / 1000.0;
 
-  return user_seconds + kernel_seconds;
+  value = user_seconds + kernel_seconds;
+  return true;
 }
 
 jlong os::javaTimeMillis() {
@@ -1369,6 +1469,8 @@ bool os::getTimesSecs(double* process_real_time,
 }
 
 void os::shutdown() {
+  close_file_cache_query();
+
   // allow PerfMemory to attempt cleanup of any persistent resources
   perfMemory_exit();
 
@@ -2011,32 +2113,17 @@ void os::print_os_info(outputStream* st) {
 }
 
 static bool getWindowsInstallationType(char* buffer, int bufferSize) {
-  HKEY hKey;
   const char* subKey = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
   const char* valueName = "InstallationType";
-
   DWORD valueLength = bufferSize;
-
   // Initialize buffer with empty string
   buffer[0] = '\0';
 
-  // Open the registry key
-  if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, subKey, 0, KEY_READ, &hKey) != ERROR_SUCCESS) {
-    // Return empty buffer if key cannot be opened
-    return false;
-  }
-
-  // Query the value
-  if (RegQueryValueExA(hKey, valueName, nullptr, nullptr, (LPBYTE)buffer, &valueLength) != ERROR_SUCCESS) {
-    RegCloseKey(hKey);
+  if (RegGetValueA(HKEY_LOCAL_MACHINE, subKey, valueName,
+                   RRF_RT_REG_SZ, nullptr, buffer, &valueLength) != ERROR_SUCCESS) {
     buffer[0] = '\0';
     return false;
   }
-
-  // If the value being queried is a string the value returned is NOT guaranteed to be null-terminated
-  buffer[valueLength - 1] = '\0';
-
-  RegCloseKey(hKey);
   return true;
 }
 
@@ -2204,22 +2291,11 @@ void os::pd_print_cpu_info(outputStream* st, char* buf, size_t buflen) {
 }
 
 void os::get_summary_cpu_info(char* buf, size_t buflen) {
-  HKEY key;
-  DWORD status = RegOpenKey(HKEY_LOCAL_MACHINE,
-               "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", &key);
-  if (status == ERROR_SUCCESS) {
-    DWORD size = (DWORD)buflen;
-    status = RegQueryValueEx(key, "ProcessorNameString", nullptr, nullptr, (byte*)buf, &size);
-    if (status != ERROR_SUCCESS) {
-        strncpy(buf, "## __CPU__", buflen);
-    } else {
-      if (size < buflen) {
-        buf[size] = '\0';
-      }
-    }
-    RegCloseKey(key);
-  } else {
-    // Put generic cpu info to return
+  DWORD size = (DWORD)buflen;
+  DWORD status = RegGetValueA(HKEY_LOCAL_MACHINE,
+                              "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+                              "ProcessorNameString", RRF_RT_REG_SZ, nullptr, buf, &size);
+  if (status != ERROR_SUCCESS) {
     strncpy(buf, "## __CPU__", buflen);
   }
 }
@@ -2711,6 +2787,29 @@ LONG Handle_IDiv_Exception(struct _EXCEPTION_POINTERS* exceptionInfo) {
   return EXCEPTION_CONTINUE_EXECUTION;
 }
 
+static bool grow_windows_stack_to(address target) {
+  const volatile NT_TIB* tib = (NT_TIB*)NtCurrentTeb();
+
+  // Touch the page immediately below the current stack limit. Windows handles
+  // this as ordinary stack growth: it commits more stack, lowers StackLimit,
+  // and installs a new moving guard.  Re-read StackLimit after every touch
+  // because Windows may grow the stack by more than one page at a time.
+  while (target < (address)tib->StackLimit) {
+    address old_limit = (address)tib->StackLimit;
+    volatile char* probe = reinterpret_cast<volatile char*>(
+        old_limit - os::vm_page_size());
+
+    // Dummy write to trigger an update to the stack limit.
+    *probe = 0;
+
+    if ((address)tib->StackLimit >= old_limit) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 //-----------------------------------------------------------------------------
 JNIEXPORT
 LONG WINAPI topLevelExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo) {
@@ -2807,12 +2906,10 @@ LONG WINAPI topLevelExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo) {
             return Handle_Exception(exceptionInfo, stub);
           }
         }
-        // If it's a legal stack address map the entire region in
-        if (thread->is_in_usable_stack(addr)) {
-          addr = (address)((uintptr_t)addr &
-                            (~((uintptr_t)os::vm_page_size() - (uintptr_t)1)));
-          os::commit_memory((char *)addr, thread->stack_base() - addr,
-                            !ExecMem);
+        // If it's a legal stack address, then commit the region of memory from
+        // the current StackLimit down to `addr`.
+        if (thread->is_in_usable_stack(addr) &&
+            grow_windows_stack_to(align_down(addr, os::vm_page_size()))) {
           return EXCEPTION_CONTINUE_EXECUTION;
         }
         // Null pointer exception.
@@ -4780,6 +4877,8 @@ void os::init(void) {
 
   _initial_pid = _getpid();
 
+  file_cache_lock = new PlatformMutex();
+
   win32::initialize_windows_version();
   win32::initialize_system_info();
   win32::setmode_streams();
@@ -5025,6 +5124,7 @@ static WCHAR* get_path_to_target(const wchar_t* wide_path) {
   if (target_path_size == 0) {
     DWORD errcode = ::GetLastError();
     log_debug(os)("get_path_to_target() failed to GetFinalPathNameByHandleW: GetLastError->%lu.", errcode);
+    ::CloseHandle(hFile);
     return nullptr;
   }
 
@@ -5036,12 +5136,15 @@ static WCHAR* get_path_to_target(const wchar_t* wide_path) {
   if (res != target_path_size - 1) {
     DWORD errcode = ::GetLastError();
     log_debug(os)("get_path_to_target() failed to GetFinalPathNameByHandleW: GetLastError->%lu.", errcode);
+    ::CloseHandle(hFile);
+    FREE_C_HEAP_ARRAY(path_to_target);
     return nullptr;
   }
 
   if (::CloseHandle(hFile) == 0) {
     DWORD errcode = ::GetLastError();
     log_debug(os)("get_path_to_target() failed to CloseHandle: GetLastError->%lu.", errcode);
+    FREE_C_HEAP_ARRAY(path_to_target);
     return nullptr;
   }
 
@@ -5183,9 +5286,9 @@ bool os::same_files(const char* file1, const char* file2) {
     return true;
   }
 
-  char* native_file1 = os::strdup_check_oom(file1);
+  char* native_file1 = os::strdup_check_oom(file1, mtInternal);
   native_file1 = os::native_path(native_file1);
-  char* native_file2 = os::strdup_check_oom(file2);
+  char* native_file2 = os::strdup_check_oom(file2, mtInternal);
   native_file2 = os::native_path(native_file2);
   if (strcmp(native_file1, native_file2) == 0) {
     os::free(native_file1);

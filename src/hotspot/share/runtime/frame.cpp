@@ -377,8 +377,8 @@ void frame::deoptimize(JavaThread* thread) {
 #if defined ASSERT && !defined AARCH64   // Stub call site does not look like NativeCall on AArch64
     NativeCall* call = nativeCall_before(this->pc());
     address dest = call->destination();
-    assert(dest == Runtime1::entry_for(StubId::c1_buffer_value_args_no_receiver_id) ||
-           dest == Runtime1::entry_for(StubId::c1_buffer_value_args_id), "unexpected safepoint in entry point");
+    assert(dest == SharedRuntime::buffer_value_args_entry() ||
+           dest == SharedRuntime::buffer_value_args_no_receiver_entry(), "unexpected safepoint in entry point");
 #endif
     return;
   }
@@ -689,6 +689,8 @@ void frame::print_C_frame(outputStream* st, char* buf, int buflen, address pc) {
 // First letter indicates type of the frame:
 //    J: Java frame (compiled)
 //    j: Java frame (interpreted)
+//    A: Java frame (regular AOT code, installed after its class-initialization dependencies are satisfied)
+//    P: Java frame (preloaded AOT code, compiled with class-initialization barriers as needed and installed early)
 //    V: VM frame (C/C++)
 //    v: Other frames running VM generated code (e.g. stubs, adapters, etc.)
 //    C: C/C++ frame
@@ -729,7 +731,8 @@ void frame::print_on_error(outputStream* st, char* buf, int buflen, bool verbose
       nmethod* nm = _cb->as_nmethod();
       Method* m = nm->method();
       if (m != nullptr) {
-        st->print("J %d%s", nm->compile_id(), (nm->is_osr_method() ? "%" : ""));
+        st->print("%s", (nm->aot_preloaded() ? "P" : (nm->is_aot() ? "A" : "J")));
+        st->print(" %d%s", nm->compile_id(), (nm->is_osr_method() ? "%" : ""));
         st->print(" %s", nm->compiler_name());
         m->name_and_sig_as_C_string(buf, buflen);
         st->print(" %s", buf);

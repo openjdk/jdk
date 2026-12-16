@@ -166,7 +166,6 @@ public class Check {
         allowModules = Feature.MODULES.allowedInSource(source);
         allowRecords = Feature.RECORDS.allowedInSource(source);
         allowSealed = Feature.SEALED_CLASSES.allowedInSource(source);
-        allowPrimitivePatterns = preview.isEnabled() && Feature.PRIMITIVE_PATTERNS.allowedInSource(source);
         allowValueClasses = preview.isEnabled() && Feature.VALUE_CLASSES.allowedInSource(source);
     }
 
@@ -190,10 +189,6 @@ public class Check {
     /** Are sealed classes allowed
      */
     private final boolean allowSealed;
-
-    /** Are primitive patterns allowed
-     */
-    private final boolean allowPrimitivePatterns;
 
     /** Are value classes allowed
      */
@@ -532,6 +527,37 @@ public class Check {
         @Override
         public String toString() {
             return "CheckContext: basicHandler";
+        }
+    };
+
+    /**
+     * Check context to be used when a type must be a subtype of a target,
+     * rather than querying isAssignable in general. This prevents
+     * isAssignable from leaking into subtype-only language checks.
+     */
+    CheckContext subtypeHandler = new CheckContext() {
+        public void report(DiagnosticPosition pos, JCDiagnostic details) {
+            log.error(pos, Errors.ProbFoundReq(details));
+        }
+        public boolean compatible(Type found, Type req, Warner warn) {
+            return found.hasTag(ERROR) || found.hasTag(BOT) || types.isSubtype(found, req);
+        }
+
+        public Warner checkWarner(DiagnosticPosition pos, Type found, Type req) {
+            return types.noWarnings;
+        }
+
+        public InferenceContext inferenceContext() {
+            return infer.emptyContext;
+        }
+
+        public DeferredAttrContext deferredAttrContext() {
+            return deferredAttr.emptyDeferredAttrContext;
+        }
+
+        @Override
+        public String toString() {
+            return "CheckContext: subtypeHandler";
         }
     };
 
@@ -2119,7 +2145,7 @@ public class Check {
         }
         if (allowValueClasses && origin.isValueClass() && names.finalize.equals(m.name)) {
             if (m.overrides(syms.objectFinalize, origin, types, false)) {
-                log.warning(tree.pos(), Warnings.ValueFinalize);
+                log.error(tree.pos(), Errors.ValueFinalize);
             }
         }
         if (allowRecords && origin.isRecord()) {
@@ -2964,7 +2990,7 @@ public class Check {
 
     private void checkAccessFromSerializableElementInner(final JCTree tree, boolean isLambda) {
         Symbol sym = TreeInfo.symbol(tree);
-        if (!sym.kind.matches(KindSelector.VAL_MTH)) {
+        if (!sym.kind.matches(KindSelector.VAL_MTH) || sym.kind == ERR) {
             return;
         }
 
@@ -4818,12 +4844,11 @@ public class Check {
 
         return false;
     }
-    void checkSwitchCaseLabelDominated(JCCaseLabel unconditionalCaseLabel, List<JCCase> cases) {
+    void checkSwitchCaseLabelDominated(List<JCCase> cases) {
         List<Pair<JCCase, JCCaseLabel>> caseLabels = List.nil();
         boolean seenDefault = false;
         boolean seenDefaultLabel = false;
         boolean warnDominatedByDefault = false;
-        boolean unconditionalFound = false;
 
         for (List<JCCase> l = cases; l.nonEmpty(); l = l.tail) {
             JCCase c = l.head;
@@ -4853,16 +4878,10 @@ public class Check {
                     JCCaseLabel testCaseLabel = caseAndLabel.snd;
                     Type testType = labelType(testCaseLabel);
 
-                    // an unconditional pattern cannot be followed by any other label
-                    if (allowPrimitivePatterns && unconditionalCaseLabel == testCaseLabel && unconditionalCaseLabel != label) {
-                        log.error(label.pos(), Errors.PatternDominated);
-                        continue;
-                    }
-
                     boolean dominated = false;
                     if (!currentType.hasTag(ERROR) && !testType.hasTag(ERROR)) {
                         // the current label is potentially dominated by the existing (test) label, check:
-                        if (types.isUnconditionallyExactCombined(currentType, testType) &&
+                        if (types.isSubtype(currentType, testType) &&
                                 label instanceof JCConstantCaseLabel) {
                             dominated = !(testCaseLabel instanceof JCConstantCaseLabel) &&
                                          TreeInfo.unguardedCase(testCase);
@@ -4884,14 +4903,14 @@ public class Check {
         private Type labelType(JCCaseLabel label) {
             return types.erasure(switch (label.getTag()) {
                 case PATTERNCASELABEL -> ((JCPatternCaseLabel) label).pat.type;
-                case CONSTANTCASELABEL -> ((JCConstantCaseLabel) label).expr.type;
+                case CONSTANTCASELABEL -> types.boxedTypeOrType(((JCConstantCaseLabel) label).expr.type);
                 default -> throw Assert.error("Unexpected tree kind: " + label.getTag());
             });
         }
         private boolean patternDominated(JCPattern existingPattern, JCPattern currentPattern) {
             Type existingPatternType = types.erasure(existingPattern.type);
             Type currentPatternType = types.erasure(currentPattern.type);
-            if (!types.isUnconditionallyExactTypeBased(currentPatternType, existingPatternType)) {
+            if (!types.isTypePatternUnconditional(existingPatternType, currentPatternType)) {
                 return false;
             }
             if (currentPattern instanceof JCBindingPattern ||

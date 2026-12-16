@@ -34,10 +34,17 @@
 #include "utilities/ostream.hpp"
 
 class AllClassLocationStreams;
+class ClassFileStream;
 class ClassLocationStream;
 class ClassPathZipEntry;
 class ModulePathClassLocationStream;
 class LogStream;
+
+enum class AOTClassLocationID : s2 {
+  UNREGISTERED = -9999,
+  INVALID = -1,
+  MODULES_IMAGE = 0,
+};
 
 // An AOTClassLocation is a location where the application is configured to load Java classes
 // from. It can be:
@@ -138,12 +145,30 @@ class AOTClassLocationConfig : public CHeapObj<mtClassShared> {
   using Group = AOTClassLocation::Group;
   using GrowableClassLocationArray = GrowableArrayCHeap<AOTClassLocation*, mtClassShared>;
 
+  struct RuntimePathInfo {
+    bool use_lcp_match;
+    const char* runtime_lcp;
+    size_t runtime_lcp_len;
+  };
+
+  static AOTClassLocationID to_aot_location_id(int path_index) {
+    precond(path_index >= 0 && path_index <= max_jshort);
+    return static_cast<AOTClassLocationID>(checked_cast<s2>(path_index));
+  }
+  static int to_path_index(AOTClassLocationID id) {
+    return static_cast<int>(id);
+  }
+
   // Note: both of the following are non-null if we are dumping a dynamic archive.
   static AOTClassLocationConfig* _dumptime_instance;
   static const AOTClassLocationConfig* _runtime_instance;
 
   Array<AOTClassLocation*>* _class_locations; // jrt -> -Xbootclasspath/a -> -classpath -> --module_path
   static Array<ClassPathZipEntry*>* _dumptime_jar_files;
+
+  // Used to translate dumptime boot/app classpaths to their runtime equivalent in case
+  // the runtime classpath is different.
+  static RuntimePathInfo _runtime_path_info;
 
   int _boot_classpath_end;
   int _app_classpath_end;
@@ -163,12 +188,17 @@ class AOTClassLocationConfig : public CHeapObj<mtClassShared> {
                        Group group, bool parse_manifest, bool from_cpattr);
   void dumptime_init_helper(TRAPS);
 
-  bool validate_helper(const char* cache_filename, bool has_aot_linked_classes, bool has_full_module_graph) const;
+  bool is_valid_path_index(int path_index, InstanceKlass* ik);
+  static int get_path_index_from_table(const char* path, bool is_named_module);
+  static int compute_path_index(InstanceKlass* ik, const ClassFileStream* stream);
+  static void update_aot_class_location_id(InstanceKlass* ik, int path_index, bool redefined);
+  static void record_hidden_class(InstanceKlass* ik);
+
+  bool validate_helper(const char* cache_filename, bool has_aot_linked_classes, bool has_full_module_graph, RuntimePathInfo& path_info) const;
   bool check_jrt(bool has_aot_linked_classes) const;
-  bool check_classpaths(bool has_aot_linked_classes, AllClassLocationStreams& all_css) const;
+  bool check_classpaths(bool has_aot_linked_classes, AllClassLocationStreams& all_css, RuntimePathInfo& path_info) const;
   bool check_classpaths(bool is_boot_classpath, bool has_aot_linked_classes,
-                        int index_start, int index_end, ClassLocationStream& runtime_css,
-                        bool use_lcp_match, const char* runtime_lcp, size_t runtime_lcp_len) const;
+                        int index_start, int index_end, ClassLocationStream& runtime_css, RuntimePathInfo& path_info) const;
   bool check_module_paths(bool has_aot_linked_classes, bool has_full_module_graph, ModulePathClassLocationStream& runtime_module_css) const;
   bool check_module_paths_exact_match(ModulePathClassLocationStream& runtime_module_css) const;
   bool file_exists(const char* filename) const;
@@ -222,6 +252,8 @@ public:
     return _runtime_instance;
   }
 
+  const char* get_runtime_path(int path_index, const char* path) const;
+
   // Common accessors
   int boot_cp_start_index()          const { return 1; }
   int boot_cp_end_index()            const { return _boot_classpath_end; }
@@ -239,11 +271,17 @@ public:
     return _class_locations->length();
   }
 
+  static void init_boot_classpath() NOT_CDS_RETURN;
+
   const AOTClassLocation* class_location_at(int index) const;
-  int get_module_shared_path_index(Symbol* location) const;
+  const AOTClassLocation* class_location_not_null(const InstanceKlass* ik) const;
+  AOTClassLocationID get_module_location_id(Symbol* location) const;
 
   // Functions used only during dumptime
-  static void dumptime_init(JavaThread* current);
+  static void dumptime_init(JavaThread* current) NOT_CDS_RETURN;
+
+  static void on_klass_creation(InstanceKlass* ik, const ClassFileStream* stream,
+                                bool redefined) NOT_CDS_RETURN;
 
   static void dumptime_set_has_app_classes() {
     _dumptime_instance->_has_app_classes = true;
@@ -277,8 +315,8 @@ public:
   // Functions used only during runtime
   bool validate(const char* cache_filename, bool has_aot_linked_classes, bool has_full_module_graph) const;
 
-  bool is_valid_classpath_index(int classpath_index, InstanceKlass* ik);
-
+  static int get_path_index(const InstanceKlass* ik);
+  int get_boot_classpath_index(const InstanceKlass* ik) const;
   static void print();
 };
 

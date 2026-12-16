@@ -288,7 +288,7 @@ private:
 class G1CMRootMemRegions {
   // The set of root MemRegions.
   MemRegion* _root_regions;
-  uint const _max_regions;
+  uint const _max_num_regions;
 
   Atomic<uint> _num_regions;  // Actual number of root regions.
   Atomic<uint> _num_claimed_regions; // Number of root regions currently claimed.
@@ -297,7 +297,7 @@ class G1CMRootMemRegions {
   uint num_claimed_regions() const { return _num_claimed_regions.load_relaxed(); }
 
 public:
-  G1CMRootMemRegions(uint const max_regions);
+  G1CMRootMemRegions(uint const max_num_regions);
   ~G1CMRootMemRegions();
 
   void add(HeapWord* start, HeapWord* end);
@@ -360,8 +360,6 @@ class G1ConcurrentMark : public CHeapObj<mtGC> {
 
   G1CMTaskQueueSet*       _task_queues; // Task queue set
   TaskTerminator          _terminator;  // For termination
-
-  PartialArrayStateManager* _partial_array_state_manager;
 
   // Two sync barriers that are used to synchronize tasks when an
   // overflow occurs. The algorithm is the following. All tasks enter
@@ -631,8 +629,6 @@ public:
   // Calculates the number of concurrent GC threads to be used in the marking phase.
   uint calc_active_marking_workers();
 
-  PartialArrayStateManager* partial_array_state_manager() const;
-
   // Resets the global marking data structures, as well as the
   // task local ones; should be called during concurrent start.
   void reset();
@@ -644,9 +640,9 @@ public:
   // to be called concurrently to the mutator. It will yield to safepoint requests.
   void cleanup_for_next_mark();
 
-  // Recycle the memory that has been requested by allocators associated with
-  // this manager.
-  void reset_partial_array_state_manager();
+  // Reclaim partial-array state memory after all marking workers have stopped.
+  // Reset every allocator before marking resumes.
+  void reset_partial_array_splitters();
 
   // Clear the next marking bitmap during safepoint.
   void clear_bitmap(WorkerThreads* workers);
@@ -775,11 +771,6 @@ private:
   // Number of calls to this task
   uint                        _calls;
 
-  // When the virtual timer reaches this time, the marking step should exit
-  double                      _time_target_ms;
-  // Start cpu time of the current marking step
-  jlong                       _start_cpu_time_ns;
-
   // Oop closure used for iterations over oops
   G1CMOopClosure*             _cm_oop_closure;
 
@@ -814,8 +805,6 @@ private:
 
   // If true, then the task has aborted for some reason
   bool                        _has_aborted;
-  // Set when the task aborts because it has met its time quota
-  bool                        _has_timed_out;
   // True when we're draining SATB buffers; this avoids the task
   // aborting due to SATB buffers being available (as we're already
   // dealing with them)
@@ -827,8 +816,6 @@ private:
   double                      _elapsed_time_ms;
   // Termination time of this task
   double                      _termination_time_ms;
-
-  TruncatedSeq                _marking_step_diff_ms;
 
   // Updates the local fields after this task has claimed
   // a new region to scan
@@ -849,7 +836,7 @@ private:
   void attempt_termination(bool is_serial);
 
   // Handles the has_aborted scenario.
-  void handle_abort(bool is_serial, double elapsed_time_ms);
+  void handle_abort(bool is_serial);
 
   // Called when either the words scanned or the refs visited limit
   // has been reached
@@ -893,20 +880,16 @@ public:
   void reset(G1CMBitMap* mark_bitmap);
   // Minimal reset of the task, making it ready for continuing to mark.
   void reset_for_restart();
-  // Register/unregister Partial Array Splitter Allocator with the PartialArrayStateManager.
-  // This allows us to discard memory arenas used for partial object array states at the end
-  // of a concurrent mark cycle.
-  void register_partial_array_splitter();
-  void unregister_partial_array_splitter();
+  // Reclaim states only after all marking/remark workers have stopped using
+  // them.  Every task's splitter must reset before marking resumes.
+  void reset_partial_array_splitter();
   // Clears all the fields that correspond to a claimed region.
   void clear_region_fields();
 
-  // The main method of this class which performs a marking step
-  // trying not to exceed the given duration. However, it might exit
-  // prematurely, according to some conditions (i.e. SATB buffers are
-  // available for processing).
-  void do_marking_step(double target_ms,
-                       bool do_termination,
+  // The main method of this class which performs a marking step. It
+  // might exit prematurely, according to some conditions (i.e. SATB
+  // buffers are available for processing).
+  void do_marking_step(bool do_termination,
                        bool is_serial);
 
   // These two calls start and stop the timer

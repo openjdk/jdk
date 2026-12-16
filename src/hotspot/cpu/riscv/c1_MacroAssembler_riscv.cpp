@@ -225,8 +225,8 @@ void C1_MacroAssembler::allocate_array(Register obj, Register len, Register tmp1
 
   const Register arr_size = tmp2; // okay to be the same
   // align object end
-  mv(arr_size, (int32_t)base_offset_in_bytes + MinObjAlignmentInBytesMask);
-  shadd(arr_size, len, arr_size, t0, f);
+  mv(t0, (int32_t)base_offset_in_bytes + MinObjAlignmentInBytesMask);
+  shift_left_add(arr_size, len, t0, f);
   andi(arr_size, arr_size, ~MinObjAlignmentInBytesMask);
 
   try_allocate(obj, arr_size, 0, tmp1, tmp2, slow_case);
@@ -284,12 +284,6 @@ void C1_MacroAssembler::verified_entry(bool breakAtEntry) {
   IncompressibleScope scope(this); // keep the nop as 4 bytes for patching.
   assert_alignment(pc());
   nop();  // 4 bytes
-}
-
-int C1_MacroAssembler::scalarized_entry(const CompiledEntrySignature* ces, int frame_size_in_bytes, int bang_size_in_bytes,
-                                        int sp_offset_for_orig_pc, Label& verified_value_entry_label, bool is_value_ro_entry) {
-  Unimplemented();
-  return 0;
 }
 
 void C1_MacroAssembler::load_parameter(int offset_in_words, Register reg) {

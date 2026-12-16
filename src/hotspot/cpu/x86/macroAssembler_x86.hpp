@@ -41,6 +41,7 @@ class ciValueKlass;
 // Instructions for which a 'better' code sequence exists depending
 // on arguments should also go in here.
 
+class CompiledEntrySignature;
 class MacroAssembler: public Assembler {
   friend class LIR_Assembler;
   friend class Runtime1;      // as_Address()
@@ -233,6 +234,11 @@ class MacroAssembler: public Assembler {
   void align(uint modulus);
   void align(uint modulus, uint target);
 
+  // Emits a 64-byte constant; the current pc must be 64-byte aligned.
+  void emit_data512(jlong data1, jlong data2, jlong data3, jlong data4,
+                    jlong data5, jlong data6, jlong data7, jlong data8,
+                    relocInfo::relocType rtype, int format = 0);
+
   void post_call_nop();
 
   // Stack frame creation/removal
@@ -391,8 +397,6 @@ class MacroAssembler: public Assembler {
                       Register tmp1);
   void access_store_at(BasicType type, DecoratorSet decorators, Address dst, Register val,
                        Register tmp1, Register tmp2, Register tmp3);
-
-  void flat_field_copy(DecoratorSet decorators, Register src, Register dst, Register value_field_layout_info);
 
   // value type data payload offsets...
   void payload_offset(Register value_klass, Register offset);
@@ -553,8 +557,6 @@ public:
     Label&   slow_case                 // continuation point if fast allocation fails
   );
   void zero_memory(Register address, Register length_in_bytes, int offset_in_bytes, Register temp);
-
-  void value_field_layout_info(Register klass, Register index, Register layout_info);
 
   void population_count(Register dst, Register src, Register scratch1, Register scratch2);
 
@@ -893,10 +895,11 @@ public:
   void atomic_incptr(Address counter_addr) { atomic_incq(counter_addr); }
 
   using Assembler::lea;
+  void lea(Register dst, Address src) { leaq(dst, src); }
   void lea(Register dst, AddressLiteral adr);
   void lea(Address  dst, AddressLiteral adr, Register rscratch);
-
-  void leal32(Register dst, Address src) { leal(dst, src); }
+  void leaq(Register dst, Address src);
+  void leal(Register dst, Address src);
 
   // Import other testl() methods from the parent class or else
   // they will be hidden by the following overriding declaration.
@@ -2070,10 +2073,6 @@ public:
   void fold_128bit_crc32(XMMRegister xcrc, XMMRegister xK, XMMRegister xtmp, XMMRegister xbuf);
   // Fold 512-bit data chunk
   void fold512bit_crc32_avx512(XMMRegister xcrc, XMMRegister xK, XMMRegister xtmp, Register buf, Register pos, int offset);
-  // Fold 8-bit data
-  void fold_8bit_crc32(Register crc, Register table, Register tmp);
-  void fold_8bit_crc32(XMMRegister crc, Register table, XMMRegister xtmp, Register tmp);
-
   // Compress char[] array to byte[].
   void char_array_compress(Register src, Register dst, Register len,
                            XMMRegister tmp1, XMMRegister tmp2, XMMRegister tmp3,
@@ -2129,6 +2128,9 @@ public:
   void restore_legacy_gprs();
   void load_aotrc_address(Register reg, address a);
   void setcc(Assembler::Condition comparison, Register dst);
+  void maybe_return_value_as_fields();
+protected:
+  void build_c1_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc, bool reset_orig_pc);
 };
 
 #endif // CPU_X86_MACROASSEMBLER_X86_HPP

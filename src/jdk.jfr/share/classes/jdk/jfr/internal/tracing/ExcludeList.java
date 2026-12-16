@@ -66,7 +66,8 @@ public final class ExcludeList {
         "java.lang.Float::floatToIntBits",
         "java.lang.Float::isNaN",
         "java.lang.Double::doubleToLongBits",
-        "java.lang.Double::isNaN"
+        "java.lang.Double::isNaN",
+        "java.lang.Thread::isVirtual"
     );
 
     public static boolean containsMethod(String methodName) {

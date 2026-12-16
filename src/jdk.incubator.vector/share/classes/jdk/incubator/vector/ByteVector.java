@@ -887,7 +887,7 @@ public abstract sealed class ByteVector extends AbstractVector<Byte>
             case VECTOR_OP_RSHIFT: return (v0, v1, vm) ->
                     v0.bOp(v1, vm, (i, a, n) -> (byte)(a >> n));
             case VECTOR_OP_URSHIFT: return (v0, v1, vm) ->
-                    v0.bOp(v1, vm, (i, a, n) -> (byte)((a & LSHR_SETUP_MASK) >>> n));
+                    v0.bOp(v1, vm, (i, a, n) -> (byte)((a & ALL_BITS_MASK) >>> n));
             case VECTOR_OP_LROTATE: return (v0, v1, vm) ->
                     v0.bOp(v1, vm, (i, a, n) -> rotateLeft(a, (int)n));
             case VECTOR_OP_RROTATE: return (v0, v1, vm) ->
@@ -904,6 +904,10 @@ public abstract sealed class ByteVector extends AbstractVector<Byte>
                     v0.bOp(v1, vm, (i, a, b) -> (byte)(VectorMath.addSaturatingUnsigned(a, b)));
             case VECTOR_OP_SUSUB: return (v0, v1, vm) ->
                     v0.bOp(v1, vm, (i, a, b) -> (byte)(VectorMath.subSaturatingUnsigned(a, b)));
+            case VECTOR_OP_COMPRESS_BITS: return (v0, v1, vm) ->
+                    v0.bOp(v1, vm, (i, a, n) -> (byte)Integer.compress(a & ALL_BITS_MASK, n & ALL_BITS_MASK));
+            case VECTOR_OP_EXPAND_BITS: return (v0, v1, vm) ->
+                    v0.bOp(v1, vm, (i, a, n) -> (byte)Integer.expand(a & ALL_BITS_MASK, n & ALL_BITS_MASK));
             default: return null;
         }
     }
@@ -1076,7 +1080,7 @@ public abstract sealed class ByteVector extends AbstractVector<Byte>
             case VECTOR_OP_RSHIFT: return (v, n, m) ->
                     v.uOp(m, (i, a) -> (byte)(a >> n));
             case VECTOR_OP_URSHIFT: return (v, n, m) ->
-                    v.uOp(m, (i, a) -> (byte)((a & LSHR_SETUP_MASK) >>> n));
+                    v.uOp(m, (i, a) -> (byte)((a & ALL_BITS_MASK) >>> n));
             case VECTOR_OP_LROTATE: return (v, n, m) ->
                     v.uOp(m, (i, a) -> rotateLeft(a, (int)n));
             case VECTOR_OP_RROTATE: return (v, n, m) ->
@@ -1092,7 +1096,7 @@ public abstract sealed class ByteVector extends AbstractVector<Byte>
     // up ints.
     private static final int SHIFT_MASK = (Byte.SIZE - 1);
     // Also simulate >>> on sub-word variables with a mask.
-    private static final int LSHR_SETUP_MASK = ((1 << Byte.SIZE) - 1);
+    private static final int ALL_BITS_MASK = ((1 << Byte.SIZE) - 1);
 
     // Ternary lanewise support
 
@@ -2314,15 +2318,20 @@ public abstract sealed class ByteVector extends AbstractVector<Byte>
     /*package-private*/
     final
     @ForceInline
-    ByteVector sliceTemplate(int origin, Vector<Byte> v1) {
+    <V extends Vector<Byte>>
+    ByteVector sliceTemplate(int origin, V v1) {
         ByteVector that = (ByteVector) v1;
         that.check(this);
         Objects.checkIndex(origin, length() + 1);
-        ByteVector iotaVector = (ByteVector) iotaShuffle().toBitsVector();
-        ByteVector filter = broadcast((byte)(length() - origin));
-        VectorMask<Byte> blendMask = iotaVector.compare(VectorOperators.LT, filter);
-        AbstractShuffle<Byte> iota = iotaShuffle(origin, 1, true);
-        return that.rearrange(iota).blend(this.rearrange(iota), blendMask);
+        return (ByteVector)VectorSupport.sliceOp(origin, getClass(), LANE_TYPE_ORDINAL, length(), this, that,
+            (index, vec1, vec2) ->  {
+                ByteVector iotaVector = (ByteVector) vec1.iotaShuffle().toBitsVector();
+                ByteVector filter = vec1.broadcast((byte)(vec1.length() - index));
+                VectorMask<Byte> blendMask = iotaVector.compare(VectorOperators.LT, filter);
+                AbstractShuffle<Byte> iota = vec1.iotaShuffle(index, 1, true);
+                return vec2.rearrange(iota).blend(vec1.rearrange(iota), blendMask);
+            }
+        );
     }
 
     /**
@@ -2349,11 +2358,16 @@ public abstract sealed class ByteVector extends AbstractVector<Byte>
     @ForceInline
     ByteVector sliceTemplate(int origin) {
         Objects.checkIndex(origin, length() + 1);
-        ByteVector iotaVector = (ByteVector) iotaShuffle().toBitsVector();
-        ByteVector filter = broadcast((byte)(length() - origin));
-        VectorMask<Byte> blendMask = iotaVector.compare(VectorOperators.LT, filter);
-        AbstractShuffle<Byte> iota = iotaShuffle(origin, 1, true);
-        return vspecies().zero().blend(this.rearrange(iota), blendMask);
+        ByteVector that = (ByteVector) vspecies().zero();
+        return (ByteVector)VectorSupport.sliceOp(origin, getClass(), LANE_TYPE_ORDINAL, length(), this, that,
+            (index, vec1, vec2) ->  {
+                ByteVector iotaVector = (ByteVector) vec1.iotaShuffle().toBitsVector();
+                ByteVector filter = vec1.broadcast((byte)(vec1.length() - index));
+                VectorMask<Byte> blendMask = iotaVector.compare(VectorOperators.LT, filter);
+                AbstractShuffle<Byte> iota = vec1.iotaShuffle(index, 1, true);
+                return vec2.blend(vec1.rearrange(iota), blendMask);
+            }
+        );
     }
 
     /**
@@ -4108,13 +4122,6 @@ public abstract sealed class ByteVector extends AbstractVector<Byte>
     @ForceInline
     final
     ByteVector maybeSwap(ByteOrder bo) {
-        return this;
-    }
-
-    @Override
-    @ForceInline
-    final
-    ByteVector swapIfNeeded(AbstractSpecies<?> srcSpecies) {
         return this;
     }
 

@@ -509,7 +509,7 @@ The following commands are available:
     **Note:**
 
     The *options* must be specified using either *key* or *key*`=`*value*
-    syntax. If no parameters are entered, then no recording is stopped.
+    syntax.
 
     *options*:
 
@@ -519,7 +519,8 @@ The following commands are available:
         timestamp, respectively. If no path is provided, the data from the
         recording is discarded. (FILE, no default value)
 
-    -   `name`: (Optional) Name of the recording (STRING, no default value)
+    -   `name`: Name of the recording. Use `JFR.check` to list the names of
+        the running recordings. (STRING, no default value)
 
 
 `JFR.view` \[*options*\]
@@ -974,6 +975,11 @@ The following commands are available:
     -   `scale`: (Optional) Memory usage in which scale, KB, MB or GB (STRING,
         KB)
 
+`VM.security_properties`
+:   Print `java.security.Security` properties.
+
+    Impact: Low
+
 `VM.set_flag` \[*arguments*\]
 :   Sets VM flag option using the provided value.
 
@@ -986,6 +992,25 @@ The following commands are available:
 
     -   *string value*: (Optional) The value that you want to set (STRING, no
         default value)
+
+`VM.show_settings` \[*arguments*\]
+:   Prints the current VM configuration and settings.
+
+    Impact: Low
+
+    *arguments*:
+
+    -   *section*: (Optional) The category of settings to print. (STRING, all)
+
+        -   `all`: All supported settings in verbose detail.
+        -   `locale`: Locale settings.
+        -   `properties`: System properties.
+        -   `security` or `security:all`: All security settings.
+        -   `security:properties`: Security properties.
+        -   `security:providers`: Currently registered security providers.
+        -   `security:tls`: TLS settings.
+        -   `system`: Host or container configuration (Linux only).
+        -   `vm`: JVM settings.
 
 `VM.stringtable` \[*options*\]
 :   Dump string table.

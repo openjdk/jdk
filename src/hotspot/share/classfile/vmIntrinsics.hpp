@@ -567,9 +567,14 @@ class methodHandle;
   do_class(sun_security_util_math_intpoly_IntegerPolynomial25519, "sun/security/util/math/intpoly/IntegerPolynomial25519") \
   do_intrinsic(_intpoly_mult_25519, sun_security_util_math_intpoly_IntegerPolynomial25519, intPolyMult_name, intPolyMult_signature, F_R) \
   do_intrinsic(_intpoly_square_25519, sun_security_util_math_intpoly_IntegerPolynomial25519, intPolySquare_name, intPolySquare_signature, F_R) \
-  do_name(intPolySquare_name, "square")                                                                                  \
-  do_signature(intPolySquare_signature, "([J[J)V")                                                                       \
-                                                                                                                         \
+  do_name(intPolySquare_name, "square")                                                                                 \
+  do_signature(intPolySquare_signature, "([J[J)V")                                                                      \
+                                                                                                                        \
+  /* support for sun.security.util.math.intpoly.IntegerPolynomialP384 */                                                \
+  do_class(sun_security_util_math_intpoly_IntegerPolynomialP384, "sun/security/util/math/intpoly/IntegerPolynomialP384") \
+  do_intrinsic(_intpoly_mult_P384, sun_security_util_math_intpoly_IntegerPolynomialP384, intPolyMult_name, intPolyMult_signature, F_R) \
+  do_intrinsic(_intpoly_square_P384, sun_security_util_math_intpoly_IntegerPolynomialP384, intPolySquare_name, intPolySquare_signature, F_R) \
+                                                                                                                        \
   /* support for java.util.Base64.Encoder*/                                                                             \
   do_class(java_util_Base64_Encoder, "java/util/Base64$Encoder")                                                        \
   do_intrinsic(_base64_encodeBlock, java_util_Base64_Encoder, encodeBlock_name, encodeBlock_signature, F_R)             \
@@ -1221,6 +1226,18 @@ class methodHandle;
                                   "Ljava/util/function/BiFunction;)"                                                                           \
                                   "Z")                                                                                                         \
    do_name(vector_test_name, "test")                                                                                                           \
+                                                                                                                                               \
+  do_intrinsic(_VectorSlice, jdk_internal_vm_vector_VectorSupport, vector_slice_name, vector_slice_sig, F_S)                                   \
+   do_signature(vector_slice_sig, "(I"                                                                                                         \
+                                   "Ljava/lang/Class;"                                                                                         \
+                                   "I"                                                                                                         \
+                                   "I"                                                                                                         \
+                                   "Ljdk/internal/vm/vector/VectorSupport$Vector;"                                                             \
+                                   "Ljdk/internal/vm/vector/VectorSupport$Vector;"                                                             \
+                                   "Ljdk/internal/vm/vector/VectorSupport$VectorSliceOp;)"                                                     \
+                                   "Ljdk/internal/vm/vector/VectorSupport$Vector;")                                                            \
+   do_name(vector_slice_name, "sliceOp")                                                                                                       \
+                                                                                                                                               \
                                                                                                                                                \
   do_intrinsic(_VectorBlend, jdk_internal_vm_vector_VectorSupport, vector_blend_name, vector_blend_sig, F_S)                                   \
    do_signature(vector_blend_sig, "(Ljava/lang/Class;"                                                                                         \

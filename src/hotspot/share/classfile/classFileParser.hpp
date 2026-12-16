@@ -46,6 +46,7 @@ class FieldInfo;
 template <typename T>
 class GrowableArray;
 class InstanceKlass;
+class MirandaMethodRef;
 class RecordComponent;
 class Symbol;
 class FieldLayoutBuilder;
@@ -178,10 +179,10 @@ class ClassFileParser {
 
   ClassAnnotationCollector* _parsed_annotations;
   FieldLayoutInfo* _layout_info;
-  Array<ValueFieldLayoutInfo>* _value_field_layout_info_array;
+  Array<ValueFieldInfo>* _value_field_info_array;
   GrowableArray<FieldInfo>* _temp_field_info;
   const intArray* _method_ordering;
-  GrowableArray<Method*>* _all_mirandas;
+  GrowableArray<MirandaMethodRef>* _all_mirandas;
 
   enum { fixed_buffer_size = 128 };
   u_char _linenumbertable_buffer[fixed_buffer_size];
@@ -254,7 +255,7 @@ class ClassFileParser {
 
   void set_klass(InstanceKlass* instance);
 
-  void set_value_field_layout_info_klass(int field_index, ValueKlass* vk, TRAPS);
+  void set_value_field_info_klass(int field_index, ValueKlass* vk, TRAPS);
 
   void set_class_bad_constant_seen(short bad_constant);
   short class_bad_constant_seen() { return  _bad_constant_seen; }

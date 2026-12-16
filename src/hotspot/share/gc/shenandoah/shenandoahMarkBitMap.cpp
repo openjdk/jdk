@@ -37,10 +37,10 @@ ShenandoahMarkBitMap::ShenandoahMarkBitMap(MemRegion heap, MemRegion storage) :
 }
 
 size_t ShenandoahMarkBitMap::compute_size(size_t heap_size) {
-  return os::align_up_vm_allocation_granularity(heap_size / mark_distance());
+  return os::align_up_vm_allocation_granularity(heap_size / heap_map_factor());
 }
 
-size_t ShenandoahMarkBitMap::mark_distance() {
+size_t ShenandoahMarkBitMap::heap_map_factor() {
   return MinObjAlignmentInBytes * BitsPerByte / 2;
 }
 
@@ -131,7 +131,7 @@ bool ShenandoahMarkBitMap::is_small_range_of_words(idx_t beg_full_word, idx_t en
   // because beg_full_word > end_full_word can occur when beg and end are in
   // the same word.
   // The threshold should be at least one word.
-  STATIC_ASSERT(small_range_words >= 1);
+  static_assert(small_range_words >= 1);
   return beg_full_word + small_range_words >= end_full_word;
 }
 

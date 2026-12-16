@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -284,23 +284,31 @@ final class MotifDnDConstants {
 
             if (status != XConstants.Success
                 || wpg.getActualType() != XA_MOTIF_DRAG_TARGETS.getAtom()
+                || wpg.getActualFormat() != 8
                 || wpg.getData() == 0) {
 
                 return null;
             }
 
-            long data = wpg.getData();
+            int remaining = wpg.getNumberOfItems();
+            if (remaining < 8) {
+                return null;
+            }
+            remaining -= 8;
 
+            long data = wpg.getData();
             if (unsafe.getByte(data + 1) != MOTIF_DND_PROTOCOL_VERSION) {
                 return null;
             }
 
             boolean swapNeeded = unsafe.getByte(data + 0) != getByteOrderByte();
 
-            short numTargetLists = unsafe.getShort(data + 2);
-
-            if (swapNeeded) {
-                numTargetLists = Swapper.swap(numTargetLists);
+            short listCount = unsafe.getShort(data + 2);
+            int numTargetLists = Short.toUnsignedInt(swapNeeded
+                                                        ? Swapper.swap(listCount)
+                                                        : listCount);
+            if (numTargetLists > remaining / 2) {
+                return null;
             }
 
             long[][] table = new long[numTargetLists][];
@@ -311,16 +319,24 @@ final class MotifDnDConstants {
             }
 
             long bufptr = data + 8;
-            for (short i = 0; i < numTargetLists; i++) {
-                short numTargets = unsafe.getShort(bufptr);
-                bufptr += 2;
-                if (swapNeeded) {
-                    numTargets = Swapper.swap(numTargets);
+            for (int i = 0; i < numTargetLists; i++) {
+                if (remaining < 2) {
+                    return null;
                 }
+                short targetCount = unsafe.getShort(bufptr);
+                bufptr += 2;
+                remaining -= 2;
+                int numTargets = Short.toUnsignedInt(swapNeeded
+                                                        ? Swapper.swap(targetCount)
+                                                        : targetCount);
+                if (numTargets > remaining / 4) {
+                    return null;
+                }
+                remaining -= 4 * numTargets;
 
                 table[i] = new long[numTargets];
 
-                for (short j = 0; j < numTargets; j++) {
+                for (int j = 0; j < numTargets; j++) {
                     // NOTE: cannot use Unsafe.getInt(), since it crashes on
                     // Solaris/Sparc if the address is not a multiple of 4.
                     int target = 0;
@@ -506,7 +522,7 @@ final class MotifDnDConstants {
         long motifWindow = getMotifWindow();
         long[][] table = getTargetListTable(motifWindow);
 
-        if (index < 0 || index >= table.length) {
+        if (table == null || index < 0 || index >= table.length) {
             return new long[0];
         } else {
             return table[index];

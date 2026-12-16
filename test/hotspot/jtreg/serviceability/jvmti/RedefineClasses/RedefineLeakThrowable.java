@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -35,7 +35,6 @@
  * @requires vm.jvmti
  * @requires vm.flagless
  * @requires !vm.cds
- * @modules java.base/jdk.internal.misc
  * @modules java.instrument
  *          java.compiler
  * @run main RedefineClassHelper
@@ -50,7 +49,7 @@
  * @requires vm.jvmti
  * @requires vm.flagless
  * @requires vm.cds
- * @modules java.base/jdk.internal.misc
+ * @requires vm.cds.default.archive.available
  * @modules java.instrument
  *          java.compiler
  * @run main RedefineClassHelper
