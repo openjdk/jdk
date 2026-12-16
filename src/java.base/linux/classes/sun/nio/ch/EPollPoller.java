@@ -26,6 +26,9 @@ package sun.nio.ch;
 
 import java.io.IOException;
 import java.lang.ref.Cleaner.Cleanable;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 import jdk.internal.ref.CleanerFactory;
 import static sun.nio.ch.EPoll.*;
 
@@ -46,9 +49,19 @@ class EPollPoller extends Poller {
     private final Runnable closer;
     private final Cleanable cleaner;
 
-    EPollPoller(Poller.Mode mode, boolean subPoller, boolean read) throws IOException {
-        int maxEvents = (subPoller) ? 16 : 64;
+    // maps epoll fd to sub-poller thread when this poller is a master poller
+    private final Map<Integer, Thread> subPollers;
 
+    /**
+     * Create epoll based poller.
+     * @param master true for a master poller, otherwise false
+     * @param subPoller true for a sub-poller, otherwise false
+     * @param read true for read, false for write
+     */
+    EPollPoller(boolean master, boolean subPoller, boolean read) throws IOException {
+        assert !subPoller || !master;
+
+        int maxEvents = (subPoller) ? 16 : 64;
         int epfd = EPoll.create();
         long address = 0L;
         EventFD eventfd = null;
@@ -75,9 +88,16 @@ class EPollPoller extends Poller {
         this.address = address;
         this.eventfd = eventfd;
 
-        // create action to close epoll, register cleaner for per-carrier sub-pollers
+        // master poller allow sub-pollers to register
+        if (master) {
+            this.subPollers = new ConcurrentHashMap<>();
+        } else {
+            this.subPollers = null;
+        }
+
+        // create action to close epoll and register cleaner for sub-pollers
         this.closer = closer(epfd, address, eventfd);
-        if ((mode == Mode.POLLER_PER_CARRIER) && subPoller) {
+        if (subPoller) {
             this.cleaner = CleanerFactory.cleaner().register(this, closer);
         } else {
             this.cleaner = null;
@@ -130,6 +150,22 @@ class EPollPoller extends Poller {
     }
 
     @Override
+    void registerPoller(Poller subPoller) {
+        int fdVal = subPoller.fdVal();
+        assert !subPollers.containsKey(fdVal);
+        Thread previous = subPollers.putIfAbsent(fdVal, Thread.currentThread());
+        assert previous == null;
+    }
+
+    @Override
+    void deregisterPoller(Poller subPoller) {
+        int fdVal = subPoller.fdVal();
+        assert subPollers.containsKey(fdVal);
+        Thread thread = subPollers.remove(fdVal);
+        assert thread == Thread.currentThread();
+    }
+
+    @Override
     void wakeupPoller() throws IOException {
         eventfd.set();
     }
@@ -143,7 +179,12 @@ class EPollPoller extends Poller {
             long eventAddress = EPoll.getEvent(address, i);
             int fd = EPoll.getDescriptor(eventAddress);
             if (fd != eventfd.efd()) {
-                polled(fd);
+                Thread subPoller = (subPollers != null) ? subPollers.get(fd) : null;
+                if (subPoller != null) {
+                    polled(subPoller);
+                } else {
+                    polled(fd);
+                }
                 polled++;
             }
             i++;
