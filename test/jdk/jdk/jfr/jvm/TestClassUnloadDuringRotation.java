@@ -23,10 +23,13 @@
 
 package jdk.jfr.jvm;
 
+import java.io.IOException;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
@@ -43,7 +46,6 @@ import jdk.jfr.consumer.RecordedClassLoader;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.jfr.consumer.RecordedObject;
 import jdk.jfr.consumer.RecordingFile;
-import jdk.jfr.internal.PrivateAccess;
 import jdk.jfr.internal.StringPool;
 import jdk.test.lib.Asserts;
 import jdk.test.lib.Utils;
@@ -98,6 +100,8 @@ public class TestClassUnloadDuringRotation {
             return null;
         });
         try (var recording = new Recording(); var boundary = new Recording()) {
+            Path witnessChunk;
+            Path unloadChunk;
             FlightRecorder.addPeriodicEvent(PeriodicEvent.class, pausePeriodic);
             try {
                 recording.enable(PeriodicEvent.class).withPeriod(Duration.ofMillis(100));
@@ -109,6 +113,7 @@ public class TestClassUnloadDuringRotation {
                 Asserts.assertTrue(periodicEntered.await(Utils.adjustTimeout(30_000), TimeUnit.MILLISECONDS),
                     "Timed out waiting for the periodic callback");
 
+                witnessChunk = findNewChunk();
                 // The only strong reference to the class after recordClass returns.
                 var keepAlive = recordClass(withLoader);
                 var rotate = new FutureTask<Void>(boundary::start, null);
@@ -126,6 +131,8 @@ public class TestClassUnloadDuringRotation {
                     WB.fullGC();
                 });
                 rotate.get();
+                // Stopping the boundary recording closes the unload chunk and opens another one.
+                unloadChunk = findNewChunk(witnessChunk);
                 boundary.stop();
             } finally {
                 releasePeriodic.countDown();
@@ -133,10 +140,8 @@ public class TestClassUnloadDuringRotation {
             }
             pausePeriodic.get();
 
-            var chunks = PrivateAccess.getInstance().getPlatformRecording(recording).getChunks();
-            Asserts.assertEQ(chunks.size(), 2, "Expected the two completed chunks");
-            var witness = onlyEvent(chunks.get(0).getFile(), EventType.getEventType(witnessType).getName());
-            var unload = onlyEvent(chunks.get(1).getFile(), UNLOAD);
+            var witness = onlyEvent(witnessChunk, EventType.getEventType(witnessType).getName());
+            var unload = onlyEvent(unloadChunk, UNLOAD);
             var before = checkClass(witness, "target");
             if (withLoader) {
                 RecordedClass loaderType = witness.getClass("loaderType");
@@ -163,6 +168,17 @@ public class TestClassUnloadDuringRotation {
         event.target = target;
         event.commit();
         return new AtomicReference<>(target);
+    }
+
+    private static Path findNewChunk(Path... previousChunks) throws IOException {
+        Path repository = Path.of(System.getProperty("jdk.jfr.repository"));
+        var chunks = new ArrayList<Path>();
+        try (var files = Files.newDirectoryStream(repository, "*.jfr")) {
+            files.forEach(chunks::add);
+        }
+        chunks.removeAll(List.of(previousChunks));
+        Asserts.assertEQ(chunks.size(), 1, "Expected one new chunk in " + repository + ", found " + chunks);
+        return chunks.getFirst();
     }
 
     private static RecordedEvent onlyEvent(Path chunk, String eventName) throws Exception {
