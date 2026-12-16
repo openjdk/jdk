@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2014, 2020, Red Hat Inc. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -43,6 +43,7 @@
 #include "oops/oop.inline.hpp"
 #include "oops/resolvedIndyEntry.hpp"
 #include "oops/resolvedMethodEntry.hpp"
+#include "oops/valueKlass.hpp"
 #include "prims/jvmtiExport.hpp"
 #include "prims/jvmtiThreadState.hpp"
 #include "runtime/arguments.hpp"
@@ -467,6 +468,11 @@ address TemplateInterpreterGenerator::generate_return_entry_for(TosState state, 
   __ lea(esp, Address(rfp, rscratch1, Address::lsl(Interpreter::logStackElementSize)));
   // and null it as marker that esp is now tos until next java call
   __ str(zr, Address(rfp, frame::interpreter_frame_last_sp_offset * wordSize));
+
+  if (state == atos && ValueTypeReturnedAsFields) {
+    __ store_value_type_fields_to_buf(nullptr, true /* from_interpreter */);
+  }
+
   __ restore_bcp();
   __ restore_locals();
   __ restore_constant_pool_cache();
@@ -524,30 +530,6 @@ address TemplateInterpreterGenerator::generate_deopt_entry_for(TosState state,
   // null last_sp until next java call
   __ str(zr, Address(rfp, frame::interpreter_frame_last_sp_offset * wordSize));
 
-#if INCLUDE_JVMCI
-  // Check if we need to take lock at entry of synchronized method.  This can
-  // only occur on method entry so emit it only for vtos with step 0.
-  if (EnableJVMCI && state == vtos && step == 0) {
-    Label L;
-    __ ldrb(rscratch1, Address(rthread, JavaThread::pending_monitorenter_offset()));
-    __ cbz(rscratch1, L);
-    // Clear flag.
-    __ strb(zr, Address(rthread, JavaThread::pending_monitorenter_offset()));
-    // Take lock.
-    lock_method();
-    __ bind(L);
-  } else {
-#ifdef ASSERT
-    if (EnableJVMCI) {
-      Label L;
-      __ ldrb(rscratch1, Address(rthread, JavaThread::pending_monitorenter_offset()));
-      __ cbz(rscratch1, L);
-      __ stop("unexpected pending monitor in deopt entry");
-      __ bind(L);
-    }
-#endif
-  }
-#endif
   // handle exceptions
   {
     Label L;
@@ -565,6 +547,16 @@ address TemplateInterpreterGenerator::generate_deopt_entry_for(TosState state,
   } else {
     __ jump_to_entry(continuation);
   }
+  return entry;
+}
+
+// Continuation entry for an interpreted frame thawed after its callee was
+// popped by JVMTI PopFrame.
+address TemplateInterpreterGenerator::generate_cont_popframe_reexecute_entry() {
+  address entry = __ pc();
+  // We reuse the deopt entry with step=0, which restores the interpreter
+  // state and reexecutes the invoke.
+  __ jump_to_entry(Interpreter::deopt_entry(vtos, 0));
   return entry;
 }
 
@@ -586,6 +578,11 @@ address TemplateInterpreterGenerator::generate_result_handler_for(
     __ ldr(r0, Address(rfp, frame::interpreter_frame_oop_temp_offset*wordSize));
     // and verify it
     __ verify_oop(r0);
+    if (ValueTypeReturnedAsFields) {
+      __ mov(esp, lr);
+      __ return_value_as_fields();
+      __ mov(lr, esp);
+    }
     break;
   default       : ShouldNotReachHere();
   }
@@ -700,13 +697,13 @@ void TemplateInterpreterGenerator::generate_counter_overflow(Label& do_continue)
   __ b(do_continue);
 }
 
-// See if we've got enough room on the stack for locals plus overhead
-// below JavaThread::stack_overflow_limit(). If not, throw a StackOverflowError
-// without going through the signal handler, i.e., reserved and yellow zones
-// will not be made usable. The shadow zone must suffice to handle the
-// overflow.
-// The expression stack grows down incrementally, so the normal guard
-// page mechanism will work for that.
+// See if we've got enough room on the stack for locals plus overhead plus the
+// expression stack below JavaThread::stack_overflow_limit(). If not, throw a
+// StackOverflowError without going through the signal handler, i.e., reserved
+// and yellow zones will not be made usable. The shadow zone must suffice to
+// handle the overflow.
+// The expression stack size is included because the expression stack does
+// not grow down incrementally. The max required size is reserved upfront.
 //
 // NOTE: Since the additional locals are also always pushed (wasn't
 // obvious in generate_method_entry) so the guard should work for them
@@ -748,7 +745,7 @@ void TemplateInterpreterGenerator::generate_stack_overflow_check(void) {
   // compute rsp as if this were going to be the last frame on
   // the stack before the red zone
 
-  // locals + overhead, in bytes
+  // locals + overhead + max_stack, in bytes
   __ mov(r0, overhead_size);
   __ add(r0, r0, r3, Assembler::LSL, Interpreter::logStackElementSize);  // 2 slots per parameter.
 
@@ -865,6 +862,10 @@ void TemplateInterpreterGenerator::lock_method() {
 //      rcpool: cp cache
 //      stack_pointer: previous sp
 void TemplateInterpreterGenerator::generate_fixed_frame(bool native_call) {
+  // Save ConstMethod* in r5_const_method for later use to avoid loading multiple times
+  Register r5_const_method = r5;
+  __ ldr(r5_const_method, Address(rmethod, Method::const_offset()));
+
   // initialize fixed part of activation frame
   if (native_call) {
     __ sub(esp, sp, 14 *  wordSize);
@@ -875,8 +876,7 @@ void TemplateInterpreterGenerator::generate_fixed_frame(bool native_call) {
     __ stp(zr, zr, Address(sp, 12 * wordSize));
   } else {
     __ sub(esp, sp, 12 *  wordSize);
-    __ ldr(rscratch1, Address(rmethod, Method::const_offset()));    // get ConstMethod
-    __ add(rbcp, rscratch1, in_bytes(ConstMethod::codes_offset())); // get codebase
+    __ add(rbcp, r5_const_method, in_bytes(ConstMethod::codes_offset())); // get codebase
     __ mov(rscratch1, frame::interpreter_frame_initial_sp_offset);
     __ stp(rscratch1, rbcp, Address(__ pre(sp, -12 * wordSize)));
   }
@@ -896,9 +896,10 @@ void TemplateInterpreterGenerator::generate_fixed_frame(bool native_call) {
   __ stp(rfp, lr, Address(sp, 10 * wordSize));
   __ lea(rfp, Address(sp, 10 * wordSize));
 
-  __ ldr(rcpool, Address(rmethod, Method::const_offset()));
-  __ ldr(rcpool, Address(rcpool, ConstMethod::constants_offset()));
-  __ ldr(rcpool, Address(rcpool, ConstantPool::cache_offset()));
+  // Save ConstantPool* in r11_constants for later use to avoid loading multiple times
+  Register r11_constants = r11;
+  __ ldr(r11_constants, Address(r5_const_method, ConstMethod::constants_offset()));
+  __ ldr(rcpool, Address(r11_constants, ConstantPool::cache_offset()));
   __ sub(rscratch1, rlocals, rfp);
   __ lsr(rscratch1, rscratch1, Interpreter::logStackElementSize);   // rscratch1 = rlocals - fp();
   // Store relativized rlocals, see frame::interpreter_frame_locals().
@@ -908,11 +909,12 @@ void TemplateInterpreterGenerator::generate_fixed_frame(bool native_call) {
   // leave last_sp as null
   __ stp(zr, r19_sender_sp, Address(sp, 8 * wordSize));
 
-  // Get mirror
-  __ load_mirror(r10, rmethod, r5, rscratch2);
+  // Get mirror. Resolve ConstantPool* -> InstanceKlass* -> Java mirror.
+  __ ldr(r10, Address(r11_constants, ConstantPool::pool_holder_offset()));
+  __ ldr(r10, Address(r10, in_bytes(Klass::java_mirror_offset())));
+  __ resolve_oop_handle(r10, rscratch1, rscratch2);
   if (! native_call) {
-    __ ldr(rscratch1, Address(rmethod, Method::const_offset()));
-    __ ldrh(rscratch1, Address(rscratch1, ConstMethod::max_stack_offset()));
+    __ ldrh(rscratch1, Address(r5_const_method, ConstMethod::max_stack_offset()));
     __ add(rscratch1, rscratch1, MAX2(3, Method::extra_stack_entries()));
     __ sub(rscratch1, sp, rscratch1, ext::uxtw, 3);
     __ andr(rscratch1, rscratch1, -16);
@@ -920,8 +922,6 @@ void TemplateInterpreterGenerator::generate_fixed_frame(bool native_call) {
     __ asr(rscratch2, rscratch2, Interpreter::logStackElementSize);
     // Store extended SP and mirror
     __ stp(r10, rscratch2, Address(sp, 4 * wordSize));
-    // Move SP out of the way
-    __ mov(sp, rscratch1);
   } else {
     // Make sure there is room for the exception oop pushed in case method throws
     // an exception (see TemplateInterpreterGenerator::generate_throw_exception())
@@ -929,8 +929,8 @@ void TemplateInterpreterGenerator::generate_fixed_frame(bool native_call) {
     __ sub(rscratch2, rscratch1, rfp);
     __ asr(rscratch2, rscratch2, Interpreter::logStackElementSize);
     __ stp(r10, rscratch2, Address(sp, 4 * wordSize));
-    __ mov(sp, rscratch1);
   }
+  // Leave SP at the header until `bang_stack_shadow_pages()` probes the shadow space.
 }
 
 // End of helpers
@@ -1013,7 +1013,7 @@ address TemplateInterpreterGenerator::generate_CRC32_update_entry() {
 
   Label slow_path;
   // If we need a safepoint check, generate full interpreter entry.
-  __ safepoint_poll(slow_path, false /* at_return */, false /* acquire */, false /* in_nmethod */);
+  __ safepoint_poll(slow_path, false /* at_return */, false /* in_nmethod */);
 
   // We don't generate local frame and don't align stack because
   // we call stub code and there is no safepoint on this path.
@@ -1060,7 +1060,7 @@ address TemplateInterpreterGenerator::generate_CRC32_updateBytes_entry(AbstractI
 
   Label slow_path;
   // If we need a safepoint check, generate full interpreter entry.
-  __ safepoint_poll(slow_path, false /* at_return */, false /* acquire */, false /* in_nmethod */);
+  __ safepoint_poll(slow_path, false /* at_return */, false /* in_nmethod */);
 
   // We don't generate local frame and don't align stack because
   // we call stub code and there is no safepoint on this path.
@@ -1161,24 +1161,69 @@ void TemplateInterpreterGenerator::bang_stack_shadow_pages(bool native_call) {
 
   Label L_done;
 
-  __ ldr(rscratch1, Address(rthread, JavaThread::shadow_zone_growth_watermark()));
-  __ cmp(sp, rscratch1);
+  // Reconstruct the prospective SP.
+  Register prospective_sp = r1;
+  __ ldr(rscratch1, Address(rfp, frame::interpreter_frame_extended_sp_offset * wordSize));
+  __ add(prospective_sp, rfp, rscratch1, Assembler::LSL, Interpreter::logStackElementSize);
+
+  // Compare the prospective SP with the already-probed watermark.
+  Register probing_addr = r2;
+  __ ldr(probing_addr, Address(rthread, JavaThread::shadow_zone_growth_watermark()));
+  __ cmp(prospective_sp, probing_addr);
+
+  // If prospective SP is above the watermark, then skip probing.
   __ br(Assembler::HI, L_done);
 
-  for (int p = 1; p <= n_shadow_pages; p++) {
-    __ sub(rscratch2, sp, p*page_size);
-    __ str(zr, Address(rscratch2));
+  if (native_call && n_shadow_pages <= 8) {
+    // Just below the header, `generate_fixed_frame()` for a native call
+    // reserves 2 * wordSize, which, on AArch64, equates to 16 bytes.  We first
+    // touch that address (which may access the same or the immediately adjacent
+    // page), after which we probe the shadow zone with an unrolled sequence.
+    __ str(zr, Address(prospective_sp));
+    for (int p = 1; p <= n_shadow_pages; p++) {
+      __ sub(probing_addr, prospective_sp, p*page_size);
+      __ str(zr, Address(probing_addr));
+    }
+  } else {
+    Label L_loop, L_start_selected;
+
+    // Start at the lower of the stack pointer and the watermark, so that we
+    // skip the space already covered by the watermark.
+    __ cmp(sp, probing_addr);
+    __ br(Assembler::HS, L_start_selected);
+    __ mov(probing_addr, sp);
+    __ bind(L_start_selected);
+
+    // Set r3 to the lowest probe address (prospective_sp - shadow_size).
+    Register lowest_probing_addr = r3;
+    __ sub(lowest_probing_addr, prospective_sp, shadow_zone_size);
+
+    // Align the pointer in `probing_addr` so we have an integral number of pages
+    // between `probing_addr` and `lowest_probing_addr`. This ensures that we do
+    // not write to an address below the computed lowest probing address.
+    __ sub(probing_addr, probing_addr, lowest_probing_addr);
+    __ add(probing_addr, probing_addr, page_size - 1);
+    __ andr(probing_addr, probing_addr, -page_size);
+    __ add(probing_addr, lowest_probing_addr, probing_addr);
+
+    __ bind(L_loop);
+    __ sub(probing_addr, probing_addr, page_size);
+    __ str(zr, Address(probing_addr));
+    __ cmp(probing_addr, lowest_probing_addr);
+    __ br(Assembler::HI, L_loop);
   }
 
   // Record the new watermark, but only if the update is above the safe limit.
   // Otherwise, the next time around the check above would pass the safe limit.
-  __ ldr(rscratch1, Address(rthread, JavaThread::shadow_zone_safe_limit()));
-  __ cmp(sp, rscratch1);
+  __ ldr(probing_addr, Address(rthread, JavaThread::shadow_zone_safe_limit()));
+  __ cmp(prospective_sp, probing_addr);
   __ br(Assembler::LS, L_done);
-  __ mov(rscratch1, sp);
-  __ str(rscratch1, Address(rthread, JavaThread::shadow_zone_growth_watermark()));
+  __ str(prospective_sp, Address(rthread, JavaThread::shadow_zone_growth_watermark()));
 
   __ bind(L_done);
+
+  // Commit the prospective SP, now that we have validated the stack headroom.
+  __ andr(sp, prospective_sp, -16);
 }
 
 // Interpreter stub for calling a native method. (asm interpreter)
@@ -1370,7 +1415,6 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
     __ ldr(r10, Address(rmethod, Method::native_function_offset()));
     ExternalAddress unsatisfied(SharedRuntime::native_method_throw_unsatisfied_link_error_entry());
     __ lea(rscratch2, unsatisfied);
-    __ ldr(rscratch2, rscratch2);
     __ cmp(r10, rscratch2);
     __ br(Assembler::NE, L);
     __ call_VM(noreg,
@@ -1436,7 +1480,7 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
   __ verify_sve_vector_length();
 
   // change thread state
-  __ mov(rscratch1, _thread_in_native_trans);
+  __ mov(rscratch1, _thread_in_Java);
   __ lea(rscratch2, Address(rthread, JavaThread::thread_state_offset()));
   __ stlrw(rscratch1, rscratch2);
 
@@ -1450,7 +1494,7 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
     Label L, Continue;
 
     // No need for acquire as Java threads always disarm themselves.
-    __ safepoint_poll(L, true /* at_return */, false /* acquire */, false /* in_nmethod */);
+    __ safepoint_poll(L, true /* at_return */, false /* in_nmethod */);
     __ ldrw(rscratch2, Address(rthread, JavaThread::suspend_flags_offset()));
     __ cbz(rscratch2, Continue);
     __ bind(L);
@@ -1461,34 +1505,24 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
     // hand.
     //
     __ mov(c_rarg0, rthread);
-    __ lea(rscratch2, RuntimeAddress(CAST_FROM_FN_PTR(address, JavaThread::check_special_condition_for_native_trans)));
+    __ lea(rscratch2, RuntimeAddress(CAST_FROM_FN_PTR(address, SharedRuntime::check_special_condition_for_native_trans)));
     __ blr(rscratch2);
     __ get_method(rmethod);
     __ reinit_heapbase();
     __ bind(Continue);
   }
 
-  // change thread state
-  __ mov(rscratch1, _thread_in_Java);
-  __ lea(rscratch2, Address(rthread, JavaThread::thread_state_offset()));
-  __ stlrw(rscratch1, rscratch2);
-
-  if (LockingMode != LM_LEGACY) {
-    // Check preemption for Object.wait()
-    Label not_preempted;
-    __ ldr(rscratch1, Address(rthread, JavaThread::preempt_alternate_return_offset()));
-    __ cbz(rscratch1, not_preempted);
-    __ str(zr, Address(rthread, JavaThread::preempt_alternate_return_offset()));
-    __ br(rscratch1);
-    __ bind(native_return);
-    __ restore_after_resume(true /* is_native */);
-    // reload result_handler
-    __ ldr(result_handler, Address(rfp, frame::interpreter_frame_result_handler_offset*wordSize));
-    __ bind(not_preempted);
-  } else {
-    // any pc will do so just use this one for LM_LEGACY to keep code together.
-    __ bind(native_return);
-  }
+  // Check preemption for Object.wait()
+  Label not_preempted;
+  __ ldr(rscratch1, Address(rthread, JavaThread::preempt_alternate_return_offset()));
+  __ cbz(rscratch1, not_preempted);
+  __ str(zr, Address(rthread, JavaThread::preempt_alternate_return_offset()));
+  __ br(rscratch1);
+  __ bind(native_return);
+  __ restore_after_resume(true /* is_native */);
+  // reload result_handler
+  __ ldr(result_handler, Address(rfp, frame::interpreter_frame_result_handler_offset*wordSize));
+  __ bind(not_preempted);
 
   // reset_last_Java_frame
   __ reset_last_Java_frame(true);
@@ -1603,7 +1637,7 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
 
   Label slow_path;
   Label fast_path;
-  __ safepoint_poll(slow_path, true /* at_return */, false /* acquire */, false /* in_nmethod */);
+  __ safepoint_poll(slow_path, true /* at_return */, false /* in_nmethod */);
   __ br(Assembler::AL, fast_path);
   __ bind(slow_path);
   __ push(dtos);
@@ -1658,31 +1692,31 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
 //
 // Generic interpreted method entry to (asm) interpreter
 //
-address TemplateInterpreterGenerator::generate_normal_entry(bool synchronized) {
+address TemplateInterpreterGenerator::generate_normal_entry(bool synchronized, bool object_init) {
   // determine code generation flags
   bool inc_counter  = UseCompiler || CountCompiledCalls;
 
   // rscratch1: sender sp
   address entry_point = __ pc();
 
-  const Address constMethod(rmethod, Method::const_offset());
   const Address access_flags(rmethod, Method::access_flags_offset());
-  const Address size_of_parameters(r3,
-                                   ConstMethod::size_of_parameters_offset());
-  const Address size_of_locals(r3, ConstMethod::size_of_locals_offset());
 
   // get parameter size (always needed)
   // need to load the const method first
-  __ ldr(r3, constMethod);
-  __ load_unsigned_short(r2, size_of_parameters);
+  __ ldr(r5, Address(rmethod, Method::const_offset()));
 
   // r2: size of parameters
+  __ load_unsigned_short(r2, Address(r5, ConstMethod::size_of_parameters_offset()));
+  __ load_unsigned_short(r3, Address(r5, ConstMethod::size_of_locals_offset())); // get size of locals in words
+  __ load_unsigned_short(rscratch1, Address(r5, ConstMethod::max_stack_offset()));
+  __ sub(r5, r3, r2); // r5 = no. of additional locals
 
-  __ load_unsigned_short(r3, size_of_locals); // get size of locals in words
-  __ sub(r3, r3, r2); // r3 = no. of additional locals
+  __ add(r3, r5, rscratch1);  // r3 = no. of additional locals + max expression stack size
 
-  // see if we've got enough room on the stack for locals plus overhead.
+  // see if we've got enough room on the stack for locals and max_stack plus overhead.
   generate_stack_overflow_check();
+
+  __ mov(r3, r5); // r3 = no. of additional locals
 
   // compute beginning of parameters (rlocals)
   __ add(rlocals, esp, r2, ext::uxtx, 3);
@@ -1783,6 +1817,12 @@ address TemplateInterpreterGenerator::generate_normal_entry(bool synchronized) {
       __ bind(L);
     }
 #endif
+  }
+
+  // Issue a StoreStore barrier on entry to Object_init if the
+  // class has strict field fields.  Be lazy, always do it.
+  if (object_init) {
+    __ membar(MacroAssembler::StoreStore);
   }
 
   // start execution
@@ -1888,6 +1928,7 @@ void TemplateInterpreterGenerator::generate_throw_exception() {
 
   Interpreter::_remove_activation_preserving_args_entry = __ pc();
   __ empty_expression_stack();
+  __ restore_bcp(); // We could have returned from deoptimizing this frame, so restore rbcp.
   // Set the popframe_processing bit in pending_popframe_condition
   // indicating that we are currently handling popframe, so that
   // call_VMs that may happen later do not trigger new popframe
@@ -1897,16 +1938,17 @@ void TemplateInterpreterGenerator::generate_throw_exception() {
   __ strw(r3, Address(rthread, JavaThread::popframe_condition_offset()));
 
   {
-    // Check to see whether we are returning to a deoptimized frame.
-    // (The PopFrame call ensures that the caller of the popped frame is
-    // either interpreted or compiled and deoptimizes it if compiled.)
-    // In this case, we can't call dispatch_next() after the frame is
-    // popped, but instead must save the incoming arguments and restore
-    // them after deoptimization has occurred.
+    // Check to see whether we are returning to a deoptimized frame or
+    // into the continuation return barrier (the PopFrame call ensures that
+    // the caller of the popped frame is either interpreted or compiled and
+    // deoptimizes it if compiled). In both cases, we can't call dispatch_next()
+    // after the frame is popped, but instead must save the incoming arguments
+    // and restore them after deoptimization or thaw has occurred.
     //
     // Note that we don't compare the return PC against the
     // deoptimization blob's unpack entry because of the presence of
-    // adapter frames in C2.
+    // adapter frames in C2. Checking for an interpreter return PC covers
+    // the return barrier as well.
     Label caller_not_deoptimized;
     __ ldr(c_rarg1, Address(rfp, frame::return_addr_offset * wordSize));
     // This is a return address, so requires authenticating for PAC.

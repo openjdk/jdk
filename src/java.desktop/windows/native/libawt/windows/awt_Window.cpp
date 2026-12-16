@@ -1331,7 +1331,7 @@ MsgRouting AwtWindow::WmSize(UINT type, int w, int h)
         return mrDoDefault;
     jobject target = GetTarget(env);
     // fix 4167248 : ensure the insets are up-to-date before using
-    BOOL insetsChanged = UpdateInsets(NULL);
+    UpdateInsets(NULL);
     (env)->SetIntField(target, AwtComponent::widthID, ScaleDownX(w));
     (env)->SetIntField(target, AwtComponent::heightID, ScaleDownY(h));
 
@@ -2004,7 +2004,6 @@ void AwtWindow::_ReshapeFrame(void *param)
             // Fix for 4459064 : do not enforce thresholds for embedded frames
             if (!p->IsEmbeddedFrame())
             {
-                jobject peer = p->GetPeer(env);
                 int minWidth = p->ScaleDownX(::GetSystemMetrics(SM_CXMIN));
                 int minHeight = p->ScaleDownY(::GetSystemMetrics(SM_CYMIN));
                 if (w < minWidth)
@@ -2498,32 +2497,22 @@ jint AwtWindow::_GetScreenImOn(void *param)
 
     jobject self = (jobject)param;
 
-    // It's entirely possible that our native resources have been destroyed
-    // before our java peer - if we're dispose()d, for instance.
-    // Alert caller w/ IllegalComponentStateException.
-    if (self == NULL) {
-        JNU_ThrowByName(env, "java/awt/IllegalComponentStateException",
-                        "Peer null in JNI");
-        return 0;
-    }
-    PDATA pData = JNI_GET_PDATA(self);
-    if (pData == NULL) {
-        JNU_ThrowByName(env, "java/awt/IllegalComponentStateException",
-                        "Native resources unavailable");
-        env->DeleteGlobalRef(self);
-        return 0;
-    }
+    jint result = -1;
+    AwtWindow* window = NULL;
 
-    jint result = 0;
-    AwtWindow *w = (AwtWindow *)pData;
-    if (::IsWindow(w->GetHWnd()))
+    // Our native resources may have been destroyed before the Java peer,
+    // e.g., if dispose() was called. In that case, return the default screen.
+    PDATA pData;
+    JNI_CHECK_PEER_GOTO(self, ret);
+    window = (AwtWindow *)pData;
+    if (::IsWindow(window->GetHWnd()))
     {
-        result = (jint)w->GetScreenImOn();
+        result = (jint)window->GetScreenImOn();
     }
 
+  ret:
     env->DeleteGlobalRef(self);
-
-    return result;
+    return (result != -1) ? result : AwtWin32GraphicsDevice::GetDefaultDeviceIndex();
 }
 
 void AwtWindow::_SetFocusableWindow(void *param)
@@ -3001,7 +2990,6 @@ Java_sun_awt_windows_WWindowPeer_reshapeFrame(JNIEnv *env, jobject self,
 JNIEXPORT jobject JNICALL Java_sun_awt_windows_WWindowPeer_getNativeWindowSize
 (JNIEnv *env, jobject self) {
 
-    jobject res = NULL;
     TRY;
     SizeStruct *ss = new SizeStruct;
     ss->window = env->NewGlobalRef(self);

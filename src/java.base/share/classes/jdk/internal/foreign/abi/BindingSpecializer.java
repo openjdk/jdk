@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -297,7 +297,7 @@ public class BindingSpecializer {
         if (callingSequence.allocationSize() != 0) {
             cb.loadConstant(callingSequence.allocationSize())
               .invokestatic(CD_SharedUtils, "newBoundedArena", MTD_NEW_BOUNDED_ARENA);
-        } else if (callingSequence.forUpcall() && needsSession()) {
+        } else if (callingSequence.forUpcall() && anyArgNeedsScope()) {
             cb.invokestatic(CD_SharedUtils, "newEmptyArena", MTD_NEW_EMPTY_ARENA);
         } else {
             cb.getstatic(CD_SharedUtils, "DUMMY_ARENA", CD_Arena);
@@ -437,7 +437,7 @@ public class BindingSpecializer {
         cb.exceptionCatchAll(tryStart, tryEnd, catchStart);
     }
 
-    private boolean needsSession() {
+    private boolean anyArgNeedsScope() {
         return callingSequence.argumentBindings()
                 .filter(BoxAddress.class::isInstance)
                 .map(BoxAddress.class::cast)
@@ -590,7 +590,7 @@ public class BindingSpecializer {
         popType(long.class);
         cb.loadConstant(boxAddress.size())
           .loadConstant(boxAddress.align());
-        if (needsSession()) {
+        if (boxAddress.needsScope()) {
             emitLoadInternalSession();
             cb.invokestatic(CD_Utils, "longToAddress", MTD_LONG_TO_ADDRESS_SCOPE);
         } else {
@@ -782,13 +782,31 @@ public class BindingSpecializer {
                   .invokestatic(CD_Utils, "byteToBoolean", MTD_BYTE_TO_BOOLEAN);
             }
             case INT_TO_BYTE -> cb.i2b();
-            case INT_TO_CHAR -> cb.i2c();
+            case INT_TO_CHAR, USHORT_TO_INT -> cb.i2c();
             case INT_TO_SHORT -> cb.i2s();
+            case UINT_TO_LONG -> {
+                cb.i2l();
+                cb.loadConstant(0xFFFFFFFFL);
+                cb.land();
+            }
             case BYTE_TO_LONG, CHAR_TO_LONG, SHORT_TO_LONG, INT_TO_LONG -> cb.i2l();
+            case UBYTE_TO_LONG -> {
+                cb.loadConstant(0xFF);
+                cb.iand();
+                cb.i2l();
+            }
+            case USHORT_TO_LONG -> {
+                cb.i2c();
+                cb.i2l();
+            }
             case LONG_TO_BYTE -> { cb.l2i(); cb.i2b(); }
             case LONG_TO_SHORT -> { cb.l2i(); cb.i2s(); }
             case LONG_TO_CHAR -> { cb.l2i(); cb.i2c(); }
             case LONG_TO_INT -> cb.l2i();
+            case UBYTE_TO_INT -> {
+                cb.loadConstant(0xFF);
+                cb.iand();
+            }
             case BOOLEAN_TO_INT, BYTE_TO_INT, CHAR_TO_INT, SHORT_TO_INT -> {
                 // no-op in bytecode
             }

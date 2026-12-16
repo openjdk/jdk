@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -28,9 +28,9 @@ package jdk.internal.net.http;
 import java.io.IOException;
 import java.net.ProtocolException;
 import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -39,9 +39,12 @@ import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 
+import jdk.internal.net.http.Exchange.ExpectContinueResult.ExpectContinueTimeout;
 import jdk.internal.net.http.HttpClientImpl.DelegatingExecutor;
+import jdk.internal.net.http.common.Deadline;
 import jdk.internal.net.http.common.Logger;
 import jdk.internal.net.http.common.MinimalFuture;
+import jdk.internal.net.http.common.TimeSource;
 import jdk.internal.net.http.common.Utils;
 import jdk.internal.net.http.common.Log;
 
@@ -62,6 +65,7 @@ final class Exchange<T> {
     volatile ExchangeImpl<T> exchImpl;
     volatile CompletableFuture<? extends ExchangeImpl<T>> exchangeCF;
     volatile CompletableFuture<Void> bodyIgnored;
+    volatile boolean streamLimitReached;
 
     // used to record possible cancellation raised before the exchImpl
     // has been established.
@@ -74,10 +78,17 @@ final class Exchange<T> {
     final String dbgTag;
 
     // Keeps track of the underlying connection when establishing an HTTP/2
-    // exchange so that it can be aborted/timed out mid setup.
+    // or HTTP/3 exchange so that it can be aborted/timed out mid-setup.
     final ConnectionAborter connectionAborter = new ConnectionAborter();
 
     final AtomicInteger nonFinalResponses = new AtomicInteger();
+
+    // This will be set to true only when it is guaranteed that the server hasn't processed
+    // the request. Typically, this happens when the server explicitly states (through a GOAWAY frame
+    // or a relevant error code in reset frame) that the corresponding stream (id) wasn't processed.
+    // However, there can be cases where the client is certain that the request wasn't sent
+    // to the server (and thus not processed). In such cases, the client can set this to true.
+    private volatile boolean unprocessedByPeer;
 
     Exchange(HttpRequestImpl request, MultiExchange<T> multi) {
         this.request = request;
@@ -110,9 +121,13 @@ final class Exchange<T> {
     }
 
     // Keeps track of the underlying connection when establishing an HTTP/2
-    // exchange so that it can be aborted/timed out mid setup.
-    static final class ConnectionAborter {
+    // or HTTP/3 exchange so that it can be aborted/timed out mid setup.
+    final class ConnectionAborter {
+        // In case of HTTP/3 requests we may have
+        // two connections in parallel: a regular TCP connection
+        // and a QUIC connection.
         private volatile HttpConnection connection;
+        private volatile HttpQuicConnection quicConnection;
         private volatile boolean closeRequested;
         private volatile Throwable cause;
 
@@ -123,10 +138,11 @@ final class Exchange<T> {
                 // closed
                 closeRequested = this.closeRequested;
                 if (!closeRequested) {
-                    this.connection = connection;
-                } else {
-                    // assert this.connection == null
-                    this.closeRequested = false;
+                    if (connection instanceof HttpQuicConnection quicConnection) {
+                        this.quicConnection = quicConnection;
+                    } else {
+                        this.connection = connection;
+                    }
                 }
             }
             if (closeRequested) closeConnection(connection, cause);
@@ -134,6 +150,7 @@ final class Exchange<T> {
 
         void closeConnection(Throwable error) {
             HttpConnection connection;
+            HttpQuicConnection quicConnection;
             Throwable cause;
             synchronized (this) {
                 cause = this.cause;
@@ -141,38 +158,63 @@ final class Exchange<T> {
                     cause = error;
                 }
                 connection = this.connection;
-                if (connection == null) {
+                quicConnection = this.quicConnection;
+                if (connection == null || quicConnection == null) {
                     closeRequested = true;
                     this.cause = cause;
                 } else {
+                    this.quicConnection = null;
                     this.connection = null;
                     this.cause = null;
                 }
             }
             closeConnection(connection, cause);
+            closeConnection(quicConnection, cause);
         }
 
+        // Called by HTTP/2 after an upgrade.
+        // There is no upgrade for HTTP/3
         HttpConnection disable() {
             HttpConnection connection;
             synchronized (this) {
                 connection = this.connection;
                 this.connection = null;
+                this.quicConnection = null;
                 this.closeRequested = false;
                 this.cause = null;
             }
             return connection;
         }
 
-        private static void closeConnection(HttpConnection connection, Throwable cause) {
-            if (connection != null) {
-                try {
-                    connection.close(cause);
-                } catch (Throwable t) {
-                    // ignore
+        void clear(HttpConnection connection) {
+            synchronized (this) {
+                var c = this.connection;
+                if (connection == c) this.connection = null;
+                var qc = this.quicConnection;
+                if (connection == qc) this.quicConnection = null;
+            }
+        }
+
+        private void closeConnection(HttpConnection connection, Throwable cause) {
+            if (connection == null) {
+                return;
+            }
+            try {
+                connection.close(cause);
+            } catch (Throwable t) {
+                // ignore
+                if (debug.on()) {
+                    debug.log("ignoring exception that occurred during closing of connection: "
+                            + connection, t);
                 }
             }
         }
     }
+
+    // true if previous attempt resulted in streamLimitReached
+    public boolean hasReachedStreamLimit() { return streamLimitReached; }
+    // can be used to set or clear streamLimitReached (for instance clear it after retrying)
+    void streamLimitReached(boolean streamLimitReached) { this.streamLimitReached = streamLimitReached; }
 
     // Called for 204 response - when no body is permitted
     // This is actually only needed for HTTP/1.1 in order
@@ -253,7 +295,7 @@ final class Exchange<T> {
             impl.cancel(cause);
         } else {
              // abort/close the connection if setting up the exchange. This can
-            // be important when setting up HTTP/2
+            // be important when setting up HTTP/2 or HTTP/3
             closeReason = failed.get();
             if (closeReason != null) {
                 connectionAborter.closeConnection(closeReason);
@@ -282,6 +324,9 @@ final class Exchange<T> {
                 impl = exchImpl;
                 cf = exchangeCF;
             }
+        }
+        if (multi.requestCancelled() && impl != null && cause == null) {
+            cause = new IOException("Request cancelled");
         }
         if (cause == null) return;
         if (impl != null) {
@@ -314,7 +359,7 @@ final class Exchange<T> {
                     // if upgraded, we don't close the connection.
                     // cancelling will be handled by the HTTP/2 exchange
                     // in its own time.
-                    if (!upgraded) {
+                    if (!upgraded && !(connection instanceof HttpQuicConnection)) {
                         t = getCancelCause();
                         if (t == null) t = new IOException("Request cancelled");
                         if (debug.on()) debug.log("exchange cancelled during connect: " + t);
@@ -350,8 +395,8 @@ final class Exchange<T> {
     private CompletableFuture<? extends ExchangeImpl<T>>
     establishExchange(HttpConnection connection) {
         if (debug.on()) {
-            debug.log("establishing exchange for %s,%n\t proxy=%s",
-                      request, request.proxy());
+            debug.log("establishing exchange for %s #%s,%n\t proxy=%s",
+                      request, multi.id, request.proxy());
         }
         // check if we have been cancelled first.
         Throwable t = getCancelCause();
@@ -364,7 +409,17 @@ final class Exchange<T> {
         }
 
         CompletableFuture<? extends ExchangeImpl<T>> cf, res;
-        cf = ExchangeImpl.get(this, connection);
+
+        cf = ExchangeImpl.get(this, connection)
+                // set exchImpl and call checkCancelled to make  sure exchImpl
+                // gets cancelled even if the exchangeCf was completed exceptionally
+                // before the CF returned by ExchangeImpl.get completed. This deals
+                // with issues when the request is cancelled while the exchange impl
+                // is being created.
+                .thenApply((eimpl) -> {
+                    synchronized (Exchange.this) {exchImpl = eimpl;}
+                    checkCancelled(); return eimpl;
+                }).copy();
         // We should probably use a VarHandle to get/set exchangeCF
         // instead - as we need CAS semantics.
         synchronized (this) { exchangeCF = cf; };
@@ -390,7 +445,7 @@ final class Exchange<T> {
     }
 
     // Completed HttpResponse will be null if response succeeded
-    // will be a non null responseAsync if expect continue returns an error
+    // will be a non-null responseAsync if expect continue returns an error
 
     public CompletableFuture<Response> responseAsync() {
         return responseAsyncImpl(null);
@@ -422,7 +477,47 @@ final class Exchange<T> {
 
     private CompletableFuture<Response> startSendingBody(DelegatingExecutor executor) {
         return exchImpl.sendBodyAsync()
-                        .thenCompose(exIm -> exIm.getResponseAsync(executor));
+                .thenCompose(exIm -> exIm.getResponseAsync(executor))
+                .thenCompose(this::ignore1xxResponse);
+    }
+
+    // this field is only accessed from expectContinue() below.
+    // calls to expectContinue() are non-concurrent (even though
+    // they may happen in different threads), and provide sufficient
+    // visibility guarantee to not require a volatile read.
+    private Deadline expectContinueDeadline;
+    private static final long DEF_EXPECT_CONTINUE_TIMEOUT = 5000;
+    private long computeExpectContinueTimeout() {
+        Deadline deadline = expectContinueDeadline;
+        if (deadline != null) {
+            return Math.max(0, TimeSource.now().until(deadline, ChronoUnit.MILLIS));
+        }
+
+        long max = request.timeout().map(Duration::toMillis).orElse(DEF_EXPECT_CONTINUE_TIMEOUT);
+        long timeoutMillis = Math.clamp(DEF_EXPECT_CONTINUE_TIMEOUT, 0, max);
+        expectContinueDeadline = TimeSource.now().plus(timeoutMillis, ChronoUnit.MILLIS);
+        return timeoutMillis;
+    }
+
+    // An ExpectContinueResult is either a Response received before
+    // the expect continue timeout is raised, or a timeout raised
+    // before any response is received.
+    sealed interface ExpectContinueResult {
+        // Returns the response, if received, or throws otherwise.
+        // It is not expected that the method will be called if
+        // no response was received (see checkForContinue below).
+        default Response response() {
+            throw new UnsupportedOperationException("no response available");
+        }
+        record ExpectContinueResponse(Response response) implements ExpectContinueResult {}
+        record ExpectContinueTimeout(CompletableFuture<Response> responseCF) implements  ExpectContinueResult { }
+
+        static  ExpectContinueResult ofResponse(Response response) {
+            return new ExpectContinueResponse(response);
+        }
+        static ExpectContinueResult ofTimeout(CompletableFuture<Response> responseCF) {
+            return new ExpectContinueTimeout(responseCF);
+        }
     }
 
     // After sending the request headers, if no ProxyAuthorizationRequired
@@ -430,51 +525,69 @@ final class Exchange<T> {
     // for the 100-Continue response
     private CompletableFuture<Response> expectContinue(ExchangeImpl<T> ex) {
         assert request.expectContinue();
+        assert !ex.ignore100(); // not expecting to come here after timeout is raised or 100 is received.
+        CompletableFuture<Response> responseCF = ex.getResponseAsync(parentExecutor);
+        // An expect-continue can result in either a response or a timeout.
+        // In case of timeout, we need to start sending the body and continue
+        // waiting for the response.
+        return responseCF.thenApply(ExpectContinueResult::ofResponse)
+                .completeOnTimeout(ExpectContinueResult.ofTimeout(responseCF),
+                        computeExpectContinueTimeout(), TimeUnit.MILLISECONDS)
+                .thenCompose(this::checkForContinue);
+    }
 
-        long responseTimeoutMillis = 5000;
-        if (request.timeout().isPresent()) {
-            final long timeoutMillis = request.timeout().get().toMillis();
-            responseTimeoutMillis = Math.min(responseTimeoutMillis, timeoutMillis);
+    // This method is called when a 100 response status is still
+    // expected. This can be initially, before sending the body,
+    // or later, still before sending the body but when receiving
+    // another interim response before 100.
+    private CompletableFuture<Response> checkForContinue(ExpectContinueResult r) {
+        // check if the timeout was raised before the 100 response arrived
+        if (r instanceof ExpectContinueTimeout timeout) {
+            if (debug.on())
+                debug.log("Setting ExpectTimeoutRaised and sending request body");
+            exchImpl.setExpectTimeoutRaised();
+            // start sending body and continue waiting for the response
+            CompletableFuture<Response> cf = exchImpl.sendBodyAsync()
+                    .thenCompose((e) -> timeout.responseCF())
+                    .thenCompose(this::ignore1xxResponse);
+            cf = wrapForUpgrade(cf);
+            cf = wrapForLog(cf);
+            return cf;
         }
 
-        return ex.getResponseAsync(parentExecutor)
-                .completeOnTimeout(null, responseTimeoutMillis, TimeUnit.MILLISECONDS)
-                .thenCompose((Response r1) -> {
-                    // The response will only be null if there was a timeout
-                    // send body regardless
-                    if (r1 == null) {
-                        if (debug.on())
-                            debug.log("Setting ExpectTimeoutRaised and sending request body");
-                        exchImpl.setExpectTimeoutRaised();
-                        CompletableFuture<Response> cf = startSendingBody(parentExecutor);
-                        cf = wrapForUpgrade(cf);
-                        cf = wrapForLog(cf);
-                        return cf;
-                    }
-
-                    Log.logResponse(r1::toString);
-                    int rcode = r1.statusCode();
-                    if (rcode == 100) {
-                        nonFinalResponses.incrementAndGet();
-                        Log.logTrace("Received 100-Continue: sending body");
-                        if (debug.on()) debug.log("Received 100-Continue for %s", r1);
-                        CompletableFuture<Response> cf = startSendingBody(parentExecutor);
-                        cf = wrapForUpgrade(cf);
-                        cf = wrapForLog(cf);
-                        return cf;
-                    } else {
-                        Log.logTrace("Expectation failed: Received {0}",
-                                rcode);
-                        if (debug.on()) debug.log("Expect-Continue failed (%d) for: %s", rcode, r1);
-                        if (upgrading && rcode == 101) {
-                            IOException failed = new IOException(
-                                    "Unable to handle 101 while waiting for 100");
-                            return MinimalFuture.failedFuture(failed);
-                        }
-                        exchImpl.expectContinueFailed(rcode);
-                        return MinimalFuture.completedFuture(r1);
-                    }
-                });
+        // Otherwise we have a response
+        Response r1 = r.response();
+        Log.logResponse(r1::toString);
+        int rcode = r1.statusCode();
+        if (rcode == 100) {
+            exchImpl.stopWaitingFor100();
+            Log.logTrace("Received 100-Continue: sending body");
+            if (debug.on()) debug.log("Received 100-Continue for %s", r1);
+            return wrapForLog(ignore1xxResponse(r1, e -> {
+                CompletableFuture<Response> cf = startSendingBody(parentExecutor);
+                cf = wrapForUpgrade(cf);
+                return cf;}));
+        } else if (rcode > 101 && rcode < 200) {
+            // Intermediate 1xx response received before 100.
+            // Ignore this Response and resume waiting for a 100
+            // response. `expectContinue` is called again and
+            // starts a new timeout with the remaining time
+            return ignore1xxResponse(r1, this::expectContinue);
+        } else {
+            Log.logTrace("Expectation failed: Received {0}",
+                    rcode);
+            if (debug.on()) debug.log("Expect-Continue failed (%d) for: %s", rcode, r1);
+            if (rcode == 101) {
+                String error = upgrading
+                        ? "Unable to handle 101 while waiting for 100"
+                        : "Unexpected 101 response, when not upgrading";
+                IOException failed = new ProtocolException(error);
+                exchImpl.onProtocolError(failed);
+                return MinimalFuture.failedFuture(failed);
+            }
+            exchImpl.expectContinueFailed(rcode);
+            return MinimalFuture.completedFuture(r1);
+        }
     }
 
     // After sending the request headers, if no ProxyAuthorizationRequired
@@ -485,31 +598,52 @@ final class Exchange<T> {
         if (debug.on()) debug.log("sendRequestBody");
         CompletableFuture<Response> cf = startSendingBody(parentExecutor);
         cf = wrapForUpgrade(cf);
-        // after 101 is handled we check for other 1xx responses
-        cf = cf.thenCompose(this::ignore1xxResponse);
         cf = wrapForLog(cf);
         return cf;
     }
 
     /**
-     * Checks whether the passed Response has a status code between 102 and 199 (both inclusive).
-     * If so, then that {@code Response} is considered intermediate informational response and is
+     * Checks whether the passed Response has a status code between 100 and 199 (both inclusive).
+     * <p>
+     * If the passed Response doesn't have a status code between 100 and 199 (both inclusive) then
+     * this method immediately returns back a completed {@link CompletableFuture} with the passed
+     * {@code Response}.
+     * <p>
+     * Two results, 100 and 101 are special cased: if 100 is expected it will not be ignored.
+     * A 101 code is also never ignored. In those cases a completed CompletableFuture with those
+     * responses is also immediately returned.
+     * <p>
+     * Otherwise, that {@code Response} is considered intermediate informational response and is
      * ignored by the client. This method then creates a new {@link CompletableFuture} which
      * completes when a subsequent response is sent by the server. Such newly constructed
-     * {@link CompletableFuture} will not complete till a "final" response (one which doesn't have
+     * {@link CompletableFuture} will not complete till a final response (one which doesn't have
      * a response code between 102 and 199 inclusive) is sent by the server. The returned
      * {@link CompletableFuture} is thus capable of handling multiple subsequent intermediate
      * informational responses from the server.
-     * <p>
-     * If the passed Response doesn't have a status code between 102 and 199 (both inclusive) then
-     * this method immediately returns back a completed {@link CompletableFuture} with the passed
-     * {@code Response}.
-     * </p>
+     *
      *
      * @param rsp The response
-     * @return A {@code CompletableFuture} with the final response from the server
+     * @return A {@code CompletableFuture} with the final response from the server, or with an
+     *         expected 100 or 101 (101 is considered `final` since the protocol upgrades)
      */
     private CompletableFuture<Response> ignore1xxResponse(final Response rsp) {
+        // we recompose the CF again into the ignore1xxResponse next check/function because
+        // the 1xx response is allowed to be sent multiple times for a request, before
+        // a final response arrives
+        return ignore1xxResponse(rsp, e -> e.getResponseAsync(parentExecutor)
+                .thenCompose(this::ignore1xxResponse));
+    }
+
+
+    // same than above, but allows using a different next step when allowed
+    // to proceed; For instance, we may need to call either
+    // getResponseAsync() (regular case above) or expectContinue() again,
+    // if the interim response received was not the expected 100
+    // The next function/check step is expected to have already
+    // been combined with ignore1xxResponse if needed
+    private CompletableFuture<Response> ignore1xxResponse(final Response rsp,
+                  Function<ExchangeImpl<T>, CompletableFuture<Response>> next) {
+
         final int statusCode = rsp.statusCode();
         // we ignore any response code which is 1xx.
         // For 100 (with the request configured to expect-continue) and 101, we handle it
@@ -521,28 +655,27 @@ final class Exchange<T> {
         // "HTTP semantics" RFC-9110. The spec states that these 1xx response codes are informational
         // and interim and the client can choose to ignore them and continue to wait for the
         // final response (headers)
-        if ((statusCode >= 102 && statusCode <= 199)
-                || (statusCode == 100 && !request.expectContinue)) {
-            Log.logTrace("Ignoring (1xx informational) response code {0}", rsp.statusCode());
-            if (debug.on()) {
-                debug.log("Ignoring (1xx informational) response code "
-                        + rsp.statusCode());
-            }
-            assert exchImpl != null : "Illegal state - current exchange isn't set";
+        assert exchImpl != null : "Illegal state - current exchange isn't set";
+
+        if (!rsp.isFinalResponse()) {
             int count = nonFinalResponses.incrementAndGet();
             if (MAX_NON_FINAL_RESPONSES > 0 && (count < 0 || count > MAX_NON_FINAL_RESPONSES)) {
                 return MinimalFuture.failedFuture(
                         new ProtocolException(String.format(
                                 "Too many interim responses received: %s > %s",
                                 count, MAX_NON_FINAL_RESPONSES)));
-            } else {
-                // ignore this Response and wait again for the subsequent response headers
-                final CompletableFuture<Response> cf = exchImpl.getResponseAsync(parentExecutor);
-                // we recompose the CF again into the ignore1xxResponse check/function because
-                // the 1xx response is allowed to be sent multiple times for a request, before
-                // a final response arrives
-                return cf.thenCompose(this::ignore1xxResponse);
             }
+        }
+
+        if ((statusCode >= 102 && statusCode <= 199)
+                || (statusCode == 100 && exchImpl.ignore100())) {
+            Log.logTrace("Ignoring (1xx informational) response code {0}", rsp.statusCode());
+            if (debug.on()) {
+                debug.log("Ignoring (1xx informational) response code "
+                        + rsp.statusCode());
+            }
+            // ignore this Response and wait again for the subsequent response headers
+            return next.apply(exchImpl);
         } else {
             // return the already completed future
             return MinimalFuture.completedFuture(rsp);
@@ -655,12 +788,10 @@ final class Exchange<T> {
                             if (s == null) {
                                 // s can be null if an exception occurred
                                 // asynchronously while sending the preface.
-                                Throwable t = c.getRecordedCause();
+                                final Http2TerminationCause tc = c.getTerminationCause();
                                 IOException ioe;
-                                if (t != null) {
-                                    if (!cached)
-                                        c.close();
-                                    ioe = new IOException("Can't get stream 1: " + t, t);
+                                if (tc != null) {
+                                    ioe = new IOException("Can't get stream 1", tc.getCloseCause());
                                 } else {
                                     ioe = new IOException("Can't get stream 1");
                                 }
@@ -693,7 +824,15 @@ final class Exchange<T> {
                             }
                             if (debug.on())
                                 debug.log("Getting response async %s", s);
-                            return s.getResponseAsync(null);
+                            // If expectContinue is set on the request, and we come here, then
+                            // either the expectContinue timer was raised and the body was sent,
+                            // or 100 was received before 101, or the request would have failed:
+                            // sending the request body must happen before upgrading.
+                            // So transfer this state to the new exchange so that the request
+                            // expectContinue flag is properly ignored by the new exchange.
+                            if (request.expectContinue()) s.stopWaitingFor100();
+                            // after 101 is handled we still check for other 1xx responses
+                            return s.getResponseAsync(null).thenCompose(this::ignore1xxResponse);
                         });}
                 );
         }
@@ -714,5 +853,14 @@ final class Exchange<T> {
 
     String dbgString() {
         return dbgTag;
+    }
+
+    final boolean isUnprocessedByPeer() {
+        return this.unprocessedByPeer;
+    }
+
+    // Marks the exchange as unprocessed by the peer
+    final void markUnprocessedByPeer() {
+        this.unprocessedByPeer = true;
     }
 }

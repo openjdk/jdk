@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2012, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,20 +26,21 @@
 #include "jfr/jni/jfrJavaSupport.hpp"
 #include "jfr/leakprofiler/checkpoint/objectSampleCheckpoint.hpp"
 #include "jfr/periodic/jfrThreadCPULoadEvent.hpp"
+#include "jfr/periodic/sampling/jfrCPUTimeThreadSampler.hpp"
 #include "jfr/recorder/checkpoint/jfrCheckpointManager.hpp"
 #include "jfr/recorder/checkpoint/types/traceid/jfrOopTraceId.inline.hpp"
+#include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdEpoch.hpp"
 #include "jfr/recorder/jfrRecorder.hpp"
 #include "jfr/recorder/service/jfrOptionSet.hpp"
 #include "jfr/recorder/stacktrace/jfrStackTraceRepository.hpp"
 #include "jfr/recorder/storage/jfrStorage.hpp"
 #include "jfr/support/jfrThreadId.inline.hpp"
 #include "jfr/support/jfrThreadLocal.hpp"
-#include "jfr/utilities/jfrSpinlockHelper.hpp"
 #include "jfr/writers/jfrJavaEventWriter.hpp"
 #include "logging/log.hpp"
 #include "memory/allocation.inline.hpp"
 #include "memory/arena.hpp"
-#include "runtime/atomic.hpp"
+#include "runtime/atomicAccess.hpp"
 #include "runtime/javaThread.hpp"
 #include "runtime/os.hpp"
 #include "runtime/threadIdentifier.hpp"
@@ -73,12 +74,20 @@ JfrThreadLocal::JfrThreadLocal() :
   _wallclock_time(os::javaTimeNanos()),
   _non_reentrant_nesting(0),
   _vthread_epoch(0),
+  _generation(0),
   _vthread_excluded(false),
   _jvm_thread_excluded(false),
   _enqueued_requests(false),
   _vthread(false),
   _notified(false),
-  _dead(false) {
+  _dead(false),
+  _sampling_critical_section(false)
+#ifdef LINUX
+  , _cpu_sampler_state(),
+  _has_cpu_time_jfr_requests(false),
+  _do_async_processing_of_cpu_time_jfr_requests(false)
+#endif
+  {
   Thread* thread = Thread::current_or_null();
   _parent_trace_id = thread != nullptr ? jvm_thread_id(thread) : (traceid)0;
 }
@@ -125,15 +134,31 @@ static void send_java_thread_start_event(JavaThread* jt) {
 }
 
 void JfrThreadLocal::on_start(Thread* t) {
-  assign_thread_id(t, t->jfr_thread_local());
+  JfrThreadLocal* const tl = t->jfr_thread_local();
+  assert(tl != nullptr, "invariant");
+  assign_thread_id(t, tl);
   if (JfrRecorder::is_recording()) {
-    JfrCheckpointManager::write_checkpoint(t);
-    if (t->is_Java_thread()) {
-      send_java_thread_start_event(JavaThread::cast(t));
+    if (!t->is_Java_thread()) {
+      JfrCheckpointManager::write_checkpoint(t);
+      return;
+    }
+    JavaThread* const jt = JavaThread::cast(t);
+    if (jt->thread_state() == _thread_in_vm) {
+      JfrCPUTimeThreadSampling::on_javathread_create(jt);
+      if (tl->should_write()) {
+        JfrCheckpointManager::write_checkpoint(t);
+      }
+      send_java_thread_start_event(jt);
+      if (tl->has_cached_stack_trace()) {
+        tl->clear_cached_stack_trace();
+      }
+      return;
     }
   }
-  if (t->jfr_thread_local()->has_cached_stack_trace()) {
-    t->jfr_thread_local()->clear_cached_stack_trace();
+  if (t->is_Java_thread() && JavaThread::cast(t)->thread_state() == _thread_in_vm) {
+    if (tl->has_cached_stack_trace()) {
+      tl->clear_cached_stack_trace();
+    }
   }
 }
 
@@ -154,6 +179,15 @@ void JfrThreadLocal::on_java_thread_start(JavaThread* starter, JavaThread* start
 }
 
 void JfrThreadLocal::release(Thread* t) {
+  if (has_java_buffer()) {
+    if (java_buffer()->lease()) {
+      assert(has_java_event_writer(), "invariant");
+      assert(t->is_Java_thread(), "invariant");
+      JfrJavaEventWriter::return_lease(java_event_writer(), JavaThread::cast(t));
+    }
+    JfrStorage::release_thread_local(java_buffer(), t);
+    _java_buffer = nullptr;
+  }
   if (has_java_event_writer()) {
     assert(t->is_Java_thread(), "invariant");
     JfrJavaSupport::destroy_global_jni_handle(java_event_writer());
@@ -163,10 +197,7 @@ void JfrThreadLocal::release(Thread* t) {
     JfrStorage::release_thread_local(native_buffer(), t);
     _native_buffer = nullptr;
   }
-  if (has_java_buffer()) {
-    JfrStorage::release_thread_local(java_buffer(), t);
-    _java_buffer = nullptr;
-  }
+  assert(shelved_buffer() == nullptr, "invariant");
   if (_load_barrier_buffer_epoch_0 != nullptr) {
     _load_barrier_buffer_epoch_0->set_retired();
     _load_barrier_buffer_epoch_0 = nullptr;
@@ -194,21 +225,15 @@ void JfrThreadLocal::release(JfrThreadLocal* tl, Thread* t) {
   assert(t != nullptr, "invariant");
   assert(Thread::current() == t, "invariant");
   assert(!tl->is_dead(), "invariant");
-  assert(tl->shelved_buffer() == nullptr, "invariant");
-  tl->_dead = true;
+  AtomicAccess::store(&tl->_dead, true);
   tl->release(t);
 }
 
-static void send_java_thread_end_event(JavaThread* jt, traceid tid) {
-  assert(jt != nullptr, "invariant");
-  assert(Thread::current() == jt, "invariant");
+static void send_java_thread_end_event(traceid tid) {
   assert(tid != 0, "invariant");
-  if (JfrRecorder::is_recording()) {
-    EventThreadEnd event;
-    event.set_thread(tid);
-    event.commit();
-    ObjectSampleCheckpoint::on_thread_exit(tid);
-  }
+  EventThreadEnd event;
+  event.set_thread(tid);
+  event.commit();
 }
 
 void JfrThreadLocal::on_exit(Thread* t) {
@@ -216,12 +241,20 @@ void JfrThreadLocal::on_exit(Thread* t) {
   JfrThreadLocal * const tl = t->jfr_thread_local();
   assert(!tl->is_dead(), "invariant");
   if (JfrRecorder::is_recording()) {
-    JfrCheckpointManager::write_checkpoint(t);
-  }
-  if (t->is_Java_thread()) {
-    JavaThread* const jt = JavaThread::cast(t);
-    send_java_thread_end_event(jt, JfrThreadLocal::jvm_thread_id(jt));
-    JfrThreadCPULoadEvent::send_event_for_thread(jt);
+    if (!t->is_Java_thread()) {
+      JfrCheckpointManager::write_checkpoint(t);
+    } else {
+      JavaThread* const jt = JavaThread::cast(t);
+      assert(jt->thread_state() == _thread_in_vm, "invariant");
+      if (tl->should_write()) {
+        JfrCheckpointManager::write_checkpoint(t);
+      }
+      const traceid tid = JfrThreadLocal::jvm_thread_id(jt);
+      ObjectSampleCheckpoint::on_thread_exit(tid);
+      JfrCPUTimeThreadSampling::on_javathread_terminate(jt);
+      JfrThreadCPULoadEvent::send_event_for_thread(jt);
+      send_java_thread_end_event(tid);
+    }
   }
   release(tl, Thread::current()); // because it could be that Thread::current() != t
 }
@@ -285,7 +318,7 @@ void JfrThreadLocal::set(bool* exclusion_field, bool state) {
 }
 
 bool JfrThreadLocal::is_vthread_excluded() const {
-  return Atomic::load(&_vthread_excluded);
+  return AtomicAccess::load(&_vthread_excluded);
 }
 
 bool JfrThreadLocal::is_jvm_thread_excluded(const Thread* t) {
@@ -300,7 +333,7 @@ void JfrThreadLocal::exclude_vthread(const JavaThread* jt) {
 
 void JfrThreadLocal::include_vthread(const JavaThread* jt) {
   JfrThreadLocal* const tl = jt->jfr_thread_local();
-  Atomic::store(&tl->_vthread_epoch, static_cast<u2>(0));
+  AtomicAccess::store(&tl->_vthread_epoch, static_cast<u2>(0));
   set(&tl->_vthread_excluded, false);
   JfrJavaEventWriter::include(vthread_id(jt), jt);
 }
@@ -320,7 +353,7 @@ void JfrThreadLocal::include_jvm_thread(const Thread* t) {
 }
 
 bool JfrThreadLocal::is_excluded() const {
-  return Atomic::load_acquire(&_vthread) ? is_vthread_excluded(): _jvm_thread_excluded;
+  return AtomicAccess::load_acquire(&_vthread) ? is_vthread_excluded(): _jvm_thread_excluded;
 }
 
 bool JfrThreadLocal::is_included() const {
@@ -343,7 +376,6 @@ bool JfrThreadLocal::is_impersonating(const Thread* t) {
 
 void JfrThreadLocal::impersonate(const Thread* t, traceid other_thread_id) {
   assert(t != nullptr, "invariant");
-  assert(other_thread_id != 0, "invariant");
   JfrThreadLocal* const tl = t->jfr_thread_local();
   tl->_thread_id_alias = other_thread_id;
 }
@@ -364,7 +396,7 @@ void JfrThreadLocal::set_vthread_epoch(const JavaThread* jt, traceid tid, u2 epo
   assert(is_vthread(jt), "invariant");
   assert(!is_non_reentrant(), "invariant");
 
-  Atomic::store(&jt->jfr_thread_local()->_vthread_epoch, epoch);
+  AtomicAccess::store(&jt->jfr_thread_local()->_vthread_epoch, epoch);
 
   oop vthread = jt->vthread();
   assert(vthread != nullptr, "invariant");
@@ -390,7 +422,7 @@ void JfrThreadLocal::set_vthread_epoch_checked(const JavaThread* jt, traceid tid
 
 traceid JfrThreadLocal::vthread_id(const Thread* t) {
   assert(t != nullptr, "invariant");
-  return Atomic::load(&t->jfr_thread_local()->_vthread_id);
+  return AtomicAccess::load(&t->jfr_thread_local()->_vthread_id);
 }
 
 traceid JfrThreadLocal::vthread_id_with_epoch_update(const JavaThread* jt) const {
@@ -408,7 +440,16 @@ traceid JfrThreadLocal::vthread_id_with_epoch_update(const JavaThread* jt) const
 
 u2 JfrThreadLocal::vthread_epoch(const JavaThread* jt) {
   assert(jt != nullptr, "invariant");
-  return Atomic::load(&jt->jfr_thread_local()->_vthread_epoch);
+  return AtomicAccess::load(&jt->jfr_thread_local()->_vthread_epoch);
+}
+
+bool JfrThreadLocal::should_write() const {
+  const u2 current_generation = JfrTraceIdEpoch::epoch_generation();
+  if (AtomicAccess::load(&_generation) != current_generation) {
+    AtomicAccess::store(&_generation, current_generation);
+    return true;
+  }
+  return false;
 }
 
 traceid JfrThreadLocal::thread_id(const Thread* t) {
@@ -431,11 +472,10 @@ traceid JfrThreadLocal::external_thread_id(const Thread* t) {
   return JfrRecorder::is_recording() ? thread_id(t) : jvm_thread_id(t);
 }
 
-static inline traceid load_java_thread_id(const Thread* t) {
+static inline traceid load_java_thread_id(const JavaThread* t) {
   assert(t != nullptr, "invariant");
-  assert(t->is_Java_thread(), "invariant");
-  oop threadObj = JavaThread::cast(t)->threadObj();
-  return threadObj != nullptr ? AccessThreadTraceId::id(threadObj) : 0;
+  oop threadObj = t->threadObj();
+  return threadObj != nullptr ? AccessThreadTraceId::id(threadObj) : static_cast<traceid>(t->monitor_owner_id());
 }
 
 #ifdef ASSERT
@@ -456,9 +496,9 @@ traceid JfrThreadLocal::assign_thread_id(const Thread* t, JfrThreadLocal* tl) {
   if (tid == 0) {
     assert(can_assign(t), "invariant");
     if (t->is_Java_thread()) {
-      tid = load_java_thread_id(t);
+      tid = load_java_thread_id(JavaThread::cast(t));
       tl->_jvm_thread_id = tid;
-      Atomic::store(&tl->_vthread_id, tid);
+      AtomicAccess::store(&tl->_vthread_id, tid);
       return tid;
     }
     tid = static_cast<traceid>(ThreadIdentifier::next());
@@ -479,7 +519,7 @@ traceid JfrThreadLocal::jvm_thread_id(const Thread* t) {
 
 bool JfrThreadLocal::is_vthread(const JavaThread* jt) {
   assert(jt != nullptr, "invariant");
-  return Atomic::load_acquire(&jt->jfr_thread_local()->_vthread) && jt->last_continuation() != nullptr;
+  return AtomicAccess::load_acquire(&jt->jfr_thread_local()->_vthread) && jt->last_continuation() != nullptr;
 }
 
 int32_t JfrThreadLocal::make_non_reentrant(Thread* t) {
@@ -512,18 +552,18 @@ void JfrThreadLocal::on_set_current_thread(JavaThread* jt, oop thread) {
   assert(thread != nullptr, "invariant");
   JfrThreadLocal* const tl = jt->jfr_thread_local();
   if (!is_virtual(jt, thread)) {
-    Atomic::release_store(&tl->_vthread, false);
+    AtomicAccess::release_store(&tl->_vthread, false);
     return;
   }
   assert(tl->_non_reentrant_nesting == 0, "invariant");
-  Atomic::store(&tl->_vthread_id, AccessThreadTraceId::id(thread));
+  AtomicAccess::store(&tl->_vthread_id, AccessThreadTraceId::id(thread));
   const u2 epoch_raw = AccessThreadTraceId::epoch(thread);
   const bool excluded = epoch_raw & excluded_bit;
-  Atomic::store(&tl->_vthread_excluded, excluded);
+  AtomicAccess::store(&tl->_vthread_excluded, excluded);
   if (!excluded) {
-    Atomic::store(&tl->_vthread_epoch, static_cast<u2>(epoch_raw & epoch_mask));
+    AtomicAccess::store(&tl->_vthread_epoch, static_cast<u2>(epoch_raw & epoch_mask));
   }
-  Atomic::release_store(&tl->_vthread, true);
+  AtomicAccess::release_store(&tl->_vthread, true);
 }
 
 Arena* JfrThreadLocal::dcmd_arena(JavaThread* jt) {
@@ -537,3 +577,28 @@ Arena* JfrThreadLocal::dcmd_arena(JavaThread* jt) {
   tl->_dcmd_arena = arena;
   return arena;
 }
+
+
+#ifdef LINUX
+
+JfrCPUSamplerState& JfrThreadLocal::cpu_sampler_state() {
+  return _cpu_sampler_state;
+}
+
+void JfrThreadLocal::set_has_cpu_time_jfr_requests(bool has_requests) {
+  AtomicAccess::release_store(&_has_cpu_time_jfr_requests, has_requests);
+}
+
+bool JfrThreadLocal::has_cpu_time_jfr_requests() {
+  return AtomicAccess::load_acquire(&_has_cpu_time_jfr_requests);
+}
+
+void JfrThreadLocal::set_do_async_processing_of_cpu_time_jfr_requests(bool wants) {
+  AtomicAccess::release_store(&_do_async_processing_of_cpu_time_jfr_requests, wants);
+}
+
+bool JfrThreadLocal::wants_async_processing_of_cpu_time_jfr_requests() {
+  return AtomicAccess::load_acquire(&_do_async_processing_of_cpu_time_jfr_requests);
+}
+
+#endif

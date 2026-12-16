@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1994, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1994, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -367,21 +367,16 @@ public class RandomAccessFile implements DataOutput, DataInput, Closeable {
     private int traceRead0() throws IOException {
         int result = 0;
         long bytesRead = 0;
-        boolean endOfFile = false;
-        long start = 0;
+        long start = FileReadEvent.timestamp();
         try {
-            start = FileReadEvent.timestamp();
             result = read0();
             if (result < 0) {
-                endOfFile = true;
+                bytesRead = -1;
             } else {
                 bytesRead = 1;
             }
         } finally {
-            long duration = FileReadEvent.timestamp() - start;
-            if (FileReadEvent.shouldCommit(duration)) {
-                FileReadEvent.commit(start, duration, path, bytesRead, endOfFile);
-            }
+            FileReadEvent.offer(start, path, bytesRead);
         }
         return result;
     }
@@ -404,19 +399,11 @@ public class RandomAccessFile implements DataOutput, DataInput, Closeable {
 
     private int traceReadBytes0(byte b[], int off, int len) throws IOException {
         int bytesRead = 0;
-        long start = 0;
+        long start = FileReadEvent.timestamp();
         try {
-            start = FileReadEvent.timestamp();
             bytesRead = readBytes0(b, off, len);
         } finally {
-            long duration = FileReadEvent.timestamp() - start;
-            if (FileReadEvent.shouldCommit(duration)) {
-                if (bytesRead < 0) {
-                    FileReadEvent.commit(start, duration, path, 0L, true);
-                } else {
-                    FileReadEvent.commit(start, duration, path, bytesRead, false);
-                }
-            }
+            FileReadEvent.offer(start, path, bytesRead);
         }
         return bytesRead;
     }
@@ -535,23 +522,20 @@ public class RandomAccessFile implements DataOutput, DataInput, Closeable {
      * @throws     IOException  if an I/O error occurs.
      */
     public int skipBytes(int n) throws IOException {
-        long pos;
-        long len;
-        long newpos;
-
         if (n <= 0) {
             return 0;
         }
-        pos = getFilePointer();
-        len = length();
-        newpos = pos + n;
-        if (newpos > len) {
-            newpos = len;
+        long pos = getFilePointer();
+        long len = length();
+        if (pos >= len) {
+            return 0;
         }
-        seek(newpos);
+        long remaining = len - pos;
+        long newPos = remaining > n ? pos + n : len;
+        seek(newPos);
 
         /* return the actual number of bytes skipped */
-        return (int) (newpos - pos);
+        return (int) (newPos - pos);
     }
 
     // 'Write' primitives
@@ -582,16 +566,12 @@ public class RandomAccessFile implements DataOutput, DataInput, Closeable {
 
     private void traceImplWrite(int b) throws IOException {
         long bytesWritten = 0;
-        long start = 0;
+        long start = FileWriteEvent.timestamp();
         try {
-            start = FileWriteEvent.timestamp();
             implWrite(b);
             bytesWritten = 1;
         } finally {
-            long duration = FileWriteEvent.timestamp() - start;
-            if (FileWriteEvent.shouldCommit(duration)) {
-                FileWriteEvent.commit(start, duration, path, bytesWritten);
-            }
+            FileWriteEvent.offer(start, path, bytesWritten);
         }
     }
 
@@ -624,16 +604,12 @@ public class RandomAccessFile implements DataOutput, DataInput, Closeable {
 
     private void traceImplWriteBytes(byte b[], int off, int len) throws IOException {
         long bytesWritten = 0;
-        long start = 0;
+        long start = FileWriteEvent.timestamp();
         try {
-            start = FileWriteEvent.timestamp();
             implWriteBytes(b, off, len);
             bytesWritten = len;
         } finally {
-            long duration = FileWriteEvent.timestamp() - start;
-            if (FileWriteEvent.shouldCommit(duration)) {
-                FileWriteEvent.commit(start, duration, path, bytesWritten);
-            }
+            FileWriteEvent.offer(start, path, bytesWritten);
         }
     }
 
@@ -1054,25 +1030,47 @@ public class RandomAccessFile implements DataOutput, DataInput, Closeable {
         StringBuilder input = new StringBuilder();
         int c = -1;
         boolean eol = false;
-
-        while (!eol) {
-            switch (c = read()) {
-                case -1, '\n' -> eol = true;
-                case '\r'     -> {
-                    eol = true;
-                    long cur = getFilePointer();
-                    if ((read()) != '\n') {
-                        seek(cur);
-                    }
+        long bytesRead = 0;
+        long start = 0;
+        if (jfrTracing && FileReadEvent.enabled()) {
+            start = FileReadEvent.timestamp();
+        }
+        boolean endOfFile = false;
+        try {
+            while (!eol) {
+                c = read0();
+                if (c == -1) {
+                    endOfFile = true;
+                } else {
+                    bytesRead++;
                 }
-                default -> input.append((char) c);
+                switch (c) {
+                    case -1, '\n' -> eol = true;
+                    case '\r' -> {
+                        eol = true;
+                        long cur = getFilePointer();
+                        int d = read0();
+                        if (d == -1) {
+                            endOfFile = true;
+                        } else {
+                            bytesRead++;
+                        }
+                        if (d != '\n') {
+                            seek(cur);
+                        }
+                    }
+                    default -> input.append((char) c);
+                }
+            }
+            if ((c == -1) && (input.length() == 0)) {
+                return null;
+            }
+            return input.toString();
+        } finally {
+            if (start != 0) {
+                FileReadEvent.offer(start, path, bytesRead, endOfFile);
             }
         }
-
-        if ((c == -1) && (input.length() == 0)) {
-            return null;
-        }
-        return input.toString();
     }
 
     /**

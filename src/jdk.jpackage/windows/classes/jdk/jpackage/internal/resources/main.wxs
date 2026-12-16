@@ -9,7 +9,12 @@
   <?endif?>
 
   <?define JpProductLanguage=1033 ?>
-  <?define JpInstallerVersion=200 ?>
+  <?if $(sys.BUILDARCH) = "arm64" ?>
+    <!-- Arm64 packages require Windows Installer 5.0 -->
+    <?define JpInstallerVersion=500 ?>
+  <?else?>
+    <?define JpInstallerVersion=200 ?>
+  <?endif?>
   <?define JpCompressedMsi=yes ?>
 
   <?include $(var.JpConfigDir)/overrides.wxi ?>
@@ -65,7 +70,7 @@
     <CustomAction Id="JpDisallowDowngrade" Error="!(loc.DowngradeErrorMessage)" />
     <?endif?>
 
-    <Binary Id="JpCaDll" SourceFile="wixhelper.dll"/>
+    <Binary Id="JpCaDll" SourceFile="msica.dll"/>
 
     <CustomAction Id="JpFindRelatedProducts" BinaryKey="JpCaDll" DllEntry="FindRelatedProductsEx" />
 

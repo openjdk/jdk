@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -28,8 +28,6 @@ package jdk.jfr.internal;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
-import java.lang.reflect.Constructor;
-import java.lang.reflect.InvocationTargetException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -45,11 +43,13 @@ import jdk.jfr.EventType;
 import jdk.jfr.Name;
 import jdk.jfr.Period;
 import jdk.jfr.SettingControl;
+import jdk.jfr.Throttle;
 import jdk.jfr.ValueDescriptor;
 import jdk.jfr.internal.consumer.RepositoryFiles;
 import jdk.jfr.internal.event.EventConfiguration;
 import jdk.jfr.internal.management.HiddenWait;
 import jdk.jfr.internal.periodic.PeriodicEvents;
+import jdk.jfr.internal.settings.Throttler;
 import jdk.jfr.internal.util.Utils;
 
 public final class MetadataRepository {
@@ -205,14 +205,20 @@ public final class MetadataRepository {
                     nativeEventTypes.remove(n);
                     nativeControls.remove(n);
                     TypeLibrary.removeType(nativeType.getId());
-                    pEventType.setFields(nativeType.getFields());
+                    PrivateAccess access = PrivateAccess.getInstance();
+                    for (int i = 0; i < nativeFields.size(); i++) {
+                        access.setAnnotations(nativeFields.get(i), eventFields.get(i).getAnnotationElements());
+                    }
+                    pEventType.setFields(nativeFields);
                 }
             }
         }
         EventType eventType = PrivateAccess.getInstance().newEventType(pEventType);
+        pEventType.setHasThrottle(pEventType.getAnnotation(Throttle.class) != null);
         EventControl ec = new EventControl(pEventType, eventClass);
         SettingControl[] settings = ec.getSettingControls().toArray(new SettingControl[0]);
-        EventConfiguration configuration = new EventConfiguration(pEventType, eventType, ec, settings, eventType.getId());
+        Throttler throttler = pEventType.getThrottler();
+        EventConfiguration configuration = new EventConfiguration(pEventType, eventType, ec, settings, throttler, eventType.getId());
         pEventType.setRegistered(true);
         // If class is instrumented or should not be instrumented, mark as instrumented.
         if (JVM.isInstrumented(eventClass) || !JVMSupport.shouldInstrument(pEventType.isJDK(), pEventType.getName())) {
@@ -283,12 +289,18 @@ public final class MetadataRepository {
         }
     }
 
-    synchronized boolean isEnabled(String eventName) {
+    boolean isEnabled(String eventName) {
         return settingsManager.isEnabled(eventName);
     }
 
     synchronized void setStaleMetadata() {
         staleMetadata = true;
+    }
+
+    synchronized Instant updateChunkStartTime(long nanos) {
+        Instant instant = Utils.epochNanosToInstant(nanos);
+        lastMillis = instant.toEpochMilli();
+        return instant;
     }
 
     // Lock around setOutput ensures that other threads don't
@@ -304,7 +316,7 @@ public final class MetadataRepository {
         // is what RecordingInfo:getStopTime() returns.
         awaitEpochMilliShift();
         JVM.setOutput(filename);
-        long chunkStart = JVMSupport.getChunkStartNanos();
+        Instant timestamp = updateChunkStartTime(JVMSupport.getChunkStartNanos());
         if (filename != null) {
             RepositoryFiles.notifyNewFile();
         }
@@ -315,7 +327,7 @@ public final class MetadataRepository {
             }
             unregistered = false;
         }
-        return Utils.epochNanosToInstant(chunkStart);
+        return timestamp;
     }
 
     private void awaitEpochMilliShift() {

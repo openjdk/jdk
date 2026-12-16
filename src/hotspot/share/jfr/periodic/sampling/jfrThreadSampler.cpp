@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2012, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,15 +23,19 @@
  */
 
 #include "jfr/metadata/jfrSerializer.hpp"
-#include "jfr/recorder/service/jfrOptionSet.hpp"
+#include "jfr/periodic/sampling/jfrSampleMonitor.hpp"
 #include "jfr/periodic/sampling/jfrSampleRequest.hpp"
-#include "jfr/periodic/sampling/jfrThreadSampling.hpp"
 #include "jfr/periodic/sampling/jfrThreadSampler.hpp"
+#include "jfr/periodic/sampling/jfrThreadSampling.hpp"
+#include "jfr/recorder/service/jfrOptionSet.hpp"
 #include "jfr/utilities/jfrTime.hpp"
 #include "jfr/utilities/jfrTryLock.hpp"
 #include "jfr/utilities/jfrTypes.hpp"
 #include "logging/log.hpp"
-#include "runtime/atomic.hpp"
+#ifdef COMPILER2
+#include "opto/c2_globals.hpp"
+#endif
+#include "runtime/atomicAccess.hpp"
 #include "runtime/globals.hpp"
 #include "runtime/javaThread.inline.hpp"
 #include "runtime/mutexLocker.hpp"
@@ -82,8 +86,9 @@ class JfrSamplerThread : public NonJavaThread {
   virtual const char* name() const { return "JFR Sampler Thread"; }
   virtual const char* type_name() const { return "JfrSamplerThread"; }
   bool is_JfrSampler_thread() const { return true; }
-  int64_t java_period() const { return Atomic::load(&_java_period_millis); };
-  int64_t native_period() const { return Atomic::load(&_native_period_millis); };
+  int64_t java_period() const { return AtomicAccess::load(&_java_period_millis); };
+  int64_t native_period() const { return AtomicAccess::load(&_native_period_millis); };
+  virtual void print_on(outputStream* st) const;
 };
 
 JfrSamplerThread::JfrSamplerThread(int64_t java_period_millis, int64_t native_period_millis, u4 max_frames) :
@@ -231,6 +236,17 @@ void JfrSamplerThread::task_stacktrace(JfrSampleRequestType type, JavaThread** l
   elapsedTimer sample_time;
   sample_time.start();
   {
+    /*
+     * Take the Threads_lock for three purposes:
+     *
+     * 1) Avoid sampling right through a safepoint,
+     *    which could result in touching oops in case of virtual threads.
+     * 2) Prevent JFR from issuing an epoch rotation while the sampler thread
+     *    is actively processing a thread in state native, as both threads are outside the safepoint protocol.
+     * 3) Some operating systems (BSD / Mac) require a process lock when sending a signal with pthread_kill.
+     *    Holding the Threads_lock prevents a JavaThread from calling os::create_thread(), which also takes the process lock.
+     *    In a sense, we provide a coarse signal mask, so we can always send the resume signal.
+     */
     MutexLocker tlock(Threads_lock);
     ThreadsListHandle tlh;
     // Resolve a sample session relative start position index into the thread list array.
@@ -260,6 +276,7 @@ void JfrSamplerThread::task_stacktrace(JfrSampleRequestType type, JavaThread** l
         num_samples++;
       }
     }
+
     *last_thread = current; // remember the thread we last attempted to sample
   }
   sample_time.stop();
@@ -274,7 +291,19 @@ class OSThreadSampler : public SuspendedThreadTask {
  public:
   OSThreadSampler(JavaThread* jt) : SuspendedThreadTask(jt),
                                     _result(THREAD_SUSPENSION_ERROR) {}
-  void request_sample() { run(); }
+  void request_sample() {
+#ifdef COMPILER2
+    if (HotCodeHeap) {
+      JfrMutexTryLock try_lock(SuspendedThreadTask_lock);
+      if (try_lock.acquired()) {
+        run();
+      }
+      return;
+    }
+#endif
+    run();
+  }
+
   JfrSampleResult result() const { return _result; }
 
   void do_task(const SuspendedThreadTaskContext& context) {
@@ -292,6 +321,7 @@ class OSThreadSampler : public SuspendedThreadTask {
 // Sampling a thread in state _thread_in_Java
 // involves a platform-specific thread suspend and CPU context retrieval.
 bool JfrSamplerThread::sample_java_thread(JavaThread* jt) {
+  assert_lock_strong(Threads_lock);
   if (jt->thread_state() != _thread_in_Java) {
     return false;
   }
@@ -323,6 +353,7 @@ static JfrSamplerThread* _sampler_thread = nullptr;
 // without thread suspension and CPU context retrieval,
 // if we carefully order the loads of the thread state.
 bool JfrSamplerThread::sample_native_thread(JavaThread* jt) {
+  assert_lock_strong(Threads_lock);
   if (jt->thread_state() != _thread_in_native) {
     return false;
   }
@@ -338,17 +369,22 @@ bool JfrSamplerThread::sample_native_thread(JavaThread* jt) {
 
   SafepointMechanism::arm_local_poll_release(jt);
 
-  // Barriers needed to keep the next read of thread state from floating up.
+  // Separate the arming of the poll (above) from the reading of JavaThread state (below).
   if (UseSystemMemoryBarrier) {
     SystemMemoryBarrier::emit();
   } else {
-    OrderAccess::storeload();
+    OrderAccess::fence();
   }
 
   if (jt->thread_state() != _thread_in_native || !jt->has_last_Java_frame()) {
-    MonitorLocker lock(tl->sample_monitor(), Monitor::_no_safepoint_check_flag);
-    tl->set_sample_state(NO_SAMPLE);
-    lock.notify_all();
+    JfrSampleMonitor jsm(tl);
+    if (jsm.is_waiting()) {
+      // The thread has already returned from native,
+      // now in _thread_in_vm and is waiting to be sampled.
+      // Convert the native sample request into a java sample request
+      // and let the thread process the ljf on its own.
+      jsm.install_java_sample_request();
+    }
     return false;
   }
 
@@ -357,12 +393,18 @@ bool JfrSamplerThread::sample_native_thread(JavaThread* jt) {
 
 void JfrSamplerThread::set_java_period(int64_t period_millis) {
   assert(period_millis >= 0, "invariant");
-  Atomic::store(&_java_period_millis, period_millis);
+  AtomicAccess::store(&_java_period_millis, period_millis);
 }
 
 void JfrSamplerThread::set_native_period(int64_t period_millis) {
   assert(period_millis >= 0, "invariant");
-  Atomic::store(&_native_period_millis, period_millis);
+  AtomicAccess::store(&_native_period_millis, period_millis);
+}
+
+void JfrSamplerThread::print_on(outputStream* st) const {
+  st->print("\"%s\" ", name());
+  Thread::print_on(st);
+  st->cr();
 }
 
 // JfrThreadSampler;

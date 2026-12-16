@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2013, 2025, Oracle and/or its affiliates. All rights reserved.
+# Copyright (c) 2013, 2026, Oracle and/or its affiliates. All rights reserved.
 # DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
 #
 # This code is free software; you can redistribute it and/or modify it
@@ -33,12 +33,6 @@ ifeq ($(INCLUDE), true)
 
 ifeq ($(TOOLCHAIN_TYPE), gcc)
   BUILD_LIBJVM_vmStructs.cpp_CXXFLAGS := -fno-var-tracking-assignments
-  BUILD_LIBJVM_jvmciCompilerToVM.cpp_CXXFLAGS := -fno-var-tracking-assignments
-  BUILD_LIBJVM_jvmciCompilerToVMInit.cpp_CXXFLAGS := -fno-var-tracking-assignments
-  ifeq ($(DEBUG_LEVEL), release)
-    # Need extra inlining to collapse shared marking code into the hot marking loop
-    BUILD_LIBJVM_shenandoahMark.cpp_CXXFLAGS := --param inline-unit-growth=1000
-  endif
   # disable lto in g1ParScanThreadState because of special inlining/flattening used there
   ifeq ($(call check-jvm-feature, link-time-opt), true)
     BUILD_LIBJVM_g1ParScanThreadState.cpp_CXXFLAGS := -fno-lto
@@ -63,24 +57,6 @@ ifeq ($(call isTargetOs, linux), true)
       $(OPT_SPEED_SRC) \
       #
 
-  ifeq ($(call isTargetCpu, x86), true)
-    # Performance measurements show that by compiling GC related code, we could
-    # significantly reduce the GC pause time on 32 bit Linux/Unix platforms by
-    # compiling without the PIC flag (-fPIC on linux).
-    # See 6454213 for more details.
-    ALL_SRC := $(call FindFiles, $(TOPDIR)/src/hotspot/share, *.cpp)
-    NONPIC_FILTER := $(addsuffix %, $(addprefix $(TOPDIR)/src/hotspot/share/, \
-        memory oops gc))
-    # Due to what looks like a bug in the old build implementation of this, add a
-    # couple of more files that were accidentally matched as substrings of GC related
-    # files.
-    NONPIC_SRC := $(filter $(NONPIC_FILTER), $(ALL_SRC)) globals.cpp location.cpp
-    # Declare variables for each source file that needs the pic flag like this:
-    # BUILD_JVM_<srcfile>_CXXFLAGS := -fno-PIC
-    # This will get implicitly picked up by SetupJdkLibrary below.
-    $(foreach s, $(NONPIC_SRC), $(eval BUILD_LIBJVM_$(notdir $s)_CXXFLAGS := -fno-PIC))
-  endif
-
 else ifeq ($(call isTargetOs, macosx), true)
   # The copied fdlibm routines in these files must not be optimized
   BUILD_LIBJVM_sharedRuntimeTrig.cpp_CXXFLAGS := $(FDLIBM_CFLAGS) $(LIBJVM_FDLIBM_COPY_OPT_FLAG)
@@ -104,7 +80,6 @@ else ifeq ($(call isTargetOs, macosx), true)
         sharedRuntimeTrig.cpp \
         sharedRuntimeTrans.cpp \
         loopTransform.cpp \
-        jvmciCompilerToVM.cpp \
         $(OPT_SPEED_SRC) \
         #
   endif
@@ -140,12 +115,8 @@ else ifeq ($(call isTargetOs, windows), true)
       os_windows.cpp \
       os_windows_x86.cpp \
       osThread_windows.cpp \
-      jvmciCompilerToVMInit.cpp \
       $(OPT_SPEED_SRC) \
       #
-
-  # Workaround for jvmciCompilerToVM.cpp long compilation time
-  BUILD_LIBJVM_jvmciCompilerToVMInit.cpp_OPTIMIZATION := NONE
 
 endif
 

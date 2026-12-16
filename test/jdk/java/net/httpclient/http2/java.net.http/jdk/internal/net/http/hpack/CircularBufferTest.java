@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2018, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,7 +22,6 @@
  */
 package jdk.internal.net.http.hpack;
 
-import org.testng.annotations.Test;
 import jdk.internal.net.http.hpack.SimpleHeaderTable.CircularBuffer;
 
 import java.util.Arrays;
@@ -31,10 +30,11 @@ import java.util.Random;
 import java.util.concurrent.ArrayBlockingQueue;
 
 import static jdk.internal.net.http.common.Utils.pow2Size;
-import static org.testng.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static jdk.internal.net.http.hpack.TestHelper.assertVoidThrows;
 import static jdk.internal.net.http.hpack.TestHelper.newRandom;
-import static org.testng.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
 
 public final class CircularBufferTest {
 
@@ -108,7 +108,24 @@ public final class CircularBufferTest {
 
         Integer[] expected = referenceQueue.toArray(new Integer[0]);
         buffer.resize(expected.length);
-
+        assertEquals(expected.length, buffer.size);
+        for (int i=0; i<expected.length; i++) {
+            assertEquals(expected[i], buffer.elements[(buffer.tail+i)%buffer.capacity]);
+        }
+        referenceQueue.poll();
+        buffer.remove();
+        buffer.add(nextNumberToPut);
+        referenceQueue.add(nextNumberToPut);
+        nextNumberToPut++;
+        expected = referenceQueue.toArray(new Integer[0]);
+        assertEquals(expected.length, buffer.size);
+        for (int i=0; i<expected.length; i++) {
+            assertEquals(expected[i], buffer.elements[(buffer.tail+i)%buffer.capacity]);
+        }
+        buffer.resize(buffer.capacity + 1);
+        assertEquals(0, buffer.tail);
+        assertEquals(expected.length, buffer.size);
+        assertEquals(expected.length, buffer.head);
         boolean equals = Arrays.equals(buffer.elements, 0, buffer.size,
                                        expected, 0, expected.length);
         assertTrue(equals);
@@ -143,7 +160,7 @@ public final class CircularBufferTest {
             for (int i = 0; i < gets; i++) {
                 Integer expected = referenceQueue.poll();
                 Integer actual = buffer.remove();
-                assertEquals(actual, expected);
+                assertEquals(expected, actual);
             }
         }
     }

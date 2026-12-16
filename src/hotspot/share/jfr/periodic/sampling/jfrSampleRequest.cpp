@@ -24,6 +24,7 @@
 #include "asm/codeBuffer.hpp"
 #include "interpreter/interpreter.hpp"
 #include "jfr/periodic/sampling/jfrSampleRequest.hpp"
+#include "jfr/utilities/jfrTime.hpp"
 #include "runtime/continuationEntry.hpp"
 #include "runtime/frame.inline.hpp"
 #include "runtime/javaThread.inline.hpp"
@@ -57,27 +58,20 @@ static inline bool in_stack(intptr_t* ptr, JavaThread* jt) {
   return jt->is_in_full_stack_checked(reinterpret_cast<address>(ptr));
 }
 
+#ifdef ASSERT
 static inline bool sp_in_stack(const JfrSampleRequest& request, JavaThread* jt) {
   return in_stack(static_cast<intptr_t*>(request._sample_sp), jt);
 }
+#endif // ASSERT
 
 static inline bool fp_in_stack(const JfrSampleRequest& request, JavaThread* jt) {
   return in_stack(static_cast<intptr_t*>(request._sample_bcp), jt);
-}
-
-static inline void update_interpreter_frame_sender_pc(JfrSampleRequest& request, intptr_t* fp) {
-  request._sample_pc = frame::interpreter_return_address(fp);
 }
 
 static inline void update_interpreter_frame_pc(JfrSampleRequest& request, JavaThread* jt) {
   assert(fp_in_stack(request, jt), "invariant");
   assert(is_interpreter(request), "invariant");
   request._sample_pc = frame::interpreter_return_address(static_cast<intptr_t*>(request._sample_bcp));
-}
-
-static inline address interpreter_frame_return_address(const JfrSampleRequest& request) {
-  assert(is_interpreter(request), "invariant");
-  return frame::interpreter_return_address(static_cast<intptr_t*>(request._sample_bcp));
 }
 
 static inline intptr_t* frame_sender_sp(const JfrSampleRequest& request, JavaThread* jt) {
@@ -89,27 +83,8 @@ static inline void update_frame_sender_sp(JfrSampleRequest& request, JavaThread*
   request._sample_sp = frame_sender_sp(request, jt);
 }
 
-static inline void update_frame_sender_sp(JfrSampleRequest& request, intptr_t* fp) {
-  request._sample_sp = frame::sender_sp(fp);
-}
-
 static inline intptr_t* frame_link(const JfrSampleRequest& request) {
   return frame::link(static_cast<intptr_t*>(request._sample_bcp));
-}
-
-static inline void update_sp(JfrSampleRequest& request, int frame_size) {
-  assert(frame_size >= 0, "invariant");
-  request._sample_sp = static_cast<intptr_t*>(request._sample_sp) + frame_size;
-}
-
-static inline void update_pc(JfrSampleRequest& request) {
-  assert(request._sample_sp != nullptr, "invariant");
-  request._sample_pc = frame::return_address(static_cast<intptr_t*>(request._sample_sp));
-}
-
-static inline void update_fp(JfrSampleRequest& request) {
-  assert(request._sample_sp != nullptr, "invariant");
-  request._sample_bcp = is_interpreter(request) ? frame::fp(static_cast<intptr_t*>(request._sample_sp)) : nullptr;
 }
 
 // Less extensive sanity checks for an interpreter frame.
@@ -155,8 +130,8 @@ static bool build_for_interpreter(JfrSampleRequest& request, JavaThread* jt) {
     request._sample_sp = request._sample_bcp;
     // Get real bcp.
     void* const bcp = interpreter_frame_bcp(request);
-    // Setting bcp = 1 marks the sample request to represent a native method.
-    request._sample_bcp = bcp != nullptr ? bcp : reinterpret_cast<address>(1);
+    // Setting bcp == JfrSampleRequestFrameType::INTERPRETER marks the sample request to represent an interpreted native method.
+    request._sample_bcp = bcp != nullptr ? bcp : reinterpret_cast<address>(JfrSampleRequestFrameType::INTERPRETER);
     return true;
   }
   intptr_t* fp = sender_for_interpreter_frame(request, jt);
@@ -171,7 +146,7 @@ static bool build(JfrSampleRequest& request, intptr_t* fp, JavaThread* jt) {
   assert(request._sample_sp != nullptr, "invariant");
   assert(request._sample_pc != nullptr, "invariant");
   assert(jt != nullptr, "invariant");
-  assert(jt->thread_state() == _thread_in_Java, "invariant");
+  assert(jt->thread_state() == _thread_in_Java || jt->thread_state() == _thread_in_native, "invariant");
 
   // 1. Interpreter frame?
   if (is_interpreter(request)) {
@@ -302,4 +277,34 @@ JfrSampleResult JfrSampleRequestBuilder::build_java_sample_request(const void* u
     return set_unbiased_java_sample(request, tl, jt);
   }
   return set_biased_java_sample(request, tl, jt);
+}
+
+
+// A biased sample request is denoted by an empty bcp and an empty pc.
+static inline void set_cpu_time_biased_sample(JfrSampleRequest& request, JavaThread* jt) {
+  if (request._sample_bcp != nullptr) {
+    request._sample_bcp = nullptr;
+  }
+  assert(request._sample_bcp == nullptr, "invariant");
+  request._sample_pc = nullptr;
+}
+
+void JfrSampleRequestBuilder::build_cpu_time_sample_request(JfrSampleRequest& request,
+                                                            void* ucontext,
+                                                            JavaThread* jt,
+                                                            JfrThreadLocal* tl,
+                                                            JfrTicks& now) {
+  assert(jt != nullptr, "invariant");
+  request._sample_ticks = now;
+
+  // Prioritize the ljf, if one exists.
+  request._sample_sp = jt->last_Java_sp();
+  if (request._sample_sp == nullptr || !build_from_ljf(request, tl, jt)) {
+    intptr_t* fp;
+    request._sample_pc = os::fetch_frame_from_context(ucontext, reinterpret_cast<intptr_t**>(&request._sample_sp), &fp);
+    assert(sp_in_stack(request, jt), "invariant");
+    if (!build(request, fp, jt)) {
+      set_cpu_time_biased_sample(request, jt);
+    }
+  }
 }

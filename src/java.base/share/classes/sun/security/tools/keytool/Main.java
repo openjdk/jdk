@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,6 +26,7 @@
 package sun.security.tools.keytool;
 
 import java.io.*;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.*;
@@ -58,6 +59,8 @@ import java.security.cert.X509CRLEntry;
 import java.security.cert.X509CRLSelector;
 import javax.security.auth.x500.X500Principal;
 import java.util.Base64;
+
+import jdk.internal.util.StaticProperty;
 
 import sun.security.pkcs12.PKCS12KeyStore;
 import sun.security.provider.certpath.CertPathConstraintsParameters;
@@ -1291,7 +1294,7 @@ public final class Main {
             }
 
             if (alias != null) {
-                doPrintEntry(rb.getString("the.certificate"), alias, out);
+                doPrintEntry(alias, out);
             } else {
                 doPrintEntries(out);
             }
@@ -1459,8 +1462,8 @@ public final class Main {
 
         Date firstDate = getStartDate(startDate);
         Date lastDate = getLastDate(firstDate, validity);
-        CertificateValidity interval = new CertificateValidity(firstDate,
-                                                               lastDate);
+        CertificateValidity interval = new CertificateValidity(firstDate.toInstant(),
+                                                               lastDate.toInstant());
 
         PrivateKey privateKey =
                 (PrivateKey)recoverKey(alias, storePass, keyPass).fst;
@@ -1473,7 +1476,7 @@ public final class Main {
         info.setVersion(new CertificateVersion(CertificateVersion.V3));
         info.setIssuer(issuer);
 
-        BufferedReader reader = new BufferedReader(new InputStreamReader(in));
+        BufferedReader reader = stdinAwareReader(in);
         boolean canRead = false;
         StringBuilder sb = new StringBuilder();
         while (true) {
@@ -1559,9 +1562,6 @@ public final class Main {
 
     private void doGenCRL(PrintStream out)
             throws Exception {
-        if (ids == null) {
-            throw new Exception("Must provide -id when -gencrl");
-        }
         Certificate signerCert = keyStore.getCertificate(alias);
         byte[] encoded = signerCert.getEncoded();
         X509CertImpl signerCertImpl = new X509CertImpl(encoded);
@@ -1570,8 +1570,6 @@ public final class Main {
 
         Date firstDate = getStartDate(startDate);
         Date lastDate = getLastDate(firstDate, validity);
-        CertificateValidity interval = new CertificateValidity(firstDate,
-                                                               lastDate);
 
         PrivateKey privateKey =
                 (PrivateKey)recoverKey(alias, storePass, keyPass).fst;
@@ -1917,42 +1915,35 @@ public final class Main {
                               String signerAlias)
         throws Exception
     {
-        if (groupName != null) {
-            if (keysize != -1) {
-                throw new Exception(rb.getString("groupname.keysize.coexist"));
+        if (groupName != null && keysize != -1) {
+            throw new Exception(rb.getString("groupname.keysize.coexist"));
+        } else if (keysize != -1 || groupName != null) {
+            // Good. No need to choose default, but some warnings
+            if (keysize != -1 && "EC".equalsIgnoreCase(keyAlgName)) {
+                weakWarnings.add(String.format(
+                        rb.getString("deprecate.keysize.for.ec"),
+                        ecGroupNameForSize(keysize)));
             }
         } else {
-            if (keysize == -1) {
-                if ("EC".equalsIgnoreCase(keyAlgName)) {
-                    keysize = SecurityProviderConstants.DEF_EC_KEY_SIZE;
-                } else if ("RSA".equalsIgnoreCase(keyAlgName)) {
-                    keysize = SecurityProviderConstants.DEF_RSA_KEY_SIZE;
-                } else if ("RSASSA-PSS".equalsIgnoreCase(keyAlgName)) {
-                    keysize = SecurityProviderConstants.DEF_RSASSA_PSS_KEY_SIZE;
-                } else if ("DSA".equalsIgnoreCase(keyAlgName)) {
-                    keysize = SecurityProviderConstants.DEF_DSA_KEY_SIZE;
-                } else if ("EdDSA".equalsIgnoreCase(keyAlgName)) {
-                    keysize = SecurityProviderConstants.DEF_ED_KEY_SIZE;
-                } else if ("Ed25519".equalsIgnoreCase(keyAlgName)) {
-                    keysize = 255;
-                } else if ("Ed448".equalsIgnoreCase(keyAlgName)) {
-                    keysize = 448;
-                } else if ("XDH".equalsIgnoreCase(keyAlgName)) {
-                    keysize = SecurityProviderConstants.DEF_XEC_KEY_SIZE;
-                } else if ("X25519".equalsIgnoreCase(keyAlgName)) {
-                    keysize = 255;
-                } else if ("X448".equalsIgnoreCase(keyAlgName)) {
-                    keysize = 448;
-                } else if ("DH".equalsIgnoreCase(keyAlgName)) {
-                    keysize = SecurityProviderConstants.DEF_DH_KEY_SIZE;
-                }
-            } else {
-                if ("EC".equalsIgnoreCase(keyAlgName)) {
-                    weakWarnings.add(String.format(
-                            rb.getString("deprecate.keysize.for.ec"),
-                            ecGroupNameForSize(keysize)));
-                }
-            }
+            // Need to choose a default. Could be keysize or groupname
+            keysize = switch (keyAlgName.toUpperCase(Locale.ROOT)) {
+                case "RSA", "RSASSA-PSS", "DH" -> 3072;
+                case "DSA" -> 2048;
+                default -> -1;
+            };
+            groupName = switch (keyAlgName.toUpperCase(Locale.ROOT)) {
+                case "EC" -> "secp384r1";
+                case "EDDSA" -> "Ed25519";
+                case "XDH" -> "X25519";
+                case "ML-DSA" -> "ML-DSA-65";
+                case "ML-KEM" -> "ML-KEM-768";
+                default -> null;
+            };
+            // After this, keysize might still be -1 and groupname might still
+            // be null. In some cases this is totally fine, for example, if
+            // keyAlgName is already "ML-KEM-768". Otherwise, we should add
+            // a case above. Without it, it will be up to the implementation
+            // to choose the default keysize or groupname.
         }
 
         if (alias == null) {
@@ -2006,7 +1997,7 @@ public final class Main {
         if (groupName != null) {
             keypair.generate(groupName);
         } else {
-            // This covers keysize both specified and unspecified
+            // keysize could be -1
             keypair.generate(keysize);
         }
 
@@ -2177,9 +2168,10 @@ public final class Main {
     /**
      * Prints a single keystore entry.
      */
-    private void doPrintEntry(String label, String alias, PrintStream out)
+    private void doPrintEntry(String alias, PrintStream out)
         throws Exception
     {
+        String label = "<" + alias + ">";
         CertPathConstraintsParameters cpcp;
         if (!keyStore.containsAlias(alias)) {
             MessageFormat form = new MessageFormat
@@ -2631,7 +2623,7 @@ public final class Main {
         List<String> aliases = Collections.list(keyStore.aliases());
         aliases.sort(String::compareTo);
         for (String alias : aliases) {
-            doPrintEntry("<" + alias + ">", alias, out);
+            doPrintEntry(alias, out);
             if (verbose || rfc) {
                 out.println(rb.getString("NEWLINE"));
                 out.println(rb.getString
@@ -2828,7 +2820,7 @@ public final class Main {
     private void doPrintCertReq(InputStream in, PrintStream out)
             throws Exception {
 
-        BufferedReader reader = new BufferedReader(new InputStreamReader(in));
+        BufferedReader reader = stdinAwareReader(in);
         StringBuilder sb = new StringBuilder();
         boolean started = false;
         while (true) {
@@ -3247,8 +3239,9 @@ public final class Main {
         // Extend its validity
         Date firstDate = getStartDate(startDate);
         Date lastDate = getLastDate(firstDate, validity);
-        CertificateValidity interval = new CertificateValidity(firstDate,
-                                                               lastDate);
+        CertificateValidity interval =
+                new CertificateValidity(firstDate.toInstant(),
+                        lastDate.toInstant());
         certInfo.setValidity(interval);
 
         // Make new serial number
@@ -3533,8 +3526,7 @@ public final class Main {
         } else {
             System.err.print(rb.getString("Enter.alias.name."));
         }
-        return (new BufferedReader(new InputStreamReader(
-                                        System.in))).readLine();
+        return stdinAwareReader(System.in).readLine();
     }
 
     /**
@@ -3544,8 +3536,14 @@ public final class Main {
      */
     private String inputStringFromStdin(String prompt) throws Exception {
         System.err.print(prompt);
-        return (new BufferedReader(new InputStreamReader(
-                                        System.in))).readLine();
+        return stdinAwareReader(System.in).readLine();
+    }
+
+    private static BufferedReader stdinAwareReader(InputStream in) {
+        InputStreamReader reader = in == System.in
+                ? new InputStreamReader(in, Charset.forName(StaticProperty.stdinEncoding(), Charset.defaultCharset()))
+                : new InputStreamReader(in);
+        return new BufferedReader(reader);
     }
 
     /**
@@ -3732,7 +3730,7 @@ public final class Main {
      */
     private X500Name getX500Name() throws IOException {
         BufferedReader in;
-        in = new BufferedReader(new InputStreamReader(System.in));
+        in = stdinAwareReader(System.in);
         String commonName = "Unknown";
         String organizationalUnit = "Unknown";
         String organization = "Unknown";
@@ -4238,8 +4236,7 @@ public final class Main {
             }
             System.err.print(prompt);
             System.err.flush();
-            reply = (new BufferedReader(new InputStreamReader
-                                        (System.in))).readLine();
+            reply = stdinAwareReader(System.in).readLine();
             if (reply == null ||
                 collator.compare(reply, "") == 0 ||
                 collator.compare(reply, rb.getString("n")) == 0 ||
@@ -5169,8 +5166,20 @@ public final class Main {
     }
 
     private CertPathConstraintsParameters buildCertPathConstraint(
-        X509Certificate xcert, TrustAnchor anchor) throws Exception{
-        List<String> eku = xcert.getExtendedKeyUsage();
+            X509Certificate xcert, TrustAnchor anchor) throws Exception{
+        List<String> eku = null;
+        if (xcert instanceof X509CertImpl x509) {
+            // Workaround for the special case where xcert is newly generated
+            // and its EKU extension is a plain Extension object
+            Extension ext = x509.getExtension(ObjectIdentifier.of(KnownOIDs.extendedKeyUsage));
+            if (ext != null && !(ext instanceof ExtendedKeyUsageExtension)) {
+                eku = new ExtendedKeyUsageExtension(ext.isCritical(), ext.getExtensionValue())
+                        .getExtendedKeyUsage();
+            }
+        }
+        if (eku == null) {
+            eku = xcert.getExtendedKeyUsage();
+        }
         if (eku == null) {
             return new CertPathConstraintsParameters(xcert, null,
                     anchor, null);

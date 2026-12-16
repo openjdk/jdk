@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -72,8 +72,8 @@ public class UnknownTypeTest extends TypeHarness {
             types::isConvertible,
             types::isSameType,
             types::isSubtype,
+            types::isTypePatternUnconditional,
             types::isSuperType,
-            types::isUnconditionallyExact,
             (t1, _) -> types.isArray(t1),
             (t1, _) -> types.isDerivedRaw(t1),
             (t1, _) -> types.isReifiable(t1),

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -67,7 +67,7 @@ class StackMapTable : public StackObj {
 
   // Check jump instructions. Make sure there are no uninitialized
   // instances on backward branch.
-  void check_jump_target(StackMapFrame* frame, int32_t target, TRAPS) const;
+  void check_jump_target(StackMapFrame* frame, int bci, int offset, TRAPS) const;
 
   // The following methods are only used inside this class.
 
@@ -106,6 +106,7 @@ class StackMapStream : StackObj {
 };
 
 class StackMapReader : StackObj {
+  friend class VM_RedefineClasses;
  private:
   // information about the class and method
   constantPoolHandle  _cp;
@@ -127,14 +128,26 @@ class StackMapReader : StackObj {
   u2 _max_locals;
   u2 _max_stack;
 
+  // Contains assert_unset_fields generated from classfile
+  AssertUnsetFieldTable* _assert_unset_fields_buffer;
+
+  // Cached set of initial unset fields
+  AssertUnsetFieldTable* _initial_unset_fields;
+
   // Check if reading first entry
   bool _first;
 
-  StackMapFrame* next_helper(TRAPS);
+  // We track whether an uninitializedThis was in the previous frame's
+  // locals independently of the flags parameter as most StackMapTable
+  // frames reuse the same locals as the previous frame.  Chop and
+  // Full frames need to handle this specially.
+  bool _uninit_in_prev_frame_locals;
+
+  StackMapFrame* next_helper(bool& parsed_early_larval, TRAPS);
   void check_offset(StackMapFrame* frame);
   void check_size(TRAPS);
   int32_t chop(VerificationType* locals, int32_t length, int32_t chops);
-  VerificationType parse_verification_type(u1* flags, TRAPS);
+  VerificationType parse_verification_type(u1* flags, bool parsing_locals, TRAPS);
   void check_verification_type_array_size(
       int32_t size, int32_t max_size, TRAPS) {
     if (size < 0 || size > max_size) {
@@ -148,9 +161,20 @@ class StackMapReader : StackObj {
   }
 
   enum {
+    SAME_FRAME_START = 0,
+    SAME_FRAME_END = 63,
+    SAME_LOCALS_1_STACK_ITEM_FRAME_START = 64,
+    SAME_LOCALS_1_STACK_ITEM_FRAME_END = 127,
+    RESERVED_START = 128,
+    RESERVED_END = 245,
+    EARLY_LARVAL = 246,
     SAME_LOCALS_1_STACK_ITEM_EXTENDED = 247,
-    SAME_EXTENDED = 251,
-    FULL = 255
+    CHOP_FRAME_START = 248,
+    CHOP_FRAME_END = 250,
+    SAME_FRAME_EXTENDED = 251,
+    APPEND_FRAME_START = 252,
+    APPEND_FRAME_END = 254,
+    FULL_FRAME = 255
   };
 
  public:
@@ -158,7 +182,8 @@ class StackMapReader : StackObj {
   StackMapReader(ClassVerifier* v, StackMapStream* stream,
                  char* code_data, int32_t code_len,
                  StackMapFrame* init_frame,
-                 u2 max_locals, u2 max_stack, TRAPS);
+                 u2 max_locals, u2 max_stack,
+                 AssertUnsetFieldTable* initial_strict_fields, TRAPS);
 
   inline int32_t get_frame_count()   const { return _frame_count; }
   inline StackMapFrame* prev_frame() const { return _prev_frame; }

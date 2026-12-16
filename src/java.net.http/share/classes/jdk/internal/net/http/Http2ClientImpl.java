@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -25,13 +25,13 @@
 
 package jdk.internal.net.http;
 
-import java.io.EOFException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.ReentrantLock;
@@ -76,7 +76,7 @@ class Http2ClientImpl {
 
     /**
      * When HTTP/2 requested only. The following describes the aggregate behavior including the
-     * calling code. In all cases, the HTTP2 connection cache
+     * calling code. In all cases, the HTTP/2 connection cache
      * is checked first for a suitable connection and that is returned if available.
      * If not, a new connection is opened, except in https case when a previous negotiate failed.
      * In that case, we want to continue using http/1.1. When a connection is to be opened and
@@ -143,7 +143,15 @@ class Http2ClientImpl {
                     try {
                         if (conn != null) {
                             try {
-                                conn.reserveStream(true, exchange.pushEnabled());
+                                if (conn.reserveStream(true, exchange.pushEnabled())) {
+                                    exchange.connectionAborter.clear(conn.connection);
+                                } else {
+                                    exchange.markUnprocessedByPeer();
+                                    Http2TerminationCause termination = Http2TerminationCause
+                                            .forException(new IOException("Failed to reserve stream 1"));
+                                    conn.close(termination);
+                                    throw new CompletionException(termination.getCloseCause());
+                                }
                             } catch (IOException e) {
                                 throw new UncheckedIOException(e); // shouldn't happen
                             }
@@ -233,11 +241,8 @@ class Http2ClientImpl {
         }
     }
 
-    private EOFException STOPPED;
     void stop() {
         if (debug.on()) debug.log("stopping");
-        STOPPED = new EOFException("HTTP/2 client stopped");
-        STOPPED.setStackTrace(new StackTraceElement[0]);
         connectionPoolLock.lock();
         try {
             stopping = true;
@@ -252,10 +257,7 @@ class Http2ClientImpl {
     private boolean close(Http2Connection h2c) {
         // close all streams
         try { h2c.closeAllStreams(); } catch (Throwable t) {}
-        // send GOAWAY
         try { h2c.close(); } catch (Throwable t) {}
-        // attempt graceful shutdown
-        try { h2c.shutdown(STOPPED); } catch (Throwable t) {}
         // double check and close any new streams
         try { h2c.closeAllStreams(); } catch (Throwable t) {}
         // Allows for use of removeIf in stop()
@@ -356,5 +358,10 @@ class Http2ClientImpl {
 
     public boolean stopping() {
         return stopping;
+    }
+
+    // getConnections() is used only by tests.
+    Map<String, Http2Connection> getConnections() {
+        return connections;
     }
 }

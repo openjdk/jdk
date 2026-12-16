@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -33,8 +33,36 @@ import java.util.concurrent.atomic.AtomicLong;
  * <p>
  * Fields in record classes are truly final so might help to have a record here.
  */
-record TimedMethod(AtomicLong invocations, AtomicLong time, Method method, AtomicBoolean published) {
+record TimedMethod(AtomicLong invocations, AtomicLong time, AtomicLong minimum, AtomicLong maximum, Method method, AtomicBoolean published) {
     TimedMethod(Method method) {
-        this(new AtomicLong(), new AtomicLong(), method, new AtomicBoolean());
+        this(new AtomicLong(), new AtomicLong(), new AtomicLong(Long.MAX_VALUE), new AtomicLong(Long.MIN_VALUE), method, new AtomicBoolean());
+    }
+
+    public void updateMinMax(long duration) {
+        if (duration == 0) {
+            return; // Ignore data due to low-resolution clock
+        }
+        if (duration > maximum.getPlain()) {
+            while (true) {
+                long max = maximum.get();
+                if (duration <= max) {
+                    break;
+                }
+                if (maximum.weakCompareAndSetVolatile(max, duration)) {
+                    break;
+                }
+            }
+        }
+        if (duration < minimum.getPlain()) {
+            while (true) {
+                long min = minimum.get();
+                if (duration >= min) {
+                    return;
+                }
+                if (minimum.weakCompareAndSetVolatile(min, duration)) {
+                    return;
+                }
+            }
+        }
     }
 }

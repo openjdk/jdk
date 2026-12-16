@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2011, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2011, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -58,6 +58,14 @@ inline JfrVframeStream::JfrVframeStream(JavaThread* jt, const frame& fr, bool in
   }
   _frame = fr;
   _stop_at_java_call_stub = stop_at_java_call_stub;
+  if (_vthread && Continuation::is_continuation_enterSpecial(_frame)
+      && jt == Thread::current() && _frame.sp() == jt->last_Java_sp() && _reg_map.walk_cont()) {
+    // The vthread called here from JRT_BLOCK_END in freeze_internal() or when
+    // posting events after preemption. Since all continuation frames are in
+    // the heap, we get the top frame from the stackChunk instead.
+    _frame = Continuation::last_frame(java_lang_VirtualThread::continuation(jt->vthread()), &_reg_map);
+    assert(!_frame.is_empty(), "");
+  }
   while (!fill_from_frame()) {
     _frame = _frame.sender(&_reg_map);
   }
@@ -85,6 +93,11 @@ inline void JfrVframeStream::next_vframe() {
     return;
   }
   next_frame();
+}
+
+inline int JfrVframeStream::normalized_bci() const {
+  const int value = bci();
+  return value == InvocationEntryBci ? 0 : value;
 }
 
 #endif // SHARE_JFR_RECORDER_STACKTRACE_JFRVFRAMESTREAM_INLINE_HPP

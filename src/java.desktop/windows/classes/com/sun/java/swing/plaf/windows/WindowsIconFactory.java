@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1998, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1998, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -48,6 +48,7 @@ import javax.swing.UIManager;
 import javax.swing.plaf.ButtonUI;
 import javax.swing.plaf.UIResource;
 
+import com.sun.java.swing.SwingUtilities3;
 import sun.swing.MenuItemCheckIconFactory;
 import sun.swing.SwingUtilities2;
 
@@ -862,13 +863,11 @@ public final class WindowsIconFactory implements Serializable
                     return lafIcon.getIconWidth();
                 }
                 Icon icon = getIcon();
-                int width = 0;
                 if (icon != null) {
-                    width = icon.getIconWidth() + 2 * OFFSET;
-                } else {
-                    width = VistaMenuItemCheckIconFactory.getIconWidth();
+                    int imageOffset = getImageOffset();
+                    return imageOffset + icon.getIconWidth() + OFFSET;
                 }
-                return width;
+                return VistaMenuItemCheckIconFactory.getIconWidth();
             }
 
             @Override
@@ -880,6 +879,9 @@ public final class WindowsIconFactory implements Serializable
                 }
                 assert menuItem == null || c == menuItem;
                 Icon icon = getIcon();
+
+                boolean leftToRight = WindowsGraphicsUtils.isLeftToRight(c);
+
                 if (type == JCheckBoxMenuItem.class
                       || type == JRadioButtonMenuItem.class) {
                     AbstractButton b = (AbstractButton) c;
@@ -903,21 +905,33 @@ public final class WindowsIconFactory implements Serializable
                         }
                         XPStyle xp = XPStyle.getXP();
                         if (xp != null) {
-                            Skin skin;
-                            skin =  xp.getSkin(c, backgroundPart);
-                            skin.paintSkin(g, x, y,
-                                getIconWidth(), getIconHeight(), backgroundState);
-                            if (icon == null) {
-                                skin = xp.getSkin(c, part);
-                                skin.paintSkin(g, x + OFFSET, y + OFFSET, state);
-                            }
+                            Skin skin =  xp.getSkin(c, backgroundPart);
+                            skin.paintSkin(g, x, y, getIconWidth(), getIconHeight(), backgroundState);
+                            skin = xp.getSkin(c, part);
+                            int markX = leftToRight
+                                    ? x + OFFSET
+                                    : x + getIconWidth() - OFFSET - skin.getWidth();
+                            int markY = icon == null || icon.getIconHeight() <= 16
+                                    ? y + OFFSET
+                                    : y + icon.getIconHeight() / 2;
+                            skin.paintSkin(g, markX, markY, state);
                         }
                     }
                 }
                 if (icon != null) {
-                    icon.paintIcon(c, g, x + OFFSET, y + OFFSET);
+                    int imageOffset = getImageOffset();
+                    int imageX = leftToRight
+                            ? x + imageOffset
+                            : x + getIconWidth() - imageOffset - icon.getIconWidth();
+                    icon.paintIcon(c, g, imageX, y + OFFSET);
                 }
             }
+            private int getImageOffset() {
+                return WindowsMenuItemUI.isCheckBulletAndIconPresent(menuItem)
+                        ? VistaMenuItemCheckIconFactory.getIconWidth()
+                        : OFFSET;
+            }
+
             private static WindowsMenuItemUIAccessor getAccessor(
                     JMenuItem menuItem) {
                 WindowsMenuItemUIAccessor rv = null;

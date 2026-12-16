@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2012, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,8 +26,11 @@
 #include "code/codeCache.inline.hpp"
 #include "code/debugInfoRec.hpp"
 #include "code/nmethod.hpp"
+#include "code/pcDesc.hpp"
 #include "interpreter/interpreter.hpp"
 #include "jfr/jfrEvents.hpp"
+#include "jfr/periodic/sampling/jfrCPUTimeThreadSampler.hpp"
+#include "jfr/periodic/sampling/jfrSampleMonitor.hpp"
 #include "jfr/periodic/sampling/jfrSampleRequest.hpp"
 #include "jfr/periodic/sampling/jfrThreadSampling.hpp"
 #include "jfr/recorder/stacktrace/jfrStackTrace.hpp"
@@ -62,10 +65,6 @@ static inline void send_safepoint_latency_event(const JfrSampleRequest& request,
     event.commit();
     jt->jfr_thread_local()->clear_cached_stack_trace();
   }
-}
-
-static inline bool is_interpreter(address pc) {
-  return Interpreter::contains(pc);
 }
 
 static inline bool is_interpreter(const JfrSampleRequest& request) {
@@ -150,7 +149,7 @@ static bool compute_sender_frame(JfrSampleRequest& request, frame& sender_frame,
   return true;
 }
 
-static inline const PcDesc* get_pc_desc(nmethod* nm, void* pc) {
+static inline PcDesc* get_pc_desc(nmethod* nm, void* pc) {
   assert(nm != nullptr, "invariant");
   assert(pc != nullptr, "invariant");
   return nm->pc_desc_near(static_cast<address>(pc));
@@ -160,7 +159,7 @@ static inline bool is_valid(const PcDesc* pc_desc) {
   return pc_desc != nullptr && pc_desc->scope_decode_offset() != DebugInformationRecorder::serialized_null;
 }
 
-static bool compute_top_frame(const JfrSampleRequest& request, frame& top_frame, bool& in_continuation, JavaThread* jt) {
+static bool compute_top_frame(const JfrSampleRequest& request, frame& top_frame, bool& in_continuation, JavaThread* jt, bool& biased) {
   assert(jt != nullptr, "invariant");
 
   if (!jt->has_last_Java_frame()) {
@@ -177,6 +176,7 @@ static bool compute_top_frame(const JfrSampleRequest& request, frame& top_frame,
     // A biased sample is requested or no code blob.
     top_frame = jt->last_frame();
     in_continuation = is_in_continuation(top_frame, jt);
+    biased = true;
     return true;
   }
 
@@ -210,12 +210,38 @@ static bool compute_top_frame(const JfrSampleRequest& request, frame& top_frame,
           // on the stack. For extra assurance, we know that we can create this frame size at this
           // very location because we just popped such a frame before we hit the return poll site.
           //
-          // Let's attempt to correct for the safepoint bias.
-          const PcDesc* const pc_desc = get_pc_desc(sampled_nm, sampled_pc);
+          // For frames that need stack repair, special care is needed. This is because the general stack-walking code
+          // reads the frame size from the stack, but here that memory is already overwritten by the SafepointBlob.
+          // If we are careful, we don't need to reconstruct a frame that needs stack repair, because we can process
+          // the nmethod directly, unpacking it in the first part of the stack trace.
+          // To accomplish this, we must provide both the PcDesc and the nmethod to the stack-walking code,
+          // which is done by updating the JfrSampleRequest. A special marker, NEEDS_STACK_REPAIR, is set in the bcp field.
+          // In this case, the top_frame becomes the sender frame of the nmethod, similar to how interpreter frames are handled.
+          //
+          // Let's attempt to correct for the safepoint bias
+          PcDesc* const pc_desc = get_pc_desc(sampled_nm, sampled_pc);
           if (is_valid(pc_desc)) {
             intptr_t* const synthetic_sp = sender_sp - sampled_nm->frame_size();
-            top_frame = frame(synthetic_sp, synthetic_sp, sender_sp, pc_desc->real_pc(sampled_nm), sampled_nm);
-            in_continuation = is_in_continuation(top_frame, jt);
+            in_continuation = Continuation::get_continuation_entry_for_sp(jt, synthetic_sp) != nullptr;
+            if (sampled_nm->needs_stack_repair()) {
+              JfrSampleRequest& modified_request = const_cast<JfrSampleRequest&>(request);
+              modified_request._sample_pc = pc_desc;
+              modified_request._sample_sp = sampled_nm;
+              modified_request._sample_bcp = reinterpret_cast<address>(JfrSampleRequestFrameType::NEEDS_STACK_REPAIR);
+              if (!stream.is_done()) {
+                stream.next();
+                // If the needs stack repair frame is in a continuation, check that the sender frame is too.
+                if (in_continuation && !is_in_continuation(*stream.current(), jt)) {
+                  // Leave sender frame empty.
+                  return true;
+                }
+                // The top_frame becomes the sender of the nmethod that needs stack repair.
+                top_frame = *stream.current();
+              }
+              return true;
+            }
+            intptr_t* const synthetic_fp = sender_sp AARCH64_ONLY( - frame::sender_sp_offset);
+            top_frame = frame(synthetic_sp, synthetic_sp, synthetic_fp, pc_desc->real_pc(sampled_nm), sampled_nm);
             return true;
           }
         }
@@ -225,6 +251,8 @@ static bool compute_top_frame(const JfrSampleRequest& request, frame& top_frame,
   }
 
   assert(!stream.current()->is_safepoint_blob_frame(), "invariant");
+
+  biased = true;
 
   // Search the first frame that is above the sampled sp.
   for (; !stream.is_done(); stream.next()) {
@@ -249,6 +277,7 @@ static bool compute_top_frame(const JfrSampleRequest& request, frame& top_frame,
         const PcDesc* const pc_desc = get_pc_desc(sampled_nm, sampled_pc);
         if (is_valid(pc_desc)) {
           current->adjust_pc(pc_desc->real_pc(sampled_nm));
+          biased = false;
         }
       }
     }
@@ -269,8 +298,9 @@ static void record_thread_in_java(const JfrSampleRequest& request, const JfrTick
   assert(current != nullptr, "invariant");
 
   frame top_frame;
+  bool biased = false;
   bool in_continuation;
-  if (!compute_top_frame(request, top_frame, in_continuation, jt)) {
+  if (!compute_top_frame(request, top_frame, in_continuation, jt, biased)) {
     return;
   }
 
@@ -286,11 +316,50 @@ static void record_thread_in_java(const JfrSampleRequest& request, const JfrTick
   }
   assert(sid != 0, "invariant");
   const traceid tid = in_continuation ? tl->vthread_id_with_epoch_update(jt) : JfrThreadLocal::jvm_thread_id(jt);
+  JfrThreadLocal::impersonate(current, tid);
+  assert(JfrThreadLocal::thread_id(current) == tid, "invariant");
   send_sample_event<EventExecutionSample>(request._sample_ticks, now, sid, tid);
   if (current == jt) {
     send_safepoint_latency_event(request, now, sid, jt);
   }
 }
+
+#ifdef LINUX
+static void record_cpu_time_thread(const JfrCPUTimeSampleRequest& request, const JfrTicks& now, const JfrThreadLocal* tl, JavaThread* jt, Thread* current) {
+  assert(jt != nullptr, "invariant");
+  assert(tl != nullptr, "invariant");
+  assert(current != nullptr, "invariant");
+  frame top_frame;
+  bool biased = false;
+  bool in_continuation = false;
+  bool could_compute_top_frame = compute_top_frame(request._request, top_frame, in_continuation, jt, biased);
+
+  const traceid tid = in_continuation ? tl->vthread_id_with_epoch_update(jt) : JfrThreadLocal::jvm_thread_id(jt);
+  JfrThreadLocal::impersonate(current, tid);
+  assert(JfrThreadLocal::thread_id(current) == tid, "invariant");
+
+  if (!could_compute_top_frame) {
+    JfrCPUTimeThreadSampling::send_empty_event(request._request._sample_ticks, request._cpu_time_period);
+    return;
+  }
+  traceid sid;
+  {
+    ResourceMark rm(current);
+    JfrStackTrace stacktrace;
+    if (!stacktrace.record(jt, top_frame, in_continuation, request._request)) {
+      // Unable to record stacktrace. Fail.
+      JfrCPUTimeThreadSampling::send_empty_event(request._request._sample_ticks, request._cpu_time_period);
+      return;
+    }
+    sid = JfrStackTraceRepository::add(stacktrace);
+  }
+  assert(sid != 0, "invariant");
+  JfrCPUTimeThreadSampling::send_event(request._request._sample_ticks, sid, request._cpu_time_period, biased);
+  if (current == jt) {
+    send_safepoint_latency_event(request._request, now, sid, jt);
+  }
+}
+#endif
 
 static void drain_enqueued_requests(const JfrTicks& now, JfrThreadLocal* tl, JavaThread* jt, Thread* current) {
   assert(tl != nullptr, "invariant");
@@ -303,27 +372,58 @@ static void drain_enqueued_requests(const JfrTicks& now, JfrThreadLocal* tl, Jav
       record_thread_in_java(request, now, tl, jt, current);
     }
     tl->clear_enqueued_requests();
+    JfrThreadLocal::stop_impersonating(current);
   }
   assert(!tl->has_enqueued_requests(), "invariant");
 }
 
-class SampleMonitor : public StackObj {
- private:
-  JfrThreadLocal* const _tl;
-  Monitor* const _sample_monitor;
- public:
-  SampleMonitor(JfrThreadLocal* tl) : _tl(tl), _sample_monitor(tl->sample_monitor()) {
-    assert(tl != nullptr, "invariant");
-    assert(_sample_monitor != nullptr, "invariant");
-    _sample_monitor->lock_without_safepoint_check();
+static void drain_enqueued_cpu_time_requests(const JfrTicks& now, JfrThreadLocal* tl, JavaThread* jt, Thread* current, bool lock) {
+  assert(tl != nullptr, "invariant");
+  assert(jt != nullptr, "invariant");
+  assert(current != nullptr, "invariant");
+#ifdef LINUX
+  tl->set_do_async_processing_of_cpu_time_jfr_requests(false);
+  JfrCPUSamplerState& css = tl->cpu_sampler_state();
+  if (lock) {
+    css.acquire_dequeue_lock();
   }
-  ~SampleMonitor() {
-    assert_lock_strong(_sample_monitor);
-    _tl->set_sample_state(NO_SAMPLE);
-    _sample_monitor->notify_all();
-    _sample_monitor->unlock();
+  for (u4 i = 0; i < css.request_count(); i++) {
+    record_cpu_time_thread(css.request_at(i), now, tl, jt, current);
   }
-};
+  css.clear();
+  tl->set_has_cpu_time_jfr_requests(false);
+  if (css.lost_samples() > 0) {
+    // Lost samples belong to the platform thread that owns the queue.
+    const traceid tid = JfrThreadLocal::jvm_thread_id(jt);
+    JfrThreadLocal::impersonate(current, tid);
+    assert(JfrThreadLocal::thread_id(current) == tid, "invariant");
+    JfrCPUTimeThreadSampling::send_lost_event(now, css.get_and_reset_lost_samples());
+    css.resize_if_needed();
+  }
+  if (lock) {
+    css.release_lock();
+  }
+#endif
+}
+
+// Entry point for a thread that has been sampled in native code and has a pending JFR CPU time request.
+void JfrThreadSampling::process_cpu_time_request(JavaThread* jt, JfrThreadLocal* tl, Thread* current, bool lock) {
+  assert(jt != nullptr, "invariant");
+  const JfrTicks now = JfrTicks::now();
+  drain_enqueued_cpu_time_requests(now, tl, jt, current, lock);
+  JfrThreadLocal::stop_impersonating(current);
+}
+
+static void drain_all_enqueued_requests(const JfrTicks& now, JfrThreadLocal* tl, JavaThread* jt, Thread* current) {
+  assert(tl != nullptr, "invariant");
+  assert(jt != nullptr, "invariant");
+  assert(current != nullptr, "invariant");
+  drain_enqueued_requests(now, tl, jt, current);
+  if (tl->has_cpu_time_jfr_requests()) {
+    drain_enqueued_cpu_time_requests(now, tl, jt, current, true);
+    JfrThreadLocal::stop_impersonating(current);
+  }
+}
 
 // Only entered by the JfrSampler thread.
 bool JfrThreadSampling::process_native_sample_request(JfrThreadLocal* tl, JavaThread* jt, Thread* sampler_thread) {
@@ -334,7 +434,9 @@ bool JfrThreadSampling::process_native_sample_request(JfrThreadLocal* tl, JavaTh
   assert(tl == jt->jfr_thread_local(), "invariant");
   assert(jt != sampler_thread, "only asynchronous processing of native samples");
   assert(jt->has_last_Java_frame(), "invariant");
-  assert(tl->sample_state() == NATIVE_SAMPLE, "invariant");
+  assert(tl->sample_state() >= NATIVE_SAMPLE, "invariant");
+
+  assert_lock_strong(Threads_lock);
 
   const JfrTicks start_time = JfrTicks::now();
 
@@ -342,7 +444,7 @@ bool JfrThreadSampling::process_native_sample_request(JfrThreadLocal* tl, JavaTh
   traceid sid;
 
   {
-    SampleMonitor sm(tl);
+    JfrSampleMonitor sm(tl);
 
     // Because the thread was in native, it is in a walkable state, because
     // it will hit a safepoint poll on the way back from native. To ensure timely
@@ -359,12 +461,16 @@ bool JfrThreadSampling::process_native_sample_request(JfrThreadLocal* tl, JavaTh
       }
       sid = JfrStackTraceRepository::add(stacktrace);
     }
-    // Read the tid under the monitor to ensure that if its a virtual thread,
+
+    // Read the tid under the monitor to ensure that if it is a virtual thread,
     // it is not unmounted until we are done with it.
     tid = JfrThreadLocal::thread_id(jt);
+    // Since the sampler thread cannot commit any other event except its next sample,
+    // no explicit cleanup is required; the next processed sample overwrites the alias.
+    JfrThreadLocal::impersonate(sampler_thread, tid);
   }
-
   assert(tl->sample_state() == NO_SAMPLE, "invariant");
+  assert(JfrThreadLocal::thread_id(sampler_thread) == tid, "invariant");
   send_sample_event<EventNativeMethodSample>(start_time, start_time, sid, tid);
   return true;
 }
@@ -384,14 +490,18 @@ void JfrThreadSampling::process_sample_request(JavaThread* jt) {
   for (;;) {
     const int sample_state = tl->sample_state();
     if (sample_state == NATIVE_SAMPLE) {
+      tl->set_sample_state(WAITING_FOR_NATIVE_SAMPLE);
       // Wait until stack trace is processed.
       ml.wait();
     } else if (sample_state == JAVA_SAMPLE) {
       tl->enqueue_request();
+    } else if (sample_state == WAITING_FOR_NATIVE_SAMPLE) {
+      // Handle spurious wakeups. Again wait until stack trace is processed.
+      ml.wait();
     } else {
       // State has been processed.
       break;
     }
   }
-  drain_enqueued_requests(now, tl, jt, jt);
+  drain_all_enqueued_requests(now, tl, jt, jt);
 }

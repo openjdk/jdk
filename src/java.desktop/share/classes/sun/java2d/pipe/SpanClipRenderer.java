@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1998, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1998, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -27,6 +27,8 @@ package sun.java2d.pipe;
 
 import java.awt.Rectangle;
 import java.awt.Shape;
+
+import sun.java2d.InvalidPipeException;
 import sun.java2d.SunGraphics2D;
 
 /**
@@ -64,13 +66,17 @@ public class SpanClipRenderer implements CompositePipe
         }
     }
 
+    @Override
     public Object startSequence(SunGraphics2D sg, Shape s, Rectangle devR,
                                 int[] abox) {
         RegionIterator ri = sg.clipRegion.getIterator();
-
+        if (ri.region.isRectangular()) {
+            throw new InvalidPipeException("Invalid clip data");
+        }
         return new SCRcontext(ri, outpipe.startSequence(sg, s, devR, abox));
     }
 
+    @Override
     public boolean needTile(Object ctx, int x, int y, int w, int h) {
         SCRcontext context = (SCRcontext) ctx;
         return (outpipe.needTile(context.outcontext, x, y, w, h));
@@ -83,6 +89,7 @@ public class SpanClipRenderer implements CompositePipe
         renderPathTile(ctx, atile, offset, tsize, x, y, w, h);
     }
 
+    @Override
     public void renderPathTile(Object ctx,
                                byte[] atile, int offset, int tsize,
                                int x, int y, int w, int h) {
@@ -128,11 +135,13 @@ public class SpanClipRenderer implements CompositePipe
                                  byte[] alpha, int offset, int tsize,
                                  int[] band);
 
+    @Override
     public void skipTile(Object ctx, int x, int y) {
         SCRcontext context = (SCRcontext) ctx;
         outpipe.skipTile(context.outcontext, x, y);
     }
 
+    @Override
     public void endSequence(Object ctx) {
         SCRcontext context = (SCRcontext) ctx;
         outpipe.endSequence(context.outcontext);
