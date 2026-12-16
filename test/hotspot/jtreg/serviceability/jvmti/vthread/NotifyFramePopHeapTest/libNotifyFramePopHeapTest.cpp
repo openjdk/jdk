@@ -76,6 +76,7 @@ Agent_OnLoad(JavaVM* jvm, char* options, void* reserved) {
   err = jvmti->AddCapabilities(&caps);
   if (err != JVMTI_ERROR_NONE) {
     LOG("Agent_OnLoad: error in JVMTI AddCapabilities: %d\n", err);
+    return JNI_ERR;
   }
 
   printf("Agent_OnLoad: finished\n");

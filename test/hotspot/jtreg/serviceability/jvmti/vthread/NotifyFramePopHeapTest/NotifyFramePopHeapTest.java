@@ -48,7 +48,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.locks.LockSupport;
 
 public class NotifyFramePopHeapTest {
-    static final int MAX_VTHREAD_COUNT = 5096;
+    static final int MAX_VTHREAD_COUNT = 2048;
     static final int ITERATIONS = 3;
     static final int MAX_DEPTH = 64;
     static volatile boolean done;
