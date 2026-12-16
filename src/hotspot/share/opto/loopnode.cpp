@@ -2782,17 +2782,28 @@ void PhaseIdealLoop::LoopExitTest::canonicalize_mask(jlong stride_con) {
 //    trap: loop_limit_check
 //  }
 //
-// When StressLoopLimitSpeculativeNarrowing is set, we guard (byte) long_limit == long_limit instead
-// to trigger more deopts.
+// When StressLoopLimitSpeculativeNarrowing is set, we further narrow the limit to (byte) long_limit
+// in the guard and the loop exit test to trigger more deopts.
 Node* PhaseIdealLoop::LoopExitTest::speculatively_narrow_limit(PhaseIterGVN& igvn) {
   assert(_should_speculatively_narrow_limit, "must call can_speculatively_narrow_limit() first");
 
   assert(_raw_incr->Opcode() == Op_ConvI2L, "unexpected shape");
   Node* narrowed_incr = _raw_incr->in(1);
 
-  // Optimistically transform "(long) i < long_limit" to "i < (int) long_limit".
+  // Optimistically transform "(long) i < long_limit" to "i < (int) long_limit". (Or "i < (byte) long_limit"
+  // in case of StressLoopLimitSpeculativeNarrowing).
+  Node* limit_ctrl = _phase->get_ctrl(_raw_limit);
   _narrowed_limit = igvn.register_new_node_with_optimizer(new ConvL2INode(_raw_limit), _raw_limit);
-  _phase->set_ctrl(_narrowed_limit, _phase->get_ctrl(_raw_limit));
+  _phase->set_ctrl(_narrowed_limit, limit_ctrl);
+#ifdef ASSERT
+  if (StressLoopLimitSpeculativeNarrowing) {
+    Node* shift = _phase->intcon(24);
+    Node* shl = igvn.register_new_node_with_optimizer(new LShiftINode(_narrowed_limit, shift));
+    _phase->set_ctrl(shl, limit_ctrl);
+    _narrowed_limit = igvn.register_new_node_with_optimizer(new RShiftINode(shl, shift));
+    _phase->set_ctrl(_narrowed_limit, limit_ctrl);
+  }
+#endif
 
   _narrowed_cmp = _raw_cmp->in(1) == _raw_incr
                          ? new CmpINode(narrowed_incr, _narrowed_limit)
@@ -2802,21 +2813,9 @@ Node* PhaseIdealLoop::LoopExitTest::speculatively_narrow_limit(PhaseIterGVN& igv
 
   assert(_loop->is_invariant(_narrowed_limit), "limit must be a loop invariant");
 
-  // Finally, we assumed the limit is within int range, so add guards and traps if it's not.
-  Node* guard_value = _narrowed_limit;
-
-  #ifdef ASSERT
-  // Instead of guarding (int) limit == limit, we guard (byte) limit == limit to trigger more deopts
-  if (StressLoopLimitSpeculativeNarrowing) {
-    // (byte) limit == limit << 24 >> 24
-    Node* shl = igvn.register_new_node_with_optimizer(
-        new LShiftINode(_narrowed_limit, igvn.intcon(24)));
-    guard_value = igvn.register_new_node_with_optimizer(
-        new RShiftINode(shl, igvn.intcon(24)));
-  }
-  #endif
-
-  Node* i2l_limit = igvn.register_new_node_with_optimizer(new ConvI2LNode(guard_value));
+  // Finally, we assumed the limit is within int (or byte in case of StressLoopLimitSpeculativeNarrowing)
+  // range, so add guards and traps if it's not.
+  Node* i2l_limit = igvn.register_new_node_with_optimizer(new ConvI2LNode(_narrowed_limit));
   Node* cmp_limit = new CmpLNode(i2l_limit, _raw_limit);
   return new BoolNode(cmp_limit, BoolTest::eq);
 }

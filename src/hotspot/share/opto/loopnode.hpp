@@ -1379,7 +1379,7 @@ public:
     //             For speculative narrowing, this is ConvI2L(int_incr); after narrowing, cmp() and incr()
     //             return the narrowed integer-type nodes instead.
     // _raw_limit: second operand of _raw_cmp after canonicalization: the loop-invariant limit.
-    //             After speculative narrowing, limit() returns the narrowed ConvL2I node instead.
+    //             After speculative narrowing, limit() returns the narrowed limit instead.
     // _mask:      the canonicalized BoolTest (accounting for IfFalse negation and operand swaps).
     // _cl_prob:   the loop-back probability
     Node* _raw_cmp;
@@ -1390,7 +1390,7 @@ public:
 
     // True when the exit test is "(long) int_iv < long_limit" (or similar): we may treat it as an int counted loop
     // by rewriting the comparison to int (see ::speculatively_narrow_limit()). Until then, _raw_cmp/_raw_limit
-    // describe the graph. After narrowing, _narrowed_cmp/_narrowed_limit hold the new CmpI and ConvL2I(limit).
+    // describe the graph. After narrowing, _narrowed_cmp/_narrowed_limit hold the new CmpI and its limit.
     bool _should_speculatively_narrow_limit;
     Node* _narrowed_cmp;
     Node* _narrowed_limit;
@@ -1449,7 +1449,7 @@ public:
     // narrowing.
     Node* raw_limit() const { return _raw_limit; }
 
-    // Limit used for counted-loop math: after speculative narrowing, ConvL2I(_raw_limit); otherwise _raw_limit.
+    // Limit used for counted-loop math: after narrowing, (int) _raw_limit (or (byte) _raw_limit in case of StressLoopLimitSpeculativeNarrowing).
     Node* limit() const {
       if (_should_speculatively_narrow_limit) {
         assert(_narrowed_limit != nullptr, "must call speculatively_narrow_limit() first");

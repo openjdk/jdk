@@ -147,7 +147,7 @@ public class TestIntCountedLoopLongLimitDeopt {
     }
 
     // Compile the method with a known "good" value that doesn't trap, then invoke it with a "bad" value that should
-    // cause a deoptimization and trap. Assert the method is deoptimized after the trap.
+    // trigger a loop limit check trap. We observe deoptimizations by counting traps.
     // Note: -XX:-BackgroundCompilation is required
     private static void assertShouldTrap(Method method, Object[] compilingArgs, Object[] trappingArgs, int expectedCompilingResult, int expectedTrappingResult) throws Exception {
         Class<?> c = newClassLoader().loadClass(TestIntCountedLoopLongLimitDeopt.class.getName());
@@ -161,15 +161,18 @@ public class TestIntCountedLoopLongLimitDeopt {
         compile(m); // COMP_LEVEL_FULL_OPTIMIZATION, C2
 
         // observe de-optimization with trapping value
-        observed = (int) m.invoke(null, trappingArgs); // trapped, COMP_LEVEL_FULL_PROFILE, C1
+        WhiteBox wb = WhiteBox.getWhiteBox();
+        int trapsBefore = wb.getMethodTrapCount(m, "loop_limit_check");
+        observed = (int) m.invoke(null, trappingArgs);
         Asserts.assertEQ(expectedTrappingResult, observed);
-        assertIsNotCompiled(m); // should deoptimize
+        int trapsAfter = wb.getMethodTrapCount(m, "loop_limit_check");
+        Asserts.assertGT(trapsAfter, trapsBefore, m + " should take a loop_limit_check trap");
 
         // compile and invoke again to make sure trap was properly recorded
         compile(m); // COMP_LEVEL_FULL_OPTIMIZATION, C2
-        observed = (int) m.invoke(null, trappingArgs); // should not trap this time
+        observed = (int) m.invoke(null, trappingArgs);
         Asserts.assertEQ(expectedTrappingResult, observed);
-        assertIsCompiled(m); // no de-opt
+        Asserts.assertEQ(wb.getMethodTrapCount(m, "loop_limit_check"), trapsAfter, m + " took another loop_limit_check trap");
     }
 
     private static void testDeoptimizations() throws Exception {
