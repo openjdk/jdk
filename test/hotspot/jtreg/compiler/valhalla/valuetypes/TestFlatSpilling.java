@@ -56,6 +56,7 @@ import java.util.Set;
 import jdk.internal.value.ValueClass;
 
 import compiler.lib.ir_framework.*;
+import jdk.test.lib.Asserts;
 import jdk.test.lib.Utils;
 
 public class TestFlatSpilling {
@@ -184,41 +185,71 @@ public class TestFlatSpilling {
         Word w2 = new Word(RANDOM.nextInt());
         Word w3 = new Word(RANDOM.nextInt());
 
+        int res = 0;
         testFlatFieldStoreEntry(box, w1);
-        testFlatFieldStoreBranchTarget(box, w1, flag);
-        testFlatFieldStoreMerge(box, w1, w2, flag);
-        testFlatFieldStoreBeforeIf(box, w1);
+        Asserts.assertEQ(w1, box.word);
+        res = testFlatFieldStoreBranchTarget(box, w2, flag);
+        Asserts.assertEQ(flag ? 1 : 0, res);
+        Asserts.assertEQ(flag ? w2 : w1, box.word);
+        testFlatFieldStoreMerge(box, w1, w3, flag);
+        Asserts.assertEQ(flag ? w1 : w3, box.word);
+        res = testFlatFieldStoreBeforeIf(box, w1);
+        Asserts.assertEQ(box.word.word, res);
         testFlatFieldStoreDiamond(box, w1, w2, flag);
+        Asserts.assertEQ(flag ? w1 : w2, box.word);
         testFlatFieldStoreTableSwitch(box, w1, someInt % 3);
         testFlatFieldStoreLookupSwitch(box, w1, w2, w3, getSparseSwitchValue());
         testFlatFieldStoreSwitchMerge(box, w1, w2, w3, someInt % 3);
         testFlatFieldStoreLoopHeader(box, idx);
+        Asserts.assertEQ(idx, box.word.word);
         testFlatFieldStoreLoopBody(box, idx);
+        Asserts.assertEQ(idx - 1, box.word.word);
         testFlatFieldStoreBeforeBackedge(box, idx);
+        Asserts.assertEQ(idx - 1, box.word.word);
         testFlatFieldStoreNestedLoop(box, idx);
-        testFlatFieldStoreTry(box, w2);
-        testFlatFieldStoreExceptional(box, w1, w3, flag);
-        testFlatFieldStoreExceptionalMerge(box, w1, w3, flag);
-        testFlatFieldStoreSynchronized(box, w3);
-        testFlatFieldStoreBeforeCall(box, w2);
+        res = testFlatFieldStoreTry(box, w2);
+        Asserts.assertEQ(1, res);
+        Asserts.assertEQ(w2, box.word);
+        res = testFlatFieldStoreExceptional(box, w1, w3, flag);
+        Asserts.assertEQ(flag ? -1 : 1, res);
+        Asserts.assertEQ(flag ? w3 : w1, box.word);
+        testFlatFieldStoreExceptionalMerge(box, w3, w1, flag);
+        Asserts.assertEQ(flag ? w1 : w3, box.word);
+        testFlatFieldStoreSynchronized(box, w2);
+        Asserts.assertEQ(w2, box.word);
+        testFlatFieldStoreBeforeCall(box, w3);
+        Asserts.assertEQ(w3, box.word);
         testFlatFieldStoreAfterCall(box, w1);
-        testFlatFieldStoreInCtor(w1);
-        testFlatFieldStoreRecursive(new Box(new Word((byte)someInt)));
-        testFlatFieldStoreVolatile(new VolatileBox(someInt, w3), w1, w2);
-        testFlatFieldStoreSubstCheck(box, w2, someInt % 2 == 0 ? w1 : w2);
+        Asserts.assertEQ(w1, box.word);
+        TestCtor ctorRes = testFlatFieldStoreInCtor(w3);
+        Asserts.assertEQ(w3, ctorRes.word);
+        box.word = new Word(flag ? -1234 : 0x123);
+        testFlatFieldStoreRecursive(box);
+        Asserts.assertEQ(0, box.word.word);
+        res = testFlatFieldStoreVolatile(new VolatileBox(someInt, w3), w1, w2);
+        Asserts.assertEQ(someInt + 1, res);
+        testFlatFieldStoreSubstCheck(box, w2, flag ? w1 : w2);
+        Asserts.assertEQ(flag ? w1 : w2, box.word);
 
         testKnownFlatArrayEntry(words, idx);
-        testKnownFlatArrayBranchTarget(words, idx, flag);
-        testKnownFlatArrayMerge(words, idx, flag);
-        testKnownFlatArrayDiamond(words, w2, idx, flag);
+        res = testKnownFlatArrayBranchTarget(words, idx, flag);
+        Asserts.assertEQ(flag ? words[0].word : words[1].word, res);
+        res = testKnownFlatArrayMerge(words, idx, flag);
+        Asserts.assertEQ(flag ? words[0].word : words[1].word, res);
+        res = testKnownFlatArrayDiamond(words, w2, idx, flag);
+        Asserts.assertEQ(flag ? words[idx].word : w2.word, res);
         testKnownFlatArrayTableSwitch(words, w3, idx);
         testKnownFlatArrayLookupSwitch(words, w1, w2, w3, idx);
         testKnownFlatArraySwitchMerge(words, w2, w3, idx);
         testKnownFlatArrayLoop(words, w2);
         testKnownFlatArrayNestedLoops(words);
         testKnownFlatArrayTry(words, idx);
-        testKnownFlatArrayMultiCatch(words, idx, flag);
-        testKnownFlatArrayExceptional(words, idx, flag);
+        res = testKnownFlatArrayMultiCatch(words, idx, flag);
+        if (flag) {
+            Asserts.assertEQ(-1, res);
+        }
+        res = testKnownFlatArrayExceptional(words, idx, flag);
+        Asserts.assertEQ(flag ? -1 : 1, res);
         testKnownFlatArrayExceptionalMerge(words, idx, flag);
 
         // For unknown flat arrays we need to vary the input types so profiling does not find us out.
@@ -243,19 +274,33 @@ public class TestFlatSpilling {
             o3 = new Object();
         }
         testUnknownFlatArrayEntry(uary, idx);
-        testUnknownFlatArrayBranchTarget(uary, idx, flag);
-        testUnknownFlatArrayMerge(uary, idx, flag);
-        testUnknownFlatArrayDiamond(uary, o2, idx, flag);
+        Asserts.assertEQ(uary[idx+1], uary[idx]);
+        Object resObj = testUnknownFlatArrayBranchTarget(uary, idx, flag);
+        Asserts.assertEQ(flag ? uary[0] : uary[1], resObj);
+        Asserts.assertEQ(flag ? uary[idx-1] : uary[idx+1], uary[idx]);
+        resObj = testUnknownFlatArrayMerge(uary, idx, flag);
+        Asserts.assertEQ(flag ? uary[0] : uary[1], uary[idx]);
+        Asserts.assertEQ(flag ? uary[0] : uary[1], resObj);
+        resObj = testUnknownFlatArrayDiamond(uary, o2, idx, flag);
+        Asserts.assertEQ(flag ? uary[idx] : o2, resObj);
+        Asserts.assertEQ(uary[idx], resObj);
         testUnknownFlatArrayTableSwitch(uary, o1, idx);
         testUnknownFlatArrayLookupSwitch(uary, o1, o2, o3, idx);
         testUnknownFlatArraySwitchMerge(uary, o3, idx);
         testUnknownFlatArrayLoop(uary, o2);
         testUnknownFlatArrayNestedLoops(uary);
         testUnknownFlatArrayTry(uary, idx);
-        testUnknownFlatArrayMultiCatch(uary, idx, flag);
-        testUnknownFlatArrayExceptional(uary, idx, flag);
+        Asserts.assertEQ(uary[idx], uary[idx-1]);
+        res = testUnknownFlatArrayMultiCatch(uary, idx, flag);
+        if (flag) {
+            Asserts.assertEQ(-1, res);
+        }
+        res = testUnknownFlatArrayExceptional(uary, idx, flag);
+        Asserts.assertEQ(flag ? -1 : 1, res);
+        Asserts.assertEQ(flag ? uary[idx+1] : uary[idx-1], uary[idx]);
         testUnknownFlatArrayExceptionalMerge(uary, idx, flag);
-
+        Asserts.assertEQ(flag ? uary[idx-1] : uary[idx+1], uary[0]);
+        Asserts.assertEQ(flag ? uary[idx+1] : uary[idx-1], uary[idx]);
         testMixed(box, words, uary, idx);
     }
 
@@ -490,7 +535,7 @@ public class TestFlatSpilling {
     @Test
     static Object testUnknownFlatArrayBranchTarget(Object[] ary, int idx, boolean flag) {
         if (flag) {
-            ary[idx] = ary[idx + 1];
+            ary[idx] = ary[idx - 1];
             return ary[0];
         } else {
             return ary[1];

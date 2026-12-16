@@ -37,7 +37,7 @@
  * @key randomness
  * @summary Tests that control flow in LIR is recognized by the register allocator
  * @library /test/lib /
- * @requires vm.compiler1.enabled
+ * @requires vm.debug & vm.compiler1.enabled
  * @requires vm.gc == null & vm.gc.Parallel
  * @comment StressC1Spilling will fail with G1 and Shenandoah due to control flow in barriers
  * @enablePreview
