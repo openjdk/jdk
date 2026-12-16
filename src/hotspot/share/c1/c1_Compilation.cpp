@@ -281,6 +281,9 @@ void Compilation::emit_lir() {
       PhaseTraceTime timeit(_t_recomputeCode);
       hir()->recompute_code();
     }
+
+    // After recomputing the linear scan order we can fully verify the IR.
+    hir()->verify();
   }
 
   {
