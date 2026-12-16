@@ -143,8 +143,8 @@ public class HexFormatTest {
         HexFormat lower = HexFormat.of();
         HexFormat upper = HexFormat.of().withUpperCase();
         for (int i = -512; i < 512; i++) {
-            char low = Integer.toHexString(i & 0xf).charAt(0);
-            char high = Integer.toHexString((i >> 4) & 0xf).charAt(0);
+            char low = Character.forDigit(i & 0xf, 16);
+            char high = Character.forDigit((i >> 4) & 0xf, 16);
             assertEquals(lower.toLowHexDigit(i), low,
                     "toLowHexDigit lowercase: " + i);
             assertEquals(lower.toHighHexDigit(i), high,
