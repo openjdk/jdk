@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -36,7 +36,7 @@ import static org.testng.Assert.assertTrue;
 
 /*
  * @test
- * @bug     8266571
+ * @bug     8266571 8400249
  * @summary Basic tests for SequencedMap
  * @modules java.base/java.util:open
  * @build   SimpleSortedMap
@@ -584,6 +584,21 @@ public class BasicMap {
         checkEntrySet(map, ref);
         checkKeySet(map, ref);
         checkValues(map, ref);
+    }
+
+    @Test(invocationCount = 10)
+    public void testParallelFindFirst() {
+        var map = usorted(load(new TreeMap<>(), ORIGINAL)).reversed();
+
+        var expected = ORIGINAL.getLast();
+        assertEquals(map.keySet().parallelStream().findFirst().get(), expected.getKey());
+        assertEquals(map.sequencedKeySet().parallelStream().findFirst().get(), expected.getKey());
+
+        assertEquals(map.values().parallelStream().findFirst().get(), expected.getValue());
+        assertEquals(map.sequencedValues().parallelStream().findFirst().get(), expected.getValue());
+
+        assertEquals(map.entrySet().parallelStream().findFirst().get(), expected);
+        assertEquals(map.sequencedEntrySet().parallelStream().findFirst().get(), expected);
     }
 
     @Test(dataProvider="populated")
