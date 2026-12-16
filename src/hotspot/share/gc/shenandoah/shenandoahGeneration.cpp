@@ -54,7 +54,7 @@ public:
     ShenandoahHeapRegionClosure(), _heap(ShenandoahHeap::heap()), _ctx(_heap->marking_context()) {}
 
   void heap_region_do(ShenandoahHeapRegion* region) override {
-    assert(!_heap->is_uncommit_in_progress(), "Cannot uncommit bitmaps while resetting them.");
+    assert(!_heap->is_uncommit_allowed(), "Cannot uncommit bitmaps while resetting them.");
     if (PREPARE_FOR_CURRENT_CYCLE) {
       if (region->need_bitmap_reset() && _heap->is_bitmap_slice_committed(region)) {
         _ctx->clear_bitmap(region);
