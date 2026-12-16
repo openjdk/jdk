@@ -253,7 +253,7 @@ bool Compiler::is_intrinsic_supported(vmIntrinsics::ID id) {
   case vmIntrinsics::_compareAndSetReference:
   case vmIntrinsics::_getCharStringU:
   case vmIntrinsics::_putCharStringU:
-#if defined(X86) || defined(AARCH64) || defined(S390) || defined(RISCV64)
+#if defined(X86) || defined(AARCH64) || defined(S390) || defined(RISCV64) || defined(PPC64)
   case vmIntrinsics::_newNullableAtomicArray:
   case vmIntrinsics::_newReferenceArray:
 #endif

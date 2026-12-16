@@ -32,6 +32,7 @@
 #include "c1/c1_Runtime1.hpp"
 #include "c1/c1_ValueStack.hpp"
 #include "ci/ciArray.hpp"
+#include "ci/ciFlatArrayKlass.hpp"
 #include "ci/ciObjArrayKlass.hpp"
 #include "ci/ciTypeArrayKlass.hpp"
 #include "ci/ciValueKlass.hpp"
@@ -831,7 +832,7 @@ void LIRGenerator::do_NewInstance(NewInstance* x) {
   LIR_Opr tmp1 = FrameMap::R5_oop_opr;
   LIR_Opr tmp2 = FrameMap::R6_oop_opr;
   LIR_Opr tmp3 = FrameMap::R7_oop_opr;
-  LIR_Opr tmp4 = FrameMap::R8_oop_opr;
+  LIR_Opr tmp4 = LIR_OprFact::illegalOpr;
   new_instance(reg, x->klass(), x->is_unresolved(), !x->is_unresolved() && x->klass()->is_value_klass(),
                tmp1, tmp2, tmp3, tmp4, klass_reg, info);
 
@@ -864,14 +865,15 @@ void LIRGenerator::do_NewTypeArray(NewTypeArray* x) {
   LIR_Opr tmp1 = FrameMap::R5_oop_opr;
   LIR_Opr tmp2 = FrameMap::R6_oop_opr;
   LIR_Opr tmp3 = FrameMap::R7_oop_opr;
-  LIR_Opr tmp4 = FrameMap::R8_oop_opr;
+  LIR_Opr tmp4 = LIR_OprFact::illegalOpr;
   LIR_Opr len = length.result();
   BasicType elem_type = x->elt_type();
 
   __ metadata2reg(ciTypeArrayKlass::make(elem_type)->constant_encoding(), klass_reg);
 
   CodeStub* slow_path = new NewTypeArrayStub(klass_reg, len, reg, info);
-  __ allocate_array(reg, len, tmp1, tmp2, tmp3, tmp4, elem_type, klass_reg, slow_path, x->zero_array());
+  __ allocate_array(reg, len, tmp1, tmp2, tmp3, tmp4, elem_type, klass_reg, slow_path,
+         arrayOopDesc::base_offset_in_bytes(elem_type), type2aelembytes(elem_type), x->zero_array());
 
   // Must prevent reordering of stores for object initialization
   // with stores that publish the new object.
@@ -882,20 +884,26 @@ void LIRGenerator::do_NewTypeArray(NewTypeArray* x) {
 
 
 void LIRGenerator::do_NewObjectArray(NewObjectArray* x) {
-  // Evaluate state_for early since it may emit code.
-  CodeEmitInfo* info = state_for(x, x->state());
   // In case of patching (i.e., object class is not yet loaded),
   // we need to reexecute the instruction and therefore provide
   // the state before the parameters have been consumed.
   CodeEmitInfo* patching_info = nullptr;
-  ciKlass* obj = ciObjArrayKlass::make(x->klass());
+  ciKlass* obj = ciObjArrayKlass::make(x->klass(), true, false, true, x->force_ref_layout());
 
   if (x->klass()->is_loaded() && !obj->is_loaded()) {
     BAILOUT("encountered unloaded ciobjarrayklass due to out of memory error");
   }
 
-  if (!x->klass()->is_loaded() || !obj->is_loaded() || PatchALot) {
+  if (!x->from_factory() && (!x->klass()->is_loaded() || !obj->is_loaded() || PatchALot)) {
     patching_info = state_for(x, x->state_before());
+  }
+
+  CodeEmitInfo* info = nullptr;
+  if (x->state_before() != nullptr && x->state_before()->force_reexecute()) {
+    info = state_for(x, x->state_before());
+    info->set_force_reexecute();
+  } else {
+    info = state_for(x, x->state());
   }
 
   LIRItem length(x->length(), this);
@@ -907,18 +915,34 @@ void LIRGenerator::do_NewObjectArray(NewObjectArray* x) {
   LIR_Opr tmp1 = FrameMap::R5_oop_opr;
   LIR_Opr tmp2 = FrameMap::R6_oop_opr;
   LIR_Opr tmp3 = FrameMap::R7_oop_opr;
-  LIR_Opr tmp4 = FrameMap::R8_oop_opr;
+  LIR_Opr tmp4 = LIR_OprFact::illegalOpr;
   LIR_Opr len = length.result();
 
-  // TODO 8265122 Implement a fast path for this
   bool is_flat = obj->is_loaded() && obj->is_flat_array_klass();
-  bool is_null_free = obj->is_loaded() && obj->as_array_klass()->is_elem_null_free();
 
   CodeStub* slow_path = new NewObjectArrayStub(klass_reg, len, reg, info);
 
-  klass2reg_with_patching(klass_reg, obj, patching_info);
-  bool always_slow_path = is_null_free || is_flat;
-  __ allocate_array(reg, len, tmp1, tmp2, tmp3, tmp4, T_OBJECT, klass_reg, slow_path, true /*zero_array*/, always_slow_path);
+  if (x->from_factory()) {
+    // Not patching when the array is created from a factory because:
+    //   1 - factories of special arrays have already checked the existence of the element klass
+    //   2 - factories don't have a CP entry to resolve to patch the code
+    assert(obj->is_loaded(), "array klass must be loaded");
+    __ metadata2reg(obj->constant_encoding(), klass_reg);
+  } else {
+    klass2reg_with_patching(klass_reg, obj, patching_info);
+  }
+
+  if (is_flat) {
+    int base_offset = obj->as_array_klass()->as_flat_array_klass()->array_header_in_bytes();
+    int element_size = obj->as_array_klass()->as_flat_array_klass()->element_byte_size();
+    __ allocate_array(reg, len, tmp1, tmp2, tmp3, tmp4, T_FLAT_ELEMENT, klass_reg, slow_path, base_offset, element_size, true /*zero_array*/);
+  } else {
+    // may be flat but we don't know it yet because the element has not been loaded
+    // in this case, patching will detect the mismatch and trigger a deoptimization
+    int base_offset = arrayOopDesc::base_offset_in_bytes(T_OBJECT);
+    int element_size = type2aelembytes(T_OBJECT);
+    __ allocate_array(reg, len, tmp1, tmp2, tmp3, tmp4, T_OBJECT, klass_reg, slow_path, base_offset, element_size, true /*zero_array*/);
+  }
 
   // Must prevent reordering of stores for object initialization
   // with stores that publish the new object.

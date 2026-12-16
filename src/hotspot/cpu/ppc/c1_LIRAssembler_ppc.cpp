@@ -2261,9 +2261,11 @@ void LIR_Assembler::emit_alloc_obj(LIR_OpAllocObj* op) {
 
 void LIR_Assembler::emit_alloc_array(LIR_OpAllocArray* op) {
   LP64_ONLY( __ extsw(op->len()->as_register(), op->len()->as_register()); )
-  if (UseSlowPath || op->always_slow_path() ||
-      (!UseFastNewObjectArray && (is_reference_type(op->type()))) ||
-      (!UseFastNewTypeArray   && (!is_reference_type(op->type())))) {
+  // is_reference_type() doesn't allow FLAT_ELEMENT, so mapping it to T_OBJECT for the test
+  BasicType bt = op->type() == T_FLAT_ELEMENT ? T_OBJECT : op->type();
+  if (UseSlowPath ||
+      (!UseFastNewObjectArray && is_reference_type(bt)) ||
+      (!UseFastNewTypeArray   && !is_reference_type(bt))) {
     __ b(*op->stub()->entry());
   } else {
     __ allocate_array(op->obj()->as_register(),
@@ -2271,8 +2273,8 @@ void LIR_Assembler::emit_alloc_array(LIR_OpAllocArray* op) {
                       op->tmp1()->as_register(),
                       op->tmp2()->as_register(),
                       op->tmp3()->as_register(),
-                      arrayOopDesc::base_offset_in_bytes(op->type()),
-                      type2aelembytes(op->type()),
+                      op->base_offset(),
+                      op->element_size(),
                       op->klass()->as_register(),
                       *op->stub()->entry(),
                       op->zero_array());

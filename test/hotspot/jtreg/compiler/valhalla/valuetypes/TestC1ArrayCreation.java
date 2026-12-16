@@ -47,7 +47,7 @@ import jdk.internal.value.ValueClass;
  * @library /test/lib
  *
  * @requires vm.flagless
- * @requires os.simpleArch=="x64" | os.simpleArch=="aarch64" | os.simpleArch=="s390x" | os.simpleArch=="riscv64"
+ * @requires os.simpleArch=="x64" | os.simpleArch=="aarch64" | os.simpleArch=="s390x" | os.simpleArch=="riscv64" | os.simpleArch=="ppc64" | os.simpleArch=="ppc64le"
  * @requires vm.compiler1.enabled
  *
  * @run driver compiler.valhalla.valuetypes.TestC1ArrayCreation

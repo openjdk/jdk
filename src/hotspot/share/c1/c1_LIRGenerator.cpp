@@ -1833,14 +1833,27 @@ LIR_Opr LIRGenerator::access_flat_array(bool is_load, LIRItem& array, LIRItem& i
         if (!is_constant_null) {
           LabelObj* L_isNull = new LabelObj();
           bool needs_null_check = !obj_item.is_constant();
+          bool has_payload = !elem_klass->is_empty();
+          LIR_Opr obj_item_reg = obj_item.result();
           if (needs_null_check) {
+            if (has_payload) {
+              // Copy into a fresh virtual register before the branch. If we
+              // used obj_item directly as the access_load_at base, the
+              // register allocator could insert the interval-split move (to
+              // its post-merge register) only on the non-null path; the null
+              // path skips it, leaving val in a stale register after the
+              // merge (L_isNull).
+              obj_item_reg = new_register(T_OBJECT);
+              __ move(obj_item.result(), obj_item_reg);
+            }
             __ cmp(lir_cond_equal, obj_item.result(), LIR_OprFact::oopConst(nullptr));
             __ branch(lir_cond_equal, L_isNull->label());
           }
           // Load payload (if not empty) and set null marker.
-          if (!elem_klass->is_empty()) {
-            access_load_at(decorators, bt, obj_item, LIR_OprFact::intConst(elem_klass->payload_offset()), payload,
-                           nullptr, nullptr, elem_klass);
+          if (has_payload) {
+            LIRItem obj_item_to_load_from(new ComputedAddressValue(objectType, obj_item_reg), this);
+            access_load_at(decorators, bt, obj_item_to_load_from, LIR_OprFact::intConst(elem_klass->payload_offset()),
+                           payload, nullptr, nullptr, elem_klass);
           }
           __ logical_or(payload, null_marker_mask(bt, elem_klass->null_marker_offset_in_payload()), payload);
           if (needs_null_check) {
