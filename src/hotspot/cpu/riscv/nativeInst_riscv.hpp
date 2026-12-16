@@ -68,8 +68,6 @@ class NativeInstruction {
   bool is_movptr2()                         const { return MacroAssembler::is_movptr2_at(addr_at(0));     }
   bool is_auipc()                           const { return MacroAssembler::is_auipc_at(addr_at(0));       }
   bool is_jump()                            const { return MacroAssembler::is_jump_at(addr_at(0));        }
-  bool is_call()                            const { return is_call_at(addr_at(0));                        }
-  static bool is_call_at(address addr);
 
   bool is_nop() const;
   bool is_jump_or_nop();
