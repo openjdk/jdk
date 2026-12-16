@@ -237,7 +237,7 @@ static void print_boolean_array(typeArrayOop ta, int print_len, outputStream* st
 static void print_char_array(typeArrayOop ta, int print_len, outputStream* st) {
   for (int index = 0; index < print_len; index++) {
     jchar c = ta->char_at(index);
-    st->print_cr(" - %3d: %x %c", index, c, (c <= 0xff && isprint(c)) ? c : ' ');
+    st->print_cr(" - %3d: %x %c", index, c, isprint(c) ? c : ' ');
   }
 }
 

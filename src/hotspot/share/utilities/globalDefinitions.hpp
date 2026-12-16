@@ -43,8 +43,8 @@
 // unsigned char, or is EOF.  A char or signed char holding a byte of 0x80
 // or above is negative, which is undefined behavior; some C libraries
 // abort on it.  Route those arguments through unsigned char here so that
-// call sites need no cast.  Wider types, such as jchar, still have to be
-// range checked by the caller.
+// call sites need no cast.  Other wider types still have to be range
+// checked by the caller.
 #define CTYPE_CHAR_OVERLOADS(name)                                    \
   inline int name(char c)        { return (::name)(static_cast<unsigned char>(c)); } \
   inline int name(signed char c) { return (::name)(static_cast<unsigned char>(c)); }
@@ -63,6 +63,10 @@ CTYPE_CHAR_OVERLOADS(isxdigit)
 CTYPE_CHAR_OVERLOADS(tolower)
 CTYPE_CHAR_OVERLOADS(toupper)
 #undef CTYPE_CHAR_OVERLOADS
+
+// A jchar beyond 0xff has no place in the unsigned char range; error
+// reporting and debug printing pass jchars here.
+inline int isprint(jchar c) { return c <= 0xff && (::isprint)(static_cast<unsigned char>(c)); }
 
 class oopDesc;
 
