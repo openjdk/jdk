@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -80,13 +80,13 @@ public class BaseLdapServer implements Closeable {
     }
 
     private void acceptConnections() {
-        logger().log(INFO, "Server is accepting connections at port {0}",
-                     getPort());
+        logger().log(INFO, "Server is accepting connections at {0}",
+                this.serverSocket.getLocalSocketAddress());
         try {
             beforeAcceptingConnections();
             while (isRunning()) {
                 Socket socket = serverSocket.accept();
-                logger().log(INFO, "Accepted new connection at {0}", socket);
+                logger().log(INFO, "Accepted new connection from {0}", socket);
                 synchronized (lock) {
                     // Recheck if the server is still running
                     // as someone has to close the `socket`
@@ -104,8 +104,8 @@ public class BaseLdapServer implements Closeable {
                         "Unexpected exception while accepting connections", t);
             }
         } finally {
-            logger().log(INFO, "Server stopped accepting connections at port {0}",
-                                getPort());
+            logger().log(INFO, "Server stopped accepting connections at ",
+                    this.serverSocket.getLocalSocketAddress());
         }
     }
 
@@ -117,56 +117,37 @@ public class BaseLdapServer implements Closeable {
     protected void beforeAcceptingConnections() { }
 
     /*
-     * A "Template Method" describing how a connection (represented by a socket)
-     * is handled.
-     *
-     * The socket is closed immediately before the method returns (normally or
-     * abruptly).
+     * Keeps reading from the socket and handles (and responds to) incoming LDAP messages.
+     * The socket is closed before the method returns (normally or exceptionally).
      */
-    private void handleConnection(Socket socket) {
+    private void handleConnection(final Socket socket) {
         // No need to close socket's streams separately, they will be closed
         // automatically when `socket.close()` is called
         beforeConnectionHandled(socket);
-        ConnWrapper connWrapper = new ConnWrapper(socket);
+        final ConnWrapper connWrapper = new ConnWrapper(socket);
         try (socket) {
             OutputStream out = socket.getOutputStream();
             InputStream in = socket.getInputStream();
-            byte[] inBuffer = new byte[1024];
-            int count;
-            byte[] request;
-
-            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-            int msgLen = -1;
-
-            // As inBuffer.length > 0, at least 1 byte is read
-            while ((count = in.read(inBuffer)) > 0) {
-                buffer.write(inBuffer, 0, count);
-                if (msgLen <= 0) {
-                    msgLen = LdapMessage.getMessageLength(buffer.toByteArray());
-                }
-
-                if (msgLen > 0 && buffer.size() >= msgLen) {
-                    if (buffer.size() > msgLen) {
-                        byte[] tmpBuffer = buffer.toByteArray();
-                        request = Arrays.copyOf(tmpBuffer, msgLen);
-                        buffer.reset();
-                        buffer.write(tmpBuffer, msgLen, tmpBuffer.length - msgLen);
-                    } else {
-                        request = buffer.toByteArray();
-                        buffer.reset();
+            final byte[] tmpBuf = new byte[1024];
+            final ByteArrayOutputStream unparsedData = new ByteArrayOutputStream();
+            int numRead;
+            while ((numRead = in.read(tmpBuf)) > 0) {
+                System.err.println("read " + numRead + " bytes from socket");
+                // accumulate the unparsed bytes, that were read from the socket,
+                // for subsequent parsing
+                unparsedData.write(tmpBuf, 0, numRead);
+                LdapMessage ldapMessage;
+                // parse one or more LDAP messages from the accumulated bytes and handle
+                // each of those requests before reading more from the socket
+                while ((ldapMessage = parseLdapMessage(unparsedData)) != null) {
+                    // handle the parsed LDAP message/request
+                    handleRequestEx(socket, ldapMessage, out, connWrapper);
+                    if (connWrapper.updateRequired()) {
+                        var wrapper = connWrapper.getWrapper();
+                        in = wrapper.getInputStream();
+                        out = wrapper.getOutputStream();
+                        connWrapper.clearFlag();
                     }
-                    msgLen = -1;
-                } else {
-                    logger.log(INFO, "Request message incomplete, " +
-                            "bytes received {0}, expected {1}", buffer.size(), msgLen);
-                    continue;
-                }
-                handleRequestEx(socket, new LdapMessage(request), out, connWrapper);
-                if (connWrapper.updateRequired()) {
-                    var wrapper = connWrapper.getWrapper();
-                    in = wrapper.getInputStream();
-                    out = wrapper.getOutputStream();
-                    connWrapper.clearFlag();
                 }
             }
         } catch (Throwable t) {
@@ -180,6 +161,45 @@ public class BaseLdapServer implements Closeable {
         if (connWrapper.getWrapper() != null) {
             closeSilently(connWrapper.getWrapper());
         }
+    }
+
+    /*
+     * Attempts to parse a LDAP message from the unparsed bytes.
+     * If there isn't enough bytes to construct a LDAP message, then this method returns null.
+     * If a LdapMessage is constructed and returned, then this method clears those parsed bytes
+     * from the unparsed ByteArrayOutputStream.
+     * Upon return from this method the unparsed ByteArrayOutputStream will contain the remaining
+     * unparsed bytes (if any).
+     */
+    private static LdapMessage parseLdapMessage(final ByteArrayOutputStream unparsed) {
+        final int msgLen = LdapMessage.getMessageLength(unparsed.toByteArray());
+        if (msgLen == -1) {
+            // not enough data to construct a LdapMessage
+            logger.log(INFO, "No LDAP message detected in the {0} bytes received so far",
+                    unparsed.size());
+            return null;
+        }
+        if (unparsed.size() < msgLen) {
+            // not enough data to construct a LdapMessage
+            logger.log(INFO, "LDAP message incomplete, too few bytes received so" +
+                    " far {0} for message of length {1}", unparsed.size(), msgLen);
+            return null;
+        }
+        if (unparsed.size() == msgLen) {
+            // the entire unparsed ByteArrayOutputStream content represents the LdapMessage.
+            // construct one out of it and clear the unparsed ByteArrayOutputStream.
+            final LdapMessage ldapMessage = new LdapMessage(unparsed.toByteArray());
+            unparsed.reset();
+            return ldapMessage;
+        }
+        // copy over just those bytes that represent the LDAP message
+        final byte[] tmpBuffer = unparsed.toByteArray();
+        final byte[] ldapMessageBytes = Arrays.copyOfRange(tmpBuffer, 0, msgLen);
+        final LdapMessage ldapMessage = new LdapMessage(ldapMessageBytes);
+        // only retain the remaining unparsed bytes in the ByteArrayOutputStream
+        unparsed.reset();
+        unparsed.write(tmpBuffer, msgLen, tmpBuffer.length - msgLen);
+        return ldapMessage;
     }
 
     /*
