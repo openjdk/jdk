@@ -28,7 +28,7 @@
 //    package planets;
 //    public class Mars%% extends OuterPlanets { }
 //
-// Percentage signs (which are legal in class name) should be preserved in
+// Percentage signs (which are legal in class names in the VM) should be preserved in
 // exception messages.
 //
 file "planets/Mars%%.class" {
