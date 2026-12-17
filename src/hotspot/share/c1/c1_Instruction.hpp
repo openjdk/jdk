@@ -1435,15 +1435,19 @@ LEAF(NewTypeArray, NewArray)
 LEAF(NewObjectArray, NewArray)
  private:
   ciKlass* _klass;
+  bool _force_ref_layout;
+  bool _from_factory;
 
  public:
   // creation
-  NewObjectArray(ciKlass* klass, Value length, ValueStack* state_before)
-  : NewArray(length, state_before), _klass(klass) { }
+  NewObjectArray(ciKlass* klass, Value length, ValueStack* state_before, bool force_ref_layout = false, bool from_factory = false)
+  : NewArray(length, state_before), _klass(klass), _force_ref_layout(force_ref_layout), _from_factory(from_factory) { }
 
   // accessors
   ciKlass* klass() const                         { return _klass; }
   ciType* exact_type() const;
+  bool force_ref_layout() const                  { return _force_ref_layout; }
+  bool from_factory() const                      { return _from_factory; }
 };
 
 

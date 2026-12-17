@@ -280,12 +280,11 @@ void NewTypeArrayStub::emit_code(LIR_Assembler* ce) {
 }
 
 NewObjectArrayStub::NewObjectArrayStub(LIR_Opr klass_reg, LIR_Opr length, LIR_Opr result,
-                                       CodeEmitInfo* info, bool is_null_free) {
+                                       CodeEmitInfo* info) {
   _klass_reg = klass_reg;
   _length = length;
   _result = result;
   _info = new CodeEmitInfo(info);
-  _is_null_free = is_null_free;
 }
 
 void NewObjectArrayStub::emit_code(LIR_Assembler* ce) {
@@ -293,13 +292,7 @@ void NewObjectArrayStub::emit_code(LIR_Assembler* ce) {
   assert(_klass_reg->as_register() == Z_R11, "call target expects klass in Z_R11");
   __ lgr_if_needed(Z_R13, _length->as_register());
 
-  address a;
-  if (_is_null_free) {
-    __ untested("NewObjectArrayStub::emit_code");
-    a = Runtime1::entry_for(StubId::c1_new_null_free_array_id);
-  } else {
-    a = Runtime1::entry_for(StubId::c1_new_object_array_id);
-  }
+  address a = Runtime1::entry_for(StubId::c1_new_object_array_id);
 
   ce->emit_call_c(a);
   CHECK_BAILOUT();

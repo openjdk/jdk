@@ -301,9 +301,9 @@ ciType* NewTypeArray::exact_type() const {
 }
 
 ciType* NewObjectArray::exact_type() const {
-  // Resolve the default array properties used by anewarray to a concrete
+  // Resolve the array properties used by anewarray (nullable+atomic) to a concrete
   // layout klass (reference or flat), which is the exact type of the allocation.
-  return ciObjArrayKlass::make(klass());
+  return ciObjArrayKlass::make(klass(),true, false, true, _force_ref_layout );
 }
 
 ciType* NewMultiArray::exact_type() const {

@@ -420,6 +420,7 @@ class GraphBuilder {
   void append_unsafe_get_and_set(ciMethod* callee, bool is_add);
   void append_char_access(ciMethod* callee, bool is_store);
   void append_alloc_array_copy(ciMethod* callee);
+  void append_new_nullable_array(ciMethod* callee, bool force_reference_array);
 
   void print_inlining(ciMethod* callee, const char* msg, bool success = true);
 
