@@ -799,6 +799,8 @@ char* VM_PopulateDumpSharedSpace::dump_read_only_tables(AOTClassLocationConfig*&
 }
 
 void VM_PopulateDumpSharedSpace::doit() {
+  // Verify the training data before applying the archive's class exclusion rules.
+  TrainingData::init_dumptime_table();
   CDSConfig::set_is_at_aot_safepoint(true);
 
   if (!CDSConfig::is_dumping_with_input_archive()) {
@@ -1188,7 +1190,6 @@ void AOTMetaspace::dump_static_archive_impl(StaticArchiveBuilder& builder, TRAPS
   // are implemented by K are not verified.
   link_shared_classes(CHECK);
   log_info(aot)("Rewriting and linking classes: done");
-  TrainingData::init_dumptime_table(CHECK); // captures TrainingDataSetLocker
 
   if (CDSConfig::is_dumping_regenerated_lambdaform_invokers()) {
     LambdaFormInvokers::regenerate_holder_classes(CHECK);
