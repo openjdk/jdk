@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2013, 2026, Oracle and/or its affiliates. All rights reserved.
  */
 /*
  * Licensed to the Apache Software Foundation (ASF) under one or more
@@ -24,7 +24,7 @@ import java.util.ListResourceBundle;
 
 /**
  * @author Morten Jorgensen
- * @LastModified: Dec 2024
+ * @LastModified: July 2026
  */
 public class ErrorMessages_de extends ListResourceBundle {
 
@@ -465,7 +465,7 @@ public class ErrorMessages_de extends ListResourceBundle {
          * Note to translators:  access to the stylesheet target is denied
          */
         {ErrorMsg.ACCESSING_XSLT_TARGET_ERR,
-        "Stylesheet-Ziel \"{0}\" konnte nicht gelesen werden, weil der \"{1}\"-Zugriff wegen einer von der Eigenschaft accessExternalStylesheet festgelegten Einschr\u00E4nkung nicht zul\u00E4ssig ist."},
+        "Stylesheet-Ziel \"{0}\" konnte nicht gelesen werden, weil der Zugriff aufgrund einer von \"{1}\" festgelegten Einschr\u00E4nkung nicht zul\u00E4ssig ist."},
 
         /*
          * Note to translators:  This message represents an internal error in
@@ -986,6 +986,9 @@ public class ErrorMessages_de extends ListResourceBundle {
         {ErrorMsg.OUTLINE_ERR_METHOD_TOO_BIG,
          "Interner XSLTC-Fehler: Eine Methode im Translet \u00FCberschreitet die Java Virtual Machine-L\u00E4ngeneinschr\u00E4nkung einer Methode von 64 KB. Ursache hierf\u00FCr sind in der Regel sehr gro\u00DFe Vorlagen in einem Stylesheet. Versuchen Sie, das Stylesheet mit kleineren Vorlagen umzustrukturieren."
         },
+
+        {ErrorMsg.DESERIALIZE_TRANSLET_ERR,
+            "Die Unterst\u00FCtzung f\u00FCr die Deserialisierung von TemplatesImpl ist deaktiviert. Dies kann durch Festlegen der Eigenschaft \"jdk.xml.enableTemplatesImplDeserialization\" auf \"true\" au\u00DFer Kraft gesetzt werden."},
 
         {ErrorMsg.XPATH_GROUP_LIMIT,
             "JAXP0801001: Im Compiler ist ein XPath-Ausdruck mit {0} Gruppen aufgetreten, der den von \"{2}\" festgelegten Grenzwert \"{1}\" \u00FCberschreitet."},

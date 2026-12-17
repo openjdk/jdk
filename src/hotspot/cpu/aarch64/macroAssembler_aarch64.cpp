@@ -3720,22 +3720,21 @@ void MacroAssembler::cmpxchg(Register addr, Register expected,
 }
 
 // A generic comparison. Only compares for equality, clobbers rscratch1.
-void MacroAssembler::compare_eq(Register rm, Register rn, enum operand_size size) {
+void MacroAssembler::compare_eq(Register rn, Register rm, enum operand_size size) {
   if (size == xword) {
-    cmp(rm, rn);
+    cmp(rn, rm);
   } else if (size == word) {
-    cmpw(rm, rn);
+    cmpw(rn, rm);
   } else if (size == halfword) {
-    eorw(rscratch1, rm, rn);
+    eorw(rscratch1, rn, rm);
     ands(zr, rscratch1, 0xffff);
   } else if (size == byte) {
-    eorw(rscratch1, rm, rn);
+    eorw(rscratch1, rn, rm);
     ands(zr, rscratch1, 0xff);
   } else {
     ShouldNotReachHere();
   }
 }
-
 
 static bool different(Register a, RegisterOrConstant b, Register c) {
   if (b.is_constant())
@@ -5966,7 +5965,7 @@ void MacroAssembler::load_byte_map_base(Register reg) {
 void MacroAssembler::load_aotrc_address(Register reg, address a) {
 #if INCLUDE_CDS
   assert(AOTRuntimeConstants::contains(a), "address out of range for data area");
-  if (AOTCodeCache::is_on_for_dump()) {
+  if (ciEnv::current()->is_aot_compile()) {
     // all aotrc field addresses should be registered in the AOTCodeCache address table
     lea(reg, ExternalAddress(a));
   } else {
@@ -6211,7 +6210,7 @@ address MacroAssembler::arrays_equals(Register a1, Register a2, Register tmp3,
          "start offset must be 8-byte-aligned or be the klass offset");
   assert(base_offset != start_offset, "must include the length field");
   extra_length = extra_length / elem_size; // We count in elements, not bytes.
-  int stubBytesThreshold = 3 * 64 + (UseSIMDForArrayEquals ? 0 : 16);
+  const int stubBytesThreshold = 96; // 8 compared inline + 8 alignment + 80-byte loop iteration
 
   assert(elem_size == 1 || elem_size == 2, "must be char or byte");
   assert_different_registers(a1, a2, result, cnt1, rscratch1, rscratch2);
@@ -6324,7 +6323,7 @@ address MacroAssembler::arrays_equals(Register a1, Register a2, Register tmp3,
     cmp(cnt1, (u1)elem_per_word);
     br(LE, SHORT); // short or same
     ldr(tmp3, Address(pre(a1, start_offset)));
-    subs(zr, cnt1, stubBytesThreshold);
+    subs(zr, cnt1, stubBytesThreshold >> log_elem_size);
     br(GE, STUB);
     ldr(tmp4, Address(pre(a2, start_offset)));
     sub(tmp5, zr, cnt1, LSL, 3 + log_elem_size);
@@ -6375,10 +6374,6 @@ address MacroAssembler::arrays_equals(Register a1, Register a2, Register tmp3,
     }
     b(DONE);
 
-    // (a1 != null && a2 == null) || (a1 != null && a2 != null && a1 == a2)
-    // so, if a2 == null => return false(0), else return true, so we can return a2
-    mov(result, a2);
-    b(DONE);
     bind(SHORT);
     sub(tmp5, zr, cnt1, LSL, 3 + log_elem_size);
     ldr(tmp3, Address(a1, start_offset));
@@ -7104,6 +7099,7 @@ void MacroAssembler::verified_entry(Compile* C, int sp_inc, bool do_stack_bang) 
 
 int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_interpreter) {
   assert(ValueTypeReturnedAsFields, "Value types should never be returned as fields");
+  assert(vk == nullptr || !from_interpreter, "Interpreter passes only nullptr for vk");
   // A value type might be returned. If fields are in registers we
   // need to allocate a value type instance and initialize it with
   // the value of the fields.
@@ -7126,11 +7122,7 @@ int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_i
 
   if (vk != nullptr) {
     // Called from C1, where the return type is statically known.
-    if (AOTCodeCache::is_on_for_dump()) {
-      mov_metadata(klass, vk->constant_encoding());
-    } else {
-      movptr(klass, (intptr_t)vk->get_ValueKlass());
-    }
+    mov_metadata(klass, vk->get_ValueKlass()); // get_ValueKlass asserts that vk is ValueKlass
     jint lh = vk->layout_helper();
     assert(lh != Klass::_lh_neutral_value, "value class in return type must have been resolved");
     if (UseTLAB && !Klass::layout_helper_needs_slow_path(lh)) {
@@ -7169,7 +7161,7 @@ int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_i
     }
     // 3. Initialize its fields with a value class specific handler
     if (vk != nullptr) {
-      if (AOTCodeCache::is_on_for_dump()) {
+      if (ciEnv::current()->is_aot_compile()) {
         // in AOT compiled code call the pack handler indirectly via
         // the klass. The handler's blob does not currently get saved
         // to the archive. So, a direct call to the handler address
@@ -8128,4 +8120,117 @@ void MacroAssembler::try_to_replace_prev_vector_copy_with_movprfx(FloatRegister 
   uint32_t rn = Instruction_aarch64::extract(insn, 9, 5);
   Instruction_aarch64::patch(prev, 31, 0,
                              NativeInstruction::encode_sve_movprfx(rd, rn));
+}
+
+void MacroAssembler::build_c1_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc, bool reset_orig_pc) {
+  MacroAssembler::build_frame(frame_size_in_bytes);
+
+  if (reset_orig_pc && sp_offset_for_orig_pc >= 0) {
+    // Zero orig_pc to detect deoptimization during buffering in the entry points
+    str(zr, Address(sp, sp_offset_for_orig_pc));
+  }
+}
+
+int MacroAssembler::scalarized_entry(const CompiledEntrySignature* ces, int frame_size_in_bytes,
+                                     int bang_size_in_bytes, int sp_offset_for_orig_pc,
+                                     Label& verified_value_entry_label, bool is_value_ro_entry,
+                                     bool for_native_wrapper) {
+  assert(ValueTypePassFieldsAsArgs, "sanity");
+  // Make sure there is enough stack space for this method's activation.
+  assert(bang_size_in_bytes >= frame_size_in_bytes, "stack bang size incorrect");
+  generate_stack_overflow_check(bang_size_in_bytes);
+
+  GrowableArray<SigEntry>* sig    = ces->sig();
+  GrowableArray<SigEntry>* sig_cc = is_value_ro_entry ? ces->sig_cc_ro() : ces->sig_cc();
+  VMRegPair* regs      = ces->regs();
+  VMRegPair* regs_cc   = is_value_ro_entry ? ces->regs_cc_ro() : ces->regs_cc();
+  int args_on_stack    = ces->args_on_stack();
+  int args_on_stack_cc = is_value_ro_entry ? ces->args_on_stack_cc_ro() : ces->args_on_stack_cc();
+
+  assert(sig->length() <= sig_cc->length(), "Zero-sized value class not allowed!");
+  BasicType* sig_bt = NEW_RESOURCE_ARRAY(BasicType, sig_cc->length());
+  int args_passed = sig->length();
+  int args_passed_cc = SigEntry::fill_sig_bt(sig_cc, sig_bt);
+
+  // Create a temp frame so we can call into the runtime. It must be properly set up to accommodate GC.
+  if (for_native_wrapper) {
+    enter();
+    // -2 below because enter already pushed fp + lr
+    sub(sp, sp, frame_size_in_bytes - 2*wordSize);
+  } else {
+    build_c1_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, true);
+  }
+
+  // The runtime call might safepoint, make sure nmethod entry barrier is executed
+  BarrierSetAssembler* bs = BarrierSet::barrier_set()->barrier_set_assembler();
+  // C1/native code is not hot enough to micro optimize the nmethod entry barrier with an out-of-line stub
+  bs->nmethod_entry_barrier(this, nullptr /* slow_path */, nullptr /* continuation */, nullptr /* guard */);
+
+  mov_metadata(r19, ces->method());
+  if (is_value_ro_entry) {
+    far_call(RuntimeAddress(SharedRuntime::buffer_value_args_no_receiver_entry()));
+  } else {
+    far_call(RuntimeAddress(SharedRuntime::buffer_value_args_entry()));
+  }
+  int rt_call_offset = offset();
+
+  // The runtime call returns the new array in r20 instead of the usual r0
+  // because r0 is also j_rarg7 which may be holding a live argument here.
+  Register val_array = r20;
+
+  // Remove the temp frame
+  if (for_native_wrapper) {
+    leave();
+  } else {
+    remove_frame(frame_size_in_bytes);
+  }
+
+  assert(args_on_stack <= args_on_stack_cc, "Sanity check");
+
+  shuffle_value_args(true, is_value_ro_entry, sig_cc,
+                     args_passed_cc, args_on_stack_cc, regs_cc, // from
+                     args_passed, args_on_stack, regs,          // to
+                     0, val_array);
+
+  // Create the real frame. Below jump will then skip over the stack banging and frame
+  // setup code in the verified_value_entry.
+  if (for_native_wrapper) {
+    enter();
+    sub(sp, sp, frame_size_in_bytes - 2*wordSize);
+  } else {
+    build_c1_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, false);
+  }
+
+  b(verified_value_entry_label);
+  return rt_call_offset;
+}
+
+void MacroAssembler::maybe_return_value_as_fields() {
+  Label skip;
+  Label not_null;
+  cbnz(r0, not_null);
+  // Returned value is null, zero all return registers because they may belong to oop fields
+  mov(j_rarg0, zr);
+  mov(j_rarg1, zr);
+  mov(j_rarg2, zr);
+  mov(j_rarg3, zr);
+  mov(j_rarg4, zr);
+  mov(j_rarg5, zr);
+  mov(j_rarg6, zr);
+  mov(j_rarg7, zr);
+  b(skip);
+  bind(not_null);
+
+  // Check if we are returning a non-null value type and load its fields into registers
+  test_oop_is_not_value_type(r0, rscratch2, skip, /* can_be_null= */ false);
+
+  // Load fields from a buffered value with a value class specific handler
+  load_klass(rscratch1 /*dst*/, r0 /*src*/, rscratch2 /*tmp*/);
+  ldr(rscratch1, Address(rscratch1, ValueKlass::adr_members_offset()));
+  ldr(rscratch1, Address(rscratch1, ValueKlass::unpack_handler_offset()));
+  // Unpack handler can be null if value type is not scalarizable in returns
+  cbz(rscratch1, skip);
+  blr(rscratch1);
+
+  bind(skip);
 }

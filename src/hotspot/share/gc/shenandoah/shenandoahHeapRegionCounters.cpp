@@ -140,7 +140,7 @@ void ShenandoahHeapRegionCounters::update() {
   }
 }
 
-static int encode_phase(ShenandoahHeap* heap) {
+static uint encode_phase(ShenandoahHeap* heap) {
   if (heap->is_evacuation_in_progress() || heap->is_full_gc_move_in_progress()) {
     return 2;
   }
@@ -179,7 +179,7 @@ jlong ShenandoahHeapRegionCounters::encode_heap_status(ShenandoahHeap* heap) {
   if (!heap->mode()->is_generational()) {
     status = encode_phase(heap);
   } else {
-    int phase = encode_phase(heap);
+    const uint phase = encode_phase(heap);
     ShenandoahGeneration* generation = heap->active_generation();
     assert(generation != nullptr, "Expected active generation in this mode.");
     int shift = get_generation_shift(generation);

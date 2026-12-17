@@ -97,11 +97,6 @@ private:
 
   void check_null(Register tmp, Label &update, intptr_t current_klass, Address mdo_addr, bool do_update, Label &next);
 
-  void (MacroAssembler::*add)(Register prev, RegisterOrConstant incr, Register addr);
-  void (MacroAssembler::*xchg)(Register prev, Register newv, Register addr);
-
-  void get_op(BasicType type);
-
   // emit_typecheck_helper sub functions
   void data_check(LIR_OpTypeCheck *op, ciMethodData **md, ciProfileData **data);
   void typecheck_helper_slowcheck(ciKlass* k, Register obj, Register Rtmp1,
@@ -116,8 +111,6 @@ private:
 
   void lir_store_slowcheck(Register k_RInfo, Register klass_RInfo, Register Rtmp1,
                            Label* success_target, Label* failure_target);
-
-  void const2reg_helper(LIR_Opr src);
 
   void emit_branch(LIR_Condition cmp_flag, LIR_Opr cmp1, LIR_Opr cmp2, Label& label, bool is_far, bool is_unordered);
 

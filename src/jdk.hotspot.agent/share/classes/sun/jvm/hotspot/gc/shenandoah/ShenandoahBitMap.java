@@ -24,6 +24,7 @@
 
 package sun.jvm.hotspot.gc.shenandoah;
 
+import sun.jvm.hotspot.runtime.VM;
 import sun.jvm.hotspot.utilities.BitMap;
 import sun.jvm.hotspot.utilities.BitMapInterface;
 
@@ -38,22 +39,24 @@ public class ShenandoahBitMap implements BitMapInterface {
     }
 
     @Override
-    public boolean at(long offset) {
-        ShenandoahHeapRegion region = heap.regionAtOffset(offset);
+    public boolean at(long slot) {
+        long bytes = slotToByteOffset(slot);
+        ShenandoahHeapRegion region = heap.regionAtOffset(bytes);
         BitMap bitmap = regionToBitMap.get(region);
         if (bitmap == null) {
             return false;
         } else {
-            int index = toBitMapOffset(offset, region);
+            int index = toBitMapOffset(bytes, region);
             return bitmap.at(index);
         }
     }
 
     @Override
-    public void atPut(long offset, boolean value) {
-        ShenandoahHeapRegion region = heap.regionAtOffset(offset);
+    public void atPut(long slot, boolean value) {
+        long bytes = slotToByteOffset(slot);
+        ShenandoahHeapRegion region = heap.regionAtOffset(bytes);
         BitMap bitmap = getOrAddBitMap(region);
-        int index = toBitMapOffset(offset, region);
+        int index = toBitMapOffset(bytes, region);
         bitmap.atPut(index, value);
     }
 
@@ -62,6 +65,10 @@ public class ShenandoahBitMap implements BitMapInterface {
         for (BitMap bitMap : regionToBitMap.values()) {
             bitMap.clear();
         }
+    }
+
+    private long slotToByteOffset(long slot) {
+        return slot * VM.getVM().getOopSize();
     }
 
     private int toBitMapOffset(long offset, ShenandoahHeapRegion region) {
