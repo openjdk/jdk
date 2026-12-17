@@ -131,7 +131,7 @@ public class BaseLdapServer implements Closeable {
             final byte[] tmpBuf = new byte[1024];
             final ByteArrayOutputStream unparsedData = new ByteArrayOutputStream();
             int numRead;
-            while ((numRead = in.read(tmpBuf)) > 0) {
+            while ((numRead = in.read(tmpBuf)) != -1) {
                 System.err.println("read " + numRead + " bytes from socket");
                 // accumulate the unparsed bytes, that were read from the socket,
                 // for subsequent parsing
