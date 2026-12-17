@@ -43,6 +43,7 @@
 #include "runtime/arguments.hpp"
 #include "runtime/javaThread.inline.hpp"
 #include "runtime/jniHandles.inline.hpp"
+#include "runtime/safepoint.hpp"
 #include "utilities/growableArray.hpp"
 
 TrainingData::TrainingDataSet TrainingData::_training_data_set(1024, 0x3fffffff);
@@ -252,9 +253,11 @@ CompileTrainingData* CompileTrainingData::make(CompileTask* task) {
   if (mtd == nullptr) {
     return nullptr; // allocation failure
   }
-  mtd->notice_compilation(level);
-
   TrainingDataLocker l;
+  if (!l.can_add()) {
+    return nullptr;
+  }
+  mtd->notice_compilation(level);
   CompileTrainingData*& last_ctd = mtd->_iterations[MethodTrainingData::NEXT]._last_toplevel_compiles[level - 1];
   CompileTrainingData* ctd = nullptr;
   if (last_ctd == nullptr ||                                                   // no previous CTD
@@ -337,7 +340,10 @@ void CompileTrainingData::notice_inlined_method(CompileTask* task,
                                                 const methodHandle& method) {
   MethodTrainingData* mtd = MethodTrainingData::make(method);
   if (mtd != nullptr) {
-    mtd->notice_compilation(task->comp_level(), true);
+    TrainingDataLocker l;
+    if (l.can_add()) {
+      mtd->notice_compilation(task->comp_level(), true);
+    }
   }
 }
 
@@ -568,7 +574,7 @@ void TrainingData::Visitor::finish(FUNC f) {
   }
 }
 
-void TrainingData::init_dumptime_table(TRAPS) {
+void TrainingData::init_dumptime_table() {
   if (assembling_data() && !need_data()) {
     _dumptime_training_data_dictionary = new DumptimeTrainingDataDictionary();
     _archived_training_data_dictionary.iterate_all([&](TrainingData* record) {
@@ -577,6 +583,8 @@ void TrainingData::init_dumptime_table(TRAPS) {
   }
   if (need_data()) {
     TrainingDataLocker l;
+    // Compilation policy reads CURRENT without taking TrainingData_lock.
+    assert(SafepointSynchronize::is_at_safepoint(), "merge training data at a safepoint");
     ResourceMark rm;
     Visitor merge_visitor(training_data_set()->size());
     training_data_set()->iterate([&](TrainingData* td) {

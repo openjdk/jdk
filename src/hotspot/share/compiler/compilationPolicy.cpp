@@ -1194,10 +1194,13 @@ void CompilationPolicy::create_mdo(const methodHandle& mh, JavaThread* THREAD) {
   }
 }
 
+// Each trained transition reads CURRENT from a single training iteration.
+// The dump merges NEXT into CURRENT at a safepoint.
 CompLevel CompilationPolicy::trained_transition_from_none(const methodHandle& method, CompLevel cur_level, MethodTrainingData* mtd, JavaThread* THREAD) {
   precond(mtd != nullptr);
   precond(cur_level == CompLevel_none);
 
+  NoSafepointVerifier nsv;
   if (mtd->only_inlined() && !mtd->saw_level(CompLevel_full_optimization)) {
     return CompLevel_none;
   }
@@ -1238,6 +1241,7 @@ CompLevel CompilationPolicy::trained_transition_from_none(const methodHandle& me
   // With SkipTier2IfPossible and all deps satisfied, go to level 4 immediately
   if (SkipTier2IfPossible && ctd->init_deps_left_acquire() == 0) {
     if (method->method_data() == nullptr) {
+      PauseNoSafepointVerifier pnsv(&nsv);
       create_mdo(method, THREAD);
     }
     return CompLevel_full_optimization;
@@ -1252,6 +1256,7 @@ CompLevel CompilationPolicy::trained_transition_from_limited_profile(const metho
   precond(mtd != nullptr);
   precond(cur_level == CompLevel_limited_profile);
 
+  NoSafepointVerifier nsv;
   // One of the main reasons that we can get here is that we're waiting for the stored C2 code to become ready.
 
   // But first, check if we have a saved profile
@@ -1266,6 +1271,7 @@ CompLevel CompilationPolicy::trained_transition_from_limited_profile(const metho
   CompileTrainingData* ctd = mtd->last_toplevel_compile(CompLevel_full_optimization);
   if (ctd != nullptr && ctd->init_deps_left_acquire() == 0) {
     if (method->method_data() == nullptr) {
+      PauseNoSafepointVerifier pnsv(&nsv);
       create_mdo(method, THREAD);
     }
     return CompLevel_full_optimization;
@@ -1280,6 +1286,7 @@ CompLevel CompilationPolicy::trained_transition_from_full_profile(const methodHa
   precond(mtd != nullptr);
   precond(cur_level == CompLevel_full_profile);
 
+  NoSafepointVerifier nsv;
   CompLevel highest_training_level = static_cast<CompLevel>(mtd->highest_top_level());
   // We have method at the full profile level and we also know that it's possibly an important method.
   if (highest_training_level == CompLevel_full_optimization && !mtd->only_inlined()) {
