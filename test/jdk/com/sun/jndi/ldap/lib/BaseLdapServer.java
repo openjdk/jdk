@@ -168,8 +168,8 @@ public class BaseLdapServer implements Closeable {
      * If there isn't enough bytes to construct a LDAP message, then this method returns null.
      * If a LdapMessage is constructed and returned, then this method clears those parsed bytes
      * from the unparsed ByteArrayOutputStream.
-     * Upon return from this method the unparsed ByteArrayOutputStream will contain the remaining
-     * unparsed bytes (if any).
+     * Upon return from this method, the unparsed ByteArrayOutputStream will contain only
+     * the remaining unparsed bytes (if any).
      */
     private static LdapMessage parseLdapMessage(final ByteArrayOutputStream unparsed) {
         final int msgLen = LdapMessage.getMessageLength(unparsed.toByteArray());
