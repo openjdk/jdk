@@ -69,7 +69,7 @@ void NativeCall::print() {
 void NativeCall::optimize_call(address dest, bool mt_safe) {
   // Skip over auipc + ld
   address jmp_ins_pc = instruction_address() + 2 * NativeInstruction::instruction_size;
-  // Rutime calls may be unaligned, but they are never changed after relocation.
+  // Runtime calls may be unaligned, but they are never changed after relocation.
   assert(!mt_safe || is_aligned(jmp_ins_pc, NativeInstruction::instruction_size), "Must be naturally aligned: %p", jmp_ins_pc);
   // If reachable use JAL
   if (Assembler::reachable_from_branch_at(jmp_ins_pc, dest)) {
@@ -176,25 +176,39 @@ address NativeCall::stub_address() const {
 bool NativeCall::is_at(address addr) {
   assert_cond(addr != nullptr);
   const int instr_size = NativeInstruction::instruction_size;
-  if (MacroAssembler::is_auipc_at(addr) &&
-      MacroAssembler::is_ld_at(addr + instr_size) &&
-      MacroAssembler::is_jalr_at(addr + 2 * instr_size) &&
-      (MacroAssembler::extract_rd(addr)                    == x6) &&
-      (MacroAssembler::extract_rd(addr + instr_size)       == x6) &&
-      (MacroAssembler::extract_rs1(addr + instr_size)      == x6) &&
-      (MacroAssembler::extract_rs1(addr + 2 * instr_size)  == x6) &&
-      (MacroAssembler::extract_rd(addr + 2 * instr_size)   == x1)) {
-    return true;
+
+  // The auipc + ld prefix is changed only by non-MT-safe relocation or patching.
+  // Concurrent verification can therefore read it directly.
+  if (!MacroAssembler::is_load_pc_relative_at(addr) ||
+      MacroAssembler::extract_rd(addr) != t1) {
+    return false;
   }
-  if (MacroAssembler::is_auipc_at(addr) &&
-      MacroAssembler::is_ld_at(addr + instr_size) &&
-      MacroAssembler::is_jal_at(addr + 2 * instr_size) &&
-      (MacroAssembler::extract_rd(addr)                    == x6) &&
-      (MacroAssembler::extract_rd(addr + instr_size)       == x6) &&
-      (MacroAssembler::extract_rs1(addr + instr_size)      == x6) &&
-      (MacroAssembler::extract_rd(addr + 2 * instr_size)   == x1)) {
-    return true;
+
+  // Take a single snapshot as optimize_call() may concurrently replace
+  // jal with jalr or vice versa. For the aligned case, AtomicAccess::load
+  // provides a volatile 32-bit access: the compiler must emit exactly one
+  // load, and natural alignment guarantees single-copy atomicity per RVWMO.
+  // Unaligned runtime calls use ld_instr for safe unaligned access; they are
+  // never patched concurrently.
+  address jump = addr + 2 * instr_size;
+  const uint32_t insn = is_aligned(jump, instr_size)
+                        ? AtomicAccess::load((uint32_t*)jump)
+                        : Assembler::ld_instr(jump);
+  const address snapshot = (address)&insn;
+
+  // Comparing
+  // jal  ra, offset
+  // jalr ra, offset(t1)
+
+  if (MacroAssembler::is_jal_at(snapshot)) {
+    return MacroAssembler::extract_rd(snapshot) == ra;
   }
+
+  if (MacroAssembler::is_jalr_at(snapshot)) {
+    return MacroAssembler::extract_rd(snapshot) == ra &&
+           MacroAssembler::extract_rs1(snapshot) == t1;
+  }
+
   return false;
 }
 
