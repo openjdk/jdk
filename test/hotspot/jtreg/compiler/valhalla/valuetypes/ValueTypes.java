@@ -134,10 +134,6 @@ public class ValueTypes {
 
     public static TestFramework getFramework() {
         StackWalker walker = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
-        return getFramework(walker.getCallerClass());
-    }
-
-    public static TestFramework getFramework(Class<?> testClass) {
-        return new TestFramework(testClass).setDefaultWarmup(WARM_UP);
+        return new TestFramework(walker.getCallerClass()).setDefaultWarmup(251);
     }
 }

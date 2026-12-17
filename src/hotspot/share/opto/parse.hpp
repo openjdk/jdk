@@ -500,7 +500,7 @@ class Parse : public GraphKit {
   // Helper function to generate array store
   void array_store(BasicType etype);
   void flat_array_store(Node* array, Node* array_index, const Type* elem_type, Node* stored_object_casted);
-  void store_to_unknown_flat_array(Node* array, Node* idx, Node* non_null_stored_value);
+  void store_to_unknown_flat_array(Node* array, Node* idx, Node* stored_object);
   // Helper function to compute array addressing
   Node* prepare_array_addressing(BasicType type, int vals, const Type*& elemtype);
   Node* get_ptr_to_array_element(Node* array, Node* idx, BasicType elembt, const TypeInt* sizetype, Node* control);

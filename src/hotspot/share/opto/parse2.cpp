@@ -211,14 +211,14 @@ void Parse::array_store(BasicType bt) {
   Node* adr = get_ptr_to_array_element(prep_array, /* index */peek(0+type2size[bt]), bt,
     _gvn.type(prep_array)->as_aryptr()->size(), control());
 
-  Node* stored_object_casted = nullptr;
+  Node* stored_object = nullptr;
   if (bt == T_OBJECT) {
-    stored_object_casted = array_store_check(elemtype);
+    stored_object = array_store_check(elemtype);
     if (stopped()) {
       return;
     }
   }
-  Node* const stored_object = pop_node(bt); // Object to store
+  Node* const stored_value = pop_node(bt); // Object to store
   Node* const array_index = pop();         // Index in the array
   Node* array = pop();                     // The array itself
 
@@ -229,7 +229,7 @@ void Parse::array_store(BasicType bt) {
     bt = T_BOOLEAN;
   } else if (bt == T_OBJECT) {
     elemtype = elemtype->make_oopptr();
-    const Type* stored_object_casted_type = _gvn.type(stored_object_casted);
+    const Type* stored_object_type = _gvn.type(stored_object);
     // When we don't know whether an array is not null-free and/or not flat, we can find it out based on the object to
     // be stored. This is only legal for non-null stores because the class compatibility check in array_store_check()
     // always passes for null, even if the array is null-free or the object to be stored has a statically known
@@ -237,11 +237,11 @@ void Parse::array_store(BasicType bt) {
     // It can therefore be beneficial to speculate on the object to be stored to be non-null. This is already done in
     // gen_checkcast() in array_store_check() when applicable. So, we do not need another non-null speculation here.
     // When the array is unknown to be null-free or not, we check null stores in GraphKit::value_array_null_guard().
-    const bool is_stored_object_non_null = !stored_object_casted_type->maybe_null();
+    const bool is_stored_object_non_null = !stored_object_type->maybe_null();
     const bool is_stored_non_null_identity_object = is_stored_object_non_null &&
-                                                    !stored_object_casted_type->as_oopptr()->can_be_value_type();
-    const bool is_stored_non_flattenable_value_klass = stored_object_casted_type->is_valueklassptr() &&
-                                                       !stored_object_casted_type->value_klass()->maybe_flat_in_array();
+                                                    !stored_object_type->as_oopptr()->can_be_value_type();
+    const bool is_stored_non_flattenable_value_klass = stored_object_type->is_valueklassptr() &&
+                                                       !stored_object_type->value_klass()->maybe_flat_in_array();
     if (!array_type->is_not_null_free() && is_stored_non_null_identity_object) {
       // Storing a non-value type, mark array as not null-free.
       array_type = array_type->cast_to_not_null_free();
@@ -262,7 +262,7 @@ void Parse::array_store(BasicType bt) {
 
     if (array_type->is_null_free() && elemtype->is_valueklassptr() && elemtype->value_klass()->is_empty()) {
       // Array of null-free empty value type, there is only 1 state for the elements
-      assert(!stored_object_casted_type->maybe_null(), "should be guaranteed by array store check");
+      assert(!stored_object_type->maybe_null(), "should be guaranteed by array store check");
       return;
     }
 
@@ -277,7 +277,7 @@ void Parse::array_store(BasicType bt) {
       // flat layout, 3. there is no null-free flat layout. Without flags, if a nullable
       // array is flattenable, so would be the null-free version. So, this optimization would
       // only apply with extra (experimental) flags which makes the optimization not worth.
-      array = value_array_null_guard(array, stored_object_casted, 3);
+      array = value_array_null_guard(array, stored_object, 3);
       // Reload array type which could have been updated by value_array_null_guard().
       array_type = _gvn.type(array)->as_aryptr();
       IdealKit ideal(this);
@@ -287,14 +287,14 @@ void Parse::array_store(BasicType bt) {
           sync_kit(ideal);
           assert(array_type->is_not_flat() || ideal.ctrl()->in(0)->as_If()->is_flat_array_check(&_gvn), "Should be found");
           inc_sp(3);
-          access_store_at(array, adr, adr_type, stored_object_casted, elemtype, bt, MO_UNORDERED | IN_HEAP | IS_ARRAY, false, nullptr);
+          access_store_at(array, adr, adr_type, stored_object, elemtype, bt, MO_UNORDERED | IN_HEAP | IS_ARRAY, false, nullptr);
           dec_sp(3);
           ideal.sync_kit(this);
         }
       } ideal.else_(); {
         // Flat array
         sync_kit(ideal);
-        flat_array_store(array, array_index, elemtype, stored_object_casted);
+        flat_array_store(array, array_index, elemtype, stored_object);
         ideal.sync_kit(this);
       }
       ideal.end_if();
@@ -305,11 +305,11 @@ void Parse::array_store(BasicType bt) {
     if (!array_type->is_not_null_free()) {
       // Array is not flat but may be null free
       assert(elemtype->as_oopptr()->can_be_value_type(), "array can't be null-free");
-      array = value_array_null_guard(array, stored_object_casted, 3);
+      array = value_array_null_guard(array, stored_object, 3);
     }
   }
   inc_sp(3);
-  access_store_at(array, adr, adr_type, stored_object, elemtype, bt, MO_UNORDERED | IN_HEAP | IS_ARRAY);
+  access_store_at(array, adr, adr_type, stored_value, elemtype, bt, MO_UNORDERED | IN_HEAP | IS_ARRAY);
   dec_sp(3);
 }
 
