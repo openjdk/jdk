@@ -53,8 +53,8 @@ class G1FullGCMarker : public CHeapObj<mtGC> {
   G1CMBitMap*        _bitmap;
 
   // Mark stack
-  G1ScannerTasksQueue*  _task_queue;
-  PartialArraySplitter  _partial_array_splitter;
+  G1ScannerTasksQueue* _task_queue;
+  PartialArraySplitter _partial_array_splitter;
 
   // Marking closures
   G1MarkAndPushClosure  _mark_closure;
