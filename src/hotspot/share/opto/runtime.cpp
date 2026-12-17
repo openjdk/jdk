@@ -298,6 +298,23 @@ void OptoRuntime::complete_monitor_locking_C(oopDesc* obj, BasicLock* lock, Java
 
 JRT_ENTRY(void, OptoRuntime::compile_method_C(Method* method, JavaThread* current))
   methodHandle m(current, method);
+  if (m->method_holder()->is_not_initialized()) {
+    // 'is_not_initialized' means not only '!is_initialized', but also that
+    // initialization has not been started yet ('!being_initialized')
+    // Do not compile methods in uninitialized classes.
+    // A non-static method of an interface can be called before the interface is initialized.
+    MutexLocker ml(NMethodState_lock, Mutex::_no_safepoint_check_flag);
+    MethodCounters* mc = method->method_counters();
+    nmethod* nm = method->code();
+    if (nm != nullptr && nm->is_aot() &&     // AOT code is still used?
+        mc != nullptr &&
+        mc->invocation_counter()->carry()) { // Still armed?
+      // Reset AOT code invocation counter to request C2 JIT compilation again later.
+      mc->invocation_counter()->init();
+    }
+    return;
+  }
+
   CompLevel level = CompLevel_full_optimization;
   CompileBroker::compile_method(m, InvocationEntryBci, level, 0, nullptr, CompileTask::Reason_MustBeCompiled, current);
   if (HAS_PENDING_EXCEPTION) {

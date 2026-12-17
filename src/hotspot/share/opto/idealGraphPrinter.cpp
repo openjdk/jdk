@@ -740,7 +740,7 @@ void IdealGraphPrinter::visit_node(Node* n, bool edges) {
           print_prop(short_name, "I");
         }
       } else if (t == Type::BOTTOM) {
-        print_prop(short_name, "^");
+        print_prop(short_name, "!");
       } else if (t->base() == Type::Long && t->as_long()->is_con()) {
         const TypeLong* typeLong = t->as_long();
         assert(typeLong->is_con(), "must be constant");

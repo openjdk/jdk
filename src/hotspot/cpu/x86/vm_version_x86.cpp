@@ -1320,8 +1320,7 @@ void VM_Version::get_processor_features() {
   }
 
   // Kyber Intrinsics
-  // Currently we only have them for AVX512
-  if (supports_avx512vlbw()) {
+  if (UseAVX > 1) {
     if (FLAG_IS_DEFAULT(UseKyberIntrinsics)) {
       UseKyberIntrinsics = true;
     }
@@ -1895,7 +1894,12 @@ void VM_Version::get_processor_features() {
     }
 #ifdef COMPILER2
     if (FLAG_IS_DEFAULT(UseFPUForSpilling) && supports_sse4_2()) {
-      FLAG_SET_DEFAULT(UseFPUForSpilling, true);
+      // Spilling to FPU registers not beneficial on Haswell and beyond
+      if (UseAVX > 1) {
+        FLAG_SET_DEFAULT(UseFPUForSpilling, false);
+      } else {
+        FLAG_SET_DEFAULT(UseFPUForSpilling, true);
+      }
     }
 #endif
   }
@@ -3390,7 +3394,7 @@ int VM_Version::cpu_features_size() {
   return sizeof(VM_Features);
 }
 
-void VM_Version::store_cpu_features(void* buf) {
+void VM_Version::cpu_features_for_aot_cache(void* buf) {
   assert(_vm_version_initialized, "should have initialized VM_Version");
   assert(is_aligned(buf, cpu_features_alignment()), "sanity check");
   VM_Features copy = _features.aot_code_cache_features();

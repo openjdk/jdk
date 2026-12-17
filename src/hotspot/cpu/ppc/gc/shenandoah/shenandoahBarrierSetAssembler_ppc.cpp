@@ -178,6 +178,15 @@ void ShenandoahBarrierSetAssembler::arraycopy_prologue(MacroAssembler *masm, Dec
   }
 
   __ bind(skip_prologue);
+
+  bool checkcast = (decorators & ARRAYCOPY_CHECKCAST) != 0;
+  if (ShenandoahCardBarrier && !checkcast) {
+    assert_different_registers(dst, count, R9_ARG7, R10_ARG8);
+    // The copy cores destroy dst and count. Keep copies for the epilogue.
+    __ mr(R9_ARG7, dst);
+    __ mr(R10_ARG8, count);
+  }
+
   __ block_comment("} arraycopy_prologue (shenandoahgc)");
 }
 
@@ -186,7 +195,13 @@ void ShenandoahBarrierSetAssembler::arraycopy_epilogue(MacroAssembler* masm, Dec
                                                        Register preserve) {
   if (ShenandoahCardBarrier && is_reference_type(type)) {
     __ block_comment("arraycopy_epilogue (shenandoahgc) {");
-    gen_write_ref_array_post_barrier(masm, decorators, dst, count, preserve);
+    bool checkcast = (decorators & ARRAYCOPY_CHECKCAST) != 0;
+    if (!checkcast) {
+      // Use the registers holding the saved copies of dst and count from arraycopy_prologue
+      gen_write_ref_array_post_barrier(masm, decorators, R9_ARG7, R10_ARG8, preserve);
+    } else {
+      gen_write_ref_array_post_barrier(masm, decorators, dst, count, preserve);
+    }
     __ block_comment("} arraycopy_epilogue (shenandoahgc)");
   }
 }

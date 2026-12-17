@@ -988,6 +988,11 @@ static const Node* get_base_and_offset(const MachNode* mach, intptr_t& offset) {
     return nullptr;
   }
 
+  // Look through casts and spill copies before examining the base. The address
+  // computation may have been spilled independently of the memory access, for
+  // example, on s390 that use indirect memory operands.
+  base = look_through_node(base);
+
   if (is_concrete(offset) && base->is_Mach() && base->as_Mach()->ideal_Opcode() == Op_AddP) {
     // The memory address is computed by 'base' (an AddP). The mach instruction
     // may also carry a displacement in its memory operand (recovered via

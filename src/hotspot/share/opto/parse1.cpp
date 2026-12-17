@@ -1379,10 +1379,36 @@ void Parse::count_aot_code_calls() {
     // Count AOT compiled code invocations (use 32 bits because scaled limit fits into 32 bits)
     intptr_t offset = in_bytes(MethodCounters::invocation_counter_offset());
     Node* cnt_adr = off_heap_plus_addr(mc, offset);
-    Node* ctrl = control();
-    Node* cnt  = make_load(ctrl, cnt_adr, TypeInt::INT, T_INT, MemNode::unordered);
+    Node* cnt  = make_load(control(), cnt_adr, TypeInt::INT, T_INT, MemNode::unordered);
+
+    // Carry bit is set when JIT re-compilation was requested, no need
+    // to increment counter any more or request re-compilation if set.
+    int carry_mask = InvocationCounter::carry_mask_value;
+    Node* recomp_bit = intcon(carry_mask);
+    Node* rbit = _gvn.transform( new AndINode(cnt, recomp_bit) );
+    Node* chkr = _gvn.transform( new CmpINode(rbit, intcon(0)) );
+    Node* tstr = _gvn.transform( new BoolNode(chkr, BoolTest::ne) );
+    IfNode* iffr = create_and_map_if(control(), tstr, PROB_FAIR, COUNT_UNKNOWN);
+
+    RegionNode* result_rgn = new RegionNode(4);
+    record_for_igvn(result_rgn);
+
+    Node*  skip_incr = _gvn.transform(new IfTrueNode(iffr));
+    result_rgn->init_req(1, skip_incr);
+
+    Node* in1_io  = i_o();
+    Node* in1_mem = reset_memory(); // preserve original memory for merge
+    set_all_memory(in1_mem);
+
+    // These two phis are pre-filled with copies of the fast IO and Memory
+    Node* io_phi   = PhiNode::make(result_rgn, in1_io,  Type::ABIO);
+    Node* mem_phi  = PhiNode::make(result_rgn, in1_mem, Type::MEMORY, TypePtr::TOP);
+
+    Node* needs_incr = _gvn.transform(new IfFalseNode(iffr));
+    set_control(needs_incr);
+
     Node* incr = _gvn.transform(new AddINode(cnt, intcon(step)));
-    store_to_memory(ctrl, cnt_adr, incr, T_INT, MemNode::unordered);
+    store_to_memory(control(), cnt_adr, incr, T_INT, MemNode::unordered);
     // Preserve memory for Phi node below
     Node* st_mem = MergeMemNode::make(map()->memory());
     _gvn.set_type_top(st_mem);
@@ -1392,35 +1418,18 @@ void Parse::count_aot_code_calls() {
     Node* tst = _gvn.transform( new BoolNode(chk, BoolTest::lt) );
     IfNode* iff = create_and_map_if(control(), tst, PROB_ALWAYS, (float)limit);
 
-    RegionNode* result_rgn = new RegionNode(4);
-    record_for_igvn(result_rgn);
-
     Node*  skip_call = _gvn.transform(new IfTrueNode(iff));
-    result_rgn->init_req(1, skip_call);
+    result_rgn->init_req(2, skip_call);
 
-    Node* in1_io  = i_o();
-    Node* in1_mem = st_mem;
-    // These two phis are pre-filled with copies of the fast IO and Memory
-    Node* io_phi   = PhiNode::make(result_rgn, in1_io,  Type::ABIO);
-    Node* mem_phi  = PhiNode::make(result_rgn, in1_mem, Type::MEMORY, TypePtr::TOP);
+    Node* in2_io  = i_o();
+    Node* in2_mem = st_mem;
+    io_phi ->init_req(2, in2_io);
+    mem_phi->init_req(2, in2_mem);
 
     Node* needs_call = _gvn.transform(new IfFalseNode(iff));
     set_control(needs_call);
 
-    // InvocationCounter::carry_mask is private, calculate it from step
-    int carry_bits = step - 1;
-    Node* recomp_bit = intcon(carry_bits);
-    Node* rbit = _gvn.transform( new AndINode(incr, recomp_bit) );
-    Node* chk2 = _gvn.transform( new CmpINode(rbit, intcon(0)) );
-    Node* tst2 = _gvn.transform( new BoolNode(chk2, BoolTest::ne) );
-    IfNode* iff2 = create_and_map_if(control(), tst2, PROB_FAIR, COUNT_UNKNOWN);
-
-    Node*  skip_call2 = _gvn.transform(new IfTrueNode(iff2));
-    result_rgn->init_req(2, skip_call2);
-
-    Node* needs_call2 = _gvn.transform(new IfFalseNode(iff2));
-    set_control(needs_call2);
-
+    // Set carry bit - requested JIT re-compilation
     Node* new_val = _gvn.transform(new OrINode(incr, recomp_bit));
     store_to_memory(control(), cnt_adr, new_val, T_INT, MemNode::unordered);
 
@@ -1430,10 +1439,6 @@ void Parse::count_aot_code_calls() {
                       OptoRuntime::compile_method_Type(),
                       OptoRuntime::compile_method_Java(),
                       "compile_method", TypePtr::TOP, m);
-
-    // State before call
-    io_phi ->init_req(2, in1_io);
-    mem_phi->init_req(2, in1_mem);
 
     // State after call
     result_rgn->init_req(3, control());

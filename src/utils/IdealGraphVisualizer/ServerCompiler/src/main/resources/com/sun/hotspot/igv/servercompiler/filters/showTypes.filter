@@ -24,10 +24,12 @@ function simplify_reference_type(type) {
 // Remove fixed input types for calls and simplify references.
 function simplifyType(type) {
   var original_type = type;
-  var callTypeStart = "{0:control, 1:abIO, 2:memory, 3:rawptr:TopPTR, 4:return_address";
-  if (type.startsWith(callTypeStart)) {
+  var oldCallTypeStart = "{0:control, 1:abIO, 2:memory, 3:rawptr:BotPTR, 4:return_address";
+  var newCallTypeStart = "{0:control, 1:abIO, 2:memory, 3:rawptr:TopPTR, 4:return_address";
+  if (type.startsWith(oldCallTypeStart) || type.startsWith(newCallTypeStart)) {
     // Exclude types of the first five outputs of call-like nodes.
-    type = type.replace(callTypeStart, "").replace("}", "");
+    type = type.replace(oldCallTypeStart, "").replace("}", "");
+    type = type.replace(newCallTypeStart, "").replace("}", "");
     prefix = ", ";
     if (type.startsWith(prefix)) {
       type = type.slice(prefix.length);
