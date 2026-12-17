@@ -248,6 +248,7 @@ public final class XRGlyphCache implements GlyphDisposedListener {
          */
         ArrayList<XRGlyphCacheEntry> cacheList = new ArrayList<XRGlyphCacheEntry>(cacheMap.values());
         cacheList.sort(new Comparator<XRGlyphCacheEntry>() {
+            @Override
             public int compare(XRGlyphCacheEntry e1, XRGlyphCacheEntry e2) {
                 return e2.getLastUsed() - e1.getLastUsed();
             }
