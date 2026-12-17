@@ -2302,6 +2302,8 @@ class CountedLoopConverter {
 
   DEBUG_ONLY(bool should_stress_long_counted_loop();)
   DEBUG_ONLY(bool stress_long_counted_loop();)
+  DEBUG_ONLY(bool should_stress_speculative_limit_narrowing();)
+  DEBUG_ONLY(void stress_speculative_limit_narrowing();)
 
   enum StrideOverflowState {
     Overflow          = -1,

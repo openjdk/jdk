@@ -3109,12 +3109,88 @@ bool CountedLoopConverter::stress_long_counted_loop() {
   }
   return true;
 }
+
+bool CountedLoopConverter::should_stress_speculative_limit_narrowing() {
+  assert(_checked_for_counted_loop, "must check for counted loop before stressing");
+
+  if (!StressLoopLimitSpeculativeNarrowing ||
+      _iv_bt != T_INT ||
+      _head->as_Loop()->is_loop_nest_inner_loop() ||
+      _structure.truncated_increment().trunc_type() != TypeInt::INT ||
+      _structure.exit_test().should_speculatively_narrow_limit()) {
+    return false;
+  }
+
+  ParsePredicateNode* parse_predicate = loop_limit_check_parse_predicate();
+  if (parse_predicate == nullptr) {
+    return false;
+  }
+
+  Node* parse_predicate_entry = parse_predicate->in(0);
+  Node* raw_limit = _structure.exit_test().raw_limit();
+  Node* init_trip = _structure.phi()->in(LoopNode::EntryControl);
+  return _phase->is_dominator(_phase->get_ctrl(raw_limit), parse_predicate_entry) &&
+         _phase->is_dominator(_phase->get_ctrl(init_trip), parse_predicate_entry);
+}
+
+// Artificially widen the exit test of an int counted loop from "i < int_limit" to
+// "(long) i < (long) int_limit" so speculative limit narrowing is exercised on ordinary int loops
+// in the same pass before IGVN can fold the conversions away.
+void CountedLoopConverter::stress_speculative_limit_narrowing() {
+  assert(should_stress_speculative_limit_narrowing(), "stress condition not satisfied");
+
+  PhaseIterGVN* igvn = &_phase->igvn();
+  Node* iff = _structure.back_control()->in(0);
+  Node* old_bool = iff->in(1);
+  Node* old_cmp = old_bool->in(1);
+  assert(old_cmp->Opcode() == Op_CmpI, "expected int comparison");
+
+  Node* in1 = old_cmp->in(1);
+  Node* in2 = old_cmp->in(2);
+
+  Node* long_in1 = new ConvI2LNode(in1);
+  igvn->register_new_node_with_optimizer(long_in1);
+  igvn->set_type(long_in1, long_in1->Value(igvn));
+  _phase->set_ctrl(long_in1, _phase->get_ctrl(in1));
+
+  Node* long_in2 = new ConvI2LNode(in2);
+  igvn->register_new_node_with_optimizer(long_in2);
+  igvn->set_type(long_in2, long_in2->Value(igvn));
+  _phase->set_ctrl(long_in2, _phase->get_ctrl(in2));
+
+  Node* cmp_l = new CmpLNode(long_in1, long_in2);
+  igvn->register_new_node_with_optimizer(cmp_l);
+  _phase->set_ctrl(cmp_l, _phase->get_ctrl(old_cmp));
+
+  Node* new_bool = old_bool->clone();
+  new_bool->set_req(1, cmp_l);
+  igvn->register_new_node_with_optimizer(new_bool);
+  _phase->set_ctrl(new_bool, _phase->get_ctrl(old_bool));
+
+  igvn->replace_input_of(iff, 1, new_bool);
+}
 #endif
 
 bool PhaseIdealLoop::try_convert_to_counted_loop(Node* head, IdealLoopTree*& loop, const BasicType iv_bt) {
   CountedLoopConverter converter(this, head, loop, iv_bt);
   if (converter.is_counted_loop()) {
 #ifdef ASSERT
+    if (converter.should_stress_speculative_limit_narrowing()) {
+      converter.stress_speculative_limit_narrowing();
+      CountedLoopConverter narrowed_converter(this, head, loop, iv_bt);
+      bool ok = narrowed_converter.is_counted_loop();
+      assert(narrowed_converter._checked_for_counted_loop,
+             "widened int loop failed a structural check");
+      assert(narrowed_converter._structure.exit_test().should_speculatively_narrow_limit(),
+             "stress rewrite must also perform speculative narrowing");
+      if (!ok) {
+        assert(StressCountedLoop, "unexpected bailout without StressCountedLoop");
+        return false;
+      }
+      loop = narrowed_converter.convert();
+      return true;
+    }
+
     // Stress by converting int counted loops to long counted loops
     if (converter.should_stress_long_counted_loop() && converter.stress_long_counted_loop()) {
       return false;

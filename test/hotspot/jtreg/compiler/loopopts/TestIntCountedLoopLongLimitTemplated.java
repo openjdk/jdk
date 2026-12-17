@@ -52,8 +52,7 @@ import static compiler.lib.template_framework.Template.*;
  * @key randomness stress
  * @summary Test long limits in int counted loops are speculatively converted
  *          to int for counted loop optimizations - stress test with
- *          StressLongCountedLoop to trigger more speculative-narrowing
- *          deoptimizations.
+ *          multiple C2 stress flags including StressLoopLimitSpeculativeNarrowing.
  * @requires vm.compiler2.enabled & vm.debug
  * @library /test/lib /
  * @run driver ${test.main.class} stress
@@ -72,8 +71,6 @@ public class TestIntCountedLoopLongLimitTemplated {
                         "-XX:+StressShortRunningLongLoop",
                         "-XX:+StressIGVN",
                         "-XX:+StressCCP",
-                        // Combining with StressLongCountedLoop, we trigger more speculative-narrowing
-                        // deoptimizations.
                         "-XX:+StressLoopLimitSpeculativeNarrowing"
                 });
                 break;

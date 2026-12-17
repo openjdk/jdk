@@ -973,8 +973,8 @@
           "Randomly delay conversion to counted loops")                     \
                                                                             \
   develop(bool, StressLoopLimitSpeculativeNarrowing, false,                 \
-          "Narrow the speculative limit range check from int to byte "      \
-          "to stress the deoptimization path")                              \
+          "Artificially inject speculative loop limit narrowing on int "    \
+          "counted loops and narrow limits to byte")                        \
                                                                             \
   product(bool, HotCodeHeap, false, EXPERIMENTAL,                           \
           "Enable the code heap for hot C2 nmethods")                       \

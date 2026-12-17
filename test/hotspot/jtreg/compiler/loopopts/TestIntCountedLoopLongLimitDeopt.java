@@ -35,20 +35,44 @@ import java.nio.file.Paths;
 import static compiler.lib.generators.Generators.*;
 
 /*
- * @test
+ * @test id=default
  * @bug 8336759
  * @key randomness
  * @summary Test long limits in int counted loops are speculatively converted
  *          to int for counted loop optimizations - deoptimization traps.
  * @requires vm.compiler2.enabled
  * @requires (vm.opt.StressLongCountedLoop == null | vm.opt.StressLongCountedLoop == 0)
+ * @requires (vm.opt.StressLoopLimitSpeculativeNarrowing == null | vm.opt.StressLoopLimitSpeculativeNarrowing == false)
+ * @requires (vm.opt.StressCountedLoop == null | vm.opt.StressCountedLoop == false)
  * @requires (vm.opt.PerMethodTrapLimit == null | vm.opt.PerMethodTrapLimit >= 5)
+ * @requires (vm.opt.UseParsePredicates == null | vm.opt.UseParsePredicates == true)
+ * @requires (vm.opt.UseLoopLimitCheckPredicate == null | vm.opt.UseLoopLimitCheckPredicate == true)
  * @library /test/lib /
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
  * @run main/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions
  *                   -XX:+WhiteBoxAPI -XX:-BackgroundCompilation
- *                   ${test.main.class}
+ *                   ${test.main.class} default
+ */
+
+/*
+ * @test id=stressIntLoop
+ * @bug 8336759
+ * @summary Verify StressLoopLimitSpeculativeNarrowing injects speculative narrowing
+ *          on ordinary int counted loops and traps when the limit exceeds byte range.
+ * @requires vm.compiler2.enabled & vm.debug
+ * @requires (vm.opt.StressLongCountedLoop == null | vm.opt.StressLongCountedLoop == 0)
+ * @requires (vm.opt.StressCountedLoop == null | vm.opt.StressCountedLoop == false)
+ * @requires (vm.opt.PerMethodTrapLimit == null | vm.opt.PerMethodTrapLimit >= 5)
+ * @requires (vm.opt.UseParsePredicates == null | vm.opt.UseParsePredicates == true)
+ * @requires (vm.opt.UseLoopLimitCheckPredicate == null | vm.opt.UseLoopLimitCheckPredicate == true)
+ * @library /test/lib /
+ * @build jdk.test.whitebox.WhiteBox
+ * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
+ * @run main/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions
+ *                   -XX:+WhiteBoxAPI -XX:-BackgroundCompilation
+ *                   -XX:+StressLoopLimitSpeculativeNarrowing
+ *                   ${test.main.class} stressIntLoop
  */
 public class TestIntCountedLoopLongLimitDeopt {
 
@@ -56,7 +80,16 @@ public class TestIntCountedLoopLongLimitDeopt {
     private static final int LARGE_STRIDE = Integer.MAX_VALUE / 1024 / 1024;
 
     public static void main(String[] args) throws Exception {
-        testDeoptimizations();
+        switch (args.length > 0 ? args[0] : "default") {
+            case "default":
+                testDeoptimizations();
+                break;
+            case "stressIntLoop":
+                testStressIntLoopDeoptimizations();
+                break;
+            default:
+                throw new IllegalArgumentException("Unknown test selection: " + args[0]);
+        }
     }
 
     public static int testCountedLoopWithOverflow(int init, long limit) {
@@ -160,9 +193,14 @@ public class TestIntCountedLoopLongLimitDeopt {
         Asserts.assertEQ(expectedCompilingResult, observed);
         compile(m); // COMP_LEVEL_FULL_OPTIMIZATION, C2
 
-        // observe de-optimization with trapping value
+        // verify the compiled fast path executes without trapping on the good value
         WhiteBox wb = WhiteBox.getWhiteBox();
         int trapsBefore = wb.getMethodTrapCount(m, "loop_limit_check");
+        observed = (int) m.invoke(null, compilingArgs);
+        Asserts.assertEQ(expectedCompilingResult, observed);
+        Asserts.assertEQ(wb.getMethodTrapCount(m, "loop_limit_check"), trapsBefore, m + " should not trap on good value");
+
+        // observe de-optimization with trapping value
         observed = (int) m.invoke(null, trappingArgs);
         Asserts.assertEQ(expectedTrappingResult, observed);
         int trapsAfter = wb.getMethodTrapCount(m, "loop_limit_check");
@@ -204,5 +242,32 @@ public class TestIntCountedLoopLongLimitDeopt {
 
         Method testEarlyBreak = TestIntCountedLoopLongLimitDeopt.class.getDeclaredMethod("testEarlyBreak", long.class);
         assertShouldTrap(testEarlyBreak, new Object[]{ 42L }, new Object[]{ (long) Integer.MAX_VALUE + 1L }, 105, 105);
+    }
+
+    public static int testOrdinaryIntLoopCountUp(int limit) {
+        int sum = 0;
+        for (int i = 0; i < limit; i++) {
+            sum += i;
+        }
+        return sum;
+    }
+
+    public static int testOrdinaryIntLoopCountDown(int limit) {
+        int sum = 0;
+        for (int i = 0; i > limit; i--) {
+            sum += i;
+        }
+        return sum;
+    }
+
+    private static void testStressIntLoopDeoptimizations() throws Exception {
+        // Ordinary int counted loops with stride +-1 normally do not need a loop_limit_check predicate.
+        // With -XX:+StressLoopLimitSpeculativeNarrowing, they are speculatively narrowed to byte range [-128, 127].
+        // We make sure a predicate exists and traps.
+        Method countUp = TestIntCountedLoopLongLimitDeopt.class.getDeclaredMethod("testOrdinaryIntLoopCountUp", int.class);
+        assertShouldTrap(countUp, new Object[]{ 127 }, new Object[]{ 128 }, 8001, 8128);
+
+        Method countDown = TestIntCountedLoopLongLimitDeopt.class.getDeclaredMethod("testOrdinaryIntLoopCountDown", int.class);
+        assertShouldTrap(countDown, new Object[]{ -128 }, new Object[]{ -129 }, -8128, -8256);
     }
 }
