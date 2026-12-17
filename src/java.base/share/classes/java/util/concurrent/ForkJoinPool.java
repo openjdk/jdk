@@ -1214,7 +1214,7 @@ public class ForkJoinPool extends AbstractExecutorService
         @jdk.internal.vm.annotation.Contended("w")
         int nsteals;               // number of steals from other queues
         @jdk.internal.vm.annotation.Contended("w")
-        volatile int parking;      // next phase if parked in awaitWork else 0
+        volatile int parking;      // nonzero if parked in awaitWork
 
         // Support for atomic operations
         private static final Unsafe U;
@@ -1955,7 +1955,7 @@ public class ForkJoinPool extends AbstractExecutorService
                     createWorker();
                 else {
                     v.phase = sp;
-                    if (v.parking == sp)
+                    if (v.parking != 0)
                         U.unpark(v.owner);
                 }
                 break;
@@ -2137,7 +2137,8 @@ public class ForkJoinPool extends AbstractExecutorService
         if (w == null)                        // currently impossible
             return 0;
         w.phase = phase | IDLE;
-        long ap = (phase + (IDLE << 1)) & LMASK, qc;
+        int activePhase = phase + (IDLE << 1);
+        long ap = activePhase & LMASK, qc;
         for (long pc = ctl, ac = pc & RC_MASK;;) { // try to enqueue
             qc = ((pc - RC_UNIT) & UMASK) | ap;
             w.stackPred = (int)pc;            // set ctl stack link
@@ -2146,8 +2147,14 @@ public class ForkJoinPool extends AbstractExecutorService
             if (ac <= (ac = pc & RC_MASK))
                 return w.phase = phase;       // back out on possible signal
         }
+        if ((qc & RC_MASK) == 0L) {
+            if (quiescent() > 0)
+                return 0;                     // quiescent termination
+            if (((phase = w.phase) & IDLE) == 0)
+                return phase;
+        }
         long checkSum = 0L;
-        for (int i = phase;;) {               // missed signal check
+        for (int i = activePhase;;) {         // missed signal check
             WorkQueue[] qs; int n;
             if ((runState & STOP) != 0L || (qs = queues) == null ||
                 (n = qs.length) <= 0)
@@ -2179,7 +2186,7 @@ public class ForkJoinPool extends AbstractExecutorService
                         v.phase = sp;
                         if (v == w)
                             return phase = sp;
-                        if (v.parking == sp)
+                        if (v.parking != 0)
                             U.unpark(v.owner);
                         break;
                     }
@@ -2188,20 +2195,10 @@ public class ForkJoinPool extends AbstractExecutorService
                     sum += b * (qid + 1) + m; // for stability check
                 }
                 if (--polls == 0) {
-                    long e; int qscnt;
-                    if (((e = runState) & STOP) != 0L)
-                        return 0;
-                    if ((e & SHUTDOWN) != 0L && (ctl & RC_MASK) == 0L) {
-                        if ((qscnt = quiescent()) > 0)
-                            return 0;         // quiescent termination
-                        if (qscnt < 0)
-                            break;            // a task may still exist
-                    }
-                    if (checkSum != 0L ||     // reduce unproductive rescanning
-                        (int)(ctl) == phase + IDLE) {
+                    if (checkSum != 0L || (int)(ctl) == activePhase) {
                         int spins = SPIN_WAITS | ((r >>> 16) & (SPIN_WAITS - 1));
                         while (((phase = w.phase) & IDLE) != 0 && --spins != 0)
-                            Thread.onSpinWait();
+                            Thread.onSpinWait(); // reduce unproductive rescanning
                         if ((phase & IDLE) == 0)
                             return phase;
                     }
@@ -2226,14 +2223,9 @@ public class ForkJoinPool extends AbstractExecutorService
         long deadline = 0L;
         int parked = 0, activePhase = phase + IDLE;
         for (;;) {
-            boolean trimmable; long d, c;
-            Thread.interrupted();        // clear status
-            if ((runState & STOP) != 0L) {
-                phase = 0;
-                break;
-            }
-            if (trimmable =
-                (((c = ctl) & RC_MASK) == 0L && (int)c == activePhase)) {
+            boolean trimmable = false;
+            long d = 0L, c = ctl, ac = c & RC_MASK;
+            if (ac == 0L && (int)c == activePhase) {
                 boolean canTrim = false;
                 long now = System.currentTimeMillis();
                 if (parked == 0) {
@@ -2249,20 +2241,29 @@ public class ForkJoinPool extends AbstractExecutorService
                     phase = 0;
                     break;
                 }
+                trimmable = true;
             }
-            else
-                d = 0L;
-            if (((phase = w.phase) & IDLE) == 0)
-                break;
             if (parked == 0) {
-                LockSupport.setCurrentBlocker(this);
-                w.parking = parked = activePhase;  // must recheck
                 if (((phase = w.phase) & IDLE) == 0)
                     break;
+                if (ac > 1L) {        // yield before park if others could signal
+                    Thread.yield();
+                    if (((phase = w.phase) & IDLE) == 0)
+                        break;
+                }
+                LockSupport.setCurrentBlocker(this);
+                w.parking = parked = 1;
+            }
+            if (((phase = w.phase) & IDLE) == 0)
+                break;
+            if ((runState & STOP) != 0L) {
+                phase = 0;
+                break;
             }
             U.park(trimmable, d);
             if (((phase = w.phase) & IDLE) == 0)
                 break;
+            Thread.interrupted();        // clear status
         }
         if (parked != 0) {
             w.parking = 0;
@@ -2378,7 +2379,7 @@ public class ForkJoinPool extends AbstractExecutorService
                 (v = qs[i]) != null &&
                 compareAndSetCtl(c, (c & UMASK) | (v.stackPred & LMASK))) {
                 v.phase = sp;
-                if (v.parking == sp)
+                if (v.parking != 0)
                     U.unpark(v.owner);
                 stat = UNCOMPENSATE;
             }
