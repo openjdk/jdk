@@ -26,8 +26,6 @@
 #define SHARE_GC_G1_G1SCANNERTASKQUEUE_HPP
 
 #include "gc/shared/taskqueue.hpp"
-
-
 using G1ScannerTasksQueue = OverflowTaskQueue<ScannerTask, mtGC>;
 using G1ScannerTasksQueueSet = GenericTaskQueueSet<G1ScannerTasksQueue, mtGC>;
 
