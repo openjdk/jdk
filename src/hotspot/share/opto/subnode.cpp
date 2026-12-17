@@ -23,6 +23,7 @@
  */
 
 #include "ci/ciObjArrayKlass.hpp"
+#include "cppstdlib/cmath.hpp"
 #include "compiler/compileLog.hpp"
 #include "gc/shared/barrierSet.hpp"
 #include "gc/shared/c2/barrierSetC2.hpp"
@@ -2116,11 +2117,9 @@ const Type* AbsNode::Value(PhaseGVN* phase) const {
     return integral_abs_value(tl);
   }
   case Type::FloatCon:
-    // Not abs(): where only C's int abs(int) is in scope, the constant is
-    // folded through an int and Math.abs(NaN) becomes -2147483648.
-    return TypeF::make((float)fabsd(t1->getf()));
+    return TypeF::make(std::abs(t1->getf()));
   case Type::DoubleCon:
-    return TypeD::make(fabsd(t1->getd()));
+    return TypeD::make(std::abs(t1->getd()));
   default:
     break;
   }
