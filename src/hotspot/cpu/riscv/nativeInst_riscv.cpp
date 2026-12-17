@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2014, 2020, Red Hat Inc. All rights reserved.
  * Copyright (c) 2020, 2023, Huawei Technologies Co., Ltd. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
@@ -50,36 +50,11 @@ bool NativeInstruction::is_call_at(address addr) {
 //-----------------------------------------------------------------------------
 // NativeCall
 
+// The destination of a reloc call is kept in its address stub.
+// Returns nullptr as long as the call has no address stub, see stub_address().
 address NativeCall::destination() const {
-  address addr = instruction_address();
-  assert(NativeCall::is_at(addr), "unexpected code at call site");
-
-  address stub_addr = MacroAssembler::target_addr_for_insn(addr);
-
-  CodeBlob* cb = CodeCache::find_blob(addr);
-  assert(cb != nullptr && cb->is_nmethod(), "nmethod expected");
-  nmethod *nm = (nmethod *)cb;
-  assert(nm->stub_contains(stub_addr), "Sanity");
-  assert(stub_addr != nullptr, "Sanity");
-
-  return stub_address_destination_at(stub_addr);
-}
-
-address NativeCall::reloc_destination() {
-  address call_addr = instruction_address();
-  assert(NativeCall::is_at(call_addr), "unexpected code at call site");
-
-  CodeBlob *code = CodeCache::find_blob(call_addr);
-  assert(code != nullptr, "Could not find the containing code blob");
-
-  address stub_addr = nullptr;
-  if (code->is_nmethod()) {
-    // TODO: Need to revisit this when porting the AOT features.
-    stub_addr = trampoline_stub_Relocation::get_trampoline_for(call_addr, code->as_nmethod());
-    assert(stub_addr != nullptr, "Sanity");
-  }
-
-  return stub_addr;
+  address stub_addr = stub_address();
+  return stub_addr != nullptr ? stub_address_destination_at(stub_addr) : nullptr;
 }
 
 void NativeCall::verify() {
@@ -94,7 +69,7 @@ void NativeCall::print() {
 void NativeCall::optimize_call(address dest, bool mt_safe) {
   // Skip over auipc + ld
   address jmp_ins_pc = instruction_address() + 2 * NativeInstruction::instruction_size;
-  // Rutime calls may be unaligned, but they are never changed after relocation.
+  // Runtime calls may be unaligned, but they are never changed after relocation.
   assert(!mt_safe || is_aligned(jmp_ins_pc, NativeInstruction::instruction_size), "Must be naturally aligned: %p", jmp_ins_pc);
   // If reachable use JAL
   if (Assembler::reachable_from_branch_at(jmp_ins_pc, dest)) {
@@ -110,8 +85,19 @@ void NativeCall::optimize_call(address dest, bool mt_safe) {
   }
   // We changed instruction stream
   if (mt_safe) {
-    // IC invalidate provides a leading full fence, it thus happens after we changed the instruction stream.
-    ICache::invalidate_range(jmp_ins_pc, NativeInstruction::instruction_size);
+    if (UseZiccid) {
+      // Ziccid provides in-order instruction fetches and eventual store visibility
+      // without FENCE.I for cacheable, coherent memory. It requires Ziccif, which
+      // guarantees atomic, naturally aligned power-of-two instruction fetches up
+      // to min(ILEN, XLEN) bits. This aligned atomic 32-bit jal/jalr replacement
+      // satisfies Ziccif's patching rules, and old/new calls can safely execute
+      // concurrently, so ICache::invalidate_range can be omitted.
+      // Preserve the full data fence otherwise provided by ICache::invalidate_range.
+      OrderAccess::fence();
+    } else {
+      // IC invalidate provides a leading full fence after the instruction store.
+      ICache::invalidate_range(jmp_ins_pc, NativeInstruction::instruction_size);
+    }
   }
 }
 
@@ -123,41 +109,33 @@ bool NativeCall::set_destination_mt_safe(address dest) {
 
   address stub_addr = stub_address();
   assert(stub_addr != nullptr, "No stub?");
-  set_stub_address_destination_at(stub_addr, dest); // release
-  // optimize_call happens after we stored new address in addr stub.
+  set_stub_address_destination_at(stub_addr, dest);
+  // Release: the new stub destination must be visible before the jal/jalr
+  // patch in optimize_call becomes visible to concurrent threads.
+  OrderAccess::release();
   // patches jalr -> jal/jal -> jalr depending on dest
   optimize_call(dest, true);
 
   return true;
 }
 
-// The argument passed in is the address to the stub containing the destination
-bool NativeCall::reloc_set_destination(address stub_addr) {
+void NativeCall::set_destination(address dest) {
   address call_addr = instruction_address();
   assert(NativeCall::is_at(call_addr), "unexpected code at call site");
 
-  CodeBlob *code = CodeCache::find_blob(call_addr);
-  assert(code != nullptr, "Could not find the containing code blob");
-
-  if (code->is_nmethod()) {
-    // TODO: Need to revisit this when porting the AOT features.
-    assert(stub_addr != nullptr, "Sanity");
-    assert(stub_addr == trampoline_stub_Relocation::get_trampoline_for(call_addr, code->as_nmethod()), "Sanity");
-    MacroAssembler::pd_patch_instruction_size(call_addr, stub_addr); // patches auipc + ld to stub_addr
-
-    address dest = stub_address_destination_at(stub_addr);
-    optimize_call(dest, false); // patches jalr -> jal/jal -> jalr depending on dest
-  }
-
-  return true;
+  address stub_addr = stub_address();
+  assert(stub_addr != nullptr, "No stub?");
+  set_stub_address_destination_at(stub_addr, dest);
+  // patches auipc + ld to stub_addr
+  MacroAssembler::pd_patch_instruction_size(call_addr, stub_addr);
+  // patches jalr -> jal/jal -> jalr depending on dest
+  optimize_call(dest, false);
 }
 
 void NativeCall::set_stub_address_destination_at(address dest, address value) {
   assert_cond(dest != nullptr);
   assert_cond(value != nullptr);
-
   set_data64_at(dest, (uint64_t)value);
-  OrderAccess::release();
 }
 
 address NativeCall::stub_address_destination_at(address src) {
@@ -166,39 +144,71 @@ address NativeCall::stub_address_destination_at(address src) {
   return dest;
 }
 
-address NativeCall::stub_address() {
+// Return the call's address stub, or nullptr if the call is still unlinked
+// and no nmethod relocations are available to locate the stub.
+address NativeCall::stub_address() const {
   address call_addr = instruction_address();
-
-  CodeBlob *code = CodeCache::find_blob(call_addr);
-  assert(code != nullptr, "Could not find the containing code blob");
+  assert(NativeCall::is_at(call_addr), "unexpected code at call site");
 
   address stub_addr = MacroAssembler::target_addr_for_insn(call_addr);
-  assert(code->contains(stub_addr), "Sanity");
-  return stub_addr;
+  if (stub_addr != call_addr) {
+    // The call has been linked to its address stub.
+#ifdef ASSERT
+    CodeBlob *code = CodeCache::find_blob(call_addr);
+    assert(code != nullptr && code->contains(stub_addr), "Sanity");
+#endif
+    return stub_addr;
+  }
+
+  // The auipc + ld pair still points to itself, i.e. the call has not been
+  // linked to its address stub yet. This is the case when we are relocating
+  // freshly generated code, where the stub can only be found through the
+  // relocation info. See Relocation::pd_set_call_destination.
+  CodeBlob *code = CodeCache::find_blob(call_addr);
+  if (code == nullptr || !code->is_nmethod()) {
+    // An unlinked call's stub cannot be found without nmethod relocations.
+    return nullptr;
+  }
+
+  return address_stub_Relocation::get_stub_for(call_addr, code->as_nmethod());
 }
 
 bool NativeCall::is_at(address addr) {
   assert_cond(addr != nullptr);
   const int instr_size = NativeInstruction::instruction_size;
-  if (MacroAssembler::is_auipc_at(addr) &&
-      MacroAssembler::is_ld_at(addr + instr_size) &&
-      MacroAssembler::is_jalr_at(addr + 2 * instr_size) &&
-      (MacroAssembler::extract_rd(addr)                    == x6) &&
-      (MacroAssembler::extract_rd(addr + instr_size)       == x6) &&
-      (MacroAssembler::extract_rs1(addr + instr_size)      == x6) &&
-      (MacroAssembler::extract_rs1(addr + 2 * instr_size)  == x6) &&
-      (MacroAssembler::extract_rd(addr + 2 * instr_size)   == x1)) {
-    return true;
+
+  // The auipc + ld prefix is changed only by non-MT-safe relocation or patching.
+  // Concurrent verification can therefore read it directly.
+  if (!MacroAssembler::is_load_pc_relative_at(addr) ||
+      MacroAssembler::extract_rd(addr) != t1) {
+    return false;
   }
-  if (MacroAssembler::is_auipc_at(addr) &&
-      MacroAssembler::is_ld_at(addr + instr_size) &&
-      MacroAssembler::is_jal_at(addr + 2 * instr_size) &&
-      (MacroAssembler::extract_rd(addr)                    == x6) &&
-      (MacroAssembler::extract_rd(addr + instr_size)       == x6) &&
-      (MacroAssembler::extract_rs1(addr + instr_size)      == x6) &&
-      (MacroAssembler::extract_rd(addr + 2 * instr_size)   == x1)) {
-    return true;
+
+  // Take a single snapshot as optimize_call() may concurrently replace
+  // jal with jalr or vice versa. For the aligned case, AtomicAccess::load
+  // provides a volatile 32-bit access: the compiler must emit exactly one
+  // load, and natural alignment guarantees single-copy atomicity per RVWMO.
+  // Unaligned runtime calls use ld_instr for safe unaligned access; they are
+  // never patched concurrently.
+  address jump = addr + 2 * instr_size;
+  const uint32_t insn = is_aligned(jump, instr_size)
+                        ? AtomicAccess::load((uint32_t*)jump)
+                        : Assembler::ld_instr(jump);
+  const address snapshot = (address)&insn;
+
+  // Comparing
+  // jal  ra, offset
+  // jalr ra, offset(t1)
+
+  if (MacroAssembler::is_jal_at(snapshot)) {
+    return MacroAssembler::extract_rd(snapshot) == ra;
   }
+
+  if (MacroAssembler::is_jalr_at(snapshot)) {
+    return MacroAssembler::extract_rd(snapshot) == ra &&
+           MacroAssembler::extract_rs1(snapshot) == t1;
+  }
+
   return false;
 }
 
@@ -234,7 +244,7 @@ void NativeMovConstReg::verify() {
 intptr_t NativeMovConstReg::data() const {
   address addr = MacroAssembler::target_addr_for_insn(instruction_address());
   if (maybe_cpool_ref(instruction_address())) {
-    return Bytes::get_native_u8(addr);
+    return MacroAssembler::get_native_u8(addr);
   } else {
     return (intptr_t)addr;
   }
@@ -243,7 +253,7 @@ intptr_t NativeMovConstReg::data() const {
 void NativeMovConstReg::set_data(intptr_t x) {
   if (maybe_cpool_ref(instruction_address())) {
     address addr = MacroAssembler::target_addr_for_insn(instruction_address());
-    Bytes::put_native_u8(addr, x);
+    MacroAssembler::put_native_u8(addr, x);
   } else {
     // Store x into the instruction stream.
     MacroAssembler::pd_patch_instruction_size(instruction_address(), (address)x);
@@ -259,11 +269,11 @@ void NativeMovConstReg::set_data(intptr_t x) {
     while (iter.next()) {
       if (iter.type() == relocInfo::oop_type) {
         oop* oop_addr = iter.oop_reloc()->oop_addr();
-        Bytes::put_native_u8((address)oop_addr, x);
+        MacroAssembler::put_native_u8((address)oop_addr, x);
         break;
       } else if (iter.type() == relocInfo::metadata_type) {
         Metadata** metadata_addr = iter.metadata_reloc()->metadata_addr();
-        Bytes::put_native_u8((address)metadata_addr, x);
+        MacroAssembler::put_native_u8((address)metadata_addr, x);
         break;
       }
     }

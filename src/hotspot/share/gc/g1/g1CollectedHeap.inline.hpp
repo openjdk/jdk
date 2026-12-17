@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2001, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2001, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -28,9 +28,9 @@
 #include "gc/g1/g1CollectedHeap.hpp"
 
 #include "gc/g1/g1BarrierSet.hpp"
-#include "gc/g1/g1CollectorState.hpp"
 #include "gc/g1/g1ConcurrentMark.inline.hpp"
 #include "gc/g1/g1EvacFailureRegions.hpp"
+#include "gc/g1/g1EvacStats.inline.hpp"
 #include "gc/g1/g1HeapRegion.inline.hpp"
 #include "gc/g1/g1HeapRegionManager.inline.hpp"
 #include "gc/g1/g1HeapRegionRemSet.hpp"
@@ -38,25 +38,93 @@
 #include "gc/g1/g1Policy.hpp"
 #include "gc/g1/g1RegionPinCache.inline.hpp"
 #include "gc/g1/g1RemSet.hpp"
+#include "gc/shared/collectedHeap.inline.hpp"
 #include "gc/shared/markBitMap.inline.hpp"
 #include "gc/shared/taskqueue.inline.hpp"
+#include "oops/oop.inline.hpp"
 #include "oops/stackChunkOop.hpp"
-#include "runtime/atomicAccess.hpp"
 #include "runtime/threadSMR.inline.hpp"
 #include "utilities/bitMap.inline.hpp"
 
+#define heap_locking_asserts_params(_extra_message_)                          \
+  "%s : Heap_lock locked: %s, at safepoint: %s, is VM thread: %s",            \
+  (_extra_message_),                                                          \
+  BOOL_TO_STR(Heap_lock->owned_by_self()),                                    \
+  BOOL_TO_STR(SafepointSynchronize::is_at_safepoint()),                       \
+  BOOL_TO_STR(Thread::current()->is_VM_thread())
+
+// Assertion functions.
+
+#ifdef ASSERT
+void assert_heap_locked_impl(const char* file, int line) {
+  assert_with_file_and_line(Heap_lock->owned_by_self(),
+                            file,
+                            line,
+                            heap_locking_asserts_params("should be holding the Heap_lock"));
+}
+
+void assert_heap_locked_or_at_safepoint_impl(const char* file, int line, bool _should_be_vm_thread_) {
+  assert_with_file_and_line(Heap_lock->owned_by_self() ||
+                                (SafepointSynchronize::is_at_safepoint() &&
+                                 ((_should_be_vm_thread_) == Thread::current()->is_VM_thread())),
+                            file,
+                            line,
+                            heap_locking_asserts_params("should be holding the Heap_lock or should be at a safepoint"));
+}
+
+void assert_heap_locked_and_not_at_safepoint_impl(const char* file, int line) {
+  assert_with_file_and_line(Heap_lock->owned_by_self() && !SafepointSynchronize::is_at_safepoint(),
+                            file,
+                            line,
+                            heap_locking_asserts_params(
+                                "should be holding the Heap_lock and should not be at a safepoint"));
+}
+
+void assert_heap_not_locked_impl(const char* file, int line) {
+  assert_with_file_and_line(!Heap_lock->owned_by_self(),
+                            file,
+                            line,
+                            heap_locking_asserts_params("should not be holding the Heap_lock"));
+}
+
+void assert_heap_not_locked_and_not_at_safepoint_impl(const char* file, int line) {
+  assert_with_file_and_line(!Heap_lock->owned_by_self() && !SafepointSynchronize::is_at_safepoint(),
+                            file,
+                            line,
+                            heap_locking_asserts_params(
+                                "should not be holding the Heap_lock and should not be at a safepoint"));
+}
+
+void assert_at_safepoint_on_vm_thread_impl(const char* file, int line) {
+  assert_with_file_and_line(SafepointSynchronize::is_at_safepoint(), file, line, "should be at a safepoint");
+  assert_with_file_and_line(Thread::current_or_null() != nullptr, file, line, "no current thread");
+  assert_with_file_and_line(Thread::current()->is_VM_thread(), file, line, "current thread is not VM thread");
+}
+
+void assert_used_and_recalculate_used_equal_impl(const char* file, int line, G1CollectedHeap* g1h) {
+  size_t cur_used_bytes = g1h->used();
+  size_t recal_used_bytes = g1h->recalculate_used();
+  assert_with_file_and_line(cur_used_bytes == recal_used_bytes,
+                            file,
+                            line,
+                            "Used(%zu) is not same as recalculated used(%zu).",
+                            cur_used_bytes,
+                            recal_used_bytes);
+}
+#endif
+
 inline bool G1STWIsAliveClosure::do_object_b(oop p) {
-  // An object is reachable if it is outside the collection set,
-  // or is inside and copied.
-  return !_g1h->is_in_cset(p) || p->is_forwarded();
+  // An object is reachable if it is outside the collection set and not a
+  // humongous candidate, or is inside and copied.
+  return !_g1h->is_in_cset_or_humongous_candidate(p) || p->is_forwarded();
 }
 
 inline JavaThread* const* G1JavaThreadsListClaimer::claim(uint& count) {
   count = 0;
-  if (AtomicAccess::load(&_cur_claim) >= _list.length()) {
+  if (_cur_claim.load_relaxed() >= _list.length()) {
     return nullptr;
   }
-  uint claim = AtomicAccess::fetch_then_add(&_cur_claim, _claim_step);
+  uint claim = _cur_claim.fetch_then_add(_claim_step);
   if (claim >= _list.length()) {
     return nullptr;
   }
@@ -73,6 +141,10 @@ inline void G1JavaThreadsListClaimer::apply(ThreadClosure* cl) {
       cl->do_thread(list[i]);
     }
   }
+}
+
+bool G1CollectedHeap::can_be_marked_through_immediately(oop obj) const {
+  return obj->is_array() && !obj->is_array_with_oops();
 }
 
 G1GCPhaseTimes* G1CollectedHeap::phase_times() const {
@@ -191,6 +263,12 @@ void G1CollectedHeap::register_humongous_candidate_region_with_region_attr(uint 
   _region_attr.set_humongous_candidate(index);
 }
 
+void G1CollectedHeap::register_humongous_non_candidate_region_with_region_attr(uint index) {
+  _region_attr.set_humongous_non_candidate(index,
+                                           region_at(index)->rem_set()->is_tracked(),
+                                           region_at(index)->has_pinned_objects());
+}
+
 void G1CollectedHeap::register_young_region_with_region_attr(G1HeapRegion* r) {
   assert(!is_in_cset(r), "should not already be registered as in collection set");
   _region_attr.set_in_young(r->hrm_index(), r->has_pinned_objects());
@@ -215,7 +293,8 @@ void G1CollectedHeap::register_old_collection_set_region_with_region_attr(G1Heap
 }
 
 void G1CollectedHeap::register_optional_region_with_region_attr(G1HeapRegion* r) {
-  _region_attr.set_optional(r->hrm_index(), r->rem_set()->is_tracked());
+  precond(r->rem_set()->is_tracked());
+  _region_attr.set_optional(r->hrm_index(), true /* is_remset_tracked */);
 }
 
 inline bool G1CollectedHeap::is_in_young(const oop obj) const {
@@ -230,16 +309,11 @@ inline bool G1CollectedHeap::requires_barriers(stackChunkOop obj) const {
   return !heap_region_containing(obj)->is_young(); // is_in_young does an unnecessary null check
 }
 
-inline bool G1CollectedHeap::is_obj_filler(const oop obj) {
-  Klass* k = obj->klass_without_asserts();
-  return k == Universe::fillerArrayKlass() || k == vmClasses::FillerObject_klass();
-}
-
 inline bool G1CollectedHeap::is_obj_dead(const oop obj, const G1HeapRegion* hr) const {
   assert(!hr->is_free(), "looking up obj " PTR_FORMAT " in Free region %u", p2i(obj), hr->hrm_index());
   if (hr->is_in_parsable_area(obj)) {
     // This object is in the parsable part of the heap, live unless scrubbed.
-    return is_obj_filler(obj);
+    return is_filler_object(obj);
   } else {
     // From Remark until a region has been concurrently scrubbed, parts of the
     // region is not guaranteed to be parsable. Use the bitmap for liveness.
@@ -296,12 +370,11 @@ inline void G1CollectedHeap::set_humongous_is_live(oop obj) {
 }
 
 inline bool G1CollectedHeap::is_collection_set_candidate(const G1HeapRegion* r) const {
-  const G1CollectionSetCandidates* candidates = collection_set()->candidates();
-  return candidates->contains(r);
+  return collection_set_candidates()->contains(r);
 }
 
-inline uint G1CollectedHeap::eden_target_length() const {
-  return _policy->young_list_target_length() - survivor_regions_count();
+inline uint G1CollectedHeap::target_num_eden_regions() const {
+  return _policy->target_num_young_regions() - num_survivor_regions();
 }
 
 #endif // SHARE_GC_G1_G1COLLECTEDHEAP_INLINE_HPP

@@ -94,6 +94,15 @@ public:
     virtual void execute(DCmdSource source, TRAPS);
 };
 
+class PrintSecurityPropertiesDCmd : public DCmd {
+public:
+  PrintSecurityPropertiesDCmd(outputStream* output, bool heap) : DCmd(output, heap) { }
+  static const char* name() { return "VM.security_properties"; }
+  static const char* description() { return "Print java.security.Security properties."; }
+  static const char* impact() { return "Low"; }
+  virtual void execute(DCmdSource source, TRAPS);
+};
+
 // See also: print_flag in attachListener.cpp
 class PrintVMFlagsDCmd : public DCmdWithParser {
 protected:
@@ -322,6 +331,26 @@ public:
   static const char* impact() {
       return "Medium: Depends on number of loaded classes.";
   }
+  virtual void execute(DCmdSource source, TRAPS);
+};
+
+class ClassPrintLayoutDCmd : public DCmdWithParser {
+protected:
+  DCmdArgument<char*> _classname; // Class name whose layout should be printed.
+public:
+  ClassPrintLayoutDCmd(outputStream* output, bool heap);
+  static const char* name() {
+    return "VM.class_print_layout";
+  }
+  static const char* description() {
+    return "Print the layout of an instance of a class, including flat fields. "
+           "The name of each class is followed by the ClassLoaderData* of its ClassLoader, "
+           "or \"null\" if loaded by the bootstrap class loader.";
+  }
+  static const char* impact() {
+      return "Medium: Depends on number of loaded classes.";
+  }
+  static int num_arguments();
   virtual void execute(DCmdSource source, TRAPS);
 };
 
@@ -645,17 +674,20 @@ public:
 //   VM.systemdictionary -verbose: for dumping the system dictionary table
 //
 class VM_DumpHashtable : public VM_Operation {
+public:
+  enum DumpKind {
+    DumpSymbols,
+    DumpStrings,
+    DumpSysDict
+  };
+
 private:
   outputStream* _out;
-  int _which;
+  DumpKind _which;
   bool _verbose;
+
 public:
-  enum {
-    DumpSymbols = 1 << 0,
-    DumpStrings = 1 << 1,
-    DumpSysDict = 1 << 2  // not implemented yet
-  };
-  VM_DumpHashtable(outputStream* out, int which, bool verbose) {
+  VM_DumpHashtable(outputStream* out, DumpKind which, bool verbose) {
     _out = out;
     _which = which;
     _verbose = verbose;
@@ -838,6 +870,32 @@ public:
   static const char* impact() {
     return "Medium: Pause time depends on number of compiled methods";
   }
+  virtual void execute(DCmdSource source, TRAPS);
+};
+
+class ShowSettingsDCmd : public DCmdWithParser {
+protected:
+  DCmdArgument<char*> _section;
+public:
+  ShowSettingsDCmd(outputStream* output, bool heap) :
+      DCmdWithParser(output, heap),
+      _section("section",
+               "Optional -XshowSettings section. Current settings are printed when "
+               "the command runs; see 'java -X' for supported "
+               "-XshowSettings sections.",
+               "STRING", false, "all") {
+    _dcmdparser.add_dcmd_argument(&_section);
+  }
+
+  static int num_arguments() { return 1; }
+  static const char* name() { return "VM.show_settings"; }
+  static const char* description() {
+    return "Print current VM configuration and settings at command "
+           "execution, e.g. 'VM.show_settings all'. See "
+           "'java -X' for supported -XshowSettings sections.";
+  }
+  static const char* impact() { return "Low"; }
+
   virtual void execute(DCmdSource source, TRAPS);
 };
 

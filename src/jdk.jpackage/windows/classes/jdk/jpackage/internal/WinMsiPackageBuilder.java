@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -32,6 +32,7 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import jdk.internal.util.Architecture;
 import jdk.jpackage.internal.model.Application;
 import jdk.jpackage.internal.model.MsiVersion;
 import jdk.jpackage.internal.model.WinMsiPackage;
@@ -65,12 +66,13 @@ final class WinMsiPackageBuilder {
                 MsiVersion.of(pkg.version()),
                 withInstallDirChooser,
                 withShortcutPrompt,
+                withUi,
                 Optional.ofNullable(helpURL),
                 Optional.ofNullable(updateURL),
                 Optional.ofNullable(startMenuGroupName).orElseGet(DEFAULTS::startMenuGroupName),
                 isSystemWideInstall,
                 Optional.ofNullable(upgradeCode).orElseGet(() -> upgradeCode(pkg.app())),
-                productCode(pkg.app(), pkg.version()),
+                productCode(pkg.app().vendor(), pkg.app().name(), pkg.version(), Architecture.current()),
                 Optional.ofNullable(serviceInstaller)));
     }
 
@@ -78,8 +80,13 @@ final class WinMsiPackageBuilder {
         return createNameUUID("UpgradeCode", app.vendor(), app.name());
     }
 
-    private static UUID productCode(Application app, String pkgVersion) {
-        return createNameUUID("ProductCode", app.vendor(), app.name(), pkgVersion);
+    static UUID productCode(String vendor, String name, String pkgVersion, Architecture arch) {
+        if (arch == Architecture.X64) {
+            // discard architecture, so product codes of x64 packages stay the same as before JDK-8361207
+            return createNameUUID("ProductCode", vendor, name, pkgVersion);
+        } else {
+            return createNameUUID("ProductCode", vendor, name, pkgVersion, arch.name());
+        }
     }
 
     WinMsiPackageBuilder withInstallDirChooser(boolean v) {
@@ -89,6 +96,11 @@ final class WinMsiPackageBuilder {
 
     WinMsiPackageBuilder withShortcutPrompt(boolean v) {
         withShortcutPrompt = v;
+        return this;
+    }
+
+    WinMsiPackageBuilder withUi(boolean v) {
+        withUi = v;
         return this;
     }
 
@@ -131,6 +143,7 @@ final class WinMsiPackageBuilder {
 
     private boolean withInstallDirChooser;
     private boolean withShortcutPrompt;
+    private boolean withUi;
     private String helpURL;
     private String updateURL;
     private String startMenuGroupName;

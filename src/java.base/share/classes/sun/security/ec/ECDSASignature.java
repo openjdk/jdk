@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2009, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2009, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -31,7 +31,6 @@ import java.security.*;
 import java.security.interfaces.*;
 import java.security.spec.*;
 import java.util.Arrays;
-import java.util.Optional;
 
 import sun.security.jca.JCAUtil;
 import sun.security.util.*;
@@ -83,6 +82,8 @@ abstract class ECDSASignature extends SignatureSpi {
 
     // The format. true for the IEEE P1363 format. false (default) for ASN.1
     private final boolean p1363Format;
+
+    private ECDSAOperations ops;
 
     /**
      * Constructs a new ECDSASignature.
@@ -157,7 +158,9 @@ abstract class ECDSASignature extends SignatureSpi {
         @Override
         protected void engineUpdate(byte[] b, int off, int len)
         throws SignatureException {
-            if (offset >= precomputedDigest.length) {
+            // Check capacity. If precomputedDigest is already full, this
+            // condition effectively becomes 'len > -1' and will always be true
+            if (len > precomputedDigest.length - offset) {
                 offset = RAW_ECDSA_MAX + 1;
                 return;
             }
@@ -172,7 +175,7 @@ abstract class ECDSASignature extends SignatureSpi {
             if (len <= 0) {
                 return;
             }
-            if (len >= precomputedDigest.length - offset) {
+            if (len > precomputedDigest.length - offset) {
                 offset = RAW_ECDSA_MAX + 1;
                 return;
             }
@@ -345,6 +348,8 @@ abstract class ECDSASignature extends SignatureSpi {
     protected void engineInitVerify(PublicKey publicKey)
     throws InvalidKeyException {
         ECPublicKey key = (ECPublicKey) ECKeyFactory.toECKey(publicKey);
+        this.ops = ECDSAOperations.forParameters(key.getParams()).orElseThrow(
+                () -> new InvalidKeyException("Curve not supported: " + key.getParams()));
         // Should check that the supplied key is appropriate for signature
         // algorithm (e.g. P-256 for SHA256withECDSA)
         this.publicKey = key;
@@ -365,6 +370,8 @@ abstract class ECDSASignature extends SignatureSpi {
     throws InvalidKeyException {
         ECPrivateKey key = (ECPrivateKey) ECKeyFactory.toECKey(privateKey);
         ECUtil.checkPrivateKey(key);
+        this.ops = ECDSAOperations.forParameters(key.getParams()).orElseThrow(
+                () -> new InvalidKeyException("Curve not supported: " + key.getParams()));
         // Should check that the supplied key is appropriate for signature
         // algorithm (e.g. P-256 for SHA256withECDSA)
         this.privateKey = key;
@@ -468,12 +475,7 @@ abstract class ECDSASignature extends SignatureSpi {
 
         // seed is the key size + 64 bits
         int seedBits = params.getOrder().bitLength() + 64;
-        Optional<ECDSAOperations> opsOpt =
-            ECDSAOperations.forParameters(params);
-        if (opsOpt.isEmpty()) {
-            throw new SignatureException("Curve not supported: " + params);
-        }
-        byte[] sig = signDigestImpl(opsOpt.get(), seedBits, digest, privateKey,
+        byte[] sig = signDigestImpl(ops, seedBits, digest, privateKey,
             random);
 
         if (p1363Format) {
@@ -496,9 +498,6 @@ abstract class ECDSASignature extends SignatureSpi {
         } catch (InvalidKeyException e) {
             return false;
         }
-
-        ECDSAOperations ops = ECDSAOperations.forParameters(params)
-                .orElseThrow(() -> new SignatureException("Curve not supported: " + params));
 
         // Full public key validation, only necessary when h != 1.
         if (params.getCofactor() != 1) {

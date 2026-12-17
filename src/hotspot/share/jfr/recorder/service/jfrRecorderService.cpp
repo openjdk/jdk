@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -55,6 +55,7 @@
 #include "runtime/safepoint.hpp"
 #include "runtime/vmOperations.hpp"
 #include "runtime/vmThread.hpp"
+#include "utilities/growableArray.hpp"
 
 // incremented on each flushpoint
 static u8 flushpoint_id = 0;
@@ -391,6 +392,7 @@ class JfrSafepointWriteVMOperation : public VM_Operation {
 JfrRecorderService::JfrRecorderService() :
   _checkpoint_manager(JfrCheckpointManager::instance()),
   _chunkwriter(JfrRepository::chunkwriter()),
+  _post_box(JfrPostBox::instance()),
   _repository(JfrRepository::instance()),
   _stack_trace_repository(JfrStackTraceRepository::instance()),
   _storage(JfrStorage::instance()),
@@ -462,12 +464,18 @@ void JfrRecorderService::invoke_safepoint_clear() {
 
 void JfrRecorderService::safepoint_clear() {
   assert(SafepointSynchronize::is_at_safepoint(), "invariant");
-  _storage.clear();
   _checkpoint_manager.notify_threads(true);
-  _chunkwriter.set_time_stamp();
   JfrDeprecationManager::on_safepoint_clear();
   JfrStackTraceRepository::clear();
-  _checkpoint_manager.shift_epoch();
+  {
+    // Ensure that non-Java threads cannot perform tagging, enqueuing,
+    // or event writing that interleaves with the epoch shift.
+    ConditionalMutexLocker lock(JfrEpochShift_lock, UseShenandoahGC || UseZGC, Mutex::_no_safepoint_check_flag);
+    _storage.clear();
+    _chunkwriter.set_time_stamp();
+    _checkpoint_manager.shift_epoch();
+  }
+  JfrStringPool::on_epoch_shift();
 }
 
 void JfrRecorderService::post_safepoint_clear() {
@@ -574,11 +582,17 @@ void JfrRecorderService::safepoint_write() {
   assert(SafepointSynchronize::is_at_safepoint(), "invariant");
   JfrStackTraceRepository::clear_leak_profiler();
   _checkpoint_manager.on_rotation();
-  _storage.write_at_safepoint();
-  _chunkwriter.set_time_stamp();
   JfrDeprecationManager::on_safepoint_write();
   write_stacktrace(_stack_trace_repository, _chunkwriter, true);
-  _checkpoint_manager.shift_epoch();
+  {
+    // Ensure that non-Java threads cannot perform tagging, enqueuing,
+    // or event writing that interleaves with the epoch shift.
+    ConditionalMutexLocker lock(JfrEpochShift_lock, UseShenandoahGC || UseZGC, Mutex::_no_safepoint_check_flag);
+    _storage.write_at_safepoint();
+    _chunkwriter.set_time_stamp();
+    _checkpoint_manager.shift_epoch();
+  }
+  JfrStringPool::on_epoch_shift();
 }
 
 void JfrRecorderService::post_safepoint_write() {
@@ -599,27 +613,19 @@ void JfrRecorderService::post_safepoint_write() {
   _repository.close_chunk();
 }
 
-static JfrBuffer* thread_local_buffer(Thread* t) {
-  assert(t != nullptr, "invariant");
-  return t->jfr_thread_local()->native_buffer();
-}
-
-static void reset_buffer(JfrBuffer* buffer, Thread* t) {
-  assert(buffer != nullptr, "invariant");
-  assert(t != nullptr, "invariant");
-  assert(buffer == thread_local_buffer(t), "invariant");
-  buffer->set_pos(const_cast<u1*>(buffer->top()));
-}
-
-static void reset_thread_local_buffer(Thread* t) {
-  reset_buffer(thread_local_buffer(t), t);
-}
-
-static void write_thread_local_buffer(JfrChunkWriter& chunkwriter, Thread* t) {
-  JfrBuffer * const buffer = thread_local_buffer(t);
-  assert(buffer != nullptr, "invariant");
-  if (!buffer->empty()) {
-    chunkwriter.write_unbuffered(buffer->top(), buffer->pos() - buffer->top());
+static void write_thread_local_buffer(JfrChunkWriter& chunkwriter) {
+  assert(JfrRotationLock::is_owner(), "invariant");
+  JfrThreadLocal* const tl = Thread::current()->jfr_thread_local();
+  if (!tl->has_native_buffer()) {
+    return;
+  }
+  JfrBuffer* const buffer = tl->native_buffer();
+  const u1* const top = buffer->top();
+  const u1* const pos = buffer->pos();
+  assert(pos >= top, "invariant");
+  if (top != pos) {
+    chunkwriter.write_unbuffered(top, pos - top);
+    buffer->set_top(pos);
   }
 }
 
@@ -639,13 +645,11 @@ typedef WriteContent<FlushFunctor> Flush;
 void JfrRecorderService::invoke_flush() {
   assert(JfrRotationLock::is_owner(), "invariant");
   assert(_chunkwriter.is_valid(), "invariant");
-  Thread* const t = Thread::current();
   ++flushpoint_id;
-  reset_thread_local_buffer(t);
   FlushFunctor flushpoint(*this);
   Flush fl(_chunkwriter, flushpoint);
   invoke_with_flush_event(fl);
-  write_thread_local_buffer(_chunkwriter, t);
+  write_thread_local_buffer(_chunkwriter);
   _repository.flush_chunk();
 }
 
@@ -670,17 +674,158 @@ void JfrRecorderService::evaluate_chunk_size_for_rotation() {
   JfrChunkRotation::evaluate(_chunkwriter);
 }
 
+// LeakProfiler event serialization support.
+
+struct JfrLeakProfilerEmitRequest {
+  int64_t cutoff_ticks;
+  bool emit_all;
+  bool skip_bfs;
+  bool oom;
+};
+
+typedef GrowableArrayCHeap<JfrLeakProfilerEmitRequest, mtTracing> JfrLeakProfilerEmitRequestQueue;
+static JfrLeakProfilerEmitRequestQueue* _leakprofiler_requests = nullptr;
+constexpr const static int64_t _no_path_to_gc_roots = 0;
+static bool _oom_emit_request_posted = false;
+static bool _oom_emit_request_delivered = false;
+
+static inline bool exclude_paths_to_gc_roots(int64_t cutoff_ticks) {
+  return cutoff_ticks <= _no_path_to_gc_roots;
+}
+
+static void enqueue_leakprofiler_request(const JfrLeakProfilerEmitRequest& request) {
+  assert(JfrRotationLock::is_owner(), "invariant");
+  if (_leakprofiler_requests == nullptr) {
+    _leakprofiler_requests = new JfrLeakProfilerEmitRequestQueue(4);
+  }
+  assert(_leakprofiler_requests != nullptr, "invariant");
+  assert(!_oom_emit_request_posted, "invariant");
+  if (request.oom) {
+    _oom_emit_request_posted = true;
+  }
+  _leakprofiler_requests->append(request);
+}
+
+static JfrLeakProfilerEmitRequest dequeue_leakprofiler_request() {
+  assert(JfrRotationLock::is_owner(), "invariant");
+  assert(_leakprofiler_requests != nullptr, "invariant");
+  assert(_leakprofiler_requests->is_nonempty(), "invariant");
+  const JfrLeakProfilerEmitRequest request = _leakprofiler_requests->first();
+  _leakprofiler_requests->remove_at(0);
+  return request;
+}
+
+// This version of emit includes path-to-gc-roots, i.e., it includes in the request traversing of reference chains.
+// Traversing reference chains is performed as part of a VM_Operation, and we initiate it from the JFR Recorder Thread.
+// Because multiple threads can concurrently report_on_java_out_of_memory(), having them all post a synchronous JFR msg,
+// they rendezvous at a safepoint in a convenient state, ThreadBlockInVM. This mechanism prevents any thread from racing past
+// this point and begin executing VMError::report_and_die(), until at least one oom request has been delivered.
+void JfrRecorderService::post_leakprofiler_emit_request(int64_t cutoff_ticks, bool emit_all, bool skip_bfs, bool oom) {
+  JavaThread* const jt = JavaThread::current();
+  DEBUG_ONLY(JfrJavaSupport::check_java_thread_in_native(jt);)
+  assert(!JfrRotationLock::is_owner(), "invariant");
+  assert(!exclude_paths_to_gc_roots(cutoff_ticks), "invariant");
+
+  {
+    JfrRotationLock lock;
+    // Hold the rotation lock while checking OOM state and enqueueing a new request.
+    if (_oom_emit_request_posted) {
+      if (!oom) {
+        // A request to emit leakprofiler events in response to CrashOnOutOfMemoryError
+        // is pending or has already been completed. We are about to crash at any time now.
+        assert(CrashOnOutOfMemoryError, "invariant");
+        return;
+      }
+    } else {
+      const JfrLeakProfilerEmitRequest request = { cutoff_ticks, emit_all, skip_bfs, oom };
+      enqueue_leakprofiler_request(request);
+    }
+  }
+  MACOS_AARCH64_ONLY(ThreadWXEnable __wx(WXWrite, jt));
+  ThreadInVMfromNative transition(jt);
+  // Post synchronously without the rotation lock; the recorder thread needs it
+  // to process the request before acknowledging the message.
+  _post_box.post(MSG_EMIT_LEAKP_REFCHAINS);
+}
+
+// Leakprofiler serialization request, the jdk.jfr.internal.JVM.emitOldObjectSamples() Java entry point.
 void JfrRecorderService::emit_leakprofiler_events(int64_t cutoff_ticks, bool emit_all, bool skip_bfs) {
-  DEBUG_ONLY(JfrJavaSupport::check_java_thread_in_native(JavaThread::current()));
-  // Take the rotation lock to exclude flush() during event emits. This is because event emit
-  // also creates a number checkpoint events. Those checkpoint events require a future typeset checkpoint
-  // event for completeness, i.e. to be generated before being flushed to a segment.
-  // The upcoming flush() or rotation() after event emit completes this typeset checkpoint
-  // and serializes all event emit checkpoint events to the same segment.
+  JavaThread* const jt = JavaThread::current();
+  DEBUG_ONLY(JfrJavaSupport::check_java_thread_in_native(jt);)
+  JfrRecorderService service;
+  if (!exclude_paths_to_gc_roots(cutoff_ticks)) {
+    service.post_leakprofiler_emit_request(cutoff_ticks, emit_all, skip_bfs, false);
+    return;
+  }
+
+  // Hold the rotation lock across emission and flush so the samples and their
+  // constants are serialized to the same segment. Acquire it before entering
+  // the VM so that waiting for the lock cannot block a safepoint.
   JfrRotationLock lock;
+  if (_oom_emit_request_posted) {
+    // A request to emit leakprofiler events in response to CrashOnOutOfMemoryError
+    // is pending or has already been completed. We are about to crash at any time now.
+    assert(CrashOnOutOfMemoryError, "invariant");
+    return;
+  }
+
+  {
+    MACOS_AARCH64_ONLY(ThreadWXEnable __wx(WXWrite, jt));
+    ThreadInVMfromNative transition(jt);
+    LeakProfiler::emit_events(_no_path_to_gc_roots, emit_all, skip_bfs);
+  }
+
+  if (service._chunkwriter.is_valid()) {
+    service.invoke_flush();
+  }
+}
+
+// Leakprofiler serialization request, the report_on_java_out_of_memory VM entry point.
+void JfrRecorderService::emit_leakprofiler_events_on_oom() {
+  assert(CrashOnOutOfMemoryError, "invariant");
+  if (EventOldObjectSample::is_enabled()) {
+    JavaThread* const jt = JavaThread::current();
+    DEBUG_ONLY(JfrJavaSupport::check_java_thread_in_vm(jt);)
+    ThreadToNativeFromVM transition(jt);
+    JfrRecorderService service;
+    service.post_leakprofiler_emit_request(max_jlong, false, false, true);
+  }
+}
+
+// The worker routine for the JFR Recorder Thread when processing MSG_EMIT_LEAKP_REFCHAINS messages.
+void JfrRecorderService::emit_leakprofiler_events() {
+  JavaThread* const jt = JavaThread::current();
+  DEBUG_ONLY(JfrJavaSupport::check_java_thread_in_native(jt));
   // Take the rotation lock before the transition.
-  JavaThread* current_thread = JavaThread::current();
-  MACOS_AARCH64_ONLY(ThreadWXEnable __wx(WXWrite, current_thread));
-  ThreadInVMfromNative transition(current_thread);
-  LeakProfiler::emit_events(cutoff_ticks, emit_all, skip_bfs);
+  JfrRotationLock lock;
+  if (_oom_emit_request_delivered) {
+    // A request to emit leakprofiler events in response to CrashOnOutOfMemoryError
+    // has already been completed. We are about to crash at any time now.
+    assert(_oom_emit_request_posted, "invariant");
+    assert(CrashOnOutOfMemoryError, "invariant");
+    return;
+  }
+
+  assert(_leakprofiler_requests->is_nonempty(), "invariant");
+
+  {
+    MACOS_AARCH64_ONLY(ThreadWXEnable __wx(WXWrite, jt));
+    ThreadInVMfromNative transition(jt);
+    while (_leakprofiler_requests->is_nonempty()) {
+      const JfrLeakProfilerEmitRequest request = dequeue_leakprofiler_request();
+      LeakProfiler::emit_events(request.cutoff_ticks, request.emit_all, request.skip_bfs);
+      if (request.oom) {
+        assert(_oom_emit_request_posted, "invariant");
+        assert(CrashOnOutOfMemoryError, "invariant");
+        _oom_emit_request_delivered = true;
+        break;
+      }
+    }
+  }
+
+  // Publish the samples and their constants before acknowledging the requests.
+  DEBUG_ONLY(JfrJavaSupport::check_java_thread_in_native(jt));
+  if (_chunkwriter.is_valid()) {
+    invoke_flush();
+  }
 }

@@ -25,7 +25,6 @@
 
 
 #include "gc/shared/satbMarkQueue.hpp"
-#include "gc/shared/taskTerminator.hpp"
 #include "gc/shenandoah/shenandoahBarrierSet.inline.hpp"
 #include "gc/shenandoah/shenandoahClosures.inline.hpp"
 #include "gc/shenandoah/shenandoahConcurrentMark.hpp"
@@ -36,7 +35,6 @@
 #include "gc/shenandoah/shenandoahReferenceProcessor.hpp"
 #include "gc/shenandoah/shenandoahRootProcessor.inline.hpp"
 #include "gc/shenandoah/shenandoahScanRemembered.inline.hpp"
-#include "gc/shenandoah/shenandoahStringDedup.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.inline.hpp"
 #include "gc/shenandoah/shenandoahUtils.hpp"
 #include "memory/iterator.inline.hpp"
@@ -48,21 +46,18 @@ template <ShenandoahGenerationType GENERATION>
 class ShenandoahConcurrentMarkingTask : public WorkerTask {
 private:
   ShenandoahConcurrentMark* const _cm;
-  TaskTerminator* const           _terminator;
+  ShenandoahTaskTerminator* const _terminator;
 
 public:
-  ShenandoahConcurrentMarkingTask(ShenandoahConcurrentMark* cm, TaskTerminator* terminator) :
+  ShenandoahConcurrentMarkingTask(ShenandoahConcurrentMark* cm, ShenandoahTaskTerminator* terminator) :
     WorkerTask("Shenandoah Concurrent Mark"), _cm(cm), _terminator(terminator) {
   }
 
   void work(uint worker_id) {
     ShenandoahConcurrentWorkerSession worker_session(worker_id);
-    ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_mark, ShenandoahPhaseTimings::ParallelMark, worker_id, true);
-    ShenandoahSuspendibleThreadSetJoiner stsj;
-    StringDedup::Requests requests;
-    _cm->mark_loop(worker_id, _terminator, GENERATION, true /*cancellable*/,
-                   ShenandoahStringDedup::is_enabled() ? ENQUEUE_DEDUP : NO_DEDUP,
-                   &requests);
+    ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_mark, ShenandoahPhaseTimings::Work, worker_id, true);
+    SuspendibleThreadSetJoiner stsj;
+    _cm->mark_loop<GENERATION, /* cancellable = */ true>(worker_id, _terminator);
   }
 };
 
@@ -70,43 +65,22 @@ template <ShenandoahGenerationType GENERATION>
 class ShenandoahFinalMarkingTask : public WorkerTask {
 private:
   ShenandoahConcurrentMark* _cm;
-  TaskTerminator*           _terminator;
-  bool                      _dedup_string;
-  ThreadsClaimTokenScope    _threads_claim_token_scope; // needed for Threads::possibly_parallel_threads_do
+  ShenandoahTaskTerminator* _terminator;
 
 public:
-  ShenandoahFinalMarkingTask(ShenandoahConcurrentMark* cm, TaskTerminator* terminator, bool dedup_string) :
-    WorkerTask("Shenandoah Final Mark"), _cm(cm), _terminator(terminator), _dedup_string(dedup_string),
-    _threads_claim_token_scope() {
-  }
+  ShenandoahFinalMarkingTask(ShenandoahConcurrentMark* cm, ShenandoahTaskTerminator* terminator) :
+    WorkerTask("Shenandoah Final Mark"), _cm(cm), _terminator(terminator) {}
 
   void work(uint worker_id) {
-    ShenandoahHeap* heap = ShenandoahHeap::heap();
-
+    ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::finish_mark, ShenandoahPhaseTimings::Work, worker_id, true);
     ShenandoahParallelWorkerSession worker_session(worker_id);
-    StringDedup::Requests requests;
-    // First drain remaining SATB buffers.
-    {
-      ShenandoahObjToScanQueue* q = _cm->get_queue(worker_id);
-      ShenandoahObjToScanQueue* old_q = _cm->get_old_queue(worker_id);
-
-      ShenandoahSATBBufferClosure<GENERATION> cl(q, old_q);
-      SATBMarkQueueSet& satb_mq_set = ShenandoahBarrierSet::satb_mark_queue_set();
-      while (satb_mq_set.apply_closure_to_completed_buffer(&cl)) {}
-      assert(!heap->has_forwarded_objects(), "Not expected");
-
-      ShenandoahFlushSATB tc(satb_mq_set);
-      Threads::possibly_parallel_threads_do(true /* is_par */, &tc);
-    }
-    _cm->mark_loop(worker_id, _terminator, GENERATION, false /*not cancellable*/,
-                   _dedup_string ? ENQUEUE_DEDUP : NO_DEDUP,
-                   &requests);
+    _cm->mark_loop<GENERATION, /* cancellable = */ false>(worker_id, _terminator);
     assert(_cm->task_queues()->is_empty(), "Should be empty");
   }
 };
 
-ShenandoahConcurrentMark::ShenandoahConcurrentMark(ShenandoahGeneration* generation) :
-  ShenandoahMark(generation) {}
+ShenandoahConcurrentMark::ShenandoahConcurrentMark(ShenandoahGeneration* generation, bool bootstrapping) :
+  ShenandoahMark(generation, bootstrapping) {}
 
 // Mark concurrent roots during concurrent phases
 template <ShenandoahGenerationType GENERATION>
@@ -114,13 +88,13 @@ class ShenandoahMarkConcurrentRootsTask : public WorkerTask {
 private:
   SuspendibleThreadSetJoiner          _sts_joiner;
   ShenandoahConcurrentRootScanner     _root_scanner;
-  ShenandoahObjToScanQueueSet* const  _queue_set;
-  ShenandoahObjToScanQueueSet* const  _old_queue_set;
+  ShenandoahTaskQueueSet* const  _queue_set;
+  ShenandoahTaskQueueSet* const  _old_queue_set;
   ShenandoahReferenceProcessor* const _rp;
 
 public:
-  ShenandoahMarkConcurrentRootsTask(ShenandoahObjToScanQueueSet* qs,
-                                    ShenandoahObjToScanQueueSet* old,
+  ShenandoahMarkConcurrentRootsTask(ShenandoahTaskQueueSet* qs,
+                                    ShenandoahTaskQueueSet* old,
                                     ShenandoahReferenceProcessor* rp,
                                     ShenandoahPhaseTimings::Phase phase,
                                     uint nworkers);
@@ -128,8 +102,8 @@ public:
 };
 
 template <ShenandoahGenerationType GENERATION>
-ShenandoahMarkConcurrentRootsTask<GENERATION>::ShenandoahMarkConcurrentRootsTask(ShenandoahObjToScanQueueSet* qs,
-                                                                                 ShenandoahObjToScanQueueSet* old,
+ShenandoahMarkConcurrentRootsTask<GENERATION>::ShenandoahMarkConcurrentRootsTask(ShenandoahTaskQueueSet* qs,
+                                                                                 ShenandoahTaskQueueSet* old,
                                                                                  ShenandoahReferenceProcessor* rp,
                                                                                  ShenandoahPhaseTimings::Phase phase,
                                                                                  uint nworkers) :
@@ -138,15 +112,18 @@ ShenandoahMarkConcurrentRootsTask<GENERATION>::ShenandoahMarkConcurrentRootsTask
   _queue_set(qs),
   _old_queue_set(old),
   _rp(rp) {
+  _queue_set->resize(nworkers);
+  if (_old_queue_set != nullptr) {
+    _old_queue_set->resize(nworkers);
+  }
   assert(!ShenandoahHeap::heap()->has_forwarded_objects(), "Not expected");
 }
 
 template <ShenandoahGenerationType GENERATION>
 void ShenandoahMarkConcurrentRootsTask<GENERATION>::work(uint worker_id) {
   ShenandoahConcurrentWorkerSession worker_session(worker_id);
-  ShenandoahObjToScanQueue* q = _queue_set->queue(worker_id);
-  ShenandoahObjToScanQueue* old_q = (_old_queue_set == nullptr) ?
-          nullptr : _old_queue_set->queue(worker_id);
+  ShenandoahTaskQueue* q = _queue_set->queue(worker_id);
+  ShenandoahTaskQueue* old_q = (_old_queue_set == nullptr) ? nullptr : _old_queue_set->queue(worker_id);
   ShenandoahMarkRefsClosure<GENERATION> cl(q, _rp, old_q);
   _root_scanner.roots_do(&cl, worker_id);
 }
@@ -157,10 +134,11 @@ void ShenandoahConcurrentMark::mark_concurrent_roots() {
 
   WorkerThreads* workers = heap->workers();
   ShenandoahReferenceProcessor* rp = _generation->ref_processor();
-  _generation->reserve_task_queues(workers->active_workers());
+
   switch (_generation->type()) {
     case YOUNG: {
-      ShenandoahMarkConcurrentRootsTask<YOUNG> task(task_queues(), old_task_queues(), rp,
+      auto old_queues = _bootstrapping ? old_task_queues() : nullptr;
+      ShenandoahMarkConcurrentRootsTask<YOUNG> task(task_queues(), old_queues, rp,
                                                     ShenandoahPhaseTimings::conc_mark_roots, workers->active_workers());
       workers->run_task(&task);
       break;
@@ -193,33 +171,40 @@ void ShenandoahConcurrentMark::concurrent_mark() {
   ShenandoahHeap* const heap = ShenandoahHeap::heap();
   WorkerThreads* workers = heap->workers();
   uint nworkers = workers->active_workers();
-  task_queues()->reserve(nworkers);
+  task_queues()->resize(nworkers);
+  if (old_task_queues() != nullptr) {
+    old_task_queues()->resize(nworkers);
+  }
 
   ShenandoahGenerationType gen_type = _generation->type();
+  if (gen_type == YOUNG) {
+    _remembered_set_scanner.reset();
+  }
+
   ShenandoahSATBMarkQueueSet& qset = ShenandoahBarrierSet::satb_mark_queue_set();
   ShenandoahFlushSATBHandshakeClosure flush_satb(qset);
   for (uint flushes = 0; flushes < ShenandoahMaxSATBBufferFlushes; flushes++) {
     switch (gen_type) {
       case YOUNG: {
-        TaskTerminator terminator(nworkers, task_queues());
+        ShenandoahTaskTerminator terminator(nworkers, task_queues());
         ShenandoahConcurrentMarkingTask<YOUNG> task(this, &terminator);
         workers->run_task(&task);
         break;
       }
       case OLD: {
-        TaskTerminator terminator(nworkers, task_queues());
+        ShenandoahTaskTerminator terminator(nworkers, task_queues());
         ShenandoahConcurrentMarkingTask<OLD> task(this, &terminator);
         workers->run_task(&task);
         break;
       }
       case GLOBAL: {
-        TaskTerminator terminator(nworkers, task_queues());
+        ShenandoahTaskTerminator terminator(nworkers, task_queues());
         ShenandoahConcurrentMarkingTask<GLOBAL> task(this, &terminator);
         workers->run_task(&task);
         break;
       }
       case NON_GEN: {
-        TaskTerminator terminator(nworkers, task_queues());
+        ShenandoahTaskTerminator terminator(nworkers, task_queues());
         ShenandoahConcurrentMarkingTask<NON_GEN> task(this, &terminator);
         workers->run_task(&task);
         break;
@@ -233,18 +218,24 @@ void ShenandoahConcurrentMark::concurrent_mark() {
       break;
     }
 
-    size_t before = qset.completed_buffers_num();
     {
       ShenandoahTimingsTracker t(ShenandoahPhaseTimings::conc_mark_satb_flush, true);
       Handshake::execute(&flush_satb);
+      workers->threads_do(&flush_satb);
     }
-    size_t after = qset.completed_buffers_num();
 
-    if (before == after) {
-      // No more retries needed, break out.
+    if (qset.completed_buffers_num() == 0) {
+      // No complete SATB buffers after the flush, break out.
       break;
     }
   }
+
+  if (gen_type == YOUNG && ShenandoahEnableCardStats) {
+    ShenandoahScanRemembered* scanner = heap->old_generation()->card_scan();
+    assert(scanner != nullptr, "Not generational");
+    scanner->log_card_stats(nworkers, CARD_STAT_SCAN_RS);
+  }
+
   assert(task_queues()->is_empty() || heap->cancelled_gc(), "Should be empty when not cancelled");
 }
 
@@ -253,7 +244,7 @@ void ShenandoahConcurrentMark::finish_mark() {
   assert(Thread::current()->is_VM_thread(), "Must by VM Thread");
   finish_mark_work();
   assert(task_queues()->is_empty(), "Should be empty");
-  TASKQUEUE_STATS_ONLY(task_queues()->print_and_reset_taskqueue_stats(""));
+  assert(!_generation->is_young() || !_remembered_set_scanner.has_next(), "Remembered set scan has chunks remaining.");
 
   _generation->set_concurrent_mark_in_progress(false);
   _generation->set_mark_complete();
@@ -262,45 +253,57 @@ void ShenandoahConcurrentMark::finish_mark() {
 }
 
 void ShenandoahConcurrentMark::finish_mark_work() {
-  // Finally mark everything else we've got in our queues during the previous steps.
-  // It does two different things for concurrent vs. mark-compact GC:
-  // - For concurrent GC, it starts with empty task queues, drains the remaining
-  //   SATB buffers, and then completes the marking closure.
-  // - For mark-compact GC, it starts out with the task queues seeded by initial
-  //   root scan, and completes the closure, thus marking through all live objects
-  // The implementation is the same, so it's shared here.
   ShenandoahHeap* const heap = ShenandoahHeap::heap();
-  ShenandoahGCPhase phase(ShenandoahPhaseTimings::finish_mark);
-  uint nworkers = heap->workers()->active_workers();
-  task_queues()->reserve(nworkers);
+  SATBMarkQueueSet& satb_mq_set = ShenandoahBarrierSet::satb_mark_queue_set();
 
-  TaskTerminator terminator(nworkers, task_queues());
-
-  switch (_generation->type()) {
-    case YOUNG:{
-      ShenandoahFinalMarkingTask<YOUNG> task(this, &terminator, ShenandoahStringDedup::is_enabled());
-      heap->workers()->run_task(&task);
-      break;
-    }
-    case OLD:{
-      ShenandoahFinalMarkingTask<OLD> task(this, &terminator, ShenandoahStringDedup::is_enabled());
-      heap->workers()->run_task(&task);
-      break;
-    }
-    case GLOBAL:{
-      ShenandoahFinalMarkingTask<GLOBAL> task(this, &terminator, ShenandoahStringDedup::is_enabled());
-      heap->workers()->run_task(&task);
-      break;
-    }
-    case NON_GEN:{
-      ShenandoahFinalMarkingTask<NON_GEN> task(this, &terminator, ShenandoahStringDedup::is_enabled());
-      heap->workers()->run_task(&task);
-      break;
-    }
-    default:
-      ShouldNotReachHere();
+  // First drain all remaining SATB buffers and put them to SATB MQ.
+  // Also, while we are iterating threads, mark the invisible roots.
+  {
+    ShenandoahTimingsTracker t(ShenandoahPhaseTimings::final_mark_flush_satb_roots);
+    ShenandoahInvisibleRootsMarkClosure invisible_cl;
+    ShenandoahFlushSATB flush_cl(satb_mq_set);
+    ShenandoahMultiThreadClosure mux(flush_cl, invisible_cl);
+    Threads::threads_do(&mux);
   }
 
+  // There is a very high chance we have already completed the marking.
+  // But if there is outstanding work, finish it now.
+  if (!task_queues()->is_empty() || satb_mq_set.completed_buffers_num() > 0) {
+    ShenandoahGCPhase phase(ShenandoahPhaseTimings::finish_mark);
+
+    uint nworkers = heap->workers()->active_workers();
+    task_queues()->resize(nworkers);
+    if (old_task_queues() != nullptr) {
+      old_task_queues()->resize(nworkers);
+    }
+    ShenandoahTaskTerminator terminator(nworkers, task_queues());
+
+    switch (_generation->type()) {
+      case YOUNG:{
+        ShenandoahFinalMarkingTask<YOUNG> task(this, &terminator);
+        heap->workers()->run_task(&task);
+        break;
+      }
+      case OLD:{
+        ShenandoahFinalMarkingTask<OLD> task(this, &terminator);
+        heap->workers()->run_task(&task);
+        break;
+      }
+      case GLOBAL:{
+        ShenandoahFinalMarkingTask<GLOBAL> task(this, &terminator);
+        heap->workers()->run_task(&task);
+        break;
+      }
+      case NON_GEN:{
+        ShenandoahFinalMarkingTask<NON_GEN> task(this, &terminator);
+        heap->workers()->run_task(&task);
+        break;
+      }
+      default:
+        ShouldNotReachHere();
+    }
+  }
 
   assert(task_queues()->is_empty(), "Should be empty");
+  assert(satb_mq_set.completed_buffers_num() == 0, "Should be empty");
 }

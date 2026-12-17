@@ -56,8 +56,8 @@ public class TestObjItrWithHeapDump {
         }
 
         String[][][] modeHeuristics = new String[][][] {
-             {{"satb"},         {"adaptive", "compact", "static", "aggressive"}},
-             {{"generational"}, {"adaptive"}},
+             {{"satb"},         {"adaptive", "compact", "aggressive", "passive"}},
+             {{"generational"}, {"adaptive", "compact", "aggressive", "passive"}},
              {{"passive"},      {"passive"}}
         };
 
@@ -68,7 +68,6 @@ public class TestObjItrWithHeapDump {
                 testWith("-XX:+UnlockDiagnosticVMOptions",
                          "-XX:+UnlockExperimentalVMOptions",
                          "-XX:+UseShenandoahGC",
-                         "-XX:-ShenandoahDegeneratedGC",
                          "-XX:ShenandoahGCMode=" + mode,
                          "-XX:ShenandoahGCHeuristics=" + h,
                          "-Xlog:gc+classhisto=trace",

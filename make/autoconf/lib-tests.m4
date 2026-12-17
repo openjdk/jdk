@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2018, 2025, Oracle and/or its affiliates. All rights reserved.
+# Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
 # DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
 #
 # This code is free software; you can redistribute it and/or modify it
@@ -28,7 +28,7 @@
 ################################################################################
 
 # Minimum supported versions
-JTREG_MINIMUM_VERSION=8.1
+JTREG_MINIMUM_VERSION=8.3
 GTEST_MINIMUM_VERSION=1.14.0
 
 ################################################################################
@@ -60,13 +60,14 @@ AC_DEFUN_ONCE([LIB_TESTS_SETUP_GTEST],
         UTIL_FIXUP_PATH([GTEST_FRAMEWORK_SRC])
 
         # Verify that the version is the required one.
-        # This is a simplified version of TOOLCHAIN_CHECK_COMPILER_VERSION
         gtest_version="`$GREP GOOGLETEST_VERSION $GTEST_FRAMEWORK_SRC/CMakeLists.txt | $SED -e 's/set(GOOGLETEST_VERSION \(.*\))/\1/'`"
-        comparable_actual_version=`$AWK -F. '{ printf("%05d%05d%05d%05d\n", [$]1, [$]2, [$]3, [$]4) }' <<< "$gtest_version"`
-        comparable_minimum_version=`$AWK -F. '{ printf("%05d%05d%05d%05d\n", [$]1, [$]2, [$]3, [$]4) }' <<< "$GTEST_MINIMUM_VERSION"`
-        if test $comparable_actual_version -lt $comparable_minimum_version ; then
-          AC_MSG_ERROR([gtest version is too old, at least version $GTEST_MINIMUM_VERSION is required])
-        fi
+        TOOLCHAIN_CHECK_VERSION(REFERENCE_VERSION: [$GTEST_MINIMUM_VERSION],
+            ACTUAL_VERSION: [$gtest_version],
+            DESCRIPTION: [gtest],
+            IF_OLDER: [
+                AC_MSG_ERROR([gtest version is too old, at least version $GTEST_MINIMUM_VERSION is required])
+            ]
+        )
       fi
     fi
   fi
@@ -271,12 +272,13 @@ AC_DEFUN_ONCE([LIB_TESTS_SETUP_JTREG],
     jtreg_version=${jtreg_version_full/%+*}
     AC_MSG_RESULT([$jtreg_version])
 
-    # This is a simplified version of TOOLCHAIN_CHECK_COMPILER_VERSION
-    comparable_actual_version=`$AWK -F. '{ printf("%05d%05d%05d%05d\n", [$]1, [$]2, [$]3, [$]4) }' <<< "$jtreg_version"`
-    comparable_minimum_version=`$AWK -F. '{ printf("%05d%05d%05d%05d\n", [$]1, [$]2, [$]3, [$]4) }' <<< "$JTREG_MINIMUM_VERSION"`
-    if test $comparable_actual_version -lt $comparable_minimum_version ; then
-      AC_MSG_ERROR([jtreg version is too old, at least version $JTREG_MINIMUM_VERSION is required])
-    fi
+    TOOLCHAIN_CHECK_VERSION(REFERENCE_VERSION: [$JTREG_MINIMUM_VERSION],
+        ACTUAL_VERSION: [$jtreg_version],
+        DESCRIPTION: [jtreg],
+        IF_OLDER: [
+            AC_MSG_ERROR([jtreg version is too old, at least version $JTREG_MINIMUM_VERSION is required])
+        ]
+    )
   fi
 ])
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2025, NTT DATA.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -39,7 +39,7 @@ import jdk.test.lib.process.ProcessTools;
 
 /**
 * @test
-* @bug 8364090
+* @bug 8364090 8385942
 * @summary Tests Dump reason and OldObjectSample events at OOME.
 * @requires vm.flagless
 * @requires vm.hasJFR
@@ -50,6 +50,7 @@ public class TestEmergencyDumpAtOOM {
 
     public static List<String> DEFAULT_LEAKER_ARGS = List.of(
         "-Xmx64m",
+        "-XX:+UseSerialGC",
         "-XX:TLABSize=2k",
         "-XX:-CreateCoredumpOnCrash",
         "-XX:StartFlightRecording:dumponexit=true,filename=oom.jfr",
@@ -57,10 +58,20 @@ public class TestEmergencyDumpAtOOM {
     );
 
     public static class Leaker {
+        private static final List<byte[]> retained = new ArrayList<>();
+        // Released on OOM to make heap space reclaimable for the JFR shutdown hook
+        // while keeping the sampled allocations strongly reachable.
+        private static byte[] shutdownReserve = new byte[8 * 1024 * 1024];
+
         public static void main(String... args) {
-            List<byte[]> list = new ArrayList<>();
-            while (true) {
-                list.add(new byte[1024]);
+            try {
+                while (true) {
+                    retained.add(new byte[1024]);
+                }
+            } catch (OutOfMemoryError error) {
+                shutdownReserve = null;
+                System.gc();
+                throw error;
             }
         }
     }
@@ -98,8 +109,8 @@ public class TestEmergencyDumpAtOOM {
             // Check OldObjectSample events
             if (oldObjects.get() > 0L) {
                 if (shouldCrash) {
-                    Asserts.assertEquals("VM Error", shutdownReason.get());
-                    Asserts.assertEquals("Out of Memory", dumpReason.get());
+                    Asserts.assertEquals("CrashOnOutOfMemoryError", shutdownReason.get());
+                    Asserts.assertEquals("CrashOnOutOfMemoryError", dumpReason.get());
                 } else {
                     Asserts.assertEquals("No remaining non-daemon Java threads", shutdownReason.get());
                 }

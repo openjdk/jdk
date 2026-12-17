@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2005, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2005, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -60,7 +60,6 @@ public:
 class ParCompactionManager : public CHeapObj<mtGC> {
   friend class MarkFromRootsTask;
   friend class ParallelCompactRefProcProxyTask;
-  friend class ParallelScavengeRefProcProxyTask;
   friend class ParMarkBitMap;
   friend class PSParallelCompact;
   friend class FillDensePrefixAndCompactionTask;
@@ -78,12 +77,12 @@ class ParCompactionManager : public CHeapObj<mtGC> {
   static RegionTaskQueueSet*    _region_task_queues;
   static PSOldGen*              _old_gen;
 
-  static PartialArrayStateManager*  _partial_array_state_manager;
   PartialArraySplitter              _partial_array_splitter;
 
   PSMarkTaskQueue               _marking_stack;
 
-  size_t                        _next_shadow_region;
+  // Next candidate in this worker's strided scan for unavailable regions.
+  size_t                        _region_scan_cursor;
 
   PCMarkAndPushClosure _mark_and_push_closure;
   // Is there a way to reuse the _oop_stack for the
@@ -120,14 +119,14 @@ class ParCompactionManager : public CHeapObj<mtGC> {
   static RegionTaskQueueSet* region_task_queues()      { return _region_task_queues; }
 
   inline PSMarkTaskQueue*  marking_stack() { return &_marking_stack; }
-  void push_objArray(oop obj);
+  void push_objArray(objArrayOop obj);
 
   // To collect per-region live-words in a worker local cache in order to
   // reduce threads contention.
   class MarkingStatsCache : public CHeapObj<mtGC> {
     constexpr static size_t num_entries = 1024;
-    static_assert(is_power_of_2(num_entries), "inv");
-    static_assert(num_entries > 0, "inv");
+    static_assert(is_power_of_2(num_entries));
+    static_assert(num_entries > 0);
 
     constexpr static size_t entry_mask = num_entries - 1;
 
@@ -159,14 +158,15 @@ public:
   static const size_t InvalidShadow = ~0;
   static size_t  pop_shadow_region_mt_safe(PSParallelCompact::RegionData* region_ptr);
   static void    push_shadow_region_mt_safe(size_t shadow_region);
+  static void    notify_shadow_region_waiters();
   static void    push_shadow_region(size_t shadow_region);
   static void    remove_all_shadow_regions();
 
-  inline size_t  next_shadow_region() { return _next_shadow_region; }
-  inline void    set_next_shadow_region(size_t record) { _next_shadow_region = record; }
-  inline size_t  move_next_shadow_region_by(size_t workers) {
-    _next_shadow_region += workers;
-    return next_shadow_region();
+  inline size_t  region_scan_cursor() { return _region_scan_cursor; }
+  inline void    set_region_scan_cursor(size_t region_idx) { _region_scan_cursor = region_idx; }
+  inline size_t  advance_region_scan_cursor(size_t stride) {
+    _region_scan_cursor += stride;
+    return region_scan_cursor();
   }
 
   void flush_string_dedup_requests() {

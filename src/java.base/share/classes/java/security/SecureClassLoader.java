@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -30,6 +30,8 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import jdk.internal.misc.CDS;
+import jdk.internal.vm.annotation.AOTRuntimeSetup;
+import jdk.internal.vm.annotation.AOTSafeClassInitializer;
 
 /**
  * This class extends {@code ClassLoader} with additional support for defining
@@ -43,6 +45,7 @@ import jdk.internal.misc.CDS;
  * @author  Roland Schemers
  * @since 1.2
  */
+@AOTSafeClassInitializer
 public class SecureClassLoader extends ClassLoader {
 
     /*
@@ -58,8 +61,13 @@ public class SecureClassLoader extends ClassLoader {
             = new ConcurrentHashMap<>(11);
 
     static {
-        ClassLoader.registerAsParallelCapable();
+        runtimeSetup();
     }
+
+    @AOTRuntimeSetup
+    private static void runtimeSetup() {
+        ClassLoader.registerAsParallelCapable();
+     }
 
     /**
      * Creates a new {@code SecureClassLoader} using the specified parent

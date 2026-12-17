@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2005, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2005, 2025, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -227,6 +227,15 @@ class VM_CollectForMetadataAllocation: public VM_GC_Collect_Operation {
   virtual VMOp_Type type() const { return VMOp_CollectForMetadataAllocation; }
   virtual void doit();
   MetaWord* result() const       { return _result; }
+};
+
+class VM_OOMDuringInitialization: public VM_Operation {
+ public:
+  virtual void doit() override;
+
+  VMOp_Type type() const override {
+    return VMOp_OOMDuringInitialization;
+  }
 };
 
 class SvcGCMarker : public StackObj {
