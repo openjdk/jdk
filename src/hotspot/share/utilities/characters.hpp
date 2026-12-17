@@ -25,8 +25,8 @@
 #ifndef SHARE_UTILITIES_CHARACTERS_HPP
 #define SHARE_UTILITIES_CHARACTERS_HPP
 
+#include "cppstdlib/limits.hpp"
 #include "utilities/permitForbiddenFunctions.hpp"
-#include <limits>
 
 class Characters {
   static constexpr auto max_byte = std::numeric_limits<unsigned char>::max();

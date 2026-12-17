@@ -24,8 +24,8 @@
 #include "jvm.h"
 #include "logging/logDecorators.hpp"
 #include "runtime/os.hpp"
-#include "utilities/characters.hpp"
 #include "unittest.hpp"
+#include "utilities/characters.hpp"
 
 static LogDecorators::Decorator decorator_array[] = {
 #define DECORATOR(name, abbr) LogDecorators::name##_decorator,

@@ -21,9 +21,9 @@
  * questions.
  *
  */
+#include "unittest.hpp"
 #include "utilities/characters.hpp"
 #include "utilities/permitForbiddenFunctions.hpp"
-#include "unittest.hpp"
 
 #include <stdio.h>
 
