@@ -271,7 +271,7 @@ errOut:
     return ortn;
 }
 
-static void addIdentitiesToKeystore(JNIEnv *env, jobject keyStore, jmethodID jm_createKeyEntry)
+static bool addIdentitiesToKeystore(JNIEnv *env, jobject keyStore, jmethodID jm_createKeyEntry)
 {
     // Search the user keychain list for all identities. Identities are a certificate/private key association that
     // can be chosen for a purpose such as signing or an SSL connection.
@@ -279,9 +279,11 @@ static void addIdentitiesToKeystore(JNIEnv *env, jobject keyStore, jmethodID jm_
     SecIdentityRef theIdentity = NULL;
     OSErr searchResult = noErr;
     CFArrayRef certChain = NULL;
+    bool addRes = true;
     // Pass 0 if you want all identities returned by this search
     OSStatus err = SecIdentitySearchCreate(NULL, 0, &identitySearch);
     if (err != errSecSuccess) {
+        addRes = false;
         goto errOut;
     }
 
@@ -293,6 +295,7 @@ static void addIdentitiesToKeystore(JNIEnv *env, jobject keyStore, jmethodID jm_
             SecCertificateRef certificate;
             OSStatus res = SecIdentityCopyCertificate(theIdentity, &certificate);
             if (res != errSecSuccess) {
+                addRes = false;
                 goto errOut;
             }
 
@@ -353,6 +356,7 @@ static void addIdentitiesToKeystore(JNIEnv *env, jobject keyStore, jmethodID jm_
             SecKeyRef privateKeyRef;
             err = SecIdentityCopyPrivateKey(theIdentity, &privateKeyRef);
             if (err != errSecSuccess) {
+                addRes = false;
                 goto errOut;
             }
 
@@ -387,6 +391,7 @@ errOut:
     if (certChain != NULL) {
         CFRelease(certChain);
     }
+    return addRes;
 }
 
 #define ADD(list, str) { \
@@ -738,7 +743,11 @@ JNIEXPORT void JNICALL Java_apple_security_KeychainStore__1scanKeychain
             // Look for 'identities' -- private key and certificate chain pairs -- and add those.
             // Search for these first, because a certificate that's found here as part of an identity will show up
             // again later as a certificate.
-            addIdentitiesToKeystore(env, this, jm_createKeyEntry);
+            bool addRes = addIdentitiesToKeystore(env, this, jm_createKeyEntry);
+            if (!addRes) {
+                // maybe use a better exception
+                JNU_ThrowOutOfMemoryError(env, "some exception");
+            }
 
             JNU_CHECK_EXCEPTION(env);
 
