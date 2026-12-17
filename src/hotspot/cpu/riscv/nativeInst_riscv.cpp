@@ -41,13 +41,6 @@
 #endif
 
 //-----------------------------------------------------------------------------
-// NativeInstruction
-
-bool NativeInstruction::is_call_at(address addr) {
-  return NativeCall::is_at(addr);
-}
-
-//-----------------------------------------------------------------------------
 // NativeCall
 
 // The destination of a reloc call is kept in its address stub.
