@@ -104,10 +104,10 @@ public class TestMacStack extends NativeTestHelper {
             },
             {
                 "stack_struct3",
-                FunctionDescriptor.of(C_LONG_LONG,
+                FunctionDescriptor.of(C_INT,
                     C_LONG_LONG, C_LONG_LONG, C_LONG_LONG, C_LONG_LONG,
                     C_LONG_LONG, C_LONG_LONG, C_LONG_LONG, C_LONG_LONG,
-                    C_INT, S1, C_LONG_LONG),
+                    C_INT, S1, C_INT),
                 10
             },
             {

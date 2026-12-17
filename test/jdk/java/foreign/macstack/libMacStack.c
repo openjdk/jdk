@@ -58,13 +58,13 @@ EXPORT struct S1 stack_struct2(
 }
 
 // stack padding after struct affects a10
-EXPORT long long stack_struct3(
+EXPORT int stack_struct3(
     void(*cb)(long long, long long, long long, long long,
               long long, long long, long long, long long,
               int, struct S1, long long),
     long long a0, long long a1, long long a2, long long a3,
     long long a4, long long a5, long long a6, long long a7,
-    int a8, struct S1 a9, long long a10) {
+    int a8, struct S1 a9, int a10) {
     cb(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
     return a10;
 }

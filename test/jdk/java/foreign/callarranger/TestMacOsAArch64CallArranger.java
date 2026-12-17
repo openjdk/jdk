@@ -346,13 +346,13 @@ public class TestMacOsAArch64CallArranger extends CallArrangerTestBase {
                 long.class, long.class, long.class, long.class,
                 double.class, double.class, double.class, double.class,
                 double.class, double.class, double.class, double.class,
-                int.class, MemorySegment.class, double.class, MemorySegment.class);
+                int.class, MemorySegment.class, int.class, MemorySegment.class);
         FunctionDescriptor fd = FunctionDescriptor.ofVoid(
                 C_LONG_LONG, C_LONG_LONG, C_LONG_LONG, C_LONG_LONG,
                 C_LONG_LONG, C_LONG_LONG, C_LONG_LONG, C_LONG_LONG,
                 C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
                 C_DOUBLE, C_DOUBLE, C_DOUBLE, C_DOUBLE,
-                C_INT, struct, C_DOUBLE, C_POINTER);
+                C_INT, struct, C_INT, C_POINTER);
         CallArranger.Bindings bindings = CallArranger.MACOS.getBindings(mt, fd, false);
 
         assertFalse(bindings.isInMemoryReturn());
@@ -383,7 +383,7 @@ public class TestMacOsAArch64CallArranger extends CallArrangerTestBase {
                 bufferLoad(0, int.class),
                 vmStore(stackStorage((short) 4, 8), int.class),
             },
-            { vmStore(stackStorage((short) 8, 16), double.class) },
+            { vmStore(stackStorage((short) 4, 16), int.class) },
             { unboxAddress(), vmStore(stackStorage((short) 8, 24), long.class) },
         });
 
