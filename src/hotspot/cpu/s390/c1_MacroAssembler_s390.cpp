@@ -46,9 +46,9 @@ void C1_MacroAssembler::explicit_null_check(Register base) {
 }
 
 // Private helper: builds the actual frame without the stack-overflow check or
-// nmethod entry barrier.  Called from both build_frame() and scalarized_entry()
-// so that scalarized_entry can re-use the same sequence without duplicating
-// the overflow check / barrier.
+// nmethod entry barrier.  Called from build_frame() and build_osr_frame() so
+// that both share the same frame layout, while only build_frame() emits the
+// nmethod entry barrier.
 void C1_MacroAssembler::build_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc,
                                            bool reset_orig_pc) {
   save_return_pc();
