@@ -1607,6 +1607,7 @@ source_hpp %{
 //
 // To keep related declarations/definitions/uses close together,
 // we switch between source %{ }% and source_hpp %{ }% freely as needed.
+#include "opto/addnode.hpp"
 #include "opto/convertnode.hpp"
 #include "oops/klass.inline.hpp"
 
@@ -1985,6 +1986,11 @@ bool Matcher::pd_clone_node(Node* n, Node* m, Matcher::MStack& mstack) {
 // to be subsumed into complex addressing expressions or compute them
 // into registers?
 bool Matcher::pd_clone_address_expressions(AddPNode* m, Matcher::MStack& mstack, VectorSet& address_visited) {
+  Node* off = m->in(AddPNode::Offset);
+  // Clone only if the constant offset can be folded into the memory operand.
+  if (off->is_Con() && !Immediate::is_simm20(off->get_long())) {
+    return false;
+  }
   return clone_base_plus_offset_address(m, mstack, address_visited);
 }
 
