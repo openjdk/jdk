@@ -92,7 +92,7 @@ void ShenandoahArguments::initialize() {
   // compromise here.
   bool ergo_conc = FLAG_IS_DEFAULT(ConcGCThreads);
   if (ergo_conc) {
-    FLAG_SET_DEFAULT(ConcGCThreads, MAX2(1, os::initial_active_processor_count() / 4));
+    FLAG_SET_DEFAULT(ConcGCThreads, max_worker_count(0.25));
   }
 
   if (ConcGCThreads == 0) {
@@ -106,7 +106,7 @@ void ShenandoahArguments::initialize() {
   // the number of concurrent threads.
   bool ergo_parallel = FLAG_IS_DEFAULT(ParallelGCThreads);
   if (ergo_parallel) {
-    FLAG_SET_DEFAULT(ParallelGCThreads, MAX2(1, os::initial_active_processor_count() / 2));
+    FLAG_SET_DEFAULT(ParallelGCThreads, max_worker_count(0.5));
   }
 
   if (ParallelGCThreads == 0) {
@@ -226,3 +226,21 @@ CollectedHeap* ShenandoahArguments::create_heap() {
     return new ShenandoahGenerationalHeap();
   }
 }
+
+uint ShenandoahArguments::max_worker_count(double core_percentage) {
+  // This is a conservative estimate for how much memory a native thread consumes (experimentally determined).
+  constexpr size_t native_memory_per_thread = 4 * M;
+
+  // This is what percentage of native memory we are willing to give to native threads.
+  // 10% is high, but safe for small heaps and will still be capped by the active processor count
+  constexpr double worker_memory_factor = 0.1;
+
+  constexpr size_t minimum_thread_count = 1;
+  const size_t memory_limit = static_cast<size_t>(os::physical_memory() * worker_memory_factor);
+
+  const size_t threads_for_mem = memory_limit / native_memory_per_thread;
+  const size_t threads_for_cpu = os::initial_active_processor_count() * core_percentage;
+  const size_t max_workers = MAX2(minimum_thread_count, MIN2(threads_for_cpu, threads_for_mem));
+  return checked_cast<uint>(max_workers);
+}
+

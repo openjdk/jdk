@@ -54,7 +54,7 @@ public:
     ShenandoahHeapRegionClosure(), _heap(ShenandoahHeap::heap()), _ctx(_heap->marking_context()) {}
 
   void heap_region_do(ShenandoahHeapRegion* region) override {
-    assert(!_heap->is_uncommit_in_progress(), "Cannot uncommit bitmaps while resetting them.");
+    assert(!_heap->is_uncommit_allowed(), "Cannot uncommit bitmaps while resetting them.");
     if (PREPARE_FOR_CURRENT_CYCLE) {
       if (region->need_bitmap_reset() && _heap->is_bitmap_slice_committed(region)) {
         _ctx->clear_bitmap(region);
@@ -314,25 +314,16 @@ void ShenandoahGeneration::cancel_marking() {
 
 ShenandoahGeneration::ShenandoahGeneration(ShenandoahGenerationType type, uint max_workers) :
   _type(type),
-  _task_queues(new ShenandoahObjToScanQueueSet(max_workers)),
+  _task_queues(new ShenandoahTaskQueueSet(max_workers)),
   _ref_processor(new ShenandoahReferenceProcessor(this, MAX2(max_workers, 1U))),
   _evacuation_reserve(0),
   _free_set(nullptr),
   _heuristics(nullptr)
 {
   _is_marking_complete.set();
-  assert(max_workers > 0, "At least one queue");
-  for (uint i = 0; i < max_workers; ++i) {
-    ShenandoahObjToScanQueue* task_queue = new ShenandoahObjToScanQueue();
-    _task_queues->register_queue(i, task_queue);
-  }
 }
 
 ShenandoahGeneration::~ShenandoahGeneration() {
-  for (uint i = 0; i < _task_queues->size(); ++i) {
-    ShenandoahObjToScanQueue* q = _task_queues->queue(i);
-    delete q;
-  }
   delete _task_queues;
 }
 
@@ -341,26 +332,12 @@ void ShenandoahGeneration::post_initialize(ShenandoahHeap* heap) {
   assert(_free_set != nullptr, "bad initialization order");
 }
 
-ShenandoahObjToScanQueueSet* ShenandoahGeneration::old_gen_task_queues() const {
+ShenandoahTaskQueueSet* ShenandoahGeneration::old_gen_task_queues() const {
   return nullptr;
 }
 
-void ShenandoahGeneration::scan_remembered_set(bool is_concurrent) {
-  assert(is_young(), "Should only scan remembered set for young generation.");
-
-  ShenandoahGenerationalHeap* const heap = ShenandoahGenerationalHeap::heap();
-  uint nworkers = heap->workers()->active_workers();
-
-  ShenandoahReferenceProcessor* rp = ref_processor();
-  ShenandoahRegionChunkIterator work_list(heap);
-  ShenandoahScanRememberedTask task(task_queues(), rp, &work_list, is_concurrent);
-  heap->assert_gc_workers(nworkers);
-  heap->workers()->run_task(&task);
-  if (ShenandoahEnableCardStats) {
-    ShenandoahScanRemembered* scanner = heap->old_generation()->card_scan();
-    assert(scanner != nullptr, "Not generational");
-    scanner->log_card_stats(nworkers, CARD_STAT_SCAN_RS);
-  }
+void ShenandoahGeneration::trim_queues() {
+  _task_queues->trim();
 }
 
 size_t ShenandoahGeneration::available() const {

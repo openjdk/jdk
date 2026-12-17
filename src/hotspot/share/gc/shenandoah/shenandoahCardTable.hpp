@@ -30,7 +30,7 @@
 #include "oops/oopsHierarchy.hpp"
 #include "utilities/macros.hpp"
 
-#define ShenandoahMinCardSizeInBytes 128
+static constexpr uint ShenandoahMinCardSizeInBytes = 128;
 
 class ShenandoahCardTable: public CardTable {
 private:

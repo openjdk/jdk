@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2008, 2018, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2008, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -74,6 +74,7 @@ public class PixelToParallelogramConverter extends PixelToShapeConverter
         this.adjustfill = adjustfill;
     }
 
+    @Override
     public void drawLine(SunGraphics2D sg2d,
                          int x1, int y1, int x2, int y2)
     {
@@ -82,6 +83,7 @@ public class PixelToParallelogramConverter extends PixelToShapeConverter
         }
     }
 
+    @Override
     public void drawRect(SunGraphics2D sg2d,
                          int x, int y, int w, int h)
     {
@@ -108,6 +110,7 @@ public class PixelToParallelogramConverter extends PixelToShapeConverter
         }
     }
 
+    @Override
     public void fillRect(SunGraphics2D sg2d,
                          int x, int y, int w, int h)
     {
@@ -116,6 +119,7 @@ public class PixelToParallelogramConverter extends PixelToShapeConverter
         }
     }
 
+    @Override
     public void draw(SunGraphics2D sg2d, Shape s) {
         if (sg2d.strokeState < SunGraphics2D.STROKE_CUSTOM) {
             BasicStroke bs = ((BasicStroke) sg2d.stroke);
@@ -148,6 +152,7 @@ public class PixelToParallelogramConverter extends PixelToShapeConverter
         outpipe.draw(sg2d, s);
     }
 
+    @Override
     public void fill(SunGraphics2D sg2d, Shape s) {
         if (s instanceof Rectangle2D) {
             Rectangle2D r2d = (Rectangle2D) s;

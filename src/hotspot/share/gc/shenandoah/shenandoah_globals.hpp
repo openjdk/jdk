@@ -186,13 +186,11 @@
           "GC heuristics to use. This fine-tunes the GC mode selected, "    \
           "by choosing when to start the GC, how much to process on each "  \
           "cycle, and what other features to automatically enable. "        \
-          "When -XX:ShenandoahGCMode is generational, the only supported "  \
-          "option is the default, adaptive. Possible values are:"           \
+          "Possible values are:"                                            \
           " adaptive - adapt to maintain the given amount of free heap "    \
           "at all times, even during the GC cycle;"                         \
-          " static - trigger GC when free heap falls below a specified "    \
-          "threshold;"                                                      \
-          " aggressive - run GC continuously, try to evacuate everything;"  \
+          " aggressive - run GC continuously, try to evacuate everything "  \
+          "(diagnostic);"                                                   \
           " compact - run GC more frequently and with deeper targets to "   \
           "free up more memory.")                                           \
                                                                             \
@@ -305,13 +303,17 @@
           "regions that require committing back. Uncommits would be "       \
           "disabled by some heuristics, or with static heap size.")         \
                                                                             \
-  product(uintx, ShenandoahUncommitDelay, 5*60*1000, EXPERIMENTAL,          \
-          "Uncommit memory for regions that were not used for more than "   \
-          "this time. First use after that would incur allocation stalls. " \
-          "Actively used regions would never be uncommitted, because they " \
-          "do not become unused longer than this delay. Time is in "        \
-          "milliseconds. Setting this delay to 0 effectively uncommits "    \
-          "regions almost immediately after they become unused.")           \
+  product(uintx, ShenandoahUncommitDelay, 15*1000, EXPERIMENTAL,            \
+          "Uncommit regions that were not used for longer than this time. " \
+          "First use after uncommit would incur delays to commit memory. "  \
+          "Actively used regions are unlikely to be uncommitted. Time is "  \
+          "in milliseconds.")                                               \
+                                                                            \
+  product(uintx, ShenandoahUncommitDuration, 5*1000, EXPERIMENTAL,          \
+          "When uncommitting eligible regions, try to complete the work "   \
+          "in specified time. Larger values make large uncommits happen "   \
+          "more gradually. Time is in milliseconds.")                       \
+          range(1, max_uintx)                                               \
                                                                             \
   product(bool, ShenandoahRegionSampling, false, EXPERIMENTAL,              \
           "Provide heap region sampling data via jvmstat.")                 \
@@ -468,6 +470,7 @@
           "How many items to process during one marking iteration before "  \
           "checking for cancellation, yielding, etc. Larger values improve "\
           "marking performance at expense of responsiveness.")              \
+          range(1, max_uintx)                                               \
                                                                             \
   product(uintx, ShenandoahParallelRegionStride, 0, EXPERIMENTAL,           \
           "How many regions to process at once during parallel region "     \

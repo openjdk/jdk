@@ -39,7 +39,7 @@
  * (classes and profiling) collected during application training run.
  * Additionally special AOT "preload" code is generated with class initialization
  * barriers which can be called on first Java method invocation.
- * Compiled AOT code is collected and stored in AOT cache.
+ * Compiled AOT code is collected and stored in AOT cache in the "ac" region.
  * In following "production" runs this code and data can be loaded from
  * AOT cache skipping execution in the Interpreter and JIT compilation
  * for corresponding hot methods.
@@ -77,9 +77,9 @@ class RelocIterator;
 
 // Descriptor of AOT Code Cache's entry
 //
-// These entries live in an array at the beginning of the "ac" region of the AOT cache.
+// These entries live in two, regular and preload, arrays in the AOT code cache.
 // State bits are mutated in place (monotonically) to manage the AOT code asset.
-// Main states are stored only, loaded, loaded & not_entrant, loaded & unloaded nmethod.
+// Main states are stored only, loaded, loaded & not_entrant nmethod.
 //
 // For an nmethod, the id field is a narrow Method pointer.
 // For an adapter or blob, it is an adapter ID or BlobId.
@@ -106,14 +106,14 @@ public:
 private:
   Kind    _kind;
   // Next field is exposed to external profilers - keep it as boolean.
-  bool    _for_preload;           // "preload" nmethod - runs before classes initialized
-  bool    _not_entrant;           // Deoptimized
+  bool    _for_preload;           // AOT preload code
+  bool    _not_entrant;           // AOT code is invalidated - it should not be used any more
   bool    _verified;              // VerifyAOTCode
   uint8_t _has_clinit_barriers:1, // Generated code has class init checks (only in for_preload code)
           _has_oop_maps:1,
           _has_vectors:1,         // nmethod uses Vector API
           _loaded:1,              // Code was loaded for use
-          _load_fail:1;           // Failed to load due to some klass state
+          _load_fail:1;           // Failed to load while restoring or validating the entry
   // Note: Both _loaded and _load_fail are written only by a compiler thread which owns
   // this AOTCodeEntry.  The other bitfields are constants (set at AOT dump).  Still,
   // consider refactoring this loose cluster of booleans.
@@ -261,7 +261,7 @@ class AOTCodeAddressHashTable : public HashTable<
 //    for these guys, like the stubs have.
 //
 //  - The stubs are well-known runtime support subroutines used by compiled code.
-//    They are keyed by an enum EntryId, and populated by publish_stub_entries. They are
+//    They are keyed by an enum EntryId, and populated by publish_stub_addresses. They are
 //    not C addresses but rather pointers to JVM-assembled code.  Some stubs are
 //    found in the AOT cache, but they are always OK to regenerate.  Some stubs are
 //    optional, in which case their array slots could be empty (null), and then you
@@ -455,6 +455,7 @@ public:
   do_var(bool,  UseDilithiumIntrinsics) \
   do_var(bool,  UseGHASHIntrinsics) \
   do_var(bool,  UseIntPoly25519Intrinsics) \
+  do_var(bool,  UseIntPolyP384Intrinsics) \
   do_var(bool,  UseKyberIntrinsics) \
   do_var(bool,  UseMD5Intrinsics) \
   do_var(bool,  UsePoly1305Intrinsics) \
@@ -471,7 +472,6 @@ public:
   do_var(bool,  CountCompiledCalls) \
   do_var(bool,  DTraceMethodProbes) \
   do_var(bool,  DTraceAllocProbes) \
-  do_fun(int,   CompressedKlassPointers_shift,          CompressedKlassPointers::shift()) \
   do_fun(bool,  JavaAssertions_systemClassDefault,      JavaAssertions::systemClassDefault()) \
   do_fun(bool,  JavaAssertions_userClassDefault,        JavaAssertions::userClassDefault()) \
   do_fun(bool,  COOP_use_implicit_null_checks,          CompressedOops::use_implicit_null_checks()) \
@@ -613,10 +613,10 @@ struct AOTCodeEntryStats;
 // Some immutable, position-independent parts of the nmethod are kept in the ac region.
 // These parts do not need to be copied.  They include scopes, dependencies, PC tables.
 //
-// The CDS function FileMapHeader::validate validates the AOTCache as a whole.
-// After the AOTCodeCache is mapped, additional code-specific validation is done:
-//  - the cpu_features array is checked against the JVM's VM_Version
-//  - the Header::config checks code-sensitive flags (AOTCodeCache::Config::verify)
+// General compatibility of the enclosing AOT archive is validated separately.
+// After the AOTCodeCache::Header is loaded, additional code-specific validation is done:
+//  - Header::verify() checks the structural integrity of the AOT code cache
+//  - Header::verify_config() checks CPU features and code-sensitive flags
 //  - each entry lookup/load also checks flags (verify_c2_state, is_compilation_valid)
 //
 // Compiled code in the JVM depends on several environmental assumptions.
@@ -681,6 +681,7 @@ protected:
     address _compressedOopBase;
     int     _compressedOopShift;
     address _compressedKlassBase;
+    int     _compressedKlassShift;
     size_t  _codeCacheSize;
 
 #if defined(X86) && !defined(ZERO)
@@ -701,9 +702,10 @@ protected:
 #endif
 
     uint _jvmti_state;
-
   public:
     void record();
+    void print_on(outputStream* st, bool actual_jvm_setting) const;
+    void log_settings() const;
     bool verify() const;
 
 #ifdef COMPILER2
@@ -713,12 +715,18 @@ protected:
     uint jvmti_state() const { return _jvmti_state; }
   };
 
-  // Header of the "ac" region within the AOT cache.
+public:
+  // AOT Code Header describes the "ac" region within the AOT cache.
+  // It is located in AOT cache header.
   class Header : public CHeapObj<mtCode> {
   private:
-    // Here should be version and other verification fields
     enum {
-      AOT_CODE_VERSION = 3   // Bump this number in releases where Header layout changes
+      // Bump this number in JDK releases where AOT code layout
+      // had major changes.
+      // No need to update the version for minor layout changes.
+      // FileMapInfo::init_from_file() uses jvm_ident to reject
+      // AOT cache generated by different VM build.
+      AOT_CODE_VERSION = 4
     };
     uint   _version;         // AOT code version (should match when reading code cache)
     uint   _cache_size;      // cache size in bytes
@@ -803,20 +811,17 @@ protected:
     bool verify_c2_state() const;
 #endif
     bool verify_jvmti_state(ciEnv* env) const;
-    bool verify_cpu_features(AOTCodeCache* cache) const;
-    bool verify(uint load_size)  const;
+    bool verify()  const;
     size_t verify_section(uint offset,
                           uint count,
                           size_t unit_size,
                           size_t low_limit,
                           const char* section_name) const;
-    bool verify_config(AOTCodeCache* cache) const { // Called after Universe initialized
-      // check CPU features before checking flags that may be
-      // auto-configured in response to them
-      if (!verify_cpu_features(cache)) {
-        return false;
-      }
+    bool verify_config() const { // Called after GC settings are finalized
       return _config.verify();
+    }
+    void log_settings() const {
+      _config.log_settings();
     }
   };
 
@@ -835,17 +840,11 @@ private:
   bool   _failed;          // Failed read/write to/from cache (cache is broken?)
   bool   _lookup_failed;   // Failed to lookup for info (skip only this code load)
 
-  AOTCodeAddressTable* _table;
-
   // What's in the AOT cache "ac" region?  (It's what this object indexes.)
   //
-  // The first read is of a CDS-style size/pointer handle to the ac region.
-  // CachedCodeDirectory { uint ac_size; char* ac_data; }
-  // After this, the @N values are relative to ac_data.
-  // It might be right after the CachedCodeDirectory.  It might be far away.
+  // The @N values are relative to ac region base.
   //
-  // @0: Header (all the fixed fields that size and place objects in the ac region.
-  // See AOTCodeCache::Header::verify for a detailed walk through what follows.
+  // @0: AOT code cache size (uint)
   //
   // @preload_entries_offset: AOTCodeEntry[preload_entries_count] "preload" AP4 code
   // Sorted by compile_id (from the training run).
@@ -880,6 +879,8 @@ private:
   //
   // compiled code also refers to oops and metadata, not accessed here.
   // They are stored in other parts of the AOT cache, found via AOTCacheAccess.
+
+  AOTCodeAddressTable* _table;
 
   // The following items are used for reading and writing the AOT cache.
   AOTCodeEntry* _load_entries;   // Used when reading cache @entries_offset
@@ -971,7 +972,7 @@ public:
 
   static uint get_jvmti_state();
 
-  bool finish_write();
+  bool finish_write(Header* header);
 
   void log_stats_on_exit(AOTCodeEntryStats& stats);
 
@@ -1060,12 +1061,6 @@ private:
 
   static bool open_cache(bool is_dumping, bool is_using);
 
-  bool verify_config_on_use() {
-    if (for_use()) {
-      return _load_header->verify_config(this);
-    }
-    return true;
-  }
 public:
   // marker used where an address offset needs to be stored for later
   // retrieval and the address turns out to be null
@@ -1075,7 +1070,7 @@ public:
   static void initialize() NOT_CDS_RETURN;
   static void init2() NOT_CDS_RETURN;
   static void init3() NOT_CDS_RETURN;
-  static bool dump() NOT_CDS_RETURN_(false);
+  static bool dump(void* aot_code_header) NOT_CDS_RETURN_(false);
   static bool is_code_load_thread_on() NOT_CDS_RETURN_(false);
   static bool is_on() CDS_ONLY({ return cache() != nullptr; }) NOT_CDS_RETURN_(false);
   static bool is_on_for_use()  CDS_ONLY({ return is_on() && _cache->for_use(); }) NOT_CDS_RETURN_(false);
@@ -1090,6 +1085,7 @@ public:
   static void disable_caching() NOT_CDS_RETURN;
   static bool is_caching_enabled() NOT_CDS_RETURN_(false);
   static bool verify_jvmti_state(ciEnv* env) NOT_CDS_RETURN_(true);
+  static bool verify_cpu_features() NOT_CDS_RETURN_(false);;
 
   //Helper for logging
   static const char* get_kind_name(AOTCodeEntry::Kind kind);
@@ -1107,6 +1103,9 @@ public:
   static void print_on(outputStream* st) NOT_CDS_RETURN;
   static void print_statistics_on(outputStream* st) NOT_CDS_RETURN;
   static void print_timers_on(outputStream* st) NOT_CDS_RETURN;
+
+  static void print_cpu_features(outputStream* st, bool actual_jvm_setting) NOT_CDS_RETURN;
+  static void log_cpu_features() NOT_CDS_RETURN;
 
   typedef void (*embedded_stub_func)(intptr_t pointer, uint size, uint stub_id, const char* stub_name, uint entry_id) ;
   void iterate_embedded_stubs(const AOTCodeEntry* entry, embedded_stub_func func);
@@ -1140,7 +1139,9 @@ private:
   bool read_kind(DataKind* kind) {
     return read_int(reinterpret_cast<int*>(kind));
   }
-
+  bool is_valid_count(int count) {
+    return count >= 0 && static_cast<uint>(count) <= (_read_limit - _read_position) / sizeof(uint);
+  }
 
   uint _compile_id;
   uint _comp_level;
