@@ -2166,17 +2166,15 @@ bool FileMapInfo::validate_aot_cache_settings() {
     LogStreamHandle(Info, aot, setting, selected) os_config_out;
     print(&os_config_out, true, true);
   }
-  if (AOTCodeCache::is_caching_enabled()) {
-    if (archived_cpu_features() != nullptr) {
-      assert(is_static(), "should be");
-      AOTCodeCache::log_cpu_features();
-    }
-    // AOT code header is initialized only when there are AOT code entries
-    if (aot_code_header() != nullptr &&
-        region_at(AOTMetaspace::ac)->used() != 0) {
-      assert(is_static(), "should be");
-      ((AOTCodeCache::Header*)aot_code_header())->log_settings();
-    }
+  if (AOTCodeCache::is_caching_enabled() &&
+      region_at(AOTMetaspace::ac)->used() != 0) {
+    assert(is_static(), "should be");
+    // AOT code cache region has data. Both, cpu_features and
+    // aot_code_header, should be present.
+    assert(archived_cpu_features() != nullptr, "should be");
+    assert(aot_code_header() != nullptr, "should be");
+    AOTCodeCache::log_cpu_features();
+    ((AOTCodeCache::Header*)aot_code_header())->log_settings();
   }
 
   if (!header()->validate_settings()) {
