@@ -66,7 +66,7 @@ public class HexFormatBench {
         Random random = new Random(3);
         bytes = new byte[size];
         random.nextBytes(bytes);
-        longs = new long[size / 8];
+        longs = new long[size];
         for (int i = 0; i < longs.length; i++) {
             longs[i] = random.nextLong();
         }
@@ -157,22 +157,22 @@ public class HexFormatBench {
 
     @Benchmark
     public void toHexDigitsShort(Blackhole bh) {
-        for (short b : bytes) {
-            bh.consume(LOWER_FORMATTER.toHexDigits(b));
+        for (long l : longs) {
+            bh.consume(LOWER_FORMATTER.toHexDigits((short) l));
         }
     }
 
     @Benchmark
     public void toHexDigitsInt(Blackhole bh) {
-        for (int b : bytes) {
-            bh.consume(LOWER_FORMATTER.toHexDigits(b));
+        for (long l : longs) {
+            bh.consume(LOWER_FORMATTER.toHexDigits((int) l));
         }
     }
 
     @Benchmark
     public void toHexDigitsLong(Blackhole bh) {
-        for (long b : bytes) {
-            bh.consume(LOWER_FORMATTER.toHexDigits(b));
+        for (long l : longs) {
+            bh.consume(LOWER_FORMATTER.toHexDigits(l));
         }
     }
 
