@@ -2481,7 +2481,7 @@ Method* ClassFileParser::parse_method(const ClassFileStream* const cfs,
             lvt_allocated = true;
           }
           if (lvt_cnt == max_lvt_cnt) {
-            max_lvt_cnt <<= 1;
+            max_lvt_cnt = checked_cast<u2>(MIN2<int>(max_lvt_cnt << 1, max_jushort));
             localvariable_table_length = REALLOC_RESOURCE_ARRAY(localvariable_table_length, lvt_cnt, max_lvt_cnt);
             localvariable_table_start  = REALLOC_RESOURCE_ARRAY(localvariable_table_start, lvt_cnt, max_lvt_cnt);
           }
@@ -2511,7 +2511,7 @@ Method* ClassFileParser::parse_method(const ClassFileStream* const cfs,
           }
           // Parse local variable type table
           if (lvtt_cnt == max_lvtt_cnt) {
-            max_lvtt_cnt <<= 1;
+            max_lvtt_cnt = checked_cast<u2>(MIN2<int>(max_lvtt_cnt << 1, max_jushort));
             localvariable_type_table_length = REALLOC_RESOURCE_ARRAY(localvariable_type_table_length, lvtt_cnt, max_lvtt_cnt);
             localvariable_type_table_start  = REALLOC_RESOURCE_ARRAY(localvariable_type_table_start, lvtt_cnt, max_lvtt_cnt);
           }
