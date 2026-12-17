@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1998, 2014, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1998, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -164,6 +164,7 @@ abstract class Underline {
             return stroke;
         }
 
+        @Override
         void drawUnderline(Graphics2D g2d,
                            float thickness,
                            float x1,
@@ -177,11 +178,13 @@ abstract class Underline {
             g2d.setStroke(saveStroke);
         }
 
+        @Override
         float getLowerDrawLimit(float thickness) {
 
             return shift + getLineThickness(thickness);
         }
 
+        @Override
         Shape getUnderlineShape(float thickness,
                                 float x1,
                                 float x2,
@@ -207,6 +210,7 @@ abstract class Underline {
                                      0);
         }
 
+        @Override
         void drawUnderline(Graphics2D g2d,
                            float thickness,
                            float x1,
@@ -228,11 +232,13 @@ abstract class Underline {
             g2d.setStroke(saveStroke);
         }
 
+        @Override
         float getLowerDrawLimit(float thickness) {
 
             return DEFAULT_THICKNESS * 2;
         }
 
+        @Override
         Shape getUnderlineShape(float thickness,
                                 float x1,
                                 float x2,

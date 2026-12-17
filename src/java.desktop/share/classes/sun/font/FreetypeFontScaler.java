@@ -69,6 +69,7 @@ class FreetypeFontScaler extends FontScaler {
         this.font = new WeakReference<>(font);
     }
 
+    @Override
     synchronized StrikeMetrics getFontMetrics(long pScalerContext)
                      throws FontScalerException {
         if (nativeScaler != 0L) {
@@ -79,6 +80,7 @@ class FreetypeFontScaler extends FontScaler {
         return FontScaler.getNullScaler().getFontMetrics(0L);
     }
 
+    @Override
     synchronized float getGlyphAdvance(long pScalerContext, int glyphCode)
                      throws FontScalerException {
         if (nativeScaler != 0L) {
@@ -91,6 +93,7 @@ class FreetypeFontScaler extends FontScaler {
             getGlyphAdvance(0L, glyphCode);
     }
 
+    @Override
     synchronized void getGlyphMetrics(long pScalerContext,
                      int glyphCode, Point2D.Float metrics)
                      throws FontScalerException {
@@ -106,6 +109,7 @@ class FreetypeFontScaler extends FontScaler {
             getGlyphMetrics(0L, glyphCode, metrics);
     }
 
+    @Override
     synchronized long getGlyphImage(long pScalerContext, int glyphCode)
                      throws FontScalerException {
         if (nativeScaler != 0L) {
@@ -118,6 +122,7 @@ class FreetypeFontScaler extends FontScaler {
             getGlyphImage(0L, glyphCode);
     }
 
+    @Override
     synchronized Rectangle2D.Float getGlyphOutlineBounds(
                      long pScalerContext, int glyphCode)
                      throws FontScalerException {
@@ -131,6 +136,7 @@ class FreetypeFontScaler extends FontScaler {
             getGlyphOutlineBounds(0L,glyphCode);
     }
 
+    @Override
     synchronized GeneralPath getGlyphOutline(
                      long pScalerContext, int glyphCode, float x, float y)
                      throws FontScalerException {
@@ -145,6 +151,7 @@ class FreetypeFontScaler extends FontScaler {
             getGlyphOutline(0L, glyphCode, x,y);
     }
 
+    @Override
     synchronized GeneralPath getGlyphVectorOutline(
                      long pScalerContext, int[] glyphs, int numGlyphs,
                      float x, float y) throws FontScalerException {
@@ -163,6 +170,7 @@ class FreetypeFontScaler extends FontScaler {
     /* This method should not be called directly, in case
      * it is being invoked from a thread with a native context.
      */
+    @Override
     public synchronized void dispose() {
         if (nativeScaler != 0L) {
             disposeNativeScaler(font.get(), nativeScaler);
@@ -170,6 +178,7 @@ class FreetypeFontScaler extends FontScaler {
         }
     }
 
+    @Override
     public synchronized void disposeScaler() {
         if (nativeScaler != 0L) {
            /*
@@ -185,6 +194,7 @@ class FreetypeFontScaler extends FontScaler {
         }
     }
 
+    @Override
     synchronized int getNumGlyphs() throws FontScalerException {
         if (nativeScaler != 0L) {
             return getNumGlyphsNative(nativeScaler);
@@ -192,6 +202,7 @@ class FreetypeFontScaler extends FontScaler {
         return FontScaler.getNullScaler().getNumGlyphs();
     }
 
+    @Override
     synchronized int getMissingGlyphCode()  throws FontScalerException {
         if (nativeScaler != 0L) {
             return getMissingGlyphCodeNative(nativeScaler);
@@ -199,6 +210,7 @@ class FreetypeFontScaler extends FontScaler {
         return FontScaler.getNullScaler().getMissingGlyphCode();
     }
 
+    @Override
     synchronized int getGlyphCode(char charCode) throws FontScalerException {
         if (nativeScaler != 0L) {
             return getGlyphCodeNative(font.get(), nativeScaler, charCode);
@@ -206,6 +218,7 @@ class FreetypeFontScaler extends FontScaler {
         return FontScaler.getNullScaler().getGlyphCode(charCode);
     }
 
+    @Override
     synchronized Point2D.Float getGlyphPoint(long pScalerContext,
                                        int glyphCode, int ptNumber)
                                throws FontScalerException {
@@ -217,10 +230,12 @@ class FreetypeFontScaler extends FontScaler {
                    pScalerContext, glyphCode,  ptNumber);
     }
 
+    @Override
     synchronized long getUnitsPerEm() {
         return getUnitsPerEMNative(nativeScaler);
     }
 
+    @Override
     synchronized long createScalerContext(double[] matrix,
             int aa, int fm, float boldness, float italic) {
         if (nativeScaler != 0L) {
@@ -266,5 +281,6 @@ class FreetypeFontScaler extends FontScaler {
 
     /* Freetype scaler context does not contain any pointers that
        has to be invalidated if native scaler is bad */
+    @Override
     void invalidateScalerContext(long pScalerContext) {}
 }

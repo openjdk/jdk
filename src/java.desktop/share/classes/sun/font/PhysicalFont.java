@@ -41,6 +41,7 @@ public abstract class PhysicalFont extends Font2D {
     // nativeNames is a String or a (possibly null) String[].
     protected Object nativeNames;
 
+    @Override
     public boolean equals(Object o) {
         if (o == this) {
             return true;
@@ -51,6 +52,7 @@ public abstract class PhysicalFont extends Font2D {
             Objects.equals(platName, other.platName);
     }
 
+    @Override
     public int hashCode() {
         return fullName.hashCode() +
                (platName != null ? platName.hashCode() : 0);

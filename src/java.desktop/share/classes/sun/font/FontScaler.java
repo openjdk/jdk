@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2007, 2014, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2007, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -171,6 +171,7 @@ public abstract class FontScaler implements DisposerRecord {
     /* Used by Java2D disposer to ensure native resources are released.
        Note: this method does not release any of created
              scaler context objects! */
+    @Override
     public void dispose() {}
 
     /**

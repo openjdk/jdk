@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -84,10 +84,12 @@ public final class CompositeStrike extends FontStrike {
         return strike;
     }
 
+    @Override
     public int getNumGlyphs() {
         return compFont.getNumGlyphs();
     }
 
+    @Override
     StrikeMetrics getFontMetrics() {
         if (strikeMetrics == null) {
             StrikeMetrics compMetrics = new StrikeMetrics();
@@ -112,6 +114,7 @@ public final class CompositeStrike extends FontStrike {
      * strike. If its an invalid glyph code for a valid slot, then the
      * physical font for that slot will substitute the missing glyph.
      */
+    @Override
     void getGlyphImagePtrs(int[] glyphCodes, long[] images, int  len) {
         PhysicalStrike strike = getStrikeForSlot(0);
         int numptrs = strike.getSlot0GlyphImagePtrs(glyphCodes, images, len);
@@ -125,25 +128,30 @@ public final class CompositeStrike extends FontStrike {
     }
 
 
+    @Override
     long getGlyphImagePtr(int glyphCode) {
         PhysicalStrike strike = getStrikeForGlyph(glyphCode);
         return strike.getGlyphImagePtr(glyphCode & SLOTMASK);
     }
 
+    @Override
     void getGlyphImageBounds(int glyphCode, Point2D.Float pt, Rectangle result) {
         PhysicalStrike strike = getStrikeForGlyph(glyphCode);
         strike.getGlyphImageBounds(glyphCode & SLOTMASK, pt, result);
     }
 
+    @Override
     Point2D.Float getGlyphMetrics(int glyphCode) {
         PhysicalStrike strike = getStrikeForGlyph(glyphCode);
         return strike.getGlyphMetrics(glyphCode & SLOTMASK);
     }
 
+    @Override
     Point2D.Float getCharMetrics(char ch) {
         return getGlyphMetrics(compFont.getMapper().charToGlyph(ch));
     }
 
+    @Override
     float getGlyphAdvance(int glyphCode) {
         PhysicalStrike strike = getStrikeForGlyph(glyphCode);
         return strike.getGlyphAdvance(glyphCode & SLOTMASK);
@@ -156,15 +164,18 @@ public final class CompositeStrike extends FontStrike {
      * cache advances here as apps tend to hold onto metrics objects when
      * performance is sensitive to it. Revisit this assumption later.
      */
+    @Override
     float getCodePointAdvance(int cp) {
         return getGlyphAdvance(compFont.getMapper().charToGlyph(cp));
     }
 
+    @Override
     Rectangle2D.Float getGlyphOutlineBounds(int glyphCode) {
         PhysicalStrike strike = getStrikeForGlyph(glyphCode);
         return strike.getGlyphOutlineBounds(glyphCode & SLOTMASK);
     }
 
+    @Override
     GeneralPath getGlyphOutline(int glyphCode, float x, float y) {
 
         PhysicalStrike strike = getStrikeForGlyph(glyphCode);

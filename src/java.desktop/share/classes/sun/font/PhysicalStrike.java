@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2008, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -91,6 +91,7 @@ public abstract class PhysicalStrike extends FontStrike {
      * context which is a shared resource on a physical font.
      */
 
+    @Override
     public int getNumGlyphs() {
         return physicalFont.getNumGlyphs();
     }
@@ -98,6 +99,7 @@ public abstract class PhysicalStrike extends FontStrike {
     /* These 3 metrics methods below should be implemented to return
      * values in user space.
      */
+    @Override
     StrikeMetrics getFontMetrics() {
         if (strikeMetrics == null) {
             strikeMetrics =
@@ -106,10 +108,12 @@ public abstract class PhysicalStrike extends FontStrike {
         return strikeMetrics;
     }
 
+    @Override
     float getCodePointAdvance(int cp) {
         return getGlyphAdvance(physicalFont.getMapper().charToGlyph(cp));
     }
 
+   @Override
    Point2D.Float getCharMetrics(char ch) {
         return getGlyphMetrics(physicalFont.getMapper().charToGlyph(ch));
     }

@@ -190,6 +190,7 @@ public final class FontDesignMetrics extends FontMetrics {
          * for the same key value. So we'll test to see if the table maps
          * to THIS reference. If it's a new one, we'll leave it alone.
          */
+        @Override
         public void dispose() {
             metricsCache.remove(key, this);
         }
@@ -213,6 +214,7 @@ public final class FontDesignMetrics extends FontMetrics {
             this.hash = font.hashCode() + frc.hashCode();
         }
 
+        @Override
         public boolean equals(Object key) {
             if (key == this) {
                 return true;
@@ -222,6 +224,7 @@ public final class FontDesignMetrics extends FontMetrics {
                 frc.equals(other.frc);
         }
 
+        @Override
         public int hashCode() {
             return hash;
         }
@@ -428,10 +431,12 @@ public final class FontDesignMetrics extends FontMetrics {
 
 
     /* Override of FontMetrics.getFontRenderContext() */
+    @Override
     public FontRenderContext getFontRenderContext() {
         return frc;
     }
 
+    @Override
     public int charWidth(char ch) {
         // default metrics for compatibility with legacy code
         float w;
@@ -444,6 +449,7 @@ public final class FontDesignMetrics extends FontMetrics {
         return (int)(0.5 + w);
     }
 
+    @Override
     public int charWidth(int ch) {
         if (!Character.isValidCodePoint(ch)) {
             ch = 0xffff;
@@ -454,6 +460,7 @@ public final class FontDesignMetrics extends FontMetrics {
         return (int)(0.5 + w);
     }
 
+    @Override
     public int stringWidth(String str) {
 
         float width = 0;
@@ -484,6 +491,7 @@ public final class FontDesignMetrics extends FontMetrics {
         return (int) (0.5 + width);
     }
 
+    @Override
     public int charsWidth(char[] data, int off, int len) {
 
         float width = 0;
@@ -550,6 +558,7 @@ public final class FontDesignMetrics extends FontMetrics {
      *                 described by this {@code FontMetrics} object.
      */
     // More efficient than base class implementation - reuses existing cache
+    @Override
     public int[] getWidths() {
         int[] widths = new int[256];
         for (char ch = 0 ; ch < 256 ; ch++) {
@@ -562,6 +571,7 @@ public final class FontDesignMetrics extends FontMetrics {
         return widths;
     }
 
+    @Override
     public int getMaxAdvance() {
         return (int)(0.99f + this.maxAdvance);
     }
@@ -571,6 +581,7 @@ public final class FontDesignMetrics extends FontMetrics {
    * glyphs in this font extend above the base line (measured in typographic
    * units).
    */
+    @Override
     public int getAscent() {
         return (int)(roundingUpValue + this.ascent);
     }
@@ -579,10 +590,12 @@ public final class FontDesignMetrics extends FontMetrics {
    * Returns the typographic descent of the font. This is the maximum distance
    * glyphs in this font extend below the base line.
    */
+    @Override
     public int getDescent() {
         return (int)(roundingUpValue + this.descent);
     }
 
+    @Override
     public int getLeading() {
         // nb this ensures the sum of the results of the public methods
         // for leading, ascent & descent sum to height.
@@ -600,6 +613,7 @@ public final class FontDesignMetrics extends FontMetrics {
     // because typically clients use ascent to determine the y location to
     // pass to drawString etc and we need to ensure that the height has enough
     // space below the baseline to fully contain any descender.
+    @Override
     public int getHeight() {
 
         if (height < 0) {
