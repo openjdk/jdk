@@ -26,7 +26,7 @@ import java.util.List;
 /*
  * @test
  * @bug 8399776
- * @summary type containment test fails after upward projection
+ * @summary Type containment test fails after upward projection
  * @compile ContainmentTest.java
  */
 class ContainmentTest {
@@ -34,13 +34,18 @@ class ContainmentTest {
         List<Box<T>> boxes;
     }
 
-    List<? extends Box<? extends Number>> testExt(Box<?> box) {
+    List<? extends Box<? extends Number>> testUnbound(Box<?> box) {
         var boxes = box.boxes; // infers List<? extends Box<? extends Number>>
         return boxes;
     }
 
-    List<? extends Box<? super Number>> testSup(Box<? super Number> box) {
-        var boxes = box.boxes; // infers List<? extends Box<? super Number>>
+    List<? extends Box<? extends Number>> testExtends(Box<? extends Integer> box) {
+        var boxes = box.boxes; // infers List<? extends Box<? extends Integer>>
+        return boxes;
+    }
+
+    List<? extends Box<? extends Number>> testSuper(Box<? super Integer> box) {
+        var boxes = box.boxes; // infers List<? extends Box<? super Integer>>
         return boxes;
     }
 }
