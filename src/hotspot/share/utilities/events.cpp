@@ -153,6 +153,42 @@ void UnloadingEventLog::log(Thread* thread, InstanceKlass* ik) {
   ik->name()->print_value_on(&st);
 }
 
+// The strings cut below are in modified UTF-8, where a character takes 1, 2, 3
+// or 6 bytes, the latter being a surrogate pair made of two 3 byte sequences.
+// A string can be cut at pos if that is neither inside a sequence nor between
+// the two halves of a surrogate pair.
+static bool is_utf8_boundary(const char* str, size_t pos, size_t len) {
+  if (pos == 0 || pos >= len) {
+    return true;
+  }
+  const unsigned char* s = (const unsigned char*)str;
+  if ((s[pos] & 0xC0) == 0x80) {
+    return false;
+  }
+  if (pos >= 3 && pos + 1 < len &&
+      s[pos] == 0xED && (s[pos + 1] & 0xF0) == 0xB0 &&
+      s[pos - 3] == 0xED && (s[pos - 2] & 0xF0) == 0xA0) {
+    return false;
+  }
+  return true;
+}
+
+// The last position not after pos where str can be cut, to end a kept part.
+static size_t utf8_boundary_before(const char* str, size_t pos, size_t len) {
+  while (!is_utf8_boundary(str, pos, len)) {
+    pos--;
+  }
+  return pos;
+}
+
+// The first position not before pos where str can be cut, to start a kept part.
+static size_t utf8_boundary_after(const char* str, size_t pos, size_t len) {
+  while (!is_utf8_boundary(str, pos, len)) {
+    pos++;
+  }
+  return pos;
+}
+
 void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
                              const char* message, const char* file, int line,
                              int message_length_limit) {
@@ -170,8 +206,16 @@ void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
   //   Exception <a 'NAME'{ADDR}: MESSAGE> (ADDR) \nthrown [FILE, line LINE]
   // and has to fit a fixed size buffer, while NAME, MESSAGE and FILE have no
   // upper bound. NAME and FILE are capped first, which bounds everything but
-  // MESSAGE, and MESSAGE then gets what is left. The caps are small enough
-  // that the trailer, which starts at "> (", always fits.
+  // MESSAGE, and MESSAGE then gets what is left. The caps are well above usual
+  // class names and source file names, and low enough to leave room for
+  // MESSAGE. With 18 bytes for ADDR and at most 11 for LINE:
+  //   "Exception <a '..." NAME "'{" ADDR "}"            17 + 128 + 21 = 166
+  //   ": "                                                              2
+  //   "> (" ADDR ") \nthrown [" FILE ", line " LINE "]"  32 + 160 + 19 = 211
+  // which is 379 of the 511 bytes of a record, so MESSAGE gets at least 132
+  // and the trailer, which starts at "> (", always fits its buffer below.
+  // Wherever a string is cut, it is cut at a character boundary and so may be
+  // a few bytes shorter than its cap.
   static const size_t max_name_len = 128;
   static const size_t max_file_len = 160;
 
@@ -185,7 +229,7 @@ void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
       file_len = strlen(file);
     }
     if (file_len > max_file_len) {
-      file += file_len - max_file_len;
+      file += utf8_boundary_after(file, file_len - max_file_len, file_len);
     }
   }
   char trailer[256];
@@ -204,8 +248,10 @@ void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
   if (name_len <= max_name_len) {
     h_exception->print_value_on(&st);
   } else {
+    const char* base = (const char*)name->base();
+    size_t start = utf8_boundary_after(base, name_len - max_name_len, name_len);
     st.print_raw("a '...");
-    st.write((const char*)name->base() + name_len - max_name_len, max_name_len);
+    st.write(base + start, name_len - start);
     st.print_raw("'");
     h_exception->print_address_on(&st);
   }
@@ -217,7 +263,11 @@ void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
     const size_t capacity = _records[index].data.size() - 1;
     const size_t used = st.size() + trailer_len;
     const size_t available = capacity > used ? capacity - used : 0;
-    size_t len = message_length_limit > 0 ? strnlen(message, message_length_limit) : strlen(message);
+    const size_t full_len = strlen(message);
+    size_t len = full_len;
+    if (message_length_limit > 0 && len > (size_t)message_length_limit) {
+      len = utf8_boundary_before(message, message_length_limit, full_len);
+    }
     if (len <= available) {
       st.write(message, len);
     } else {
@@ -230,10 +280,12 @@ void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
       size_t marker_len = strlen(marker);
       if (available >= marker_len) {
         size_t half = (available - marker_len) / 2;
-        jio_snprintf(marker, sizeof(marker), " ... (%zu characters omitted) ... ", len - 2 * half);
-        st.write(message, half);
+        size_t head_len = utf8_boundary_before(message, half, len);
+        size_t tail_start = utf8_boundary_after(message, len - half, len);
+        jio_snprintf(marker, sizeof(marker), " ... (%zu characters omitted) ... ", tail_start - head_len);
+        st.write(message, head_len);
         st.print_raw(marker);
-        st.write(message + len - half, half);
+        st.write(message + tail_start, len - tail_start);
       }
     }
   }
