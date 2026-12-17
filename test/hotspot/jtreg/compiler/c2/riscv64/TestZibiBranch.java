@@ -40,13 +40,11 @@ import jdk.test.lib.Asserts;
 // policy: it verifies that C2 actually selects beqi/bnei for the Zibi
 // branch-with-immediate extension, and only runs where Zibi is present.
 //
-// Zibi source: there is currently no Linux hwprobe/HWCAP bit for Zibi, so the
-// only mechanism that reports it in vm.cpu.features is the vendor detection
-// path (PicoHeart Jupiter A2 enables ext_Zibi, whose feature string "zibi" is
-// then appended to vm.cpu.features). The @requires gate above therefore only
-// selects this test on hardware where Zibi was reliably detected. Each @IR rule
-// is additionally gated with applyIfCPUFeature={"zibi","true"} so the codegen
-// checks fire only when the VM confirms the feature is active.
+// Only execute this test when vm.cpu.features reports Zibi. Automatic Zibi
+// detection is not yet implemented, so the @requires gate above currently skips
+// this test. Setting UseZibi alone is not proof of hardware support. Each @IR
+// rule is additionally gated with applyIfCPUFeature={"zibi","true"} so the
+// codegen checks fire only when the VM confirms the feature is active.
 //
 // Each test method is shaped as a one-armed `if` with a store side effect so
 // that C2 keeps a real two-way branch (a boolean-returning comparison would be

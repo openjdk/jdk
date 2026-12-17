@@ -864,7 +864,7 @@ static void check_zibi_encoding(bool is_beqi, Register rs1, uint32_t cimm, int64
   } else {
     _masm.bnei(rs1, cimm, entry + offset);
   }
-  _masm.flush();
+  _masm.invalidate_icache();
 
   uint32_t insn = Assembler::ld_instr(entry);
   EXPECT_EQ(insn & 0x7f, (uint32_t)0b1100011)           << "opcode";
@@ -931,7 +931,7 @@ static int64_t run_zibi_branch(bool is_beqi, uint32_t cimm, int64_t arg) {
     _masm.mv(c_rarg0, taken_val);
     _masm.ret();
   }
-  _masm.flush();
+  _masm.invalidate_icache();
   int64_t ret = ((zibi_func)entry)(arg);
   BufferBlob::free(bb);
   return ret;
