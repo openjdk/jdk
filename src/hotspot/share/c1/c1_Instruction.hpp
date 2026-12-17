@@ -1857,7 +1857,7 @@ LEAF(BlockBegin, StateSplit)
     critical_edge_split_flag      = 1 << 8, // set for all blocks that are introduced when critical edges are split
     linear_scan_loop_header_flag  = 1 << 9, // set during loop-detection for LinearScan
     linear_scan_loop_end_flag     = 1 << 10, // set during loop-detection for LinearScan
-    donot_eliminate_range_checks  = 1 << 11, // Should be try to eliminate range checks in this block
+    donot_eliminate_range_checks  = 1 << 11, // Should we try to eliminate range checks in this block
     late_block_flag               = 1 << 12  // This block was added or modified during LIR-generation
   };
 
