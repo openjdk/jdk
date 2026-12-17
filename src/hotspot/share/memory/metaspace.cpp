@@ -634,6 +634,16 @@ size_t Metaspace::commit_alignment_words() {
   return metaspace::Settings::commit_granule_words();
 }
 
+// Helper macro to align_down flag by alignment and use FLAG_SET_ERGO
+// to set the actual flag value if the value changed.
+// FLAG_SET_ERGO is a macro so we can't use a function here.
+#define ALIGN_DOWN_FLAG(flag, alignment) {                    \
+  size_t aligned_size = align_down_bounded(flag, alignment);  \
+  if (aligned_size != flag) {                                 \
+    FLAG_SET_ERGO(flag, aligned_size);                        \
+  }                                                           \
+}
+
 void Metaspace::ergo_initialize() {
 
   // Must happen before using any setting from Settings::---
@@ -663,7 +673,12 @@ void Metaspace::ergo_initialize() {
   // We still adjust CompressedClassSpaceSize to reasonable limits, mainly to
   //  save on reserved space, and to make ergnonomics less confusing.
 
-  MaxMetaspaceSize = MAX2(MaxMetaspaceSize, commit_alignment());
+  // The lower bound of MaxMetaspaceSize is currently 128K so it can
+  // never be smaller than commit_alignment(). If that ever changes,
+  // then use ALIGN_DOWN_FLAG() to update MaxMetaspaceSize.
+  assert(MaxMetaspaceSize > commit_alignment(),
+         "MaxMetaspaceSize=%zu should be larger than commit_alignment=%zu",
+         MaxMetaspaceSize, commit_alignment());
 
 #if INCLUDE_CLASS_SPACE
 
@@ -724,12 +739,14 @@ void Metaspace::ergo_initialize() {
     // We let the constraint functions deal with the mis-configuration.
   }
 
-  MetaspaceSize = align_down_bounded(MetaspaceSize, commit_alignment());
+  ALIGN_DOWN_FLAG(MetaspaceSize, commit_alignment());
 
-  MinMetaspaceExpansion = align_down_bounded(MinMetaspaceExpansion, commit_alignment());
-  MaxMetaspaceExpansion = align_down_bounded(MaxMetaspaceExpansion, commit_alignment());
+  ALIGN_DOWN_FLAG(MinMetaspaceExpansion, commit_alignment());
 
+  ALIGN_DOWN_FLAG(MaxMetaspaceExpansion, commit_alignment());
 }
+
+#undef ALIGN_DOWN_FLAG
 
 void Metaspace::global_initialize() {
   MetaspaceGC::initialize(); // <- since we do not prealloc init chunks anymore is this still needed?
