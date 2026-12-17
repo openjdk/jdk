@@ -29,4 +29,4 @@
 using G1ScannerTasksQueue = OverflowTaskQueue<ScannerTask, mtGC>;
 using G1ScannerTasksQueueSet = GenericTaskQueueSet<G1ScannerTasksQueue, mtGC>;
 
-#endif
+#endif // SHARE_GC_G1_G1SCANNERTASKQUEUE_HPP
