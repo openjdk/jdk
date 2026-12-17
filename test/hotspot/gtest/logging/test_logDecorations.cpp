@@ -25,6 +25,7 @@
 #include "logging/logTagSet.hpp"
 #include "runtime/os.hpp"
 #include "unittest.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/globalDefinitions.hpp"
 
 static const LogTagSet& tagset = LogTagSetMapping<LOG_TAGS(logging, safepoint)>::tagset();
@@ -109,7 +110,7 @@ TEST_VM(LogDecorations, timestamps) {
 
     // Verify format of timestamp
     const char* suffix;
-    for (suffix = decoration; isdigit(*suffix); suffix++) {
+    for (suffix = decoration; Characters::isdigit(*suffix); suffix++) {
       // Skip over digits
     }
     EXPECT_STREQ(test_decorator[i].suffix, suffix);
@@ -227,7 +228,7 @@ TEST(LogDecorations, identifiers) {
 
     // Verify format
     const char* str;
-    for (str = reported; isdigit(*str); str++) {
+    for (str = reported; Characters::isdigit(*str); str++) {
       // Skip over digits
     }
     EXPECT_EQ('\0', *str) << "Should only contain digits";

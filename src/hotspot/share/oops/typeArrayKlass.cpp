@@ -40,6 +40,7 @@
 #include "oops/typeArrayOop.inline.hpp"
 #include "runtime/arguments.hpp"
 #include "runtime/handles.inline.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/macros.hpp"
 
 TypeArrayKlass* TypeArrayKlass::create_klass(BasicType type,
@@ -237,7 +238,7 @@ static void print_boolean_array(typeArrayOop ta, int print_len, outputStream* st
 static void print_char_array(typeArrayOop ta, int print_len, outputStream* st) {
   for (int index = 0; index < print_len; index++) {
     jchar c = ta->char_at(index);
-    st->print_cr(" - %3d: %x %c", index, c, isprint(c) ? c : ' ');
+    st->print_cr(" - %3d: %x %c", index, c, Characters::isprint(static_cast<int>(c)) ? c : ' ');
   }
 }
 
@@ -259,7 +260,7 @@ static void print_double_array(typeArrayOop ta, int print_len, outputStream* st)
 static void print_byte_array(typeArrayOop ta, int print_len, outputStream* st) {
   for (int index = 0; index < print_len; index++) {
     jbyte c = ta->byte_at(index);
-    st->print_cr(" - %3d: %x %c", index, c, isprint(c) ? c : ' ');
+    st->print_cr(" - %3d: %x %c", index, c, Characters::isprint(c) ? c : ' ');
   }
 }
 

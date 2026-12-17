@@ -24,6 +24,7 @@
 #include "jvm.h"
 #include "logging/logDecorators.hpp"
 #include "runtime/os.hpp"
+#include "utilities/characters.hpp"
 #include "unittest.hpp"
 
 static LogDecorators::Decorator decorator_array[] = {
@@ -80,7 +81,7 @@ TEST(LogDecorators, from_and_to_name) {
 
     // Test case insensitivity
     char* name_cpy = os::strdup(name, mtTest);
-    name_cpy[0] = toupper(name_cpy[0]);
+    name_cpy[0] = Characters::toupper(name_cpy[0]);
     decorator2 = LogDecorators::from_string(name_cpy);
     os::free(name_cpy);
     EXPECT_EQ(decorator, decorator2);
@@ -100,7 +101,7 @@ TEST(LogDecorators, from_and_to_abbr) {
 
     // Test case insensitivity
     char* abbr_cpy = os::strdup(abbr, mtTest);
-    abbr_cpy[0] = toupper(abbr_cpy[0]);
+    abbr_cpy[0] = Characters::toupper(abbr_cpy[0]);
     decorator2 = LogDecorators::from_string(abbr_cpy);
     os::free(abbr_cpy);
     EXPECT_EQ(decorator, decorator2);

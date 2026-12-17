@@ -29,6 +29,7 @@
 #include "memory/allocation.inline.hpp"
 #include "runtime/arguments.hpp"
 #include "runtime/os.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/defaultStream.hpp"
 #include "utilities/globalDefinitions.hpp"
 
@@ -86,7 +87,7 @@ LogFileOutput::~LogFileOutput() {
 static size_t parse_value(const char* value_str) {
   char* end;
   unsigned long long value = strtoull(value_str, &end, 10);
-  if (!isdigit(*value_str) || end != value_str + strlen(value_str) || value >= SIZE_MAX) {
+  if (!Characters::isdigit(*value_str) || end != value_str + strlen(value_str) || value >= SIZE_MAX) {
     return SIZE_MAX;
   }
   return value;

@@ -31,6 +31,7 @@
 #include "testutils.hpp"
 #include "threadHelper.inline.hpp"
 #include "utilities/align.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/macros.hpp"
 #include "utilities/ostream.hpp"
@@ -1098,7 +1099,7 @@ static bool very_simple_string_matcher(const char* pattern, const char* s) {
   for (size_t i = 0; i < lp; i ++) {
     switch (pattern[i]) {
       case '.': continue;
-      case 'd': if (!isdigit(s[i])) return false; break;
+      case 'd': if (!Characters::isdigit(s[i])) return false; break;
       case 'a': if (!isascii(s[i])) return false; break;
       default: if (s[i] != pattern[i]) return false; break;
     }

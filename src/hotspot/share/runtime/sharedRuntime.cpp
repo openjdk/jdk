@@ -86,6 +86,7 @@
 #include "runtime/vframe.inline.hpp"
 #include "runtime/vframeArray.hpp"
 #include "runtime/vm_version.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/copy.hpp"
 #include "utilities/dtrace.hpp"
 #include "utilities/events.hpp"
@@ -302,7 +303,7 @@ void SharedRuntime::debug_print_value(jshort x) {
 }
 
 void SharedRuntime::debug_print_value(jchar x) {
-  tty->print_cr("char %c %d", isprint(x) ? x : ' ', x);
+  tty->print_cr("char %c %d", Characters::isprint(static_cast<int>(x)) ? x : ' ', x);
 }
 
 void SharedRuntime::debug_print_value(jint x) {

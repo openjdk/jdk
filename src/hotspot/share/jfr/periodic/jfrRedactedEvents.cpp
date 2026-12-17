@@ -35,6 +35,7 @@
 #include "services/diagnosticArgument.hpp"
 #include "services/diagnosticFramework.hpp"
 #include "services/management.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/growableArray.hpp"
 #include "utilities/ostream.hpp"
 
@@ -552,7 +553,7 @@ String* JfrRedactedEvents::concatenate(StringArray* strings) {
 }
 
 bool JfrRedactedEvents::equals_case_insensitive(char a, char b) {
-  return tolower((unsigned char)a) == tolower((unsigned char)b);
+  return Characters::tolower(a) == Characters::tolower(b);
 }
 
 bool JfrRedactedEvents::is_redacted_key(const char* key) {

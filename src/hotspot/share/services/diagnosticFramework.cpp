@@ -32,6 +32,7 @@
 #include "services/diagnosticArgument.hpp"
 #include "services/diagnosticFramework.hpp"
 #include "services/management.hpp"
+#include "utilities/characters.hpp"
 
 CmdLine::CmdLine(const char* line, size_t len, bool no_command_name)
   : _cmd(line), _cmd_len(0), _args(nullptr), _args_len(0)
@@ -44,7 +45,7 @@ CmdLine::CmdLine(const char* line, size_t len, bool no_command_name)
   line_end = &line[len];
 
   // Skip whitespace in the beginning of the line.
-  while (_cmd < line_end && isspace(_cmd[0])) {
+  while (_cmd < line_end && Characters::isspace(_cmd[0])) {
     _cmd++;
   }
   cmd_end = _cmd;
@@ -54,7 +55,7 @@ CmdLine::CmdLine(const char* line, size_t len, bool no_command_name)
     _cmd_len = 0;
   } else {
     // Look for end of the command name
-    while (cmd_end < line_end && !isspace(cmd_end[0])) {
+    while (cmd_end < line_end && !Characters::isspace(cmd_end[0])) {
       cmd_end++;
     }
     _cmd_len = cmd_end - _cmd;

@@ -71,6 +71,7 @@
 #include "services/runtimeService.hpp"
 #include "symbolengine.hpp"
 #include "utilities/align.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/decoder.hpp"
 #include "utilities/defaultStream.hpp"
@@ -5075,7 +5076,7 @@ static void set_path_prefix(char* buf, LPCWSTR* prefix, int* prefix_off, bool* n
   *prefix_off = 0;
   *needs_fullpath = true;
 
-  if (::isalpha(buf[0]) && !::IsDBCSLeadByte(buf[0]) && buf[1] == ':' && buf[2] == '\\') {
+  if (Characters::isalpha(buf[0]) && !::IsDBCSLeadByte(buf[0]) && buf[1] == ':' && buf[2] == '\\') {
     *prefix = L"\\\\?\\";
   } else if (buf[0] == '\\' && buf[1] == '\\') {
     if (buf[2] == '?' && buf[3] == '\\') {
@@ -5596,7 +5597,7 @@ char * os::native_path(char *path) {
     src++;
   }
 
-  if (::isalpha(*src) && !::IsDBCSLeadByte(*src) && src[1] == ':') {
+  if (Characters::isalpha(*src) && !::IsDBCSLeadByte(*src) && src[1] == ':') {
     // Remove leading separators if followed by drive specifier.  This
     // hack is necessary to support file URLs containing drive
     // specifiers (e.g., "file://c:/path").  As a side effect,
@@ -6511,7 +6512,7 @@ static void print_snippet(const void* p, outputStream* st) {
   const char* b = (char*)v;
   st->put('\"');
   for (int i = 0; i < num_bytes; i++) {
-    st->put(::isgraph(b[i]) ? b[i] : '.');
+    st->put(Characters::isgraph(b[i]) ? b[i] : '.');
   }
   st->put('\"');
   st->put(']');

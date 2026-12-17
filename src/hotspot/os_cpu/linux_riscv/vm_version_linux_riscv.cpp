@@ -33,6 +33,7 @@
 #include "runtime/os.hpp"
 #include "runtime/os.inline.hpp"
 #include "runtime/vm_version.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/formatBuffer.hpp"
 
 #include <asm/hwcap.h>
@@ -224,7 +225,7 @@ void VM_Version::setup_cpu_available_features() {
           char prebuf[3] = {};
           assert(strlen(tmp) > 1, "Must be");
           prebuf[0] = ' ';
-          prebuf[1] = (char)tolower(tmp[0]);
+          prebuf[1] = (char)Characters::tolower(tmp[0]);
           strcat(buf, prebuf);
           strcat(buf, &tmp[1]);
         }

@@ -35,6 +35,7 @@
 #include "runtime/fieldDescriptor.inline.hpp"
 #include "runtime/handles.inline.hpp"
 #include "runtime/signature.hpp"
+#include "utilities/characters.hpp"
 
 Symbol* fieldDescriptor::generic_signature() const {
   if (!has_generic_signature()) {
@@ -212,7 +213,7 @@ void fieldDescriptor::print_on_for(outputStream* st, oop obj, int indent, const 
     case T_CHAR:
       {
         jchar c = obj->char_field(field_offset_in_obj);
-        st->print("%c %d", isprint(c) ? c : ' ', c);
+        st->print("%c %d", Characters::isprint(static_cast<int>(c)) ? c : ' ', c);
       }
       break;
     case T_DOUBLE:
