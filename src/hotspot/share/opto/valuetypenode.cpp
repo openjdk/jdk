@@ -1451,7 +1451,15 @@ Node* ValueTypeNode::Ideal(PhaseGVN* phase, bool can_reshape) {
   //   for the old allocation since larval value objects do have unique identities.
   Node* base = is_loaded(phase);
   if (base != nullptr && !base->is_ValueType() && !phase->type(base)->maybe_null() && phase->C->allow_macro_nodes() && AllocateNode::Ideal_allocation(base) == nullptr) {
-    if (oop != base || !is_allocated(phase)) {
+    assert(oop != base || is_allocated(phase), "non-null oop must be allocated");
+    // Only allow base reuse if we can guarantee that base has equal to or worse
+    // escape state than oop. See the related comment at the beginning of
+    // replace_allocation. Here, we do not know the escape state of base (we
+    // cannot directly observe an allocation for it), so we only allow the
+    // special case where we observe an immediate allocation for oop and see it
+    // is NoEscape (base is always equal or worse).
+    AllocateNode* alloc_oop = AllocateNode::Ideal_allocation(oop);
+    if (oop != base && alloc_oop != nullptr && alloc_oop->is_non_escaping()) {
       set_oop(*phase, base);
       set_is_buffered(*phase);
       return this;
