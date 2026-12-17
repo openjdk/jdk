@@ -30,9 +30,9 @@ import jdk.test.whitebox.WhiteBox;
 
 /*
  * @test TestUpgradeToFullGC
- * @bug 8397891
+ * @bug 8397891 8399608
  * @summary Tests that upgrades to full gc occur properly or not depending on the
- *          type of garbage collection if the old gen is expanded.
+ *          allocation and type of garbage collection if the old gen is expanded.
  * @requires vm.gc.Serial
  * @requires vm.flagless
  * @library /test/lib
@@ -46,9 +46,10 @@ public class TestUpgradeToFullGC {
     private static final int MB = 1024 * 1024;
     private static final String UPGRADE_STRING = "Upgrade to full collection";
     private static enum TestCase {
-        AllocationFits,  // Allocation fits into old generation without expanding old gen. A young GC will NOT upgrade to full gc.
-        Upgrade,         // Allocation does not fit into old generation expands old gen. A young GC will upgrade to full gc.
-        WhiteBox         // Allocation does not fit into old generation expands old gen. A whitebox young GC will not upgrade to full gc anyway.
+        DirectFull,      // Allocation does not fit young gen, direct allocation into old gen. No young collection will be executed.
+        AllocationFits,  // Allocation fits into old generation without expanding old gen. A young collection will NOT upgrade to full collection.
+        Upgrade,         // Allocation does not fit into old generation expands old gen. A young collection will upgrade to full collection.
+        WhiteBox         // Allocation does not fit into old generation expands old gen. A whitebox young collection will not upgrade to full collection anyway.
     };
 
     private static void runTest(TestCase test) throws Exception {
@@ -67,6 +68,12 @@ public class TestUpgradeToFullGC {
         System.out.println(output.getStderr());
         System.out.flush();
         switch (test) {
+            case DirectFull : {
+                output.shouldNotContain("Pause Young (Allocation Failure)");
+                output.shouldNotContain(UPGRADE_STRING);
+                output.shouldContain("Pause Full (Allocation Failure)");
+                break;
+            }
             case AllocationFits: {
                 output.shouldContain("Pause Young (Allocation Failure)");
                 output.shouldNotContain(UPGRADE_STRING);
@@ -91,6 +98,7 @@ public class TestUpgradeToFullGC {
     }
 
     public static void main(String args[]) throws Exception {
+        runTest(TestCase.DirectFull);
         runTest(TestCase.AllocationFits);
         runTest(TestCase.Upgrade);
         runTest(TestCase.WhiteBox);
@@ -107,6 +115,11 @@ public class TestUpgradeToFullGC {
             Object obj = null;
 
             switch (TestCase.valueOf(args[0])) {
+                case TestCase.DirectFull: {
+                    // Can not be accomodated in young generation, so a full GC should occur immediately.
+                    obj = new byte[40 * MB];
+                    break;
+                }
                 case TestCase.AllocationFits: {
                     // Can be allocated in Old gen without expansion, so no upgrade to full gc occurs.
                     obj = new byte[2 * MB];

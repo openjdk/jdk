@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2001, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2001, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -190,7 +190,7 @@ class DefNewGeneration: public Generation {
   HeapWord* block_start(const void* p) const;
 
   HeapWord* par_allocate(size_t word_size);
-  HeapWord* expand_and_allocate(size_t word_size);
+  HeapWord* allocate_with_expansion(size_t word_size);
 
   void gc_epilogue();
 

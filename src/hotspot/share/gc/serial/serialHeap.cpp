@@ -148,7 +148,7 @@ GrowableArray<MemoryPool*> SerialHeap::memory_pools() {
 HeapWord* SerialHeap::allocate_loaded_archive_space(size_t word_size) {
   MutexLocker ml(Heap_lock);
   HeapWord* const addr = old_gen()->allocate(word_size);
-  return addr != nullptr ? addr : old_gen()->expand_and_allocate(word_size);
+  return addr != nullptr ? addr : old_gen()->allocate_with_expansion(word_size);
 }
 
 void SerialHeap::complete_loaded_archive_space(MemRegion archive_space) {
@@ -272,10 +272,10 @@ size_t SerialHeap::max_capacity() const {
 HeapWord* SerialHeap::expand_heap_and_allocate(size_t size, bool is_tlab) {
   assert(Heap_lock->is_locked(), "precondition");
 
-  HeapWord* result = _young_gen->expand_and_allocate(size);
+  HeapWord* result = _young_gen->allocate_with_expansion(size);
 
   if (result == nullptr && !is_tlab) {
-    result = _old_gen->expand_and_allocate(size);
+    result = _old_gen->allocate_with_expansion(size);
   }
 
   assert(result == nullptr || is_in_reserved(result), "result not in heap");
@@ -458,17 +458,16 @@ HeapWord* SerialHeap::satisfy_failed_allocation(size_t size, bool is_tlab) {
   bool clear_soft_refs = GCCause::should_clear_all_soft_refs(_gc_cause);
   // If young-gen can handle this allocation, attempt young-gc first.
   bool should_run_young_gc = is_tlab || allocation_size_in_bytes <= _young_gen->eden()->capacity();
-  bool young_collection_succeeded = false;
 
   if (should_run_young_gc) {
-    young_collection_succeeded = do_young_collection(clear_soft_refs);
-  }
+    bool young_collection_succeeded = do_young_collection(clear_soft_refs);
 
-  bool should_upgrade = should_upgrade_to_full_collection(old_capacity_at_collection_start);
-  if (!should_upgrade && young_collection_succeeded) {
-    result = _young_gen->par_allocate(size);
-    if (result != nullptr) {
-      return result;
+    if (young_collection_succeeded &&
+        !should_upgrade_to_full_collection(old_capacity_at_collection_start)) {
+      result = _young_gen->par_allocate(size);
+      if (result != nullptr) {
+        return result;
+      }
     }
   }
 
@@ -478,7 +477,7 @@ HeapWord* SerialHeap::satisfy_failed_allocation(size_t size, bool is_tlab) {
   // expansion if needed.
   result = _young_gen->par_allocate(size);
   if (result == nullptr && !is_tlab) {
-    result = _old_gen->expand_and_allocate(size);
+    result = _old_gen->allocate_with_expansion(size);
   }
   if (result != nullptr) {
     return result;

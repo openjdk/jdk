@@ -391,19 +391,18 @@ oop TenuredGeneration::allocate_for_promotion(oop obj, size_t obj_size) {
   HeapWord* result = allocate(obj_size);
   if (result == nullptr) {
     // Promotion of obj into gen failed.  Try to expand and allocate.
-    result = expand_and_allocate(obj_size);
+    result = allocate_with_expansion(obj_size);
   }
 
   return cast_to_oop<HeapWord*>(result);
 }
 
-HeapWord*
-TenuredGeneration::expand_and_allocate(size_t word_size) {
+HeapWord* TenuredGeneration::allocate_with_expansion(size_t word_size) {
   HeapWord* result = allocate(word_size);
   if (result != nullptr) {
     return result;
   }
-  expand(word_size*HeapWordSize, _min_heap_delta_bytes);
+  expand(word_size * HeapWordSize, _min_heap_delta_bytes);
   return allocate(word_size);
 }
 

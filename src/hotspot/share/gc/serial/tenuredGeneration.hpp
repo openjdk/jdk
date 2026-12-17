@@ -123,8 +123,8 @@ public:
   // Multi-threaded version.
   inline HeapWord* par_allocate(size_t word_size);
 
-  // Expand the old-gen then invoke allocate above.
-  HeapWord* expand_and_allocate(size_t word_size);
+  // Try to allocate the given size, potentially expanding the heap.
+  HeapWord* allocate_with_expansion(size_t word_size);
 
   void gc_epilogue();
 
