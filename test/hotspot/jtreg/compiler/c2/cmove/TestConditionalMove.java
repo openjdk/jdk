@@ -32,7 +32,7 @@ import jdk.test.lib.Utils;
 
 /*
  * @test
- * @bug 8289422 8306088 8313720
+ * @bug 8289422 8306088 8313720 8399484
  * @key randomness
  * @summary Auto-vectorization enhancement to support vector conditional move.
  * @library /test/lib /
@@ -3831,6 +3831,12 @@ public class TestConditionalMove {
         }
     }
 
+    private static void init(short[] a) {
+        for (int i = 0; i < SIZE; i++) {
+            a[i] = (short) RANDOM.nextInt();
+        }
+    }
+
     private static void init(long[] a) {
         for (int i = 0; i < SIZE; i++) {
             a[i] = RANDOM.nextLong();
@@ -3866,6 +3872,33 @@ public class TestConditionalMove {
                 case 7, 8, 9 -> RANDOM.nextDouble();
                 default -> Double.longBitsToDouble(RANDOM.nextLong());
             };
+        }
+    }
+
+    @Run(test = {"testCMoveFloatShortCmp"})
+    private void testCMove_runner_three() {
+        short[] aS = new short[SIZE];
+        short[] bS = new short[SIZE];
+        float[] aF = new float[SIZE];
+        float[] bF = new float[SIZE];
+
+        init(aS);
+        init(bS);
+        init(aF);
+        init(bF);
+
+        testCMoveFloatShortCmp(aS, bS, aF, bF);
+
+        for (int i = 0; i < bF.length; i++) {
+            Asserts.assertEquals(bF[i], aS[i] > bS[i] ? 1.5f : aF[i]);
+        }
+    }
+
+    @Test
+    @IR(failOn = {IRNode.STORE_VECTOR})
+    public void testCMoveFloatShortCmp(short[] aS, short[] bS, float[] aF, float[] bF) {
+        for (int i = 0; i < bF.length; i++) {
+            bF[i] = aS[i] > bS[i] ? 1.5f : aF[i];
         }
     }
 }

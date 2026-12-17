@@ -37,7 +37,7 @@ import java.util.Random;
 
 /*
  * @test
- * @bug 8325155 8342095
+ * @bug 8325155 8342095 8399589
  * @key randomness
  * @summary Test some cases that vectorize after the removal of the alignment boundaries code.
  *          Now, we instead check if use-def connections have compatible type size.
@@ -129,6 +129,8 @@ public class TestCompatibleUseDefTypeSize {
         tests.put("testLongToShort", () -> { return testLongToShort(aL.clone(), bS.clone()); });
         tests.put("testLongToChar",  () -> { return testLongToChar(aL.clone(), bC.clone()); });
         tests.put("testLongToInt",   () -> { return testLongToInt(aL.clone(), bI.clone()); });
+        tests.put("testByteToFloatMove",   () -> { return testByteToFloatMove(aB.clone(), bF.clone()); });
+        tests.put("testShortToFloatMove",   () -> { return testShortToFloatMove(aS.clone(), bF.clone()); });
         tests.put("testFloatToIntMemorySegment",   () -> { return testFloatToIntMemorySegment(copyF(aMSF), bF.clone()); });
         tests.put("testDoubleToLongMemorySegment", () -> { return testDoubleToLongMemorySegment(copyD(aMSD), bD.clone()); });
         tests.put("testIntToFloatMemorySegment",   () -> { return testIntToFloatMemorySegment(copyF(aMSF), bF.clone()); });
@@ -172,6 +174,8 @@ public class TestCompatibleUseDefTypeSize {
                  "testLongToShort",
                  "testLongToChar",
                  "testLongToInt",
+                 "testByteToFloatMove",
+                 "testShortToFloatMove",
                  "testFloatToIntMemorySegment",
                  "testDoubleToLongMemorySegment",
                  "testIntToFloatMemorySegment",
@@ -548,6 +552,28 @@ public class TestCompatibleUseDefTypeSize {
         }
 
         return new Object[] { shorts, res };
+    }
+
+    @Test
+    @IR(counts = {IRNode.STORE_VECTOR,  "= 0"},
+        applyIfOr = {"AlignVector", "false", "UseCompactObjectHeaders", "false"},
+        applyIfCPUFeatureOr = {"avx", "true", "asimd", "true", "rvv", "true"})
+    static Object[] testByteToFloatMove(byte[] bytes, float[] floats) {
+        for (int i = 0; i < bytes.length; i++) {
+            floats[i] = Float.intBitsToFloat(bytes[i]);
+        }
+        return new Object[]{ bytes, floats };
+    }
+
+    @Test
+    @IR(counts = {IRNode.STORE_VECTOR,  "= 0"},
+        applyIfOr = {"AlignVector", "false", "UseCompactObjectHeaders", "false"},
+        applyIfCPUFeatureOr = {"avx", "true", "asimd", "true", "rvv", "true"})
+    static Object[] testShortToFloatMove(short[] shorts, float[] floats) {
+        for (int i = 0; i < shorts.length; i++) {
+            floats[i] = Float.intBitsToFloat(shorts[i]);
+        }
+        return new Object[]{ shorts, floats };
     }
 
     // Widening
