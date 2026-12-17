@@ -784,7 +784,7 @@ public final class HexFormat {
             return "";
         byte[] rep = new byte[digits];
         for (int i = rep.length - 1; i > 0; i -= 2) {
-            short pair = HexDigits.digitPair((byte)(value), ucase);
+            short pair = HexDigits.digitPair((byte)value, ucase);
             rep[i - 1] = (byte)pair;
             rep[i] = (byte)(pair >>> 8);
             value = value >>> 8;
