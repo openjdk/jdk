@@ -268,6 +268,7 @@ public final class CFont extends PhysicalFont implements FontSubstitution {
             nativeFontPtr = ptr;
         }
 
+        @Override
         public void dispose() {
             disposeNativeFont(nativeFontPtr);
         }
