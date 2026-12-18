@@ -1,0 +1,2 @@
+<!DOCTYPE child [<!ENTITY e ''>]>
+<child>&e;</child>

@@ -438,6 +438,10 @@ newer.
 
 In general, any version between these two should be usable.
 
+On Linux, use `--with-linker-type` to select the target linker. Use
+`--with-linker-type=list` to see valid options. Note that in order to
+use the mold linker you need GCC 12.1 or later.
+
 ### clang
 
 The minimum accepted version of clang is 13. Older versions will not be

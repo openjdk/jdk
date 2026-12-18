@@ -428,7 +428,8 @@ var getJibProfilesProfiles = function (input, common, data) {
             target_cpu: "aarch64",
             dependencies: ["devkit", "gtest", "graphviz", "pandoc", "tidy"],
             configure_args: [
-                "--with-macosx-version-max=11.00.00"
+                "--with-macosx-version-max=11.00.00",
+                "--with-zlib=system"
             ],
         },
 
@@ -1193,8 +1194,8 @@ var getJibProfilesDependencies = function (input, common) {
             server: "jpg",
             product: "jcov",
             version: "3.0",
-            build_number: "9",
-            file: "bundles/jcov-3.0+9.zip",
+            build_number: "10",
+            file: "bundles/jcov-3.0+10.zip",
             environment_name: "JCOV_HOME",
         },
 

@@ -339,7 +339,7 @@ private:
 
   static void initialize() NOT_CDS_RETURN;
 
-  static void verify();
+  static void verify() NOT_CDS_RETURN;
 
   // Widget for recording dependencies, as an N-to-M graph relation,
   // possibly cyclic.
@@ -381,14 +381,11 @@ private:
         return _deps->at(i);
       } else ShouldNotReachHere();
     }
-    void at_put(int i, E dep) const {
+    void at_put(int i, E dep) {
       TrainingDataLocker::assert_locked_or_snapshotted();
       assert(i >= 0 && i < length(), "oob");
-      if (_deps_dyn != nullptr) {
-        return _deps_dyn->at_put(i, dep);
-      } else if (_deps != nullptr) {
-        return _deps->at_put(i, dep);
-      } else ShouldNotReachHere();
+      copy_on_write_if_necessary();
+      _deps_dyn->at_put(i, dep);
     }
     bool append_if_missing(E dep) {
       TrainingDataLocker::assert_can_add();
@@ -467,7 +464,7 @@ private:
 
   virtual void metaspace_pointers_do(MetaspaceClosure *iter);
 
-  static void init_dumptime_table(TRAPS);
+  static void init_dumptime_table();
 
 #if INCLUDE_CDS
   virtual void remove_unshareable_info() {}
@@ -489,7 +486,7 @@ private:
     return nullptr;
   }
 
-  static void cleanup_after_redefinition();
+  static void cleanup_after_redefinition() NOT_CDS_RETURN;
 };
 
 // Training data that is associated with an InstanceKlass
@@ -926,6 +923,11 @@ class MethodTrainingData : public TrainingData {
 
   KlassTrainingData* _klass;
   Method* _holder;
+
+  // The compilation policy reads CURRENT, which starts with this method's
+  // compilation history from the input archive, or starts empty if there is none.
+  // NEXT records compilation activity from this training run. At the dump
+  // safepoint we merge NEXT into CURRENT for the output archive.
   enum { CURRENT = 0, NEXT = 1  };
   struct TrainingIteration {
     CompileTrainingData* _last_toplevel_compiles[CompLevel_count - 1];
@@ -994,6 +996,7 @@ class MethodTrainingData : public TrainingData {
   }
 
   void notice_compilation(int level, bool inlined = false) {
+    TrainingDataLocker::assert_can_add();
     if (!inlined) {
       _iterations[NEXT]._was_toplevel = true;
     }

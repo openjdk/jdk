@@ -1127,6 +1127,8 @@ ThreadsListEnumerator::ThreadsListEnumerator(Thread* cur_thread,
 // jdk.internal.vm.ThreadSnapshot support
 class GetThreadSnapshotHandshakeClosure: public HandshakeClosure {
 private:
+  enum class WaitMonitorState { UNKNOWN, OWNED, RELEASED };
+
   static OopStorage* oop_storage() {
     assert(_thread_service_storage != nullptr, "sanity");
     return _thread_service_storage;
@@ -1183,6 +1185,7 @@ public:
   OopHandle _carrier_thread;
   GrowableArray<OwnedLock>* _locks;
   Blocker _blocker;
+  WaitMonitorState _wait_monitor_state;
   bool _processed;
 
   GetThreadSnapshotHandshakeClosure(Handle thread_h):
@@ -1190,12 +1193,14 @@ public:
     _thread_h(thread_h), _java_thread(nullptr),
     _frame_count(0), _methods(nullptr), _bcis(nullptr),
     _thread_status(JavaThreadStatus::NEW), _thread_name(nullptr),
-    _locks(nullptr), _blocker(), _processed(false) {
+    _locks(nullptr), _blocker(), _wait_monitor_state(WaitMonitorState::UNKNOWN),
+    _processed(false) {
   }
   virtual ~GetThreadSnapshotHandshakeClosure() {
     delete _methods;
     delete _bcis;
     _thread_name.release(oop_storage());
+    _carrier_thread.release(oop_storage());
     if (_locks != nullptr) {
       for (int i = 0; i < _locks->length(); i++) {
         _locks->at(i)._obj.release(oop_storage());
@@ -1210,10 +1215,6 @@ private:
   void detect_locks(javaVFrame* jvf, int depth) {
     Thread* current = Thread::current();
 
-    ObjectMonitor* waiting_monitor = _java_thread == nullptr ?
-                                         java_lang_VirtualThread::current_waiting_monitor(_thread_h()) :
-                                         jvf->thread()->current_waiting_monitor();
-
     // Note we may have a waiting_monitor for internal waits i.e. class initialization waiting, and we
     // don't want to report that as-if Object::wait was called. So we check the frame information directly.
     if (depth == 0 && _blocker.is_empty()) {
@@ -1222,9 +1223,13 @@ private:
       if (jvf->method()->name() == vmSymbols::wait_name() &&
         jvf->method()->method_holder()->name() == vmSymbols::java_lang_Object()) {
         OopHandle lock_object;
+        ObjectMonitor* waiting_monitor = _java_thread == nullptr
+            ? java_lang_VirtualThread::current_waiting_monitor(_thread_h())
+            : jvf->thread()->current_waiting_monitor();
         if (waiting_monitor == nullptr) {
-          // We have started the native part of wait0() but have not yet set the current
-          // waiting monitor, so we need to extract the receiver directly from the frame.
+          // The waiting monitor can be null before starting the native part of wait0()
+          // or after it completes, while wait0() is returning to Java, so we need to
+          // extract the receiver directly from the frame.
           StackValueCollection* locs = jvf->locals();
           if (!locs->is_empty()) {
             StackValue* sv = locs->at(0);
@@ -1235,6 +1240,10 @@ private:
           }
         } else {
           lock_object = OopHandle(oop_storage(), waiting_monitor->object());
+          bool owns_monitor = _java_thread != nullptr
+              ? waiting_monitor->is_entered(_java_thread)
+              : waiting_monitor->owner() == ObjectMonitor::owner_id_from(_thread_h());
+          _wait_monitor_state = owns_monitor ? WaitMonitorState::OWNED : WaitMonitorState::RELEASED;
         }
         _blocker = Blocker(Blocker::WAITING_ON, lock_object);
       }
@@ -1261,9 +1270,10 @@ private:
           // the monitor is associated with an object, i.e., it is locked
 
           if (depth == 0 && _blocker.is_empty()) {
-            ObjectMonitor* pending_monitor = java_lang_VirtualThread::is_instance(_thread_h())
-              ? java_lang_VirtualThread::current_pending_monitor(_thread_h())
-              : jvf->thread()->current_pending_monitor();
+            // A pinned virtual thread records its pending monitor on the carrier.
+            ObjectMonitor* pending_monitor = _java_thread != nullptr
+              ? _java_thread->current_pending_monitor()
+              : java_lang_VirtualThread::current_pending_monitor(_thread_h());
 
             markWord mark = monitor->owner()->mark();
             // The first stage of async deflation does not affect any field
@@ -1281,14 +1291,9 @@ private:
               }
             }
           }
-          // Don't report the monitor as owned by this thread if it is doing wait() and has released it.
-          // Check the actual owning thread as we can dump the stack before the actual release happens.
-          // If waiting_monitor is null then we definitely haven't released it. If there is no java_thread
-          // then we have an unmounted vthread but it could still be the owner.
-          if (_blocker._type == Blocker::WAITING_ON && _blocker._obj.resolve() == monitor->owner() &&
-              waiting_monitor != nullptr &&
-              (_java_thread != nullptr ? !waiting_monitor->is_entered(_java_thread)
-                                       : waiting_monitor->owner() != ObjectMonitor::owner_id_from(_thread_h()))) {
+          // Skip adding the wait object to the owned-monitor list if
+          // it was still released when ownership was sampled.
+          if (_wait_monitor_state == WaitMonitorState::RELEASED && _blocker._obj.resolve() == monitor->owner()) {
             // skip
           } else {
             _locks->push(OwnedLock(depth, OwnedLock::LOCKED, OopHandle(oop_storage(), monitor->owner())));
@@ -1373,6 +1378,35 @@ public:
     }
 
     _frame_count = total_count;
+
+    // Adjust the thread status and blocker to account for monitor entry and reentry.
+    bool blocked_on_enter = _thread_status == JavaThreadStatus::BLOCKED_ON_MONITOR_ENTER;
+    if (_blocker._type == Blocker::WAITING_ON) {
+      bool in_object_wait = _thread_status == JavaThreadStatus::IN_OBJECT_WAIT ||
+                            _thread_status == JavaThreadStatus::IN_OBJECT_WAIT_TIMED;
+      bool owns_wait_monitor = _wait_monitor_state == WaitMonitorState::OWNED;
+      if (_java_thread != nullptr && in_object_wait && _wait_monitor_state == WaitMonitorState::UNKNOWN) {
+        // The thread is in a window where it still holds the monitor.
+        owns_wait_monitor = true;
+      }
+      // ObjectMonitor::wait() can reacquire the monitor before restoring
+      // the thread status, including after a timeout or interrupt.
+      if (owns_wait_monitor && (blocked_on_enter || in_object_wait)) {
+        _thread_status = JavaThreadStatus::RUNNABLE;
+        _blocker._obj.release(oop_storage());
+        _blocker = Blocker();
+      } else if (blocked_on_enter) {
+        _blocker._type = Blocker::WAITING_TO_LOCK;
+      }
+    } else if (blocked_on_enter && _blocker.is_empty()) {
+      // ObjectMonitor::enter_with_contention_mark() clears the pending monitor
+      // before restoring thread status.
+      if (_java_thread != nullptr &&
+          _java_thread->current_pending_monitor() == nullptr &&
+          _java_thread->current_waiting_monitor() == nullptr) {
+        _thread_status = JavaThreadStatus::RUNNABLE;
+      }
+    }
   }
 };
 
@@ -1414,6 +1448,7 @@ class jdk_internal_vm_ThreadSnapshot: AllStatic {
   static bool _inited;
   static int _name_offset;
   static int _threadStatus_offset;
+  static int _cpuTime_offset;
   static int _carrierThread_offset;
   static int _stackTrace_offset;
   static int _locks_offset;
@@ -1424,6 +1459,7 @@ class jdk_internal_vm_ThreadSnapshot: AllStatic {
   static void compute_offsets(InstanceKlass* klass, TRAPS) {
     JavaClasses::compute_offset(_name_offset, klass, "name", vmSymbols::string_signature(), false);
     JavaClasses::compute_offset(_threadStatus_offset, klass, "threadStatus", vmSymbols::int_signature(), false);
+    JavaClasses::compute_offset(_cpuTime_offset, klass, "cpuTime", vmSymbols::long_signature(), false);
     JavaClasses::compute_offset(_carrierThread_offset, klass, "carrierThread", vmSymbols::thread_signature(), false);
     JavaClasses::compute_offset(_stackTrace_offset, klass, "stackTrace", vmSymbols::java_lang_StackTraceElement_array(), false);
     JavaClasses::compute_offset(_locks_offset, klass, "locks", vmSymbols::jdk_internal_vm_ThreadLock_array(), false);
@@ -1451,6 +1487,9 @@ public:
   static void set_thread_status(oop snapshot, int status) {
     snapshot->int_field_put(_threadStatus_offset, status);
   }
+  static void set_cpu_time(oop snapshot, jlong cpu_time) {
+    snapshot->long_field_put(_cpuTime_offset, cpu_time);
+  }
   static void set_carrier_thread(oop snapshot, oop carrier_thread) {
     snapshot->obj_field_put(_carrierThread_offset, carrier_thread);
   }
@@ -1470,6 +1509,7 @@ public:
 bool jdk_internal_vm_ThreadSnapshot::_inited = false;
 int jdk_internal_vm_ThreadSnapshot::_name_offset;
 int jdk_internal_vm_ThreadSnapshot::_threadStatus_offset;
+int jdk_internal_vm_ThreadSnapshot::_cpuTime_offset;
 int jdk_internal_vm_ThreadSnapshot::_carrierThread_offset;
 int jdk_internal_vm_ThreadSnapshot::_stackTrace_offset;
 int jdk_internal_vm_ThreadSnapshot::_locks_offset;
@@ -1507,6 +1547,11 @@ oop ThreadSnapshotFactory::get_thread_snapshot(jobject jthread, TRAPS) {
     return nullptr; // thread terminated
   }
   assert(cl._thread_status != JavaThreadStatus::NEW, "unstarted Thread");
+
+  jlong cpu_time = -1;
+  if (!is_virtual && os::is_thread_cpu_time_supported()) {
+    cpu_time = os::thread_cpu_time(java_thread, true);
+  }
 
   // StackTrace
   InstanceKlass* ste_klass = vmClasses::StackTraceElement_klass();
@@ -1549,6 +1594,7 @@ oop ThreadSnapshotFactory::get_thread_snapshot(jobject jthread, TRAPS) {
   Handle snapshot = jdk_internal_vm_ThreadSnapshot::allocate(InstanceKlass::cast(snapshot_klass), CHECK_NULL);
   jdk_internal_vm_ThreadSnapshot::set_name(snapshot(), cl._thread_name.resolve());
   jdk_internal_vm_ThreadSnapshot::set_thread_status(snapshot(), (int)cl._thread_status);
+  jdk_internal_vm_ThreadSnapshot::set_cpu_time(snapshot(), cpu_time);
   jdk_internal_vm_ThreadSnapshot::set_carrier_thread(snapshot(), cl._carrier_thread.resolve());
   jdk_internal_vm_ThreadSnapshot::set_stack_trace(snapshot(), trace());
   jdk_internal_vm_ThreadSnapshot::set_locks(snapshot(), locks());

@@ -199,8 +199,9 @@ private:
 
   // These fields are used to synchronize stop posting events and
   // wait until already executing callbacks are finished.
-  volatile static bool  _execution_finished;
-  volatile static int   _in_callback_count;
+  volatile static bool      _execution_finished;
+  volatile static int       _in_callback_count;
+  static THREAD_LOCAL int   _current_thread_in_callback_count;
 
 public:
   static bool is_enabled(jvmtiEvent event_type);

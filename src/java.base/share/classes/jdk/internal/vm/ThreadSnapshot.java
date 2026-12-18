@@ -40,6 +40,7 @@ public class ThreadSnapshot {
     // filled by VM
     private String name;
     private int threadStatus;
+    private long cpuTime;
     private Thread carrierThread;
     private StackTraceElement[] stackTrace;
     // owned monitors
@@ -87,35 +88,42 @@ public class ThreadSnapshot {
     /**
      * Returns the thread name.
      */
-    String threadName() {
+    public String threadName() {
         return name;
     }
 
     /**
      * Returns the thread state.
      */
-    Thread.State threadState() {
+    public Thread.State threadState() {
         return jdk.internal.misc.VM.toThreadState(threadStatus);
+    }
+
+    /**
+     * Returns CPU time in nanoseconds or -1L if not available.
+     */
+    public long cpuTime() {
+        return cpuTime;
     }
 
     /**
      * Returns the thread stack trace.
      */
-    StackTraceElement[] stackTrace() {
+    public StackTraceElement[] stackTrace() {
         return stackTrace;
     }
 
     /**
      * Returns the thread's parkBlocker.
      */
-    Object parkBlocker() {
+    public Object parkBlocker() {
         return getBlocker(BlockerLockType.PARK_BLOCKER);
     }
 
     /**
      * Returns the owner of the parkBlocker if the parkBlocker is an AbstractOwnableSynchronizer.
      */
-    Thread parkBlockerOwner() {
+    public Thread parkBlockerOwner() {
         return (blocker != null && blocker.type == BlockerLockType.PARK_BLOCKER) ? blocker.owner : null;
     }
 
@@ -123,7 +131,7 @@ public class ThreadSnapshot {
      * Returns the object that the thread is blocked on.
      * @throws IllegalStateException if not in the blocked state
      */
-    Object blockedOn() {
+    public Object blockedOn() {
         if (threadState() != Thread.State.BLOCKED) {
             throw new IllegalStateException();
         }
@@ -134,7 +142,7 @@ public class ThreadSnapshot {
      * Returns the object that the thread is waiting on.
      * @throws IllegalStateException if not in the waiting state
      */
-    Object waitingOn() {
+    public Object waitingOn() {
         if (threadState() != Thread.State.WAITING
                 && threadState() != Thread.State.TIMED_WAITING) {
             throw new IllegalStateException();
@@ -149,7 +157,7 @@ public class ThreadSnapshot {
     /**
      * Returns true if the thread owns any object monitors.
      */
-    boolean ownsMonitors() {
+   public boolean ownsMonitors() {
         return locks.length > 0;
     }
 
@@ -157,7 +165,7 @@ public class ThreadSnapshot {
      * Returns the objects that the thread locked at the given depth. The stream
      * will contain a null element for a monitor that has been eliminated.
      */
-    Stream<Object> ownedMonitorsAt(int depth) {
+    public Stream<Object> ownedMonitorsAt(int depth) {
         return Arrays.stream(locks)
                 .filter(lock -> lock.depth() == depth)
                 .map(lock -> (lock.type == OwnedLockType.LOCKED)
@@ -168,7 +176,7 @@ public class ThreadSnapshot {
     /**
      * If the thread is a mounted virtual thread then return its carrier.
      */
-    Thread carrierThread() {
+    public Thread carrierThread() {
         return carrierThread;
     }
 

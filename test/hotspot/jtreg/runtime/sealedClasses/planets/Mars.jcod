@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,9 +26,12 @@
 // attribute.  It consists of the following:
 //
 //    package planets;
-//    public class Mars extends OuterPlanets { }
+//    public class Mars%% extends OuterPlanets { }
 //
-class planets/Mars {
+// Percentage signs (which are legal in class names in the VM) should be preserved in
+// exception messages.
+//
+file "planets/Mars%%.class" {
   0xCAFEBABE;
   0; // minor version
   61; // version
@@ -41,7 +44,7 @@ class planets/Mars {
     Utf8 "<init>"; // #5     at 0x2E
     Utf8 "()V"; // #6     at 0x37
     class #8; // #7     at 0x3D
-    Utf8 "planets/Mars"; // #8     at 0x40
+    Utf8 "planets/Mars%%"; // #8     at 0x40
     Utf8 "Code"; // #9     at 0x52
     Utf8 "LineNumberTable"; // #10     at 0x59
     Utf8 "SourceFile"; // #11     at 0x6B
@@ -89,4 +92,4 @@ class planets/Mars {
       #12;
     } // end SourceFile
   } // Attributes
-} // end class planets/Mars
+} // end class planets/Mars%%

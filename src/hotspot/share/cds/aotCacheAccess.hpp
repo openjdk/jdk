@@ -109,6 +109,7 @@ public:
 
   static int get_archived_object_permanent_index(oop obj) NOT_CDS_JAVA_HEAP_RETURN_(-1);
   static oop get_archived_object(int permanent_index) NOT_CDS_JAVA_HEAP_RETURN_(nullptr);
+  static void assign_permanent_index(const oop & oop) NOT_CDS_JAVA_HEAP_RETURN;
 
   static void* allocate_aot_code_region(size_t size) NOT_CDS_RETURN_(nullptr);
 
@@ -118,13 +119,7 @@ public:
   static bool map_aot_code_region(ReservedSpace rs) NOT_CDS_RETURN_(false);
   static void unmap_aot_code_region() NOT_CDS_RETURN;
 
-  static bool is_aot_code_region_empty() NOT_CDS_RETURN_(true);
-
-  template <typename T>
-  static void set_pointer(T** ptr, T* value) {
-    set_pointer((address*)ptr, (address)value);
-  }
-  static void set_pointer(address* ptr, address value);
+  static void* aot_code_header();
   static void* archived_cpu_features(int& cpu_features_size);
 };
 

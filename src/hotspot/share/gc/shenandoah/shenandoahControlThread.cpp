@@ -45,6 +45,16 @@ ShenandoahControlThread::ShenandoahControlThread() {
   create_and_start();
 }
 
+bool ShenandoahControlThread::should_start_gc(ShenandoahHeuristics* const heuristics) {
+  if (heuristics->has_metaspace_oom()) {
+    // metaspace oom bypasses passive heuristic trigger suppression
+    return heuristics->should_start_gc();
+  }
+
+  return ShenandoahHeuristicsFlag::value() != ShenandoahHeuristicsFlag::Heuristic::PASSIVE
+      && heuristics->should_start_gc();
+}
+
 void ShenandoahControlThread::run_service() {
   ShenandoahHeap* const heap = ShenandoahHeap::heap();
   constexpr GCMode default_mode = concurrent_normal;
@@ -81,7 +91,7 @@ void ShenandoahControlThread::run_service() {
         // Unload and clean up everything
         heap->set_unload_classes(heuristics->can_unload_classes());
       }
-    } else if (heuristics->should_start_gc()) {
+    } else if (should_start_gc(heuristics)) {
       // Nobody requested a cycle, but heuristics want to run one
       mode = default_mode;
       cause = default_cause;
@@ -92,9 +102,6 @@ void ShenandoahControlThread::run_service() {
       assert(cause != GCCause::_no_gc, "GC cause should be set");
 
       heap->global_generation()->ref_processor()->set_soft_reference_policy(clear_soft_references);
-
-      // Cannot uncommit bitmap slices during concurrent reset
-      ShenandoahNoUncommitMark forbid_region_uncommit(heap);
 
       // GC is starting, bump the internal ID
       update_gc_id();
@@ -167,20 +174,13 @@ void ShenandoahControlThread::run_service() {
       MetaspaceUtils::print_metaspace_change(meta_sizes);
     }
 
-    // Check if we have seen a new target for soft max heap size or if a gc was requested.
-    // Either of these conditions will attempt to uncommit regions.
-    if (ShenandoahUncommit) {
-      if (heap->check_soft_max_changed()) {
-        heap->notify_soft_max_changed();
-      } else if (ShenandoahCollectorPolicy::is_explicit_gc(cause)) {
-        heap->notify_explicit_gc_requested();
-      }
-    }
+    // Check if we have seen a soft max heap change.
+    heap->consume_soft_max_change();
 
     // Wait before performing the next action. If allocation happened during this wait,
     // we exit sooner, to let heuristics re-evaluate new conditions. If we are at idle,
     // back off exponentially.
-    if (heap->has_changed()) {
+    if (heap->consume_has_changed()) {
       sleep = ShenandoahControlIntervalMin;
     } else if ((most_recent_wake_time - last_sleep_adjust_time) * 1000 > ShenandoahControlIntervalAdjustPeriod){
       sleep = MIN2<int>(ShenandoahControlIntervalMax, MAX2(1, sleep * 2));

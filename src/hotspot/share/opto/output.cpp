@@ -853,6 +853,13 @@ void PhaseOutput::FillLocArray( int idx, MachSafePointNode* sfpt, Node *local,
 
       for (uint i = 1; i < smerge->req(); i++) {
         Node* obj_node = smerge->in(i);
+        ObjectValue* ov = sv_for_node_id(objs, obj_node->_idx);
+        if (ov != nullptr) {
+          // The object was already described, possibly as a root in an older
+          // JVMS (e.g. a local of the caller). Don't reset its root flag.
+          mv->possible_objects()->append(ov);
+          continue;
+        }
         int idx = mv->possible_objects()->length();
         (void)FillLocArray(idx, sfpt, obj_node, mv->possible_objects(), objs);
 
@@ -1196,6 +1203,13 @@ void PhaseOutput::Process_OopMap_Node(MachNode *mach, int current_offset) {
 
           for (uint i = 1; i < smerge->req(); i++) {
             Node* obj_node = smerge->in(i);
+            ObjectValue* ov = sv_for_node_id(objs, obj_node->_idx);
+            if (ov != nullptr) {
+              // The object was already described, possibly as a root in an older
+              // JVMS (e.g. a local of the caller). Don't reset its root flag.
+              mv->possible_objects()->append(ov);
+              continue;
+            }
             int idx = mv->possible_objects()->length();
             (void)FillLocArray(idx, sfn, obj_node, mv->possible_objects(), objs);
 
@@ -3135,7 +3149,7 @@ void Scheduling::garbage_collect_pinch_nodes() {
   int trace_cnt = 0;
   for (uint k = 0; k < _reg_node.max(); k++) {
     Node* pinch = _reg_node[k];
-    if ((pinch != nullptr) && pinch->Opcode() == Op_Node &&
+    if (Node::is_exact<Op_Node>(pinch) &&
         // no predecence input edges
         (pinch->req() == pinch->len() || pinch->in(pinch->req()) == nullptr) ) {
       cleanup_pinch(pinch);
@@ -3160,7 +3174,7 @@ void Scheduling::garbage_collect_pinch_nodes() {
 
 // Clean up a pinch node for reuse.
 void Scheduling::cleanup_pinch( Node *pinch ) {
-  assert (pinch && pinch->Opcode() == Op_Node && pinch->req() == 1, "just checking");
+  assert(Node::is_exact<Op_Node>(pinch) && pinch->req() == 1, "just checking");
 
   for (DUIterator_Last imin, i = pinch->last_outs(imin); i >= imin; ) {
     Node* use = pinch->last_out(i);
