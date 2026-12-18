@@ -29,7 +29,7 @@
  * @enablePreview
  * @modules java.base/jdk.internal.value
  * @library /test/lib /
- * @run driver ${test.main.class} -XX:+UseG1GC
+ * @run driver ${test.main.class}
  */
 
 package compiler.valhalla.valuetypes;
@@ -65,7 +65,7 @@ public class TestNoReinterpretationForFlatValuesWithOops {
                           "--add-exports=java.base/jdk.internal.value=ALL-UNNAMED",
                           "-XX:+UseCompressedOops", "-XX:+UnlockDiagnosticVMOptions",
                           "-XX:+UseFieldFlattening", "-XX:+UseArrayFlattening", "-XX:FlatArrayElementMaxOops=1",
-                          "-XX:+UseNullableAtomicValueFlattening", "-XX:+UseG1GC")
+                          "-XX:+UseNullableAtomicValueFlattening")
                 .start();
     }
 
