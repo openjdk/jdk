@@ -976,17 +976,38 @@ bool os::Machine::free_memory(physical_memory_size_type& value) {
   return win32::free_memory(value);
 }
 
+// This is a non-static function because it is called from a gtest.
+physical_memory_size_type os::win32::get_available_mem(physical_memory_size_type total_physical,
+                                                       physical_memory_size_type free_physical,
+                                                       physical_memory_size_type cache,
+                                                       physical_memory_size_type free_commit) {
+  if (free_physical <= total_physical) {
+    free_physical += MIN2(cache, total_physical - free_physical);
+  }
+
+  // Bound the available memory to the commit headroom.
+  return MIN2(free_physical, free_commit);
+}
+
 bool os::win32::available_memory(physical_memory_size_type& value) {
   const physical_memory_size_type total = physical_memory();
   const physical_memory_size_type cache = reclaimable_file_cache(total);
 
-  if (!free_memory(value)) {
+  // We shouldn't call `free_memory()` and `free_swap_space()` (even though they
+  // read the same underlying values) because doing so would capture values from
+  // two different snapshots. Instead, we call `GlobalMemoryStatusEx()` just
+  // once and read the two fields of the resulting `MEMORYSTATUSEX` struct.
+  MEMORYSTATUSEX ms;
+  ms.dwLength = sizeof(ms);
+  if (GlobalMemoryStatusEx(&ms) != TRUE) {
+    assert(false, "GlobalMemoryStatusEx failed in os::win32::available_memory(): %lu", ::GetLastError());
     return false;
   }
 
-  if (value <= total) {
-    value += MIN2(cache, total - value);
-  }
+  value = get_available_mem(total,
+                            static_cast<physical_memory_size_type>(ms.ullAvailPhys),
+                            cache,
+                            static_cast<physical_memory_size_type>(ms.ullAvailPageFile));
   return true;
 }
 
