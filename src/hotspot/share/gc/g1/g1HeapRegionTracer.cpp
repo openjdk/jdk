@@ -26,8 +26,8 @@
 #include "jfr/jfrEvents.hpp"
 
 void G1HeapRegionTracer::send_region_type_change(uint index,
-                                               G1HeapRegionTraceType::Type from,
-                                               G1HeapRegionTraceType::Type to,
+                                               G1HeapRegionType::Tag from,
+                                               G1HeapRegionType::Tag to,
                                                uintptr_t start,
                                                size_t used) {
   EventG1HeapRegionTypeChange e;

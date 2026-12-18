@@ -27,7 +27,6 @@
 
 #include "gc/g1/g1BlockOffsetTable.hpp"
 #include "gc/g1/g1HeapRegionTracer.hpp"
-#include "gc/g1/g1HeapRegionTraceType.hpp"
 #include "gc/g1/g1HeapRegionType.hpp"
 #include "gc/g1/g1SurvRateGroup.hpp"
 #include "gc/shared/ageTable.hpp"
@@ -256,7 +255,7 @@ private:
   // Number of objects in this region that are currently pinned.
   Atomic<size_t> _pinned_object_count;
 
-  void report_region_type_change(G1HeapRegionTraceType::Type to);
+  void report_region_type_change(G1HeapRegionType::Tag to);
 
   template <class Closure, bool in_gc_pause>
   inline HeapWord* oops_on_memregion_iterate(MemRegion mr, Closure* cl);
@@ -382,7 +381,7 @@ public:
 
   const char* get_type_str() const { return _type.get_str(); }
   const char* get_short_type_str() const { return _type.get_short_str(); }
-  G1HeapRegionTraceType::Type get_trace_type() { return _type.get_trace_type(); }
+  G1HeapRegionType::Tag type_tag() const { return _type.tag(); }
 
   bool is_free() const { return _type.is_free(); }
 
