@@ -2232,6 +2232,7 @@ void LoadFlatNode::expand_atomic(PhaseIterGVN& igvn) const {
                                   kit.control());
   if (needs_embedded_oop_handling) {
     assert(load->Opcode() == Op_LoadLWithNarrowOops, "must have embedded oops");
+    assert(!load->as_Load()->has_reinterpret_variant(Type::DOUBLE), "a load with embedded oops must not have double variant because of GC barriers");
     Node* oop_offset_node = (oop_off_2 == -1) ? igvn.intcon(oop_off_1) : igvn.intcon(-1);
     load->add_req(oop_offset_node);
   }
@@ -2501,6 +2502,7 @@ void StoreFlatNode::expand_atomic(PhaseIterGVN& igvn) const {
                                     true, value);
   if (needs_embedded_oop_handling) {
     assert(store->Opcode() == Op_StoreLWithNarrowOops, "must have embedded oops");
+    assert(!store->as_Store()->has_reinterpret_variant(Type::DOUBLE), "a store with embedded oops must not have double variant because of GC barriers");
     assert(!oop_1->is_top(), "if no oop, the store shouldn't need embedded oop handling");
     Node* oop_offset_node = (oop_off_2 == -1) ? igvn.intcon(oop_off_1) : igvn.C->top();
     store->add_req(oop_offset_node);
