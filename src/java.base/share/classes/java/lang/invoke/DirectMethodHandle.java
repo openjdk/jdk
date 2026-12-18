@@ -191,7 +191,7 @@ sealed class DirectMethodHandle extends MethodHandle {
      * Cache and share this structure among all methods with
      * the same basicType and refKind.
      */
-    private static LambdaForm preparedLambdaForm(MemberName m, boolean adaptToSpecialIfc) {
+    private static LambdaForm preparedLambdaForm(MemberName m, boolean needsReceiverTypeCheck) {
         assert(m.isInvocable()) : m;  // call preparedFieldLambdaForm instead
         MethodType mtype = m.getInvocationType().basicType();
         assert(!m.isMethodHandleInvoke()) : m;
@@ -213,8 +213,24 @@ sealed class DirectMethodHandle extends MethodHandle {
             preparedLambdaForm(mtype, which);
             which = LF_INVSTATIC_INIT;
         }
-        if (which == LF_INVSPECIAL && adaptToSpecialIfc) {
-            which = LF_INVSPECIAL_IFC;
+        if (needsReceiverTypeCheck) {
+            // Some invokeinterface calls are resolved as either
+            // invokevirtual for methods inherited from Object,
+            // or as invokespecial for private/final methods.
+            // Interface types are not checked explicitly
+            // by the method handles wrapping the generated lambda form.
+            // It is also possible to spoof any object instance as an
+            // interface type due to lack of checks in the verifier.
+            // We use a special lambda form for these calls that
+            // inserts an explicit receiver type check, so that
+            // we mimic the original invokeinterface behavior
+            // and throw ICCE when the receiver does not
+            // implement the interface.
+            if (which == LF_INVSPECIAL) {
+                which = LF_INVSPECIAL_IFC;
+            } else if (which == LF_INVVIRTUAL) {
+                which = LF_INVVIRTUAL_IFC;
+            }
         }
         LambdaForm lform = preparedLambdaForm(mtype, which);
         assert(lform.methodType().dropParameterTypes(0, 1)
@@ -238,12 +254,14 @@ sealed class DirectMethodHandle extends MethodHandle {
         boolean needsInit = (which == LF_INVSTATIC_INIT);
         boolean doesAlloc = (which == LF_NEWINVSPECIAL);
         boolean needsReceiverCheck = (which == LF_INVINTERFACE ||
-                                      which == LF_INVSPECIAL_IFC);
+                                      which == LF_INVSPECIAL_IFC ||
+                                      which == LF_INVVIRTUAL_IFC);
 
         String linkerName;
         LambdaForm.Kind kind;
         switch (which) {
         case LF_INVVIRTUAL:    linkerName = "linkToVirtual";   kind = DIRECT_INVOKE_VIRTUAL;     break;
+        case LF_INVVIRTUAL_IFC:linkerName = "linkToVirtual";   kind = DIRECT_INVOKE_VIRTUAL_IFC; break;
         case LF_INVSTATIC:     linkerName = "linkToStatic";    kind = DIRECT_INVOKE_STATIC;      break;
         case LF_INVSTATIC_INIT:linkerName = "linkToStatic";    kind = DIRECT_INVOKE_STATIC_INIT; break;
         case LF_INVSPECIAL_IFC:linkerName = "linkToSpecial";   kind = DIRECT_INVOKE_SPECIAL_IFC; break;
