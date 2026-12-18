@@ -62,6 +62,21 @@ void C1_MacroAssembler::build_frame(int frame_size_in_bytes, int bang_size_in_by
   bs->nmethod_entry_barrier(this);
 }
 
+void C1_MacroAssembler::build_osr_frame(int frame_size_in_bytes, int bang_size_in_bytes) {
+  assert(bang_size_in_bytes >= frame_size_in_bytes, "stack bang size incorrect");
+  assert((frame_size_in_bytes % StackAlignmentInBytes) == 0, "frame size should be aligned");
+
+  arm_stack_overflow_check(bang_size_in_bytes, Rtemp);
+
+  // FP can no longer be used to memorize SP. It may be modified
+  // if this method contains a methodHandle call site
+  raw_push(FP, LR);
+  sub_slow(SP, SP, frame_size_in_bytes);
+
+  // The caller of the OSR entry point (the interpreter) has already run the
+  // nmethod entry barrier, so the OSR frame is built without one.
+}
+
 void C1_MacroAssembler::verified_entry(bool breakAtEntry) {
   if (breakAtEntry) {
     breakpoint();
