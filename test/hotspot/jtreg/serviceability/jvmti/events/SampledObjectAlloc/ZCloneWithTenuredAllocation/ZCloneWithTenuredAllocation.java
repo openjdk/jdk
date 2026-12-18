@@ -27,7 +27,6 @@
  * @summary Exercise ZGC clone barriers on tenured new allocation.
  * @requires vm.jvmti & vm.gc.Z
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
  * @run main/othervm/native -Xbootclasspath/a:.
@@ -47,7 +46,6 @@
  * @summary Exercise ZGC clone barriers on tenured new allocation.
  * @requires vm.jvmti & vm.gc.Z & vm.debug
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
  * @run main/othervm/native -Xbootclasspath/a:.

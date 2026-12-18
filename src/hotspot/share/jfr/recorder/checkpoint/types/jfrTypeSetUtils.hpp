@@ -78,7 +78,7 @@ class KlassToFieldEnvelope {
  public:
   KlassToFieldEnvelope(Letter* letter) : _letter(letter) {}
   bool operator()(const Klass* klass) {
-    assert(IS_SERIALIZED(klass), "invariant");
+    assert(IS_SERIALIZED_THIS_EPOCH(klass), "invariant");
     typename FieldSelector::TypePtr t = FieldSelector::select(klass);
     return t != nullptr ? (*_letter)(t) : true;
   }
@@ -88,8 +88,8 @@ template <typename T>
 class ClearArtifact {
  public:
   bool operator()(T const& value) {
-    CLEAR_SERIALIZED(value);
-    assert(IS_NOT_SERIALIZED(value), "invariant");
+    CLEAR_SERIALIZED_PREVIOUS_EPOCH(value);
+    assert(IS_NOT_SERIALIZED_PREVIOUS_EPOCH(value), "invariant");
     assert(IS_NOT_LEAKP(value), "invariant");
     assert(IS_NOT_TRANSIENT(value), "invariant");
     SET_PREVIOUS_EPOCH_CLEARED_BIT(value);
@@ -104,9 +104,9 @@ template <>
 class ClearArtifact<const Method*> {
  public:
   bool operator()(const Method* method) {
-    assert(METHOD_FLAG_USED_PREVIOUS_EPOCH(method), "invariant");
-    CLEAR_SERIALIZED_METHOD(method);
-    assert(METHOD_IS_NOT_SERIALIZED(method), "invariant");
+    assert(METHOD_FLAG_USED_PREVIOUS_EPOCH(method) || METHOD_IS_SERIALIZED_PREVIOUS_EPOCH(method), "invariant");
+    CLEAR_METHOD_SERIALIZED_PREVIOUS_EPOCH(method);
+    assert(METHOD_IS_NOT_SERIALIZED_PREVIOUS_EPOCH(method), "invariant");
     assert(METHOD_IS_NOT_LEAKP(method), "invariant");
     assert(METHOD_IS_NOT_TRANSIENT(method), "invariant");
     SET_PREVIOUS_EPOCH_METHOD_CLEARED_BIT(method);
@@ -145,7 +145,7 @@ class MethodFlagPredicate {
     }
     if (_previous_epoch) {
       assert(!_class_unload, "invariant");
-      return METHOD_FLAG_USED_PREVIOUS_EPOCH(method);
+      return METHOD_FLAG_USED_PREVIOUS_EPOCH(method) || METHOD_IS_SERIALIZED_PREVIOUS_EPOCH(method);
     }
     if (_class_unload) {
       return METHOD_FLAG_USED_THIS_EPOCH(method) || METHOD_FLAG_USED_PREVIOUS_EPOCH(method);

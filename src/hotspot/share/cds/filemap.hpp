@@ -143,7 +143,7 @@ public:
 
   void init();
   bool runtime_check() const;
-  void print(outputStream* st) const;
+  void print(outputStream* st, bool actual_jvm_setting = false) const;
 
   int obj_alignment() const { return _v_ObjectAlignmentInBytes; }
   bool compact_strings() const { return _v_CompactStrings; }
@@ -194,6 +194,8 @@ private:
 
   AOTMappedHeapHeader _mapped_heap_header;
   AOTStreamedHeapHeader _streamed_heap_header;
+
+  int    _aot_code_header_offset;
 
   int    _cpu_features_size;
   int    _cpu_features_offset;
@@ -258,6 +260,14 @@ public:
   bool has_full_module_graph()             const { return _has_full_module_graph; }
   size_t rw_ptrmap_start_pos()             const { return _rw_ptrmap_start_pos; }
   size_t ro_ptrmap_start_pos()             const { return _ro_ptrmap_start_pos; }
+  void* aot_code_header() {
+    if (_aot_code_header_offset == -1) {
+      return nullptr;
+    }
+    char* aot_code_header = ((char*)this) + _aot_code_header_offset;
+    assert(is_aligned(aot_code_header, HeapWordSize), "sanity check");
+    return (void *)aot_code_header;
+  }
   int cpu_features_size()                  const { return _cpu_features_size; }
   void* archived_cpu_features() {
     if (_cpu_features_offset == -1) {
@@ -298,7 +308,7 @@ public:
     _mapped_base_address = nullptr;
   }
 
-  bool validate();
+  bool validate_settings();
   int compute_crc();
 
   FileMapRegion* region_at(int i) {
@@ -308,12 +318,12 @@ public:
 
   void populate(FileMapInfo *info, size_t core_region_alignment, size_t header_size,
                 size_t base_archive_name_size, size_t base_archive_name_offset,
-                int cpu_features_size, int cpu_features_offset);
+                int aot_code_header_offset, int cpu_features_size, int cpu_features_offset);
   static bool is_valid_region(int region) {
     return (0 <= region && region < NUM_CDS_REGIONS);
   }
 
-  void print(outputStream* st);
+  void print(outputStream* st, bool output_for_diff = false, bool actual_jvm_setting = false);
 };
 
 class FileMapInfo : public CHeapObj<mtInternal> {
@@ -360,7 +370,7 @@ public:
   void   set_header_crc(int crc)     { header()->set_crc(crc); }
   int    region_crc(int i)     const { return region_at(i)->crc(); }
   void   populate_header(size_t core_region_alignment);
-  bool   validate_header();
+  bool   validate_aot_cache_settings();
   void   invalidate();
   int    crc()                 const { return header()->crc(); }
   int    version()             const { return header()->version(); }
@@ -394,6 +404,8 @@ public:
 
   void set_requested_base(char* b)                  { header()->set_requested_base(b); }
   char* requested_base_address()           const    { return header()->requested_base_address(); }
+
+  void* aot_code_header() const;
 
   int cpu_features_size() const;
   void* archived_cpu_features() const;
@@ -502,9 +514,9 @@ public:
   BitMapView oopmap_view(int region_index);
   BitMapView ptrmap_view(int region_index);
 
-  void print(outputStream* st) const;
+  void print(outputStream* st, bool output_for_diff = false, bool actual_jvm_settig = false) const;
 
-  const char* vm_version() {
+  const char* jvm_ident() {
     return header()->jvm_ident();
   }
   bool  can_use_heap_region();

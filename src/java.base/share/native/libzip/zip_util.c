@@ -1413,6 +1413,14 @@ ZIP_FindEntry(jzfile *zip, const char *name, jint *sizeP, jint *nameLenP)
 {
     jzentry *entry = ZIP_GetEntry(zip, name);
     if (entry) {
+        if (entry->size < 0 || entry->size > INT_MAX) {
+            jio_fprintf(stderr,
+                "ZIP_FindEntry: invalid entry size(0x%llx) for %s\n",
+                (unsigned long long)entry->size,
+                entry->name);
+            ZIP_FreeEntry(zip, entry);
+            return NULL;
+        }
         *sizeP = (jint)entry->size;
         *nameLenP = (jint)strlen(entry->name);
     }
@@ -1433,6 +1441,14 @@ ZIP_ReadEntry(jzfile *zip, jzentry *entry, unsigned char *buf, char *entryname)
 
     if (entry == 0) {
         jio_fprintf(stderr, "jzentry was invalid");
+        return JNI_FALSE;
+    }
+    if (entry->size < 0 || entry->size > INT_MAX) {
+        jio_fprintf(stderr,
+            "ZIP_ReadEntry: invalid entry size(0x%llx) for %s\n",
+            (unsigned long long)entry->size,
+            entry->name);
+        ZIP_FreeEntry(zip, entry);
         return JNI_FALSE;
     }
 
