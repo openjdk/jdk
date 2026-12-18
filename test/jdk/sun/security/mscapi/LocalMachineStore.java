@@ -30,7 +30,7 @@
  * @modules java.base/sun.security.tools.keytool
  *          java.base/sun.security.x509
  *          jdk.crypto.mscapi/sun.security.mscapi:open
- * @run main/manual/native/othervm --enable-native-access=ALL-UNNAMED ${test.main.class}
+ * @run main/manual/othervm --enable-native-access=ALL-UNNAMED ${test.main.class}
  * @comment Run with administrative privileges because this test modifies
  *          the LOCALMACHINE store.
  */
@@ -41,6 +41,7 @@ import sun.security.x509.X500Name;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
 import java.lang.foreign.Linker;
+import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.StructLayout;
 import java.lang.foreign.SymbolLookup;
@@ -55,20 +56,17 @@ import java.security.cert.X509Certificate;
 import java.util.UUID;
 
 import static java.lang.foreign.MemoryLayout.PathElement.groupElement;
+import static java.lang.foreign.MemorySegment.NULL;
 import static java.lang.foreign.ValueLayout.ADDRESS;
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_INT;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
+import static java.nio.charset.StandardCharsets.UTF_16LE;
 import static jdk.test.lib.Asserts.assertEquals;
 import static jdk.test.lib.Asserts.assertFalse;
 import static jdk.test.lib.Asserts.assertTrue;
 
 public class LocalMachineStore {
-    static {
-        System.loadLibrary("LocalMachineStore");
-    }
-
-    private static native void copyCertWithKeyAssociationToLocalMachine(byte[] certBytes);
-
     public static void main(String[] args) throws Throwable {
         String alias = "jdk-8328184-" + UUID.randomUUID();
 
@@ -176,7 +174,7 @@ public class LocalMachineStore {
             assertCanSign(currentUserCert, priv);
 
             // Copy the certificate with its CURRENTUSER key association to LOCALMACHINE.
-            copyCertWithKeyAssociationToLocalMachine(currentUserCert.getEncoded());
+            Windows.copyCertWithKeyAssociationToLocalMachine(currentUserCert.getEncoded());
 
             KeyStore localMachine = load("LOCALMACHINE");
             assertTrue(localMachine.isKeyEntry(alias),
@@ -282,5 +280,161 @@ public class LocalMachineStore {
                 new X500Name("CN=JDK-8328184-" + UUID.randomUUID()),
                 24 * 60 * 60
         );
+    }
+
+    private static class Windows {
+        private static final Linker LINKER = Linker.nativeLinker();
+
+        private static final SymbolLookup CRYPT32 =
+                SymbolLookup.libraryLookup("Crypt32.dll", Arena.global());
+
+        private static final MemorySegment CERT_STORE_PROV_SYSTEM_W =
+                MemorySegment.ofAddress(10);
+
+        private static final int X509_ASN_ENCODING = 0x00000001;
+        private static final int PKCS_7_ASN_ENCODING = 0x00010000;
+        private static final int CERT_SYSTEM_STORE_CURRENT_USER = 0x00010000;
+        private static final int CERT_SYSTEM_STORE_LOCAL_MACHINE = 0x00020000;
+        private static final int CERT_STORE_OPEN_EXISTING_FLAG = 0x00004000;
+        private static final int CERT_FIND_EXISTING = 0x000D0000;
+        private static final int CERT_STORE_ADD_REPLACE_EXISTING = 3;
+
+        private static final StructLayout STATE_LAYOUT =
+                Linker.Option.captureStateLayout();
+
+        private static final long LAST_ERROR_OFFSET =
+                STATE_LAYOUT.byteOffset(groupElement("GetLastError"));
+
+        private static MethodHandle downcall(String name,
+                                             MemoryLayout result,
+                                             MemoryLayout... args) {
+            return LINKER.downcallHandle(
+                    CRYPT32.find(name).orElseThrow(),
+                    FunctionDescriptor.of(result, args),
+                    Linker.Option.captureCallState("GetLastError"));
+        }
+
+        private static final MethodHandle CertCreateCertificateContext =
+                downcall("CertCreateCertificateContext",
+                         ADDRESS, JAVA_INT, ADDRESS, JAVA_INT);
+
+        private static final MethodHandle CertOpenStore =
+                downcall("CertOpenStore",
+                         ADDRESS, ADDRESS, JAVA_INT, JAVA_LONG,
+                         JAVA_INT, ADDRESS);
+
+        private static final MethodHandle CertFindCertificateInStore =
+                downcall("CertFindCertificateInStore",
+                         ADDRESS, ADDRESS, JAVA_INT, JAVA_INT,
+                         JAVA_INT, ADDRESS, ADDRESS);
+
+        private static final MethodHandle CertAddCertificateContextToStore =
+                downcall("CertAddCertificateContextToStore",
+                         JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+
+        private static final MethodHandle CertFreeCertificateContext =
+                downcall("CertFreeCertificateContext",
+                         JAVA_INT, ADDRESS);
+
+        private static final MethodHandle CertCloseStore =
+                downcall("CertCloseStore",
+                         JAVA_INT, ADDRESS, JAVA_INT);
+
+        private static AssertionError error(String name, MemorySegment state) {
+            int lastError = state.get(JAVA_INT, LAST_ERROR_OFFSET);
+            return new AssertionError("%s failed: 0x%08x"
+                                              .formatted(name, lastError));
+        }
+
+        static void copyCertWithKeyAssociationToLocalMachine(byte[] encoded)
+                throws Throwable {
+            try (Arena arena = Arena.ofConfined()) {
+                MemorySegment state = arena.allocate(STATE_LAYOUT);
+                MemorySegment bytes = arena.allocateFrom(JAVA_BYTE, encoded);
+                MemorySegment storeName = arena.allocateFrom("MY", UTF_16LE);
+
+                MemorySegment certContext = NULL;
+                MemorySegment userStore = NULL;
+                MemorySegment sourceContext = NULL;
+                MemorySegment machineStore = NULL;
+
+                try {
+                    certContext = (MemorySegment)
+                            CertCreateCertificateContext.invokeExact(
+                                    state,
+                                    X509_ASN_ENCODING,
+                                    bytes,
+                                    encoded.length);
+
+                    if (certContext.equals(NULL)) {
+                        throw error("CertCreateCertificateContext", state);
+                    }
+
+                    userStore = (MemorySegment) CertOpenStore.invokeExact(
+                            state,
+                            CERT_STORE_PROV_SYSTEM_W,
+                            0,
+                            0L,
+                            CERT_SYSTEM_STORE_CURRENT_USER
+                                    | CERT_STORE_OPEN_EXISTING_FLAG,
+                            storeName);
+
+                    if (userStore.equals(NULL)) {
+                        throw error("CertOpenStore (CURRENTUSER)", state);
+                    }
+
+                    sourceContext = (MemorySegment)
+                            CertFindCertificateInStore.invokeExact(
+                                    state,
+                                    userStore,
+                                    X509_ASN_ENCODING | PKCS_7_ASN_ENCODING,
+                                    0,
+                                    CERT_FIND_EXISTING,
+                                    certContext,
+                                    NULL);
+
+                    if (sourceContext.equals(NULL)) {
+                        throw error("CertFindCertificateInStore", state);
+                    }
+
+                    machineStore = (MemorySegment) CertOpenStore.invokeExact(
+                            state,
+                            CERT_STORE_PROV_SYSTEM_W,
+                            0,
+                            0L,
+                            CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_OPEN_EXISTING_FLAG,
+                            storeName);
+
+                    if (machineStore.equals(NULL)) {
+                        throw error("CertOpenStore (LOCALMACHINE)", state);
+                    }
+
+                    int result = (int)
+                            CertAddCertificateContextToStore.invokeExact(
+                                    state,
+                                    machineStore,
+                                    sourceContext,
+                                    CERT_STORE_ADD_REPLACE_EXISTING,
+                                    NULL);
+
+                    if (result == 0) {
+                        throw error("CertAddCertificateContextToStore", state);
+                    }
+                } finally {
+                    if (!certContext.equals(NULL)) {
+                        CertFreeCertificateContext.invoke(state, certContext);
+                    }
+                    if (!sourceContext.equals(NULL)) {
+                        CertFreeCertificateContext.invoke(state, sourceContext);
+                    }
+                    if (!userStore.equals(NULL)) {
+                        CertCloseStore.invoke(state, userStore, 0);
+                    }
+                    if (!machineStore.equals(NULL)) {
+                        CertCloseStore.invoke(state, machineStore, 0);
+                    }
+                }
+            }
+        }
     }
 }
