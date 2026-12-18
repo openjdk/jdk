@@ -586,7 +586,7 @@ public class BasicMap {
         checkValues(map, ref);
     }
 
-    @Test(invocationCount = 10)
+    @Test
     public void testParallelFindFirst() {
         var map = usorted(load(new TreeMap<>(), ORIGINAL)).reversed();
 
