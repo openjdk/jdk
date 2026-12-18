@@ -1531,17 +1531,21 @@ size_t ShenandoahHeap::trash_humongous_region_at(ShenandoahHeapRegion* start) co
 
   // Do not try to get the size of this humongous object. STW collections will
   // have already unloaded classes, so an unmarked object may have a bad klass pointer.
-  ShenandoahHeapRegion* region = start;
-  size_t index = region->index();
-  do {
+  size_t start_index = start->index();
+  size_t index = start_index;
+  while (index < num_regions()) {
+    ShenandoahHeapRegion* region = get_region(index);
+    if (index != start_index && !region->is_humongous_continuation()) {
+      break;
+    }
+    index++;
     assert(region->is_humongous(), "Expect correct humongous start or continuation");
     assert(!region->is_cset(), "Humongous region should not be in collection set");
     region->make_trash_immediate();
-    region = get_region(++index);
-  } while (region != nullptr && region->is_humongous_continuation());
+  }
 
   // Return number of regions trashed
-  return index - start->index();
+  return index - start_index;
 }
 
 class ShenandoahCheckCleanGCLABClosure : public ThreadClosure {
