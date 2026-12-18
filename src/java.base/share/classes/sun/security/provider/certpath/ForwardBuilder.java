@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -634,11 +634,11 @@ public final class ForwardBuilder extends Builder {
      *
      * @param cert the certificate to be verified
      * @param currentState the current state against which the cert is verified
-     * @param certPathList the certPathList generated thus far
+     * @param isTrustedCert true if the cert is the selected trust anchor
      */
     @Override
     void verifyCert(X509Certificate cert, State currentState,
-                    List<X509Certificate> certPathList)
+                    boolean isTrustedCert)
         throws GeneralSecurityException
     {
         if (debug != null) {
@@ -653,11 +653,14 @@ public final class ForwardBuilder extends Builder {
         // Don't bother to verify untrusted certificate more.
         currState.untrustedChecker.check(cert, Collections.emptySet());
 
-        /* check if trusted cert */
-        boolean isTrustedCert = trustedCerts.contains(cert);
-
         /* we don't perform any validation of the trusted cert */
         if (!isTrustedCert) {
+            // Selection may skip the validity check for a trusted certificate.
+            // Check it here if the certificate is part of the path.
+            if (trustedCerts.contains(cert)) {
+                cert.checkValidity(buildParams.date());
+            }
+
             /*
              * Check CRITICAL private extensions for user checkers that
              * support forward checking (forwardCheckers) and remove
@@ -742,35 +745,59 @@ public final class ForwardBuilder extends Builder {
      * Returns false if none of the trust anchors are valid for this cert.
      *
      * @param cert the certificate to test
+     * @param isTarget true if the candidate is the target certificate
      * @return a boolean value indicating whether the cert completes the path.
      */
     @Override
-    boolean isPathCompleted(X509Certificate cert) {
+    boolean isPathCompleted(X509Certificate cert, boolean isTarget)
+        throws CertPathValidatorException
+    {
+        CertPathValidatorException anchorFailure = null;
+        TrustAnchor keyAnchor = null;
         List<TrustAnchor> otherAnchors = new ArrayList<>();
         // first, check if cert is already trusted
         for (TrustAnchor anchor : trustAnchors) {
-            if (anchor.getTrustedCert() != null) {
-                if (cert.equals(anchor.getTrustedCert())) {
-                    this.trustAnchor = anchor;
-                    return true;
-                } else {
+            X509Certificate trustedCert = anchor.getTrustedCert();
+
+            if (trustedCert != null) {
+                if (!cert.equals(trustedCert)) {
+                    continue;
+                }
+            } else if (!cert.getSubjectX500Principal().equals(anchor.getCA())
+                    || !anchor.getCAPublicKey().equals(cert.getPublicKey())) {
+                otherAnchors.add(anchor);
+                continue;
+            }
+
+            if (isTarget) {
+                try {
+                    AlgorithmChecker.checkAnchorKey(anchor,
+                            buildParams.timestamp(), buildParams.variant());
+                } catch (CertPathValidatorException cpve) {
+                    // Try another trust anchor.
+                    anchorFailure = cpve;
                     continue;
                 }
             }
-            X500Principal principal = anchor.getCA();
-            PublicKey publicKey = anchor.getCAPublicKey();
 
-            if (principal != null && publicKey != null &&
-                    principal.equals(cert.getSubjectX500Principal())) {
-                if (publicKey.equals(cert.getPublicKey())) {
-                    // the cert itself is a trust anchor
-                    this.trustAnchor = anchor;
-                    return true;
-                }
-                // else, it is a self-issued certificate of the anchor
+            if (trustedCert != null) {
+                // the cert itself is a trust anchor
+                this.trustAnchor = anchor;
+                return true;
             }
-            otherAnchors.add(anchor);
+
+            // Prefer an exact certificate match over a name-and-key match
+            // to avoid validating the trusted certificate as part of the path.
+            if (keyAnchor == null) {
+                keyAnchor = anchor;
+            }
         }
+
+        if (keyAnchor != null) {
+            this.trustAnchor = keyAnchor;
+            return true;
+        }
+
         // next, check if cert is issued by anchor specified by key/name
         for (TrustAnchor anchor : otherAnchors) {
             X500Principal principal = anchor.getCA();
@@ -808,6 +835,10 @@ public final class ForwardBuilder extends Builder {
 
             this.trustAnchor = anchor;
             return true;
+        }
+
+        if (anchorFailure != null) {
+            throw anchorFailure;
         }
 
         return false;

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -53,29 +53,50 @@ public class CertPathConstraintsParameters implements ConstraintsParameters {
     // The certificate being checked (may be null if a raw public key, a CRL
     // or an OCSPResponse is being checked)
     private final X509Certificate cert;
+    // True for a trust anchor or X.509 v1/v2 intermediate CA.
+    private final boolean isExplicitCA;
 
     public CertPathConstraintsParameters(X509Certificate cert,
             String variant, TrustAnchor anchor, Date date) {
-        this(cert.getPublicKey(), variant, anchor, date, cert);
+        this(cert, variant, anchor, date, false);
+    }
+
+    CertPathConstraintsParameters(X509Certificate cert, String variant,
+            TrustAnchor anchor, Date date, boolean isExplicitCA) {
+        this(cert.getPublicKey(), variant, anchor, date, cert, isExplicitCA);
     }
 
     public CertPathConstraintsParameters(Key key, String variant,
             TrustAnchor anchor, Date date) {
-        this(key, variant, anchor, date, null);
+        this(key, variant, anchor, date, null, false);
+    }
+
+    static CertPathConstraintsParameters forTrustAnchor(
+            Key key, String variant, TrustAnchor anchor, Date date) {
+        return new CertPathConstraintsParameters(
+                key, variant, anchor, date, null, true);
     }
 
     private CertPathConstraintsParameters(Key key, String variant,
-            TrustAnchor anchor, Date date, X509Certificate cert) {
+            TrustAnchor anchor, Date date, X509Certificate cert,
+            boolean isExplicitCA) {
         this.key = key;
         this.variant = (variant == null ? Validator.VAR_GENERIC : variant);
         this.anchor = anchor;
         this.date = date;
         this.cert = cert;
+        this.isExplicitCA = isExplicitCA;
     }
 
     @Override
     public boolean anchorIsJdkCA() {
         return CertPathHelper.isJdkCA(anchor);
+    }
+
+    @Override
+    public boolean isCA() {
+        return isExplicitCA
+                || (cert != null && cert.getBasicConstraints() >= 0);
     }
 
     @Override
