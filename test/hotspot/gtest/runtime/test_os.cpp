@@ -20,6 +20,7 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+#include "cppstdlib/cmath.hpp"
 #include "memory/allocation.hpp"
 #include "memory/resourceArea.hpp"
 #include "nmt/memTracker.hpp"
@@ -243,7 +244,7 @@ TEST(os, test_random) {
   int intvariance = (int)(variance*100);
   ASSERT_EQ(intvariance, 33);
   const double eps = 0.0001;
-  t = fabsd(mean - 0.5018);
+  t = std::abs(mean - 0.5018);
   ASSERT_LT(t, eps) << "bad mean";
   t = (variance - 0.3355) < 0.0 ? -(variance - 0.3355) : variance - 0.3355;
   ASSERT_LT(t, eps) << "bad variance";
