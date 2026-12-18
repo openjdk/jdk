@@ -23,7 +23,7 @@
 
 /*
  * @test id=default
- * @bug 8348760 8370945
+ * @bug 8348760 8370945 8400317
  * @summary Verify if RadioButtonMenuItem bullet and
  *          JCheckboxMenuItem checkmark is shown if
  *          JRadioButtonMenuItem and JCheckboxMenuItem
