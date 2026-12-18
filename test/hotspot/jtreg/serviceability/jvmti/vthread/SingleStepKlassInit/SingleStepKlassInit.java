@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -24,12 +24,15 @@
 /*
  * @test id=default
  * @library /test/lib
+ * @modules java.base/java.lang:+open
  * @requires vm.continuations
  * @run main/othervm/native -agentlib:SingleStepKlassInit -XX:CompileCommand=exclude,SingleStepKlassInit::lambda$main*
  *      -XX:CompileCommand=exclude,SingleStepKlassInit$$Lambda*::run SingleStepKlassInit
  */
 
 import java.util.concurrent.CountDownLatch;
+
+import jdk.test.lib.thread.VThreadRunner;
 
 public class SingleStepKlassInit {
     private static final int MAX_VTHREAD_COUNT = 8 * Runtime.getRuntime().availableProcessors();
@@ -51,18 +54,18 @@ public class SingleStepKlassInit {
 
         setSingleSteppingMode(true);
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
         for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
+            var started = new CountDownLatch(1);
             vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
+                started.countDown();
                 TestClass.m();
             });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
+            started.await();
+            if (i == 0) {
+                await(vthreads[0], Thread.State.WAITING);
+            } else {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
+            }
         }
 
         finishInvokeStatic.countDown();

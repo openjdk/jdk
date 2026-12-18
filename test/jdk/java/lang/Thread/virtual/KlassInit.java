@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -24,6 +24,7 @@
 /*
  * @test id=default
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.continuations
  * @run junit/othervm/timeout=480 -XX:CompileCommand=exclude,KlassInit::lambda$testReleaseAtKlassInit*
  *      -XX:CompileCommand=exclude,KlassInit$$Lambda*::run -XX:CompileCommand=exclude,KlassInit$1Driver::foo KlassInit
@@ -32,6 +33,7 @@
 /*
  * @test id=Xint
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.continuations
  * @run junit/othervm/timeout=480 -Xint -XX:CompileCommand=exclude,KlassInit::lambda$testReleaseAtKlassInit*
  *      -XX:CompileCommand=exclude,KlassInit$$Lambda*::run -XX:CompileCommand=exclude,KlassInit$1Driver::foo KlassInit
@@ -40,6 +42,7 @@
 /*
  * @test id=Xcomp
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.continuations
  * @run junit/othervm/timeout=480 -Xcomp -XX:CompileCommand=exclude,KlassInit::lambda$testReleaseAtKlassInit*
  *      -XX:CompileCommand=exclude,KlassInit$$Lambda*::run -XX:CompileCommand=exclude,KlassInit$1Driver::foo KlassInit
@@ -48,6 +51,7 @@
 /*
  * @test id=Xcomp-TieredStopAtLevel1
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.continuations
  * @run junit/othervm/timeout=480 -Xcomp -XX:TieredStopAtLevel=1 -XX:CompileCommand=exclude,KlassInit::lambda$testReleaseAtKlassInit*
  *      -XX:CompileCommand=exclude,KlassInit$$Lambda*::run -XX:CompileCommand=exclude,KlassInit$1Driver::foo KlassInit
@@ -56,6 +60,7 @@
 /*
  * @test id=Xcomp-noTieredCompilation
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.continuations
  * @run junit/othervm/timeout=480 -Xcomp -XX:-TieredCompilation -XX:CompileCommand=exclude,KlassInit::lambda$testReleaseAtKlassInit*
  *      -XX:CompileCommand=exclude,KlassInit$$Lambda*::run -XX:CompileCommand=exclude,KlassInit$1Driver::foo KlassInit
@@ -64,6 +69,7 @@
 /*
  * @test id=gc
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.debug == true & vm.continuations
  * @run junit/othervm/timeout=480 -XX:+UnlockDiagnosticVMOptions -XX:+FullGCALot -XX:FullGCALotInterval=1000
  *      -XX:CompileCommand=exclude,KlassInit::lambda$testReleaseAtKlassInit* -XX:CompileCommand=exclude,KlassInit$$Lambda*::run
@@ -79,7 +85,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.stream.Stream;
 import java.util.stream.Collectors;
 
-import jdk.test.lib.thread.VThreadRunner;
+import jdk.test.lib.thread.VThreadRunner;  // ensureParallelism requires jdk.management
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
@@ -122,18 +128,18 @@ class KlassInit {
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
         for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
+            var started = new CountDownLatch(1);
             vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
+                started.countDown();
                 TestClass.m();
             });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
+            started.await();
+            if (i == 0) {
+                await(vthreads[0], Thread.State.WAITING);
+            } else {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
+            }
         }
 
         finishInvokeStatic1.countDown();
@@ -162,20 +168,21 @@ class KlassInit {
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
         ArrayList<String>[] lists = new ArrayList[MAX_VTHREAD_COUNT];
         for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
             final int id = i;
-            started[i] = new CountDownLatch(1);
+            var started = new CountDownLatch(1);
             lists[i] = new ArrayList<>(List.of("VThread#" + i));
             vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
+                started.countDown();
                 TestClass.m(lists[id], id);
             });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
+            started.await();
+            if (i == 0) {
+                await(vthreads[0], Thread.State.WAITING);
+            } else {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
+            }
         }
 
         System.gc();
@@ -207,26 +214,22 @@ class KlassInit {
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
-        started[0] = new CountDownLatch(1);
+        var started0 = new CountDownLatch(1);
         vthreads[0] = Thread.ofVirtual().start(() -> {
-            started[0].countDown();
+            started0.countDown();
             TestClass.m();
         });
-        started[0].await();
+        started0.await();
         await(vthreads[0], Thread.State.WAITING);
 
         for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
+            var started = new CountDownLatch(1);
             vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
+                started.countDown();
                 Driver.foo();
             });
-        }
-        for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
+            started.await();
+            VThreadRunner.awaitClassInitWait(vthreads[i]);
         }
 
         finishInvokeStatic3.countDown();
@@ -252,19 +255,19 @@ class KlassInit {
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
         for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
+            var started = new CountDownLatch(1);
             vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
+                started.countDown();
                 TestClass x = new TestClass();
                 x.m();
             });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
+            started.await();
+            if (i == 0) {
+                await(vthreads[0], Thread.State.WAITING);
+            } else {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
+            }
         }
 
         finishNew.countDown();
@@ -289,20 +292,21 @@ class KlassInit {
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
         AtomicInteger[] result = new AtomicInteger[MAX_VTHREAD_COUNT];
         for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
             final int id = i;
-            started[i] = new CountDownLatch(1);
+            var started = new CountDownLatch(1);
             result[i] = new AtomicInteger();
             vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
+                started.countDown();
                 result[id].set(TestClass.NUMBER);
             });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
+            started.await();
+            if (i == 0) {
+                await(vthreads[0], Thread.State.WAITING);
+            } else {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
+            }
         }
 
         finishGetStatic.countDown();
@@ -328,18 +332,19 @@ class KlassInit {
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
         for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
             final int id = i;
-            started[i] = new CountDownLatch(1);
+            var started = new CountDownLatch(1);
             vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
+                started.countDown();
                 TestClass.NUMBER = id;
             });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
+            started.await();
+            if (i == 0) {
+                await(vthreads[0], Thread.State.WAITING);
+            } else {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
+            }
         }
 
         finishPutStatic.countDown();
@@ -390,7 +395,7 @@ class KlassInit {
                 }
             });
         vthread2_started.await();
-        await(vthread2, Thread.State.WAITING);
+        VThreadRunner.awaitClassInitWait(vthread2);
 
         // Interrupt vthread2 and let initialization of TestClassX finish
         vthread2.interrupt();
@@ -457,13 +462,11 @@ class KlassInit {
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
         AtomicInteger failedCount = new AtomicInteger();
         for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
+            var started = new CountDownLatch(1);
             vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
+                started.countDown();
                 try {
                     TestClass.m();
                 } catch (NoClassDefFoundError e) {
@@ -472,10 +475,12 @@ class KlassInit {
                     failedCount.getAndIncrement();
                 }
             });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
+            started.await();
+            if (i == 0) {
+                await(vthreads[0], Thread.State.WAITING);
+            } else {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
+            }
         }
 
         finishFailedInit.countDown();
