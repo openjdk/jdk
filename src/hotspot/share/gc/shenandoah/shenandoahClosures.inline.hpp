@@ -64,9 +64,9 @@ void ShenandoahFlushSATBHandshakeClosure::do_thread(Thread* thread) {
   _qset.flush_queue(ShenandoahThreadLocalData::satb_mark_queue(thread));
 }
 
-ShenandoahMarkRefsSuperClosure::ShenandoahMarkRefsSuperClosure(ShenandoahObjToScanQueue* q,
+ShenandoahMarkRefsSuperClosure::ShenandoahMarkRefsSuperClosure(ShenandoahTaskQueue* q,
                                                                ShenandoahReferenceProcessor* rp,
-                                                               ShenandoahObjToScanQueue* old_q) :
+                                                               ShenandoahTaskQueue* old_q) :
         ShenandoahSuperClosure(rp),
         _queue(q),
         _old_queue(old_q),
@@ -101,8 +101,8 @@ ALWAYSINLINE void ShenandoahMarkRefsClosure<GENERATION>::do_oop_work(T* p) {
 
 template <ShenandoahGenerationType GENERATION>
 ShenandoahMarkRefsClosure<GENERATION>::ShenandoahMarkRefsClosure(
-    ShenandoahObjToScanQueue* q, ShenandoahReferenceProcessor* rp,
-    ShenandoahObjToScanQueue* old_q) :
+    ShenandoahTaskQueue* q, ShenandoahReferenceProcessor* rp,
+    ShenandoahTaskQueue* old_q) :
     ShenandoahMarkRefsSuperClosure(q, rp, old_q) {}
 
 template <ShenandoahGenerationType GENERATION>
@@ -121,7 +121,7 @@ ALWAYSINLINE void ShenandoahRedirtyCardsMarkClosure::do_oop_work(T* p) {
 }
 
 ShenandoahRedirtyCardsMarkClosure::ShenandoahRedirtyCardsMarkClosure(
-    ShenandoahObjToScanQueue* q, ShenandoahReferenceProcessor* rp) :
+    ShenandoahTaskQueue* q, ShenandoahReferenceProcessor* rp) :
     ShenandoahMarkRefsSuperClosure(q, rp, nullptr) {}
 
 ALWAYSINLINE void ShenandoahRedirtyCardsMarkClosure::do_oop(narrowOop* p) {

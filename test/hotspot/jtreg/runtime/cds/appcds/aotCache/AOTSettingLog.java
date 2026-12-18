@@ -58,7 +58,7 @@ public class AOTSettingLog {
         tester.addVmArgs("-Xlog:aot+setting+required:file=" + required_txt + ":none");
         tester.addVmArgs("-Xlog:aot+setting+selected:file=" + selected_txt + ":none");
         tester.productionRun();
-        checkOutput(true); // should be identical
+        checkOutput(true, ""); // should be identical
 
         tester.addVmArgs("-XX:-CompactStrings");
         tester.setCheckExitValue(false); // The production run will fail with mismatch options
@@ -67,11 +67,22 @@ public class AOTSettingLog {
                 out.shouldContain("The AOT cache's CompactStrings setting (true) does not equal the current setting (false)");
             });
         tester.productionRun();
-        checkOutput(false); // Should be identical, except for CompactStrings
+        checkOutput(false, "CompactStrings"); // Should be identical, except for CompactStrings
+
+        tester.addVmArgs("-XX:+CompactStrings"); // Restore CompactStrings default
+
+        tester.addVmArgs("-XX:-UseTLAB");
+        tester.setCheckExitValue(false); // The production run will fail with mismatch options
+        tester.setProductionChecker((OutputAnalyzer out) -> {
+                out.shouldNotHaveExitValue(0);
+                out.shouldContain("AOT Code Cache disabled: it was created with UseTLAB = true vs current false");
+            });
+        tester.productionRun();
+        checkOutput(false, "UseTLAB"); // Should be identical, except for UseTLAB
     }
 
 
-    static void checkOutput(boolean sameCompactStrings) throws Exception {
+    static void checkOutput(boolean sameFlagValue, String flagName) throws Exception {
         ArrayList<String> required = readFile(required_txt);
         ArrayList<String> selected = readFile(selected_txt);
 
@@ -83,7 +94,7 @@ public class AOTSettingLog {
         for (int i = 0; i < required.size(); i++) {
             String r = required.get(i).trim();
             String s = selected.get(i).trim();
-            if (!sameCompactStrings && r.contains("CompactStrings")) {
+            if (!sameFlagValue && r.contains(flagName)) {
                 if (!r.contains("true")) {
                     throw new RuntimeException("Unexpected: " + required_txt + ":" + i + " = \"" + r + "\"");
                 }
@@ -91,6 +102,11 @@ public class AOTSettingLog {
                     throw new RuntimeException("Unexpected: " + selected_txt + ":" + i + " = \"" + s + "\"");
                 }
             } else if (!r.equals(s)) {
+                if (r.contains("CompressedOops::base()")) {
+                  // Different not-null COOP bases are allowed by AOT code
+                  // because assembler encoding is the same.
+                  continue;
+                }
                 throw new RuntimeException(required_txt + ":" + i + " =  \"" + r + "\", but " +
                                            selected_txt + ":" + i + " =  \"" + s + "\"");
             }

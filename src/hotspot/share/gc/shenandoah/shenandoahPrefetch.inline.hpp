@@ -68,8 +68,8 @@
 //
 class ShenandoahPrefetch : AllStatic {
 public:
-  static void prefetch(oop obj) {
-    void* addr = cast_from_oop<void*>(obj);
+  static void prefetch(const oop& obj) {
+    void* addr = (void*)(CHECK_UNHANDLED_OOPS_ONLY((oopDesc*))obj);
     Prefetch::read(addr, 0);
     Prefetch::read(addr, 32);
   }

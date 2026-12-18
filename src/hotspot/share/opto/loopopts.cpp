@@ -78,17 +78,7 @@ Node* PhaseIdealLoop::split_thru_phi(Node* n, Node* region, int policy) {
   assert(!n->is_CFG(), "");
   assert(region->is_Region(), "");
 
-  const Type* type = n->bottom_type();
-  const TypeOopPtr* t_oop = _igvn.type(n)->isa_oopptr();
-  Node* phi;
-  if (t_oop != nullptr && t_oop->is_known_instance_field()) {
-    int iid    = t_oop->instance_id();
-    int index  = C->get_alias_index(t_oop);
-    int offset = t_oop->offset();
-    phi = new PhiNode(region, type, nullptr, iid, index, offset);
-  } else {
-    phi = PhiNode::make_blank(region, n);
-  }
+  Node* phi = PhiNode::make_blank(region, n);
   uint old_unique = C->unique();
   for (uint i = 1; i < region->req(); i++) {
     Node* x;

@@ -23,24 +23,19 @@
  *
  */
 
+
 #include "code/codeCache.hpp"
 #include "code/nmethod.hpp"
-#include "gc/shared/gc_globals.hpp"
 #include "gc/shared/workerThread.hpp"
 #include "gc/shenandoah/shenandoahClosures.inline.hpp"
 #include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahGenerationType.hpp"
-#include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahMark.inline.hpp"
-#include "gc/shenandoah/shenandoahPhaseTimings.hpp"
 #include "gc/shenandoah/shenandoahReferenceProcessor.hpp"
 #include "gc/shenandoah/shenandoahRootProcessor.inline.hpp"
 #include "gc/shenandoah/shenandoahSTWMark.hpp"
-#include "gc/shenandoah/shenandoahUtils.hpp"
 #include "gc/shenandoah/shenandoahVerifier.hpp"
 #include "runtime/threads.hpp"
-#include "utilities/debug.hpp"
-#include "utilities/macros.hpp"
 
 class ShenandoahSTWMarkTask : public WorkerTask {
 private:
@@ -93,9 +88,7 @@ void ShenandoahSTWMark::mark() {
   start_mark();
 
   uint nworkers = heap->workers()->active_workers();
-  task_queues()->rebalance(nworkers);
-
-  TASKQUEUE_STATS_ONLY(task_queues()->reset_taskqueue_stats());
+  task_queues()->resize(nworkers);
 
   {
     assert(_generation->is_global(), "Only full gc uses STW mark, generation must be global");
@@ -113,7 +106,6 @@ void ShenandoahSTWMark::mark() {
   end_mark();
 
   assert(task_queues()->is_empty(), "Should be empty");
-  TASKQUEUE_STATS_ONLY(task_queues()->print_and_reset_taskqueue_stats(""));
 }
 
 void ShenandoahSTWMark::mark_roots(uint worker_id) {

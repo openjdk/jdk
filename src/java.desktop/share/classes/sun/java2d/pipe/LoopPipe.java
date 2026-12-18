@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1999, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1999, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -48,6 +48,7 @@ public class LoopPipe
 {
     static final RenderingEngine RenderEngine = RenderingEngine.getInstance();
 
+    @Override
     public void drawLine(SunGraphics2D sg2d,
                          int x1, int y1, int x2, int y2)
     {
@@ -58,6 +59,7 @@ public class LoopPipe
                                          x2 + tX, y2 + tY);
     }
 
+    @Override
     public void drawRect(SunGraphics2D sg2d,
                          int x, int y, int width, int height)
     {
@@ -67,6 +69,7 @@ public class LoopPipe
                                          width, height);
     }
 
+    @Override
     public void drawRoundRect(SunGraphics2D sg2d,
                               int x, int y, int width, int height,
                               int arcWidth, int arcHeight)
@@ -76,12 +79,14 @@ public class LoopPipe
                                                        arcWidth, arcHeight));
     }
 
+    @Override
     public void drawOval(SunGraphics2D sg2d,
                          int x, int y, int width, int height)
     {
         sg2d.shapepipe.draw(sg2d, new Ellipse2D.Float(x, y, width, height));
     }
 
+    @Override
     public void drawArc(SunGraphics2D sg2d,
                         int x, int y, int width, int height,
                         int startAngle, int arcAngle)
@@ -91,6 +96,7 @@ public class LoopPipe
                                                   Arc2D.OPEN));
     }
 
+    @Override
     public void drawPolyline(SunGraphics2D sg2d,
                              int[] xPoints, int[] yPoints,
                              int nPoints)
@@ -103,6 +109,7 @@ public class LoopPipe
                                                  false);
     }
 
+    @Override
     public void drawPolygon(SunGraphics2D sg2d,
                             int[] xPoints, int[] yPoints,
                             int nPoints)
@@ -115,6 +122,7 @@ public class LoopPipe
                                                  true);
     }
 
+    @Override
     public void fillRect(SunGraphics2D sg2d,
                          int x, int y, int width, int height)
     {
@@ -124,6 +132,7 @@ public class LoopPipe
                                          width, height);
     }
 
+    @Override
     public void fillRoundRect(SunGraphics2D sg2d,
                               int x, int y, int width, int height,
                               int arcWidth, int arcHeight)
@@ -133,12 +142,14 @@ public class LoopPipe
                                                        arcWidth, arcHeight));
     }
 
+    @Override
     public void fillOval(SunGraphics2D sg2d,
                          int x, int y, int width, int height)
     {
         sg2d.shapepipe.fill(sg2d, new Ellipse2D.Float(x, y, width, height));
     }
 
+    @Override
     public void fillArc(SunGraphics2D sg2d,
                         int x, int y, int width, int height,
                         int startAngle, int arcAngle)
@@ -148,6 +159,7 @@ public class LoopPipe
                                                   Arc2D.PIE));
     }
 
+    @Override
     public void fillPolygon(SunGraphics2D sg2d,
                             int[] xPoints, int[] yPoints,
                             int nPoints)
@@ -164,6 +176,7 @@ public class LoopPipe
     }
 
 
+    @Override
     public void draw(SunGraphics2D sg2d, Shape s) {
         if (sg2d.strokeState == SunGraphics2D.STROKE_THIN) {
             Path2D.Float p2df;
@@ -282,6 +295,7 @@ public class LoopPipe
         return sr;
     }
 
+    @Override
     public void fill(SunGraphics2D sg2d, Shape s) {
         if (sg2d.strokeState == SunGraphics2D.STROKE_THIN) {
             Path2D.Float p2df;
@@ -345,6 +359,7 @@ public class LoopPipe
         }
     }
 
+    @Override
     public void fillParallelogram(SunGraphics2D sg2d,
                                   double ux1, double uy1,
                                   double ux2, double uy2,
@@ -357,6 +372,7 @@ public class LoopPipe
                              x, y, dx1, dy1, dx2, dy2);
     }
 
+    @Override
     public void drawParallelogram(SunGraphics2D sg2d,
                                   double ux1, double uy1,
                                   double ux2, double uy2,

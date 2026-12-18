@@ -35,9 +35,7 @@
 #include "runtime/stackWatermarkKind.hpp"
 #include "utilities/debug.hpp"
 
-enum class DerivedPointerIterationMode;
 class nmethod;
-enum class StackWatermarkKind;
 
 uint32_t ShenandoahStackWatermark::_epoch_id = MIN_EPOCH_ID;
 

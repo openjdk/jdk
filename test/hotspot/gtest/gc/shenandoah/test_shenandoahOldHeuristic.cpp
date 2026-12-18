@@ -29,12 +29,8 @@
 #include "gc/shenandoah/shenandoahYoungGeneration.hpp"
 #include "unittest.hpp"
 #include "utilities/debug.hpp"
-#include "utilities/ostream.hpp"
 
 #include <cstdarg>
-#include <iostream>
-
-
 
 // These tests will all be skipped (unless Shenandoah becomes the default
 // collector). To execute these tests, you must enable Shenandoah, which

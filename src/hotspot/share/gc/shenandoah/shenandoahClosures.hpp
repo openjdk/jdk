@@ -67,8 +67,8 @@ public:
 
 class ShenandoahMarkRefsSuperClosure : public ShenandoahSuperClosure {
 private:
-  ShenandoahObjToScanQueue* _queue;
-  ShenandoahObjToScanQueue* _old_queue;
+  ShenandoahTaskQueue* _queue;
+  ShenandoahTaskQueue* _old_queue;
   ShenandoahMarkingContext* const _mark_context;
   bool _weak;
 
@@ -77,7 +77,7 @@ protected:
   void work(T *p);
 
 public:
-  inline ShenandoahMarkRefsSuperClosure(ShenandoahObjToScanQueue* q, ShenandoahReferenceProcessor* rp, ShenandoahObjToScanQueue* old_q);
+  inline ShenandoahMarkRefsSuperClosure(ShenandoahTaskQueue* q, ShenandoahReferenceProcessor* rp, ShenandoahTaskQueue* old_q);
 
   bool is_weak() const {
     return _weak;
@@ -100,9 +100,9 @@ private:
   ALWAYSINLINE void do_oop_work(T* p);
 
 public:
-  ShenandoahMarkRefsClosure(ShenandoahObjToScanQueue* q,
+  ShenandoahMarkRefsClosure(ShenandoahTaskQueue* q,
                             ShenandoahReferenceProcessor* rp,
-                            ShenandoahObjToScanQueue* old_q);
+                            ShenandoahTaskQueue* old_q);
 
   ALWAYSINLINE void do_oop(narrowOop* p) override;
   ALWAYSINLINE void do_oop(oop* p) override;
@@ -114,7 +114,7 @@ private:
   ALWAYSINLINE void do_oop_work(T* p);
 
 public:
-  inline ShenandoahRedirtyCardsMarkClosure(ShenandoahObjToScanQueue* q,
+  inline ShenandoahRedirtyCardsMarkClosure(ShenandoahTaskQueue* q,
                                            ShenandoahReferenceProcessor* rp);
 
   ALWAYSINLINE void do_oop(narrowOop* p) override;

@@ -45,7 +45,6 @@
 #include "utilities/debug.hpp"
 #include "utilities/enumIterator.hpp"
 
-enum class StackWatermarkKind;
 
 Atomic<bool> ShenandoahGCStateResetter::_is_active;
 

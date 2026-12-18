@@ -78,7 +78,7 @@ ShenandoahHeapRegion::ShenandoahHeapRegion(HeapWord* start, size_t index, bool c
   _new_top(nullptr),
   _top_before_promoted(nullptr),
   _top_at_evac_start(start),
-  _empty_time(os::elapsedTime()),
+  _uncommit_time(UNCOMMIT_TIME_BLANK),
   _mixed_candidate_garbage_words(0),
   _coalesce_and_fill_boundary(start),
   _critical_pins(0),
@@ -353,7 +353,7 @@ void ShenandoahHeapRegion::make_empty() {
   reset_age();
   switch (state()) {
     case _trash:
-      _empty_time = os::elapsedTime();
+      set_uncommit_time(UNCOMMIT_TIME_BLANK);
       set_state(_empty_committed);
       return;
     default:
@@ -380,6 +380,7 @@ void ShenandoahHeapRegion::make_committed_bypass() {
   switch (state()) {
     case _empty_uncommitted:
       do_commit();
+      set_uncommit_time(UNCOMMIT_TIME_BLANK);
       set_state(_empty_committed);
       return;
     default:
@@ -454,7 +455,7 @@ void ShenandoahHeapRegion::print_on(outputStream* st) const {
   }
 
   st->print("|%s", shenandoah_affiliation_code(affiliation()));
-  st->print("|A %2d", age());
+  st->print("|A %2u", age());
 
 #define SHR_PTR_FORMAT "%12" PRIxPTR
 
