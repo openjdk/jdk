@@ -1871,7 +1871,7 @@ void C2_MacroAssembler::arrays_hashcode_v(Register ary, Register cnt, Register r
   addi(t1, t1, sizeof(jint));
   lw(pow31_highest, Address(t1, -1 * sizeof(jint)));
 
-  vsetvli(consumed, cnt, Assembler::e32, Assembler::m2);
+  vsetvli(consumed, zr, Assembler::e32, Assembler::m2);
   vle32_v(v_coeffs, t1); // 31^^(stride - 1) ... 31^^0
   vmv_v_i(v_sum, 0);
 
