@@ -35,13 +35,14 @@ import jdk.test.lib.jfr.GCHelper;
 
 /**
  * @test
- * @bug 8330577
+ * @bug 8330577 8399662
  * @requires vm.hasJFR
  * @requires vm.gc == "G1" | vm.gc == null
  * @requires vm.debug
  * @requires vm.flagless
  * @library /test/lib /test/jdk
  * @summary Make sure that there are no Old->Old and Free->Free events sent.
+ *          Verify that Eden->Old and Survivor->Old transitions are never reported in reverse order.
  * @run main/othervm -XX:+G1GCAllocationFailureALot -XX:NewSize=2m -XX:MaxNewSize=2m -XX:MaxTenuringThreshold=1
  *                   -Xmx32m -XX:G1HeapRegionSize=1m -XX:+UseG1GC -Xlog:gc jdk.jfr.event.gc.detailed.TestG1InvalidHeapRegionTypeChangeEvent
  */
@@ -92,6 +93,12 @@ public class TestG1InvalidHeapRegionTypeChangeEvent {
                 // There should be no Old->Old and Free->Free "changes".
                 Asserts.assertFalse(Events.assertField(event, "from").getValue().equals("Old") && Events.assertField(event, "to").getValue().equals("Old"));
                 Asserts.assertFalse(Events.assertField(event, "from").getValue().equals("Free") && Events.assertField(event, "to").getValue().equals("Free"));
+
+                // Old regions must become free before they can be reused as young regions.
+                String from = event.getString("from");
+                String to = event.getString("to");
+                Asserts.assertFalse(from.equals("Old") && (to.equals("Eden") || to.equals("Survivor")),
+                        "Unexpected region type transition: " + from + " -> " + to + ": " + event);
             }
         } catch (Throwable t) {
             if (recording != null) {
