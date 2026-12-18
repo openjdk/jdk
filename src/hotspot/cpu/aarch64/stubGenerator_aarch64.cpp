@@ -6779,6 +6779,8 @@ class StubGenerator: public StubCodeGenerator {
              ExternalAddress((address) StubRoutines::aarch64::_kyberConsts));
 
     __ ldr(vc_3, __ Q, Address(kyberConsts, 16)); // q
+    // Double q to match Java and preserve the expected coefficient range
+    __ addv(vc_3, __ T8H, vc_3, vc_3);
     for (int i = 0; i < 3; i++) {
       // load 80 or 88 values from a into vs1_1/2/3
       vs_ldpq_post(vs1_1, a);

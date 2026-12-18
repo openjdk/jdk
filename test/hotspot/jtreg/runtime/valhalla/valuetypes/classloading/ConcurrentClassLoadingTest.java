@@ -31,7 +31,21 @@
  * @library /test/lib
  * @enablePreview
  * @compile BigClassTreeClassLoader.java
+ * @requires os.arch != "s390x"
  * @run junit/othervm/timeout=480 -XX:ReservedCodeCacheSize=1G ${test.main.class}
+ */
+
+/*
+ * @test
+ * @key stress
+ * @summary Invokes eight threads that concurrently have to resolve the same
+            set of classes, thereby putting stress on the classloader and
+            deadlocks will be noticed. This execution is iterated many times.
+ * @library /test/lib
+ * @enablePreview
+ * @compile BigClassTreeClassLoader.java
+ * @requires os.arch == "s390x"
+ * @run junit/othervm/timeout=480 -Xss4m -XX:ReservedCodeCacheSize=1G ${test.main.class}
  */
 
 package runtime.valhalla.valuetypes.classloading;
