@@ -547,7 +547,7 @@ public:
 
   // Routines for managing a list of code roots (attached to the
   // this region's RSet) that point into this heap region.
-  void add_code_root(nmethod* nm);
+  void add_code_root(nmethod* nm, size_t num_new_code_roots = 0);
 
   // Applies blk->do_nmethod() to each of the entries in
   // the code roots list for this region
