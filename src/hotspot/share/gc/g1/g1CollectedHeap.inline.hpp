@@ -222,11 +222,11 @@ inline void G1CollectedHeap::old_set_remove(G1HeapRegion* hr) {
   _old_set.remove(hr);
 }
 
-inline G1ScannerTasksQueueSet* G1CollectedHeap::task_queues() const {
+inline G1ScannerTaskQueueSet* G1CollectedHeap::task_queues() const {
   return _task_queues;
 }
 
-inline G1ScannerTasksQueue* G1CollectedHeap::task_queue(uint i) const {
+inline G1ScannerTaskQueue* G1CollectedHeap::task_queue(uint i) const {
   return _task_queues->queue(i);
 }
 

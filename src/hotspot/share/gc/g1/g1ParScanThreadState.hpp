@@ -47,8 +47,8 @@ class G1HeapRegion;
 class G1OopStarChunkedList;
 class G1ParScanThreadStateSet;
 class G1PLABAllocator;
-class G1ScannerTasksQueue;
-class G1ScannerTasksQueueSet;
+class G1ScannerTaskQueue;
+class G1ScannerTaskQueueSet;
 class ScannerTask;
 class outputStream;
 
@@ -59,7 +59,7 @@ struct G1CodeRootPair {
 };
 class G1ParScanThreadState : public CHeapObj<mtGC> {
   G1CollectedHeap* _g1h;
-  G1ScannerTasksQueue* _task_queue;
+  G1ScannerTaskQueue* _task_queue;
   G1CardTable* _ct;
   G1EvacuationRootClosures* _closures;
 
@@ -247,7 +247,7 @@ public:
 
   inline void trim_queue();
   inline void trim_queue_partially();
-  void steal_and_trim_queue(G1ScannerTasksQueueSet *task_queues);
+  void steal_and_trim_queue(G1ScannerTaskQueueSet *task_queues);
 
   Tickspan trim_ticks() const;
   void reset_trim_ticks();

@@ -291,7 +291,7 @@ void G1ParScanThreadState::trim_queue_to_threshold(uint threshold) {
 }
 
 ATTRIBUTE_FLATTEN
-void G1ParScanThreadState::steal_and_trim_queue(G1ScannerTasksQueueSet* task_queues) {
+void G1ParScanThreadState::steal_and_trim_queue(G1ScannerTaskQueueSet* task_queues) {
   ScannerTask stolen_task;
   while (task_queues->steal(_worker_id, stolen_task)) {
     dispatch_task(stolen_task, true);

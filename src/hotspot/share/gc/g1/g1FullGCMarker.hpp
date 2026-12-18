@@ -41,8 +41,8 @@
 
 class G1CMBitMap;
 class G1FullCollector;
-class G1ScannerTasksQueue;
-class G1ScannerTasksQueueSet;
+class G1ScannerTaskQueue;
+class G1ScannerTaskQueueSet;
 class ScannerTask;
 class TaskTerminator;
 
@@ -54,7 +54,7 @@ class G1FullGCMarker : public CHeapObj<mtGC> {
   G1CMBitMap*        _bitmap;
 
   // Mark stack
-  G1ScannerTasksQueue* _task_queue;
+  G1ScannerTaskQueue*  _task_queue;
   PartialArraySplitter _partial_array_splitter;
 
   // Marking closures
@@ -85,14 +85,14 @@ public:
                  G1RegionMarkStats* mark_stats);
   ~G1FullGCMarker();
 
-  G1ScannerTasksQueue* task_queue() { return _task_queue; }
+  G1ScannerTaskQueue* task_queue() { return _task_queue; }
   PartialArraySplitter& partial_array_splitter() { return _partial_array_splitter; }
 
   // Marking entry points
   template <class T> inline void mark_and_push(T* p);
 
   inline void process_marking_stacks();
-  void complete_marking(G1ScannerTasksQueueSet* task_queues,
+  void complete_marking(G1ScannerTaskQueueSet* task_queues,
                         TaskTerminator* terminator);
 
   // Closure getters

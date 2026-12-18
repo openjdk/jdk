@@ -27,10 +27,10 @@
 
 #include "gc/shared/taskqueue.hpp"
 
-class G1ScannerTasksQueue : public OverflowTaskQueue<ScannerTask, mtGC> { };
-class G1ScannerTasksQueueSet : public GenericTaskQueueSet<G1ScannerTasksQueue, mtGC> {
+class G1ScannerTaskQueue : public OverflowTaskQueue<ScannerTask, mtGC> { };
+class G1ScannerTaskQueueSet : public GenericTaskQueueSet<G1ScannerTaskQueue, mtGC> {
 public:
-  G1ScannerTasksQueueSet(uint num_queues) : GenericTaskQueueSet<G1ScannerTasksQueue, mtGC>(num_queues) { }
+  G1ScannerTaskQueueSet(uint num_queues) : GenericTaskQueueSet<G1ScannerTaskQueue, mtGC>(num_queues) { }
 };
 
 #endif // SHARE_GC_G1_G1SCANNERTASKQUEUE_HPP

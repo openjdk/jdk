@@ -76,8 +76,8 @@ class G1HeapSizingPolicy;
 class G1NewTracer;
 class G1RemSet;
 class G1ReviseNumYoungRegionsTask;
-class G1ScannerTasksQueue;
-class G1ScannerTasksQueueSet;
+class G1ScannerTaskQueue;
+class G1ScannerTaskQueueSet;
 class G1ServiceTask;
 class G1ServiceThread;
 class GCMemoryManager;
@@ -755,7 +755,7 @@ public:
   G1ConcurrentRefine* _cr;
 
   // Reusable parallel task queues.
-  G1ScannerTasksQueueSet* _task_queues;
+  G1ScannerTaskQueueSet* _task_queues;
 
   // ("Weak") Reference processing support.
   //
@@ -818,8 +818,8 @@ public:
   G1CMSubjectToDiscoveryClosure _is_subject_to_discovery_cm;
 public:
 
-  G1ScannerTasksQueueSet* task_queues() const;
-  G1ScannerTasksQueue* task_queue(uint i) const;
+  G1ScannerTaskQueueSet* task_queues() const;
+  G1ScannerTaskQueue* task_queue(uint i) const;
 
   // Create a G1CollectedHeap.
   // Must call the initialize method afterwards.

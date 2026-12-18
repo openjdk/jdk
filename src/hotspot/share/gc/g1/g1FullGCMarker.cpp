@@ -87,7 +87,7 @@ void G1FullGCMarker::start_partial_array_processing(objArrayOop obj) {
   process_array_chunk(chunk._array, chunk._start, chunk._end);
 }
 
-void G1FullGCMarker::complete_marking(G1ScannerTasksQueueSet* task_queues,
+void G1FullGCMarker::complete_marking(G1ScannerTaskQueueSet* task_queues,
                                       TaskTerminator* terminator) {
   do {
     process_marking_stacks();
