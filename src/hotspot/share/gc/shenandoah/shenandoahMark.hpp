@@ -28,6 +28,7 @@
 
 #include "gc/shared/ageTable.hpp"
 #include "gc/shared/stringdedup/stringDedup.hpp"
+#include "gc/shenandoah/shenandoahAgeCensus.hpp"
 #include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahGenerationType.hpp"
 #include "gc/shenandoah/shenandoahHeap.hpp"
@@ -77,7 +78,7 @@ private:
 
   template <class T, class OT, ShenandoahGenerationType GENERATION, bool STRING_DEDUP>
   ALWAYSINLINE
-  static void do_task(ShenandoahTaskQueue* q, T* cl, ShenandoahLiveData* live_data, StringDedup::Requests* const req, ShenandoahTask* task, uint worker_id);
+  static void do_task(ShenandoahTaskQueue* q, T* cl, ShenandoahLiveData* live_data, ShenandoahAgeTable* age_data, StringDedup::Requests* const req, ShenandoahTask* task);
 
   template <class T, class OT>
   ALWAYSINLINE
@@ -89,7 +90,7 @@ private:
 
   template <ShenandoahGenerationType GENERATION>
   ALWAYSINLINE
-  static void count_liveness(ShenandoahLiveData* live_data, oop obj, Klass* klass, uint worker_id);
+  static void count_liveness(ShenandoahLiveData* live_data, ShenandoahAgeTable* age_data, oop obj, Klass* klass);
 
   template <ShenandoahGenerationType GENERATION>
   ALWAYSINLINE
@@ -112,7 +113,7 @@ private:
 
   template <class OT, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
   NOINLINE // Main hot loop, start inlining from here
-  void mark_loop_work(uint worker_id, ShenandoahTaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req);
+  void mark_loop_work(uint worker_id, ShenandoahTaskTerminator* terminator, ShenandoahLiveData* live_data, ShenandoahAgeTable* age_data, StringDedup::Requests* const req);
 
 protected:
   template<ShenandoahGenerationType GENERATION, bool CANCELLABLE>

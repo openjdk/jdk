@@ -146,6 +146,14 @@ inline uint ShenandoahForwarding::age(oop obj) {
   return age;
 }
 
+inline uint ShenandoahForwarding::age_not_forwarded(oop obj) {
+  markWord mark = obj->mark();
+  assert(!mark.is_marked(), "Must not be");
+  uint age = mark.age();
+  assert(age <= markWord::max_age, "Age is in bounds");
+  return age;
+}
+
 inline void ShenandoahForwarding::increase_age(oop obj, uint add) {
   // This method is expected to be called on new copy before it is exposed.
   // It also means mark is safe to modify with a non-CAS store.

@@ -25,7 +25,35 @@
 #ifndef SHARE_GC_SHENANDOAH_SHENANDOAHAGECENSUS_HPP
 #define SHARE_GC_SHENANDOAH_SHENANDOAHAGECENSUS_HPP
 
-#include "gc/shared/ageTable.hpp"
+#include "gc/shenandoah/shenandoahPadding.hpp"
+#include "memory/allocation.hpp"
+#include "memory/reservedSpace.hpp"
+#include "oops/markWord.hpp"
+
+class ShenandoahAgeTable {
+  friend class ShenandoahAgeCensus;
+
+  // While we are collecting ages up to max age, the callers can give us the sum
+  // of object and region ages. We allocate the table twice as large, and saturate
+  // during the merge.
+  constexpr static size_t MAX_AGE = markWord::max_age;
+  constexpr static size_t MAX_TABLE = MAX_AGE * 2 + 1;
+
+  size_t _ages[MAX_TABLE];
+
+  ShenandoahAgeTable();
+
+  void clear();
+  bool is_clear() const;
+
+  void merge(const ShenandoahAgeTable* other);
+
+public:
+  void add(uint age, size_t oop_size) {
+    assert(age < MAX_TABLE, "Invalid age: %u", age);
+    _ages[age] += oop_size;
+  }
+};
 
 // A class for tracking a sequence of cohort population vectors (or,
 // interchangeably, age tables) for up to C=MAX_COHORTS age cohorts, where a cohort
@@ -35,7 +63,7 @@
 // across N=MAX_SNAPSHOTS recent epochs. Since there are at most C age cohorts in
 // the population, we need only track at most N=C epochal snapshots to track a
 // maximal longitudinal demographics of every object's longitudinal cohort in
-// the young generation. The _global_age_table is thus, currently, a C x N (row-major)
+// the young generation. The global_age_table is thus, currently, a C x N (row-major)
 // matrix, with C=16, and, for now N=C=16, currently.
 // In theory, we might decide to track even longer (N=MAX_SNAPSHOTS) demographic
 // histories, but that isn't the case today. In particular, the current tenuring
@@ -46,12 +74,11 @@
 // census for the current minor GC is accumulated (during marking or, optionally, during
 // evacuation). These are cleared after each marking (respectively, evacuation) cycle,
 // once the per-worker data is consolidated into the appropriate population vector
-// per minor collection. The _local_age_table is thus C x N, for N GC workers.
+// per minor collection. The local_age_table is thus C x N, for N GC workers.
 class ShenandoahAgeCensus: public CHeapObj<mtGC> {
   friend class ShenandoahTenuringOverride;
 
-  AgeTable** _global_age_tables;      // Global age tables used for adapting tenuring threshold, one per snapshot
-  AgeTable** _local_age_tables;       // Local scratch age tables to track object ages, one per worker
+  ReservedSpace _rs_tables;
 
   uint  _epoch;                      // Current epoch (modulo max age)
   uint* _tenuring_threshold;         // An array of the last N tenuring threshold values we
@@ -73,7 +100,7 @@ class ShenandoahAgeCensus: public CHeapObj<mtGC> {
   // value
   void update_tenuring_threshold();
 
-  // Use _global_age_table and the current _epoch to compute a new tenuring
+  // Use global_age_table and the current _epoch to compute a new tenuring
   // threshold, which will be remembered until the next invocation of
   // compute_tenuring_threshold.
   uint compute_tenuring_threshold();
@@ -95,18 +122,23 @@ class ShenandoahAgeCensus: public CHeapObj<mtGC> {
   void set_always_tenure(bool always_tenure) { _always_tenure = always_tenure; }
 
  public:
-  enum {
-    MAX_COHORTS = AgeTable::table_size,    // = markWord::max_age + 1
-    MAX_SNAPSHOTS = MAX_COHORTS            // May change in the future
-  };
+  constexpr static size_t MAX_COHORTS = markWord::max_age + 1;
+  constexpr static size_t MAX_SNAPSHOTS = MAX_COHORTS; // May change in the future
+  constexpr static size_t BYTES_PER_TABLE = align_up(sizeof(ShenandoahAgeTable), SHENANDOAH_CACHE_LINE_SIZE);
 
   ShenandoahAgeCensus();
   ShenandoahAgeCensus(uint max_workers);
   ~ShenandoahAgeCensus();
 
+  ShenandoahAgeTable* global_age_table(uint i) const {
+    assert(i < MAX_SNAPSHOTS, "Invalid index: %u", i);
+    return reinterpret_cast<ShenandoahAgeTable*>(_rs_tables.base() + i * BYTES_PER_TABLE);
+  }
+
   // Return the local age table (population vector) for worker_id.
-  AgeTable* get_local_age_table(uint worker_id) const {
-    return _local_age_tables[worker_id];
+  ShenandoahAgeTable* local_age_table(uint worker_id) const {
+    assert(worker_id < _max_workers, "Invalid worker ID: %u", worker_id);
+    return reinterpret_cast<ShenandoahAgeTable*>(_rs_tables.base() + (MAX_SNAPSHOTS + worker_id) * BYTES_PER_TABLE);
   }
 
   // Return the most recently computed tenuring threshold.
@@ -127,9 +159,7 @@ class ShenandoahAgeCensus: public CHeapObj<mtGC> {
 
   bool is_always_tenure() const { return _always_tenure; }
 
-  // Update the local age table for worker_id by size for
-  // given obj_age and region_age
-  inline void add(uint obj_age, uint region_age, size_t size, uint worker_id);
+  void add(uint obj_age, uint region_age, size_t size, uint worker_id);
 
   // Update the census data, and compute the new tenuring threshold.
   // This method should be called at the end of each marking cycle to update
