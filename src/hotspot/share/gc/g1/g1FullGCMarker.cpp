@@ -47,7 +47,6 @@ G1FullGCMarker::G1FullGCMarker(G1FullCollector* collector,
 
   assert(is_task_queue_empty(), "Reused queue must be empty before full GC");
   _task_queue->invalidate_last_stolen_queue_id();
-
   ClassLoaderDataGraph::verify_claimed_marks_cleared(ClassLoaderData::_claim_stw_fullgc_mark);
   _mark_stats_cache.reset();
 }
