@@ -247,72 +247,46 @@ static bool core_handle_prstatus(struct ps_prochandle* ph, const char* buf, size
 
 #define ROUNDUP(x, y)  ((((x)+((y)-1))/(y))*(y))
 
-// read NT_PRSTATUS entries from core NOTE segment
-static bool core_handle_note(struct ps_prochandle* ph, ELF_PHDR* note_phdr) {
-   char* buf = NULL;
-   char* p = NULL;
-   size_t size = note_phdr->p_filesz;
+static bool prstatus_callback(void *desc, size_t desc_sz, void *data) {
+  struct ps_prochandle *ph = (struct ps_prochandle *)data;
+  return core_handle_prstatus(ph, desc, desc_sz);
+}
 
-   // we are interested in just prstatus entries. we will ignore the rest.
-   // Advance the seek pointer to the start of the PT_NOTE data
-   if (lseek(ph->core->core_fd, note_phdr->p_offset, SEEK_SET) == (off_t)-1) {
-      print_error("failed to lseek to PT_NOTE data\n");
-      return false;
-   }
-
-   // Now process the PT_NOTE structures.  Each one is preceded by
-   // an Elf{32/64}_Nhdr structure describing its type and size.
-   if ( (buf = (char*) malloc(size)) == NULL) {
-      print_error("can't allocate memory for reading core notes\n");
-      goto err;
-   }
-
-   // read notes into buffer
-   if (read(ph->core->core_fd, buf, size) != size) {
-      print_error("failed to read notes, core file must have been truncated\n");
-      goto err;
-   }
-
-   p = buf;
-   while (p < buf + size) {
-      ELF_NHDR* notep = (ELF_NHDR*) p;
-      char* descdata  = p + sizeof(ELF_NHDR) + ROUNDUP(notep->n_namesz, 4);
-      print_debug("Note header with n_type = %d and n_descsz = %u\n",
-                                   notep->n_type, notep->n_descsz);
-
-      if (notep->n_type == NT_PRSTATUS) {
-        if (core_handle_prstatus(ph, descdata, notep->n_descsz) != true) {
-          print_error("failed to handle NT_PRSTATUS note\n");
-          goto err;
-        }
-      } else if (notep->n_type == NT_AUXV) {
-        // Get first segment from entry point
-        ELF_AUXV *auxv = (ELF_AUXV *)descdata;
-        while (auxv->a_type != AT_NULL) {
-          if (auxv->a_type == AT_ENTRY) {
-            // Set entry point address to address of dynamic section.
-            // We will adjust it in read_exec_segments().
-            ph->core->dynamic_addr = auxv->a_un.a_val;
-            break;
-          } else if (auxv->a_type == AT_SYSINFO_EHDR) {
-            ph->core->vdso_addr = auxv->a_un.a_val;
+static bool auxv_callback(void *desc, size_t desc_sz, void *data) {
+  struct ps_prochandle *ph = (struct ps_prochandle *)data;
+  ELF_AUXV *auxv_top = (ELF_AUXV *)desc;
+  ELF_AUXV *auxv = auxv_top;
+  while (auxv->a_type != AT_NULL) {
+    if (auxv->a_type == AT_ENTRY) {
+      // Set entry point address to address of dynamic section.
+      // We will adjust it in read_exec_segments().
+      ph->core->dynamic_addr = auxv->a_un.a_val;
+      break;
+    } else if (auxv->a_type == AT_SYSINFO_EHDR) {
+      ph->core->vdso_addr = auxv->a_un.a_val;
 #ifdef __aarch64__
-          } else if (auxv->a_type == AT_HWCAP) {
-            ph->pac_enabled = (auxv->a_un.a_val & HWCAP_PACA) == HWCAP_PACA;
+    } else if (auxv->a_type == AT_HWCAP) {
+      ph->pac_enabled = (auxv->a_un.a_val & HWCAP_PACA) == HWCAP_PACA;
 #endif
-          }
-          auxv++;
-        }
-      }
-      p = descdata + ROUNDUP(notep->n_descsz, 4);
-   }
+    }
+    auxv++;
+  }
+  return true;
+}
 
-   free(buf);
-   return true;
+// read NT_PRSTATUS entries from core NOTE segment
+static bool core_handle_note(struct ps_prochandle* ph, ELF_EHDR* ehdr) {
+  if (!get_desc_from_note_segment("core" /* as label */, ph->core->core_fd, ehdr, NT_PRSTATUS, prstatus_callback, ph)) {
+    print_error("failed to handle NT_PRSTATUS note\n");
+    return false;
+  }
 
-err:
-   if (buf) free(buf);
-   return false;
+  if (!get_desc_from_note_segment("core" /* as label */, ph->core->core_fd, ehdr, NT_AUXV, auxv_callback, ph)) {
+    print_error("failed to handle NT_AUXV note\n");
+    return false;
+  }
+
+  return true;
 }
 
 // read all segments from core file
@@ -352,7 +326,7 @@ static bool read_core_segments(struct ps_prochandle* ph, ELF_EHDR* core_ehdr) {
     for (core_php = phbuf, i = 0; i < core_ehdr->e_phnum; i++) {
       switch (core_php->p_type) {
          case PT_NOTE:
-            if (core_handle_note(ph, core_php) != true) {
+            if (core_handle_note(ph, core_ehdr) != true) {
               print_error("failed to read note segment\n");
               goto err;
             }
