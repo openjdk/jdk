@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -255,7 +255,7 @@ public class ModuleInfoBuilder {
           .sorted(Comparator.comparing(Provides::service))
           .map(p -> p.providers().stream()
                      .map(impl -> "        " + impl.replace('$', '.'))
-                     .collect(joining(",\n",
+                     .collect(joining(String.format(",%n"),
                                       String.format("    provides %s with%n",
                                                     p.service().replace('$', '.')),
                                       ";")))

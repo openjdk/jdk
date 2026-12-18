@@ -795,7 +795,7 @@ class JdepsTask {
                     jdkInternals.entrySet()
                         .forEach(e -> {
                             String key = e.getKey();
-                            String[] lines = e.getValue().split("\\n");
+                            var lines = e.getValue().lines().toList();
                             for (String s : lines) {
                                 log.format("%-40s %s%n", key, s);
                                 key = "";

@@ -127,7 +127,7 @@ public class JdepsConfiguration implements AutoCloseable {
              .forEach(this.rootModules::add);
 
         trace("resolved modules: %s%n", nameToModule.keySet().stream()
-                .sorted().collect(joining("\n", "\n", "")));
+                .sorted().collect(joining(String.format("%n"), String.format("%n"), "")));
     }
 
     private void addModuleReference(ModuleReference mref) {
