@@ -262,7 +262,8 @@ public class KrbApReq {
             KRBError err = new KRBError(encoding);
             String errStr = err.getErrorString();
             String eText;
-            if (errStr.charAt(errStr.length() - 1) == 0)
+            if (errStr != null && !errStr.isEmpty()
+                    && errStr.charAt(errStr.length() - 1) == 0)
                 eText = errStr.substring(0, errStr.length() - 1);
             else
                 eText = errStr;
