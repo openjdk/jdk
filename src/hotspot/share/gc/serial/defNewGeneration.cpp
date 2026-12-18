@@ -810,7 +810,7 @@ void DefNewGeneration::print_on(outputStream* st) const {
   to()->print_on(st, "to   ");
 }
 
-HeapWord* DefNewGeneration::expand_and_allocate(size_t word_size) {
+HeapWord* DefNewGeneration::allocate_with_expansion(size_t word_size) {
   assert(Heap_lock->is_locked(), "precondition");
 
   size_t eden_free_bytes = eden()->free();
@@ -820,8 +820,7 @@ HeapWord* DefNewGeneration::expand_and_allocate(size_t word_size) {
     expand_eden_by(align_up(expand_bytes, SpaceAlignment));
   }
 
-  HeapWord* result = eden()->allocate(word_size);
-  return result;
+  return eden()->allocate(word_size);
 }
 
 HeapWord* DefNewGeneration::par_allocate(size_t word_size) {

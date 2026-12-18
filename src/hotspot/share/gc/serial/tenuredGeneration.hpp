@@ -76,10 +76,10 @@ class TenuredGeneration: public Generation {
   // Shrink generation with specified size
   void shrink(size_t bytes);
 
-  void compute_new_size_inner(size_t old_capacity_at_collection_start);
+  void compute_new_size_inner(size_t old_capacity_at_collection_start, size_t allocation_size);
 
 public:
-  void compute_new_size(size_t old_capacity_at_collection_start);
+  void compute_new_size(size_t old_capacity_at_collection_start, size_t allocation_size);
 
   ContiguousSpace* space() const { return _the_space; }
 
@@ -123,8 +123,8 @@ public:
   // Multi-threaded version.
   inline HeapWord* par_allocate(size_t word_size);
 
-  // Expand the old-gen then invoke allocate above.
-  HeapWord* expand_and_allocate(size_t size);
+  // Try to allocate the given size, potentially expanding the heap.
+  HeapWord* allocate_with_expansion(size_t word_size);
 
   void gc_epilogue();
 
