@@ -49,7 +49,8 @@ import static jdk.incubator.vector.VectorOperators.*;
  * {@code byte} values.
  */
 @SuppressWarnings("cast")  // warning: redundant cast
-public abstract class ByteVector extends AbstractVector<Byte> {
+public abstract sealed class ByteVector extends AbstractVector<Byte>
+         permits ByteVector64, ByteVector128, ByteVector256, ByteVector512, ByteVectorMax {
 
     ByteVector(byte[] vec) {
         super(vec);
@@ -84,8 +85,8 @@ public abstract class ByteVector extends AbstractVector<Byte> {
     // The various shape-specific subclasses
     // also specialize them by wrapping
     // them in a call like this:
-    //    return (Byte128Vector)
-    //       super.bOp((Byte128Vector) o);
+    //    return (ByteVector128)
+    //       super.bOp((ByteVector128) o);
     // The purpose of that is to forcibly inline
     // the generic definition from this file
     // into a sharply-typed and size-specific
@@ -886,7 +887,7 @@ public abstract class ByteVector extends AbstractVector<Byte> {
             case VECTOR_OP_RSHIFT: return (v0, v1, vm) ->
                     v0.bOp(v1, vm, (i, a, n) -> (byte)(a >> n));
             case VECTOR_OP_URSHIFT: return (v0, v1, vm) ->
-                    v0.bOp(v1, vm, (i, a, n) -> (byte)((a & LSHR_SETUP_MASK) >>> n));
+                    v0.bOp(v1, vm, (i, a, n) -> (byte)((a & ALL_BITS_MASK) >>> n));
             case VECTOR_OP_LROTATE: return (v0, v1, vm) ->
                     v0.bOp(v1, vm, (i, a, n) -> rotateLeft(a, (int)n));
             case VECTOR_OP_RROTATE: return (v0, v1, vm) ->
@@ -903,6 +904,10 @@ public abstract class ByteVector extends AbstractVector<Byte> {
                     v0.bOp(v1, vm, (i, a, b) -> (byte)(VectorMath.addSaturatingUnsigned(a, b)));
             case VECTOR_OP_SUSUB: return (v0, v1, vm) ->
                     v0.bOp(v1, vm, (i, a, b) -> (byte)(VectorMath.subSaturatingUnsigned(a, b)));
+            case VECTOR_OP_COMPRESS_BITS: return (v0, v1, vm) ->
+                    v0.bOp(v1, vm, (i, a, n) -> (byte)Integer.compress(a & ALL_BITS_MASK, n & ALL_BITS_MASK));
+            case VECTOR_OP_EXPAND_BITS: return (v0, v1, vm) ->
+                    v0.bOp(v1, vm, (i, a, n) -> (byte)Integer.expand(a & ALL_BITS_MASK, n & ALL_BITS_MASK));
             default: return null;
         }
     }
@@ -1075,7 +1080,7 @@ public abstract class ByteVector extends AbstractVector<Byte> {
             case VECTOR_OP_RSHIFT: return (v, n, m) ->
                     v.uOp(m, (i, a) -> (byte)(a >> n));
             case VECTOR_OP_URSHIFT: return (v, n, m) ->
-                    v.uOp(m, (i, a) -> (byte)((a & LSHR_SETUP_MASK) >>> n));
+                    v.uOp(m, (i, a) -> (byte)((a & ALL_BITS_MASK) >>> n));
             case VECTOR_OP_LROTATE: return (v, n, m) ->
                     v.uOp(m, (i, a) -> rotateLeft(a, (int)n));
             case VECTOR_OP_RROTATE: return (v, n, m) ->
@@ -1091,7 +1096,7 @@ public abstract class ByteVector extends AbstractVector<Byte> {
     // up ints.
     private static final int SHIFT_MASK = (Byte.SIZE - 1);
     // Also simulate >>> on sub-word variables with a mask.
-    private static final int LSHR_SETUP_MASK = ((1 << Byte.SIZE) - 1);
+    private static final int ALL_BITS_MASK = ((1 << Byte.SIZE) - 1);
 
     // Ternary lanewise support
 
@@ -2019,6 +2024,7 @@ public abstract class ByteVector extends AbstractVector<Byte> {
                 m = compare(LT, (byte) 0);
             }
             else {
+                int opc = opCode(op);
                 throw new AssertionError(op);
             }
             return maskType.cast(m);
@@ -2050,6 +2056,7 @@ public abstract class ByteVector extends AbstractVector<Byte> {
                 m = compare(LT, (byte) 0, m);
             }
             else {
+                int opc = opCode(op);
                 throw new AssertionError(op);
             }
             return maskType.cast(m);
@@ -2311,15 +2318,20 @@ public abstract class ByteVector extends AbstractVector<Byte> {
     /*package-private*/
     final
     @ForceInline
-    ByteVector sliceTemplate(int origin, Vector<Byte> v1) {
+    <V extends Vector<Byte>>
+    ByteVector sliceTemplate(int origin, V v1) {
         ByteVector that = (ByteVector) v1;
         that.check(this);
         Objects.checkIndex(origin, length() + 1);
-        ByteVector iotaVector = (ByteVector) iotaShuffle().toBitsVector();
-        ByteVector filter = broadcast((byte)(length() - origin));
-        VectorMask<Byte> blendMask = iotaVector.compare(VectorOperators.LT, filter);
-        AbstractShuffle<Byte> iota = iotaShuffle(origin, 1, true);
-        return that.rearrange(iota).blend(this.rearrange(iota), blendMask);
+        return (ByteVector)VectorSupport.sliceOp(origin, getClass(), LANE_TYPE_ORDINAL, length(), this, that,
+            (index, vec1, vec2) ->  {
+                ByteVector iotaVector = (ByteVector) vec1.iotaShuffle().toBitsVector();
+                ByteVector filter = vec1.broadcast((byte)(vec1.length() - index));
+                VectorMask<Byte> blendMask = iotaVector.compare(VectorOperators.LT, filter);
+                AbstractShuffle<Byte> iota = vec1.iotaShuffle(index, 1, true);
+                return vec2.rearrange(iota).blend(vec1.rearrange(iota), blendMask);
+            }
+        );
     }
 
     /**
@@ -2346,11 +2358,16 @@ public abstract class ByteVector extends AbstractVector<Byte> {
     @ForceInline
     ByteVector sliceTemplate(int origin) {
         Objects.checkIndex(origin, length() + 1);
-        ByteVector iotaVector = (ByteVector) iotaShuffle().toBitsVector();
-        ByteVector filter = broadcast((byte)(length() - origin));
-        VectorMask<Byte> blendMask = iotaVector.compare(VectorOperators.LT, filter);
-        AbstractShuffle<Byte> iota = iotaShuffle(origin, 1, true);
-        return vspecies().zero().blend(this.rearrange(iota), blendMask);
+        ByteVector that = (ByteVector) vspecies().zero();
+        return (ByteVector)VectorSupport.sliceOp(origin, getClass(), LANE_TYPE_ORDINAL, length(), this, that,
+            (index, vec1, vec2) ->  {
+                ByteVector iotaVector = (ByteVector) vec1.iotaShuffle().toBitsVector();
+                ByteVector filter = vec1.broadcast((byte)(vec1.length() - index));
+                VectorMask<Byte> blendMask = iotaVector.compare(VectorOperators.LT, filter);
+                AbstractShuffle<Byte> iota = vec1.iotaShuffle(index, 1, true);
+                return vec2.blend(vec1.rearrange(iota), blendMask);
+            }
+        );
     }
 
     /**
@@ -2368,6 +2385,9 @@ public abstract class ByteVector extends AbstractVector<Byte> {
         ByteVector that = (ByteVector) w;
         that.check(this);
         Objects.checkIndex(origin, length() + 1);
+        if ((-2 & part) != 0) {
+            throw wrongPartForSlice(part);
+        }
         ByteVector iotaVector = (ByteVector) iotaShuffle().toBitsVector();
         ByteVector filter = broadcast((byte)origin);
         VectorMask<Byte> blendMask = iotaVector.compare((part == 0) ? VectorOperators.GE : VectorOperators.LT, filter);
@@ -3155,7 +3175,8 @@ public abstract class ByteVector extends AbstractVector<Byte> {
             // to the Java implementation anyway since the vector size exceeds the hardware
             // limit. While calling the intrinsic would also work, it would negatively impact
             // performance because the implementation would need to split the operation into
-            // multiple smaller sub-operations.
+            // multiple smaller sub-operations, and then the fallback might happen multiple
+            // times.
             return vsp.vOp(n -> a[offset + indexMap[mapOffset + n]]);
         }
 
@@ -3937,11 +3958,18 @@ public abstract class ByteVector extends AbstractVector<Byte> {
             s.vOp(vm, n -> (n < num) ? c[idx + iMap[idy + n]] : 0));
     }
 
+    // Slides down the lanes of the given mask by 'origin' positions toward
+    // lane 0, filling the vacated upper lanes with false.
+    //
+    // Example (VLENGTH = 8, origin = 4):
+    //   input  m: [T, F, T, T, F, T, F, T]
+    //   result  : [F, T, F, T, F, F, F, F]
     @ForceInline
     @SuppressWarnings("unchecked")
     private static
     <M extends VectorMask<Byte>>
     M slideDownVectorMask(M m, int origin) {
+        // FIXME: add a slice API for VectorMask and intrinsify it.
         Vector<Byte> vector = m.toVector();
         return (M) vector.slice(origin).compare(NE, 0);
     }
@@ -3983,7 +4011,8 @@ public abstract class ByteVector extends AbstractVector<Byte> {
             // to the Java implementation anyway since the vector size exceeds the hardware
             // limit. While calling the intrinsic would also work, it would negatively impact
             // performance because the implementation would need to split the operation into
-            // multiple smaller sub-operations.
+            // multiple smaller sub-operations, and then the fallback might happen multiple
+            // times.
             return vsp.vOp(m, n -> a[offset + indexMap[mapOffset + n]]);
         }
 
@@ -4207,13 +4236,6 @@ public abstract class ByteVector extends AbstractVector<Byte> {
     @ForceInline
     final
     ByteVector maybeSwap(ByteOrder bo) {
-        return this;
-    }
-
-    @Override
-    @ForceInline
-    final
-    ByteVector swapIfNeeded(AbstractSpecies<?> srcSpecies) {
         return this;
     }
 
@@ -4579,13 +4601,13 @@ public abstract class ByteVector extends AbstractVector<Byte> {
         @Override
         @ForceInline
         public final ByteVector zero() {
-            if ((Class<?>) vectorType() == ByteMaxVector.class)
-                return ByteMaxVector.ZERO;
+            if ((Class<?>) vectorType() == ByteVectorMax.class)
+                return ByteVectorMax.ZERO;
             switch (vectorBitSize()) {
-                case 64: return Byte64Vector.ZERO;
-                case 128: return Byte128Vector.ZERO;
-                case 256: return Byte256Vector.ZERO;
-                case 512: return Byte512Vector.ZERO;
+                case 64: return ByteVector64.ZERO;
+                case 128: return ByteVector128.ZERO;
+                case 256: return ByteVector256.ZERO;
+                case 512: return ByteVector512.ZERO;
             }
             throw new AssertionError();
         }
@@ -4593,13 +4615,13 @@ public abstract class ByteVector extends AbstractVector<Byte> {
         @Override
         @ForceInline
         public final ByteVector iota() {
-            if ((Class<?>) vectorType() == ByteMaxVector.class)
-                return ByteMaxVector.IOTA;
+            if ((Class<?>) vectorType() == ByteVectorMax.class)
+                return ByteVectorMax.IOTA;
             switch (vectorBitSize()) {
-                case 64: return Byte64Vector.IOTA;
-                case 128: return Byte128Vector.IOTA;
-                case 256: return Byte256Vector.IOTA;
-                case 512: return Byte512Vector.IOTA;
+                case 64: return ByteVector64.IOTA;
+                case 128: return ByteVector128.IOTA;
+                case 256: return ByteVector256.IOTA;
+                case 512: return ByteVector512.IOTA;
             }
             throw new AssertionError();
         }
@@ -4608,13 +4630,13 @@ public abstract class ByteVector extends AbstractVector<Byte> {
         @Override
         @ForceInline
         public final VectorMask<Byte> maskAll(boolean bit) {
-            if ((Class<?>) vectorType() == ByteMaxVector.class)
-                return ByteMaxVector.ByteMaxMask.maskAll(bit);
+            if ((Class<?>) vectorType() == ByteVectorMax.class)
+                return ByteVectorMax.ByteMaskMax.maskAll(bit);
             switch (vectorBitSize()) {
-                case 64: return Byte64Vector.Byte64Mask.maskAll(bit);
-                case 128: return Byte128Vector.Byte128Mask.maskAll(bit);
-                case 256: return Byte256Vector.Byte256Mask.maskAll(bit);
-                case 512: return Byte512Vector.Byte512Mask.maskAll(bit);
+                case 64: return ByteVector64.ByteMask64.maskAll(bit);
+                case 128: return ByteVector128.ByteMask128.maskAll(bit);
+                case 256: return ByteVector256.ByteMask256.maskAll(bit);
+                case 512: return ByteVector512.ByteMask512.maskAll(bit);
             }
             throw new AssertionError();
         }
@@ -4642,42 +4664,42 @@ public abstract class ByteVector extends AbstractVector<Byte> {
     /** Species representing {@link ByteVector}s of {@link VectorShape#S_64_BIT VectorShape.S_64_BIT}. */
     public static final VectorSpecies<Byte> SPECIES_64
         = new ByteSpecies(VectorShape.S_64_BIT,
-                            Byte64Vector.class,
-                            Byte64Vector.Byte64Mask.class,
-                            Byte64Vector.Byte64Shuffle.class,
-                            Byte64Vector::new);
+                            ByteVector64.class,
+                            ByteVector64.ByteMask64.class,
+                            ByteVector64.ByteShuffle64.class,
+                            ByteVector64::new);
 
     /** Species representing {@link ByteVector}s of {@link VectorShape#S_128_BIT VectorShape.S_128_BIT}. */
     public static final VectorSpecies<Byte> SPECIES_128
         = new ByteSpecies(VectorShape.S_128_BIT,
-                            Byte128Vector.class,
-                            Byte128Vector.Byte128Mask.class,
-                            Byte128Vector.Byte128Shuffle.class,
-                            Byte128Vector::new);
+                            ByteVector128.class,
+                            ByteVector128.ByteMask128.class,
+                            ByteVector128.ByteShuffle128.class,
+                            ByteVector128::new);
 
     /** Species representing {@link ByteVector}s of {@link VectorShape#S_256_BIT VectorShape.S_256_BIT}. */
     public static final VectorSpecies<Byte> SPECIES_256
         = new ByteSpecies(VectorShape.S_256_BIT,
-                            Byte256Vector.class,
-                            Byte256Vector.Byte256Mask.class,
-                            Byte256Vector.Byte256Shuffle.class,
-                            Byte256Vector::new);
+                            ByteVector256.class,
+                            ByteVector256.ByteMask256.class,
+                            ByteVector256.ByteShuffle256.class,
+                            ByteVector256::new);
 
     /** Species representing {@link ByteVector}s of {@link VectorShape#S_512_BIT VectorShape.S_512_BIT}. */
     public static final VectorSpecies<Byte> SPECIES_512
         = new ByteSpecies(VectorShape.S_512_BIT,
-                            Byte512Vector.class,
-                            Byte512Vector.Byte512Mask.class,
-                            Byte512Vector.Byte512Shuffle.class,
-                            Byte512Vector::new);
+                            ByteVector512.class,
+                            ByteVector512.ByteMask512.class,
+                            ByteVector512.ByteShuffle512.class,
+                            ByteVector512::new);
 
     /** Species representing {@link ByteVector}s of {@link VectorShape#S_Max_BIT VectorShape.S_Max_BIT}. */
     public static final VectorSpecies<Byte> SPECIES_MAX
         = new ByteSpecies(VectorShape.S_Max_BIT,
-                            ByteMaxVector.class,
-                            ByteMaxVector.ByteMaxMask.class,
-                            ByteMaxVector.ByteMaxShuffle.class,
-                            ByteMaxVector::new);
+                            ByteVectorMax.class,
+                            ByteVectorMax.ByteMaskMax.class,
+                            ByteVectorMax.ByteShuffleMax.class,
+                            ByteVectorMax::new);
 
     /**
      * Preferred species for {@link ByteVector}s.

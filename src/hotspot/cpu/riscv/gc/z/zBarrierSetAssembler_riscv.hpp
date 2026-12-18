@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2020, 2023, Huawei Technologies Co., Ltd. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -82,6 +82,7 @@ public:
                             Register rtmp3,
                             bool is_native,
                             bool is_atomic,
+                            bool is_nokeepalive,
                             Label& medium_path_continuation,
                             Label& slow_path,
                             Label& slow_path_continuation) const;
@@ -171,6 +172,12 @@ public:
   void generate_c2_store_barrier_stub(MacroAssembler* masm,
                                       ZStoreBarrierStubC2* stub) const;
 #endif // COMPILER2
+
+  void try_peek_weak_handle_in_nmethod(MacroAssembler* masm,
+                                       Register weak_handle,
+                                       Register obj,
+                                       Register tmp,
+                                       Label& slow_path);
 
   void check_oop(MacroAssembler* masm, Register obj, Register tmp1, Register tmp2, Label& error);
 };

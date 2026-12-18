@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,6 +26,7 @@
 package jdk.internal.event;
 
 
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.net.UnixDomainSocketAddress;
@@ -141,7 +142,9 @@ public class SocketReadEvent extends Event {
         boolean eof = nbytes < 0 ? true : false;
         nbytes = nbytes < 0 ? 0 : nbytes;
         if (remote instanceof InetSocketAddress isa) {
-            commit(start, duration, isa.getHostString(), isa.getAddress().getHostAddress(), isa.getPort(), timeout, nbytes, eof);
+            InetAddress address = isa.getAddress();
+            String hostAddress = address != null ? address.getHostAddress() : null;
+            commit(start, duration, isa.getHostString(), hostAddress, isa.getPort(), timeout, nbytes, eof);
         } else if (remote instanceof UnixDomainSocketAddress udsa) {
             String path = "[" + udsa.getPath().toString() + "]";
             commit(start, duration, "Unix domain socket", path, 0, timeout, nbytes, eof);

@@ -1,5 +1,6 @@
 /*
- * Copyright (c) 2015, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Amazon.com Inc. or its affiliates. All Rights Reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -52,7 +53,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -69,6 +69,7 @@ import jdk.internal.net.http.common.Log;
 import jdk.internal.net.http.common.Logger;
 import jdk.internal.net.http.common.MinimalFuture;
 import jdk.internal.net.http.common.SequentialScheduler;
+import jdk.internal.net.http.common.TimeSource;
 import jdk.internal.net.http.common.Utils;
 import jdk.internal.net.http.common.ValidatingHeadersConsumer;
 import jdk.internal.net.http.common.ValidatingHeadersConsumer.Context;
@@ -223,18 +224,35 @@ class Http2Connection implements Closeable {
          */
         @Override
         public void handle() {
-            // first check if the connection is still idle.
-            // must be done with the "stateLock" held, to allow for synchronizing actions like
-            // closing the connection and checking out from connection pool (which too is expected
-            // to use this same lock)
             stateLock.lock();
             try {
-                if (cancelled) {
+
+                // Are we still the effective idle timeout handler? If not, we're done.
+                if (idleConnectionTimeoutEvent != this) {
                     if (debug.on()) {
-                        debug.log("Idle timeout event already cancelled, not initiating idle connection close");
+                        debug.log("Idle timeout event is found obsolete, skipping it");
                     }
                     return;
                 }
+
+                if (cancelled) {
+                    if (debug.on()) {
+                        debug.log("Idle timeout event is found cancelled, skipping it");
+                    }
+                    return;
+                }
+
+                if (!isIdle()) {
+                    if (debug.on()) {
+                        debug.log("Idle timeout event found the connection in-use, skipping the event");
+                    }
+                    // When the active/reserved stream later closes, it won't
+                    // arm a new idle timer upon seeing this one, which is
+                    // already fired. Hence, detach this event.
+                    idleConnectionTimeoutEvent = null;
+                    return;
+                }
+
                 // the connection has been idle long enough, we now
                 // mark a state indicating that the connection is chosen
                 // for idle termination and should not be handed out (from the pool)
@@ -334,14 +352,12 @@ class Http2Connection implements Closeable {
 
     private final class PushPromiseDecoder extends HeaderDecoder implements DecodingCallback {
 
-        final int parentStreamId;
         final int pushPromiseStreamId;
         final Stream<?> parent;
         final AtomicReference<Throwable> errorRef = new AtomicReference<>();
 
-        PushPromiseDecoder(int parentStreamId, int pushPromiseStreamId, Stream<?> parent) {
+        PushPromiseDecoder(int pushPromiseStreamId, Stream<?> parent) {
             super(Context.REQUEST);
-            this.parentStreamId = parentStreamId;
             this.pushPromiseStreamId = pushPromiseStreamId;
             this.parent = parent;
         }
@@ -378,7 +394,7 @@ class Http2Connection implements Closeable {
     private final Http2ClientImpl client2;
     private final ConcurrentHashMap<Integer,Stream<?>> streams = new ConcurrentHashMap<>();
     private int nextstreamid;
-    private int nextPushStream = 2;
+    private int lastPushStream;
     // actual stream ids are not allocated until the Headers frame is ready
     // to be sent. The following two fields are updated as soon as a stream
     // is created and assigned to a connection. They are checked before
@@ -629,24 +645,39 @@ class Http2Connection implements Closeable {
         return true;
     }
 
+    // called for client stream
     void abandonStream() {
-        stateLock.lock();
-        try {
-            long reserved = --numReservedClientStreams;
-            assert reserved >= 0;
-        } catch (Throwable t) {
-            close(Http2TerminationCause.forException(t)); // in case the assert fires...
-        } finally {
-            stateLock.unlock();
-        }
-
+        abandonStream0(true);
         // if the connection is eligible to be closed, we close it here
         if (shouldClose()) {
             close(Http2TerminationCause.noErrorTermination());
         }
     }
 
-    /*
+    // called for push stream
+    void abandonServerStream() {
+        abandonStream0(false);
+    }
+
+    // do not call this method directly
+    private void abandonStream0(boolean clientInitiated) {
+        stateLock.lock();
+        try {
+            if (clientInitiated) {
+                long reserved = --numReservedClientStreams;
+                assert reserved >= 0;
+            } else {
+                long reserved = --numReservedServerStreams;
+                assert reserved >= 0;
+            }
+        } catch (Throwable t) {
+            close(Http2TerminationCause.forException(t)); // in case the assert fires...
+        } finally {
+            stateLock.unlock();
+        }
+    }
+
+    /**
      * return true if the connection is marked as "final stream" and there
      * are no active streams on that connection and the connection isn't
      * reserved for a new stream.
@@ -654,10 +685,19 @@ class Http2Connection implements Closeable {
     final boolean shouldClose() {
         stateLock.lock();
         try {
-            return finalStream() && streams.isEmpty() && numReservedClientStreams == 0;
+            return finalStream() && isIdle();
         } finally {
             stateLock.unlock();
         }
+    }
+
+    private boolean isIdle() {
+        assert stateLock.isHeldByCurrentThread();
+        // There should not be any server reserved streams if there is no client
+        // streams for HTTP/2, because push promises are supposed to be created
+        // while the main response stream is still open. Hence, we don't do a
+        // `numReservedServerStreams == 0` check.
+        return streams.isEmpty() && numReservedClientStreams == 0;
     }
 
     /**
@@ -903,8 +943,17 @@ class Http2Connection implements Closeable {
      * identifiers; those initiated by the server MUST use even-numbered
      * stream identifiers.
      */
-    private static final boolean isServerInitiatedStream(int streamid) {
-        return (streamid & 0x1) == 0;
+    private static boolean isServerInitiatedStream(int streamid) {
+        return (streamid & 0x01) == 0;
+    }
+
+    /**
+     * Streams initiated by a client MUST use odd-numbered stream
+     * identifiers; those initiated by the server MUST use even-numbered
+     * stream identifiers.
+     */
+    private static boolean isClientInitiatedStream(int streamid) {
+        return (streamid & 0x01) == 0x01;
     }
 
     /**
@@ -916,49 +965,67 @@ class Http2Connection implements Closeable {
      */
     void processFrame(Http2Frame frame) throws IOException {
         Log.logFrames(frame, "IN");
-        int streamid = frame.streamid();
-        if (frame instanceof MalformedFrame) {
-            Log.logError(((MalformedFrame) frame).getMessage());
-            if (streamid == 0) {
-                framesDecoder.close("Malformed frame on stream 0");
-                protocolError(((MalformedFrame) frame).getErrorCode(),
-                        ((MalformedFrame) frame).getMessage());
+        if (frame instanceof MalformedFrame malformedFrame) {
+            Log.logError(malformedFrame.getMessage());
+            if (malformedFrame.isConnectionError()) {
+                protocolError(malformedFrame.getErrorCode(),
+                        malformedFrame.getMessage());
             } else {
-                if (debug.on())
-                    debug.log(() -> "Reset stream: " + ((MalformedFrame) frame).getMessage());
-                resetStream(streamid, ((MalformedFrame) frame).getErrorCode());
+                int errorStream = malformedFrame.streamid();
+                Stream<?> stream = getStream(errorStream);
+                if (stream != null && !stream.isTerminalState()) {
+                    if (debug.on())
+                        debug.log(() -> "Reset stream " + errorStream + ": "
+                                + malformedFrame.getMessage());
+                    stream.onProtocolError(new ProtocolException(
+                            malformedFrame.getMessage()),
+                            malformedFrame.getErrorCode());
+                } else if (debug.on()) {
+                    debug.log(() -> "Ignoring malformed frame on idle or closed stream "
+                            + errorStream + ": " + malformedFrame.getMessage());
+                }
             }
             return;
         }
+        int streamid = frame.streamid();
         if (streamid == 0) {
             handleConnectionFrame(frame);
         } else {
-            if (frame instanceof SettingsFrame) {
-                // The stream identifier for a SETTINGS frame MUST be zero
-                protocolError(ErrorFrame.PROTOCOL_ERROR,
-                        "The stream identifier for a SETTINGS frame MUST be zero");
-                return;
-            }
-
-            if (frame instanceof PushPromiseFrame && !serverPushEnabled()) {
-                String protocolError = "received a PUSH_PROMISE when SETTINGS_ENABLE_PUSH is 0";
-                protocolError(ErrorFrame.PROTOCOL_ERROR, protocolError);
-                return;
+            if (frame instanceof PushPromiseFrame ppf) {
+                if (!serverPushEnabled()) {
+                    String protocolError = "received a PUSH_PROMISE when SETTINGS_ENABLE_PUSH is 0";
+                    protocolError(ErrorFrame.PROTOCOL_ERROR, protocolError);
+                    return;
+                }
+                int pushId = ppf.getPromisedStream();
+                if (pushId <= lastPushStream) {
+                    // From RFC 9113 section 5.1.1:
+                    // The identifier of a newly established stream MUST be numerically
+                    // greater than all streams that the initiating endpoint has
+                    // opened or reserved.
+                    protocolError(ErrorFrame.PROTOCOL_ERROR, String.format(
+                            "Received a push promise for a non-idle stream: %s <= %s",
+                            pushId, lastPushStream));
+                    return;
+                }
+                lastPushStream = pushId;
             }
 
             Stream<?> stream = getStream(streamid);
-            var nextstreamid = this.nextstreamid;
-            if (stream == null && (streamid & 0x01) == 0x01 && streamid >= nextstreamid) {
-                String protocolError = String.format(
-                        "received a frame for a non existing streamid(%s) >= nextstreamid(%s)",
-                        streamid, nextstreamid);
-                protocolError(ResetFrame.PROTOCOL_ERROR, protocolError);
-                return;
+            if (stream == null) {
+                int highestid = isServerInitiatedStream(streamid)
+                        ? lastPushStream
+                        : nextstreamid - 2;
+                if (streamid > highestid) {
+                    String protocolError = String.format(
+                            "received a frame for a non existing streamid(%s) > %s",
+                            streamid, highestid);
+                    protocolError(ResetFrame.PROTOCOL_ERROR, protocolError);
+                    return;
+                }
             }
             PushContinuationState pcs = pushContinuationState;
             if (stream == null && pcs == null) {
-                // Should never receive a frame with unknown stream id
-
                 if (frame instanceof HeaderFrame hf) {
                     String protocolError = checkMaxOrphanedHeadersExceeded(hf);
                     if (protocolError != null) {
@@ -987,16 +1054,9 @@ class Http2Connection implements Closeable {
                         dropDataFrame(df);
                     }
                     if (isServerInitiatedStream(streamid)) {
-                        if (streamid < nextPushStream) {
-                            // trailing data on a cancelled push promise stream,
-                            // reset will already have been sent, ignore
-                            Log.logTrace("Ignoring cancelled push promise frame " + frame);
-                        } else {
-                            resetStream(streamid, ResetFrame.PROTOCOL_ERROR);
-                        }
-                    } else if (streamid >= nextstreamid) {
-                        // otherwise the stream has already been reset/closed
-                        resetStream(streamid, ResetFrame.PROTOCOL_ERROR);
+                        // trailing data on a cancelled push promise stream,
+                        // reset will already have been sent, ignore
+                        Log.logTrace("Ignoring cancelled push promise frame " + frame);
                     }
                 }
                 return;
@@ -1125,17 +1185,12 @@ class Http2Connection implements Closeable {
         throws IOException
     {
         int promisedStreamid = pp.getPromisedStream();
-        if ((promisedStreamid & 0x01) != 0x00) {
-            throw new ProtocolException("Received PUSH_PROMISE for stream " + promisedStreamid);
-        }
-        int streamId = pp.streamid();
-        if ((streamId & 0x01) != 0x01) {
-            throw new ProtocolException("Received PUSH_PROMISE on stream " + streamId);
-        }
+        assert isServerInitiatedStream(promisedStreamid);
+        assert isClientInitiatedStream(pp.streamid());
         // always decode the headers as they may affect connection-level HPACK
         // decoding state
         assert pushContinuationState == null;
-        PushPromiseDecoder decoder = new PushPromiseDecoder(streamId, promisedStreamid, parent);
+        PushPromiseDecoder decoder = new PushPromiseDecoder(promisedStreamid, parent);
         decodeHeaders(pp, decoder);
         if (pp.endHeaders()) {
             if (decoder.errorRef.get() == null) {
@@ -1169,32 +1224,27 @@ class Http2Connection implements Closeable {
             return;
         }
         HttpRequestImpl parentReq = parent.request;
-        if (promisedStreamid < nextPushStream) {
-            // From RFC 9113 section 5.1.1:
-            // The identifier of a newly established stream MUST be numerically
-            // greater than all streams that the initiating endpoint has
-            // opened or reserved.
-            protocolError(ResetFrame.PROTOCOL_ERROR, String.format(
-                    "Unexpected stream identifier: %s < %s", promisedStreamid, nextPushStream));
-            return;
-        }
-        if (promisedStreamid != nextPushStream) {
-            // we don't support skipping stream ids;
-            resetStream(promisedStreamid, ResetFrame.PROTOCOL_ERROR);
-            return;
-        } else if (!reserveStream(false, true)) {
+        if (!reserveStream(false, true)) {
             resetStream(promisedStreamid, ResetFrame.REFUSED_STREAM);
             return;
-        } else {
-            nextPushStream += 2;
         }
 
-        HttpRequestImpl pushReq = HttpRequestImpl.createPushRequest(parentReq, headers);
-        Exchange<T> pushExch = new Exchange<>(pushReq, parent.exchange.multi);
-        Stream.PushedStream<T> pushStream = createPushStream(parent, pushExch);
-        pushExch.exchImpl = pushStream;
+        HttpRequestImpl pushReq;
+        Stream.PushedStream<T> pushStream;
+        try {
+            pushReq = HttpRequestImpl.createPushRequest(parentReq, headers);
+            Exchange<T> pushExch = new Exchange<>(pushReq, parent.exchange.multi);
+            pushExch.exchImpl = pushStream = createPushStream(parent, pushExch);
+        } catch (Throwable t) {
+            abandonServerStream();
+            throw t;
+        }
+
         pushStream.registerStream(promisedStreamid, true);
-        parent.incoming_pushPromise(pushReq, pushStream);
+        if (getStream(promisedStreamid) == pushStream) {
+            // only pass the push stream if it was actually registered
+            parent.incoming_pushPromise(pushReq, pushStream);
+        }
     }
 
     private void handleConnectionFrame(Http2Frame frame)
@@ -1381,8 +1431,20 @@ class Http2Connection implements Closeable {
         assert lastProcessedStream >= 0 : "unexpected last stream id: "
                 + lastProcessedStream + " in GOAWAY frame";
 
-        goAwayRecvd.set(true);
-        setFinalStream(); // don't allow any new streams on this connection
+        // We use the stateLock here to synchronize with putStream which also
+        // need to take into account the goAwayRecvd.
+        stateLock.lock();
+        try {
+            // let the connection terminator know that a GOAWAY was received on the
+            // connection and any future erroneous termination of the connection may
+            // be attributed to the error code contained in the GOAWAY.
+            connTerminator.goAwayReceived(frame.getErrorCode(), frame.getDebugData());
+            goAwayRecvd.set(true);
+            setFinalStream(); // don't allow any new streams on this connection
+        } finally {
+            stateLock.unlock();
+        }
+
         if (debug.on()) {
             debug.log("processing incoming GOAWAY with last processed stream id:%s in frame %s",
                     lastProcessedStream, frame);
@@ -1400,6 +1462,14 @@ class Http2Connection implements Closeable {
             prevLastProcessed = lastProcessedStreamInGoAway.get();
         }
         handlePeerUnprocessedStreams(lastProcessedStreamInGoAway.get());
+        // if there are no more active streams on the connection, then go ahead and close the
+        // connection
+        if (shouldClose()) {
+            final Http2TerminationCause tc = Http2TerminationCause.forH2Error(
+                    frame.getErrorCode(),
+                    "GOAWAY received from server");
+            close(tc);
+        }
     }
 
     private void handlePeerUnprocessedStreams(final long lastProcessedStream) {
@@ -1409,6 +1479,11 @@ class Http2Connection implements Closeable {
                 // any streams with an stream id higher than the last processed stream
                 // can be retried (on a new connection). we close the exchange as unprocessed
                 // to facilitate the retrying.
+                // Mark the exchange as unprocessed before delegating to the executor,
+                // to avoid race where EOF could be detected right after handleGoAway
+                // returns, but before the offloaded exchange.closeAsUnprocessed() has
+                // run.
+                exchange.exchange.markUnprocessedByPeer();
                 client2.client().theExecutor().ensureExecutedAsync(exchange::closeAsUnprocessed);
                 numClosed.incrementAndGet();
             }
@@ -1538,6 +1613,17 @@ class Http2Connection implements Closeable {
         // must be done with "stateLock" held to co-ordinate idle connection management
         stateLock.lock();
         try {
+
+            // Idle connection timeout processing might be delayed when this
+            // connection checkout request has arrived. Hence, first check for
+            // the timeout.
+            var timedOut = idleConnectionTimeoutEvent != null &&
+                    !idleConnectionTimeoutEvent.deadline().isAfter(TimeSource.now());
+            if (timedOut && isIdle()) {
+                setFinalStream();
+                return false;
+            }
+
             cancelIdleCloseEvent();
             // consider the reservation successful only if the connection is open and
             // hasn't been chosen for idle termination
@@ -1560,13 +1646,16 @@ class Http2Connection implements Closeable {
         idleConnectionTimeoutEvent = null;
     }
 
-    <T> void putStream(Stream<T> stream, int streamid) {
+    <T> boolean putStream(Stream<T> stream, int streamid) {
         // increment the reference count on the HttpClientImpl
         // to prevent the SelectorManager thread from exiting until
         // the stream is closed.
+        final boolean clientStream = isClientInitiatedStream(streamid);
         stateLock.lock();
+        boolean goAway;
         try {
-            if (isOpen() && !this.connTerminator.isMarkedForIdleTermination()) {
+            goAway = clientStream && goAwayRecvd.get();
+            if (isOpen() && !this.connTerminator.isMarkedForIdleTermination() && !goAway) {
                 if (debug.on()) {
                     debug.log("Opened stream %d", streamid);
                 }
@@ -1574,15 +1663,44 @@ class Http2Connection implements Closeable {
                 streams.put(streamid, stream);
                 // don't consider the connection idle anymore
                 cancelIdleCloseEvent();
-                return;
+                return true;
+            }
+            // the stream was not added to the map and will be
+            // closed/cancelled: decrement reservation count
+            if (clientStream) {
+                numReservedClientStreams--;
+            } else {
+                numReservedServerStreams--;
             }
         } finally {
             stateLock.unlock();
         }
         if (debug.on()) debug.log("connection closed: closing stream %d", stream);
         final Http2TerminationCause terminationCause = getTerminationCause();
-        assert terminationCause != null : "termination cause is null";
-        stream.cancel(new IOException("Stream " + streamid + " cancelled", terminationCause.getCloseCause()));
+
+        if (goAway) {
+            // Graceful retry: headers were not enqueued,
+            // we can retry it on a new connection
+            stream.closeAsUnprocessed();
+            return false;
+        }
+
+        // terminationCause could be null if the idle timer has not registered a cause yet
+        final IOException cancelX = new IOException("Stream " + streamid + " cancelled",
+                terminationCause == null ? null : terminationCause.getCloseCause());
+        if (clientStream && (streamid != 1 || connection.isSecure())) {
+            // the connection is closed or marked for termination by
+            // the idle timer. We haven't enqueued the request headers
+            // yet, so we can safely cancel this stream and retry it
+            // on a new connection. We can't do that for stream=1
+            // on a clear connection though, as this is a connection
+            // upgrade stream for which headers have already been sent.
+            stream.exchange.markUnprocessedByPeer();
+            stream.cancelImpl(cancelX, -1);
+        } else {
+            stream.cancel(cancelX);
+        }
+        return false;
     }
 
     /**
@@ -1610,16 +1728,37 @@ class Http2Connection implements Closeable {
         return frames;
     }
 
-    // Dedicated cache for headers encoding ByteBuffer.
+    // Dedicated reusable ByteBuffer for headers encoding.
     // There can be no concurrent access to this  buffer as all access to this buffer
     // and its content happen within a single critical code block section protected
-    // by the sendLock. / (see sendFrame())
-    // private final ByteBufferPool headerEncodingPool = new ByteBufferPool();
+    // by the sendlock (see sendFrame()).
+    private ByteBuffer cachedHeaderBuffer;
+
+    // getCachedHeaderBuffer() is used only by tests and it should not be
+    // called in source code without also holding `sendlock`.
+    ByteBuffer getCachedHeaderBuffer() {
+        return cachedHeaderBuffer;
+    }
 
     private ByteBuffer getHeaderBuffer(int size) {
-        ByteBuffer buf = ByteBuffer.allocate(size);
-        buf.limit(size);
-        return buf;
+        assert sendlock.isHeldByCurrentThread() : "current thread is not holding sendlock";
+
+        if (cachedHeaderBuffer == null || cachedHeaderBuffer.capacity() < size) {
+            cachedHeaderBuffer = ByteBuffer.allocate(size);
+            return cachedHeaderBuffer;
+        }
+
+        cachedHeaderBuffer.clear();
+        cachedHeaderBuffer.limit(size);
+        return cachedHeaderBuffer;
+    }
+
+    private static ByteBuffer copyBuffer(ByteBuffer buffer) {
+        buffer.flip();
+        ByteBuffer copy = ByteBuffer.allocate(buffer.remaining());
+        copy.put(buffer);
+        copy.flip();
+        return copy;
     }
 
     /*
@@ -1634,8 +1773,8 @@ class Http2Connection implements Closeable {
      *     encoding in HTTP/2...
      */
     private List<ByteBuffer> encodeHeadersImpl(int bufferSize, HttpHeaders... headers) {
-        ByteBuffer buffer = getHeaderBuffer(bufferSize);
         List<ByteBuffer> buffers = new ArrayList<>();
+        ByteBuffer buffer = getHeaderBuffer(bufferSize);
         for (HttpHeaders header : headers) {
             for (Map.Entry<String, List<String>> e : header.map().entrySet()) {
                 String lKey = e.getKey().toLowerCase(Locale.US);
@@ -1644,16 +1783,17 @@ class Http2Connection implements Closeable {
                     hpackOut.header(lKey, value);
                     while (!hpackOut.encode(buffer)) {
                         if (!buffer.hasRemaining()) {
-                            buffer.flip();
-                            buffers.add(buffer);
-                            buffer = getHeaderBuffer(bufferSize);
+                            ByteBuffer copy = copyBuffer(buffer);
+                            buffers.add(copy);
+                            buffer.clear();
+                            buffer.limit(bufferSize);
                         }
                     }
                 }
             }
         }
-        buffer.flip();
-        buffers.add(buffer);
+        ByteBuffer copy = copyBuffer(buffer);
+        buffers.add(copy);
         return buffers;
     }
 
@@ -1692,9 +1832,12 @@ class Http2Connection implements Closeable {
             }
         }
         if (cause != null) {
+            stream.exchange.markUnprocessedByPeer();
+            abandonStream();
             stream.cancelImpl(cause);
             return null;
         }
+
         if (stream.registerStream(streamid, false)) {
             // set outgoing window here. This allows thread sending
             // body to proceed.
@@ -1702,7 +1845,12 @@ class Http2Connection implements Closeable {
             windowController.registerStream(streamid, getInitialSendWindowSize());
             return stream;
         } else {
-            stream.cancelImpl(new IOException("Request cancelled"));
+            // if stream.streamId != 0 cancellation has already been handled
+            // by registerStream/putStream
+            if (stream.streamid == 0) {
+                abandonStream();
+                stream.cancelImpl(new IOException("Request cancelled"));
+            }
             if (shouldClose()) {
                 close();
             }
@@ -1710,9 +1858,10 @@ class Http2Connection implements Closeable {
         }
     }
 
-    private final Lock sendlock = new ReentrantLock();
+    private final ReentrantLock sendlock = new ReentrantLock();
 
-    void sendFrame(Http2Frame frame) {
+    boolean sendFrame(Http2Frame frame) {
+        boolean enqueued = false;
         try {
             if (debug.on()) debug.log("sending frame: " + frame);
             HttpPublisher publisher = publisher();
@@ -1727,9 +1876,11 @@ class Http2Connection implements Closeable {
                         // we are creating a new stream: reset orphaned header count
                         orphanedHeaders.set(0);
                         publisher.enqueue(encodeHeaders(oh, stream));
+                        enqueued = true;
                     }
                 } else {
                     publisher.enqueue(encodeFrame(frame));
+                    enqueued = true;
                 }
             } finally {
                 sendlock.unlock();
@@ -1743,6 +1894,7 @@ class Http2Connection implements Closeable {
             }
             close(Http2TerminationCause.forException(e));
         }
+        return enqueued;
     }
 
     private List<ByteBuffer> encodeFrame(Http2Frame frame) {
@@ -2007,6 +2159,10 @@ class Http2Connection implements Closeable {
 
     // Responsible for doing all the necessary work for closing a Http2Connection
     private final class Terminator {
+
+        private record IncomingGoAway(int errorCode, byte[] debugData) {
+        }
+
         // the cause for closing the connection. Must only be set in the
         // Terminator.terminate(Http2TerminationCause) method.
         private final AtomicReference<Http2TerminationCause> terminationCause = new AtomicReference<>();
@@ -2014,12 +2170,33 @@ class Http2Connection implements Closeable {
         // false otherwise. should be accessed only when holding the stateLock
         private boolean chosenForIdleTermination;
 
+        // the server is allowed to send more than one GOAWAY frames. for connection
+        // termination cause/diagnostics, we currently only the use last one received, and
+        // that should be OK.
+        private volatile IncomingGoAway incomingGoAway;
+
+        private void goAwayReceived(final int errorCode, final byte[] debugData) {
+            // we currently don't make use of or store the debug data from the incoming
+            // GOAWAY frame
+            this.incomingGoAway = new IncomingGoAway(errorCode, null);
+        }
+
         private void terminate(final Http2TerminationCause terminationCause) {
             Objects.requireNonNull(terminationCause, "termination cause cannot be null");
             // allow to be terminated only once
             stateLock.lock();
             try {
-                final boolean success = this.terminationCause.compareAndSet(null, terminationCause);
+                final IncomingGoAway rcvdGoAway = this.incomingGoAway;
+                // if the connection has previously received a GOAWAY then use the error
+                // code from that frame to determine whether the current termination
+                // cause can be attribtued to the error reported by the GOAWAY frame.
+                // if it can be, then use that inferred termination cause as the effective one
+                // to terminate the connection.
+                final Http2TerminationCause effectiveTC = rcvdGoAway == null
+                        ? terminationCause
+                        : Http2TerminationCause.inferFromGoAway(terminationCause,
+                        rcvdGoAway.errorCode);
+                final boolean success = this.terminationCause.compareAndSet(null, effectiveTC);
                 if (!success) {
                     // already terminated or is being terminated by some other thread
                     return;

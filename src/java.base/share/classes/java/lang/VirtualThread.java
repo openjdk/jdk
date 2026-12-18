@@ -26,7 +26,6 @@ package java.lang;
 
 import java.util.Locale;
 import java.util.Objects;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ForkJoinPool;
@@ -48,6 +47,8 @@ import jdk.internal.vm.ContinuationScope;
 import jdk.internal.vm.StackableScope;
 import jdk.internal.vm.ThreadContainer;
 import jdk.internal.vm.ThreadContainers;
+import jdk.internal.access.JavaUtilConcurrentFJPAccess;
+import jdk.internal.access.SharedSecrets;
 import jdk.internal.vm.annotation.ChangesCurrentThread;
 import jdk.internal.vm.annotation.Hidden;
 import jdk.internal.vm.annotation.IntrinsicCandidate;
@@ -62,13 +63,13 @@ import static java.util.concurrent.TimeUnit.*;
  */
 final class VirtualThread extends BaseVirtualThread {
     private static final Unsafe U = Unsafe.getUnsafe();
+    private static final JavaUtilConcurrentFJPAccess FJP_ACCESS = SharedSecrets.getJavaUtilConcurrentFJPAccess();
     private static final ContinuationScope VTHREAD_SCOPE = new ContinuationScope("VirtualThreads");
     private static final ForkJoinPool DEFAULT_SCHEDULER = createDefaultScheduler();
 
     private static final long STATE = U.objectFieldOffset(VirtualThread.class, "state");
     private static final long PARK_PERMIT = U.objectFieldOffset(VirtualThread.class, "parkPermit");
     private static final long CARRIER_THREAD = U.objectFieldOffset(VirtualThread.class, "carrierThread");
-    private static final long TERMINATION = U.objectFieldOffset(VirtualThread.class, "termination");
     private static final long ON_WAITING_LIST = U.objectFieldOffset(VirtualThread.class, "onWaitingList");
 
     // scheduler and continuation
@@ -184,8 +185,8 @@ final class VirtualThread extends BaseVirtualThread {
     // carrier thread when mounted, accessed by VM
     private volatile Thread carrierThread;
 
-    // termination object when joining, created lazily if needed
-    private volatile CountDownLatch termination;
+    // true to notifyAll after this virtual thread terminates
+    private volatile boolean notifyAllAfterTerminate;
 
     /**
      * Returns the default scheduler.
@@ -317,26 +318,35 @@ final class VirtualThread extends BaseVirtualThread {
     }
 
     /**
-     * Submits the given task to the given executor. If the scheduler is a
-     * ForkJoinPool then the task is first adapted to a ForkJoinTask.
+     * Submits the runContinuation task to the scheduler. If invoked from a virtual
+     * thread then it must be pinned to its carrier. For the default scheduler, when
+     * invoked on a carrier or virtual thread, the task is pushed to a local or external
+     * queue based on an estimate of the carrier's surplus of locally queued tasks over
+     * potential stealing workers (see ForkJoinPool.getSurplusQueuedTaskCount).
+     * @throws RejectedExecutionException
+     * @throws OutOfMemoryError
      */
-    private void submit(Executor executor, Runnable task) {
-        if (executor instanceof ForkJoinPool pool) {
-            pool.submit(ForkJoinTask.adapt(task));
+    private void pinnedSubmit() {
+        if (scheduler == DEFAULT_SCHEDULER) {
+            if (currentCarrierThread() instanceof CarrierThread
+                    && FJP_ACCESS.getSurplusQueuedTaskCount() > 3) {
+                DEFAULT_SCHEDULER.externalSubmit(ForkJoinTask.adapt(runContinuation));
+            } else {
+                DEFAULT_SCHEDULER.submit(ForkJoinTask.adapt(runContinuation));
+            }
         } else {
-            executor.execute(task);
+            scheduler.execute(runContinuation);
         }
     }
 
     /**
-     * Submits the runContinuation task to the scheduler. For the default scheduler,
-     * and calling it on a worker thread, the task will be pushed to the local queue,
-     * otherwise it will be pushed to an external submission queue.
-     * @param scheduler the scheduler
+     * Submits the virtual thread's task to the scheduler. For the default scheduler,
+     * the task is pushed to a local queue or external queue.
      * @param retryOnOOME true to retry indefinitely if OutOfMemoryError is thrown
      * @throws RejectedExecutionException
+     * @throws OutOfMemoryError if retryOnOOME is false and out of memory occurs
      */
-    private void submitRunContinuation(Executor scheduler, boolean retryOnOOME) {
+    private void submitRunContinuation(boolean retryOnOOME) {
         boolean done = false;
         while (!done) {
             try {
@@ -348,12 +358,12 @@ final class VirtualThread extends BaseVirtualThread {
                 if (currentThread().isVirtual()) {
                     Continuation.pin();
                     try {
-                        submit(scheduler, runContinuation);
+                        pinnedSubmit();
                     } finally {
                         Continuation.unpin();
                     }
                 } else {
-                    submit(scheduler, runContinuation);
+                    pinnedSubmit();
                 }
                 done = true;
             } catch (RejectedExecutionException ree) {
@@ -370,47 +380,29 @@ final class VirtualThread extends BaseVirtualThread {
     }
 
     /**
-     * Submits the runContinuation task to the given scheduler as an external submit.
-     * If OutOfMemoryError is thrown then the submit will be retried until it succeeds.
-     * @throws RejectedExecutionException
-     * @see ForkJoinPool#externalSubmit(ForkJoinTask)
-     */
-    private void externalSubmitRunContinuation(ForkJoinPool pool) {
-        assert Thread.currentThread() instanceof CarrierThread;
-        try {
-            pool.externalSubmit(ForkJoinTask.adapt(runContinuation));
-        } catch (RejectedExecutionException ree) {
-            submitFailed(ree);
-            throw ree;
-        } catch (OutOfMemoryError e) {
-            submitRunContinuation(pool, true);
-        }
-    }
-
-    /**
-     * Submits the runContinuation task to the scheduler. For the default scheduler,
-     * and calling it on a worker thread, the task will be pushed to the local queue,
-     * otherwise it will be pushed to an external submission queue.
-     * If OutOfMemoryError is thrown then the submit will be retried until it succeeds.
+     * Submits the virtual thread's task to the scheduler. For the default scheduler,
+     * the task is pushed to a local queue or external queue. If OutOfMemoryError is
+     * thrown when submitting then it will retry until it succeeds.
      * @throws RejectedExecutionException
      */
     private void submitRunContinuation() {
-        submitRunContinuation(scheduler, true);
+        submitRunContinuation(true);
     }
 
     /**
-     * Lazy submit the runContinuation task if invoked on a carrier thread and its local
-     * queue is empty. If not empty, or invoked by another thread, then this method works
-     * like submitRunContinuation and just submits the task to the scheduler.
-     * If OutOfMemoryError is thrown then the submit will be retried until it succeeds.
+     * For the default scheduler, when invoked on a carrier thread, lazily submits
+     * the runContinuation task when the carrier's local queue is empty. Otherwise,
+     * just submits the task to the scheduler. If OutOfMemoryError is thrown when
+     * submitting then it will retry until it succeeds.
      * @throws RejectedExecutionException
      * @see ForkJoinPool#lazySubmit(ForkJoinTask)
      */
     private void lazySubmitRunContinuation() {
-        if (currentThread() instanceof CarrierThread ct && ct.getQueuedTaskCount() == 0) {
-            ForkJoinPool pool = ct.getPool();
+        if (scheduler == DEFAULT_SCHEDULER
+                && currentThread() instanceof CarrierThread ct
+                && ct.getQueuedTaskCount() == 0) {
             try {
-                pool.lazySubmit(ForkJoinTask.adapt(runContinuation));
+                DEFAULT_SCHEDULER.lazySubmit(ForkJoinTask.adapt(runContinuation));
             } catch (RejectedExecutionException ree) {
                 submitFailed(ree);
                 throw ree;
@@ -423,22 +415,45 @@ final class VirtualThread extends BaseVirtualThread {
     }
 
     /**
-     * Submits the runContinuation task to the scheduler. For the default scheduler, and
-     * calling it a virtual thread that uses the default scheduler, the task will be
-     * pushed to an external submission queue. This method may throw OutOfMemoryError.
+     * For the default scheduler, when invoked on a carrier thread, submits the
+     * runContinuation task to a random external queue. Otherwise, just submits the
+     * task to the scheduler. If OutOfMemoryError is thrown when submitting then it
+     * will retry until it succeeds.
+     * @throws RejectedExecutionException
+     */
+    private void randomSubmitRunContinuation() {
+        if (scheduler == DEFAULT_SCHEDULER && currentThread() instanceof CarrierThread) {
+            try {
+                FJP_ACCESS.randomSubmit(DEFAULT_SCHEDULER,
+                                        ForkJoinTask.adapt(runContinuation),
+                                        /*lazy*/ false);
+            } catch (RejectedExecutionException ree) {
+                submitFailed(ree);
+                throw ree;
+            } catch (OutOfMemoryError e) {
+                submitRunContinuation();
+            }
+        } else {
+            submitRunContinuation();
+        }
+    }
+
+    /**
+     * For the default scheduler, submits the runContinuation task to an external
+     * queue. Otherwise, just submits the task to the scheduler.
      * @throws RejectedExecutionException
      * @throws OutOfMemoryError
      */
     private void externalSubmitRunContinuationOrThrow() {
-        if (scheduler == DEFAULT_SCHEDULER && currentCarrierThread() instanceof CarrierThread ct) {
+        if (scheduler == DEFAULT_SCHEDULER && currentCarrierThread() instanceof CarrierThread) {
             try {
-                ct.getPool().externalSubmit(ForkJoinTask.adapt(runContinuation));
+                DEFAULT_SCHEDULER.externalSubmit(ForkJoinTask.adapt(runContinuation));
             } catch (RejectedExecutionException ree) {
                 submitFailed(ree);
                 throw ree;
             }
         } else {
-            submitRunContinuation(scheduler, false);
+            submitRunContinuation(false);
         }
     }
 
@@ -593,9 +608,9 @@ final class VirtualThread extends BaseVirtualThread {
         if (s == YIELDING) {
             setState(YIELDED);
 
-            // external submit if there are no tasks in the local task queue
+            // random submit if there are no tasks in the local task queue
             if (currentThread() instanceof CarrierThread ct && ct.getQueuedTaskCount() == 0) {
-                externalSubmitRunContinuation(ct.getPool());
+                randomSubmitRunContinuation();
             } else {
                 submitRunContinuation();
             }
@@ -677,11 +692,11 @@ final class VirtualThread extends BaseVirtualThread {
         assert carrierThread == null;
         setState(TERMINATED);
 
-        // notify anyone waiting for this virtual thread to terminate
-        CountDownLatch termination = this.termination;
-        if (termination != null) {
-            assert termination.getCount() == 1;
-            termination.countDown();
+        // notifyAll to wakeup any threads waiting for this thread to terminate
+        if (notifyAllAfterTerminate) {
+            synchronized (this) {
+                notifyAll();
+            }
         }
 
         // notify container
@@ -738,6 +753,13 @@ final class VirtualThread extends BaseVirtualThread {
     @Override
     public void run() {
         // do nothing
+    }
+
+    /**
+     * Invoked by Thread.join before a thread waits for this virtual thread to terminate.
+     */
+    void beforeJoin() {
+        notifyAllAfterTerminate = true;
     }
 
     /**
@@ -999,36 +1021,6 @@ final class VirtualThread extends BaseVirtualThread {
         }
     }
 
-    /**
-     * Waits up to {@code nanos} nanoseconds for this virtual thread to terminate.
-     * A timeout of {@code 0} means to wait forever.
-     *
-     * @throws InterruptedException if interrupted while waiting
-     * @return true if the thread has terminated
-     */
-    boolean joinNanos(long nanos) throws InterruptedException {
-        if (state() == TERMINATED)
-            return true;
-
-        // ensure termination object exists, then re-check state
-        CountDownLatch termination = getTermination();
-        if (state() == TERMINATED)
-            return true;
-
-        // wait for virtual thread to terminate
-        if (nanos == 0) {
-            termination.await();
-        } else {
-            boolean terminated = termination.await(nanos, NANOSECONDS);
-            if (!terminated) {
-                // waiting time elapsed
-                return false;
-            }
-        }
-        assert state() == TERMINATED;
-        return true;
-    }
-
     @Override
     void blockedOn(Interruptible b) {
         disableSuspendAndPreempt();
@@ -1237,20 +1229,6 @@ final class VirtualThread extends BaseVirtualThread {
     @Override
     public boolean equals(Object obj) {
         return obj == this;
-    }
-
-    /**
-     * Returns the termination object, creating it if needed.
-     */
-    private CountDownLatch getTermination() {
-        CountDownLatch termination = this.termination;
-        if (termination == null) {
-            termination = new CountDownLatch(1);
-            if (!U.compareAndSetReference(this, TERMINATION, null, termination)) {
-                termination = this.termination;
-            }
-        }
-        return termination;
     }
 
     /**

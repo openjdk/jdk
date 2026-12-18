@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -39,6 +39,7 @@
 // not preserved across GCs.
 
 class vtableEntry;
+class MirandaMethodRef;
 
 class klassVtable {
   Klass*       _klass;            // my klass
@@ -76,7 +77,7 @@ class klassVtable {
   // computes vtable length (in words) and the number of miranda methods
   static void compute_vtable_size_and_num_mirandas(int* vtable_length,
                                                    int* num_new_mirandas,
-                                                   GrowableArray<Method*>* all_mirandas,
+                                                   GrowableArray<MirandaMethodRef>* all_mirandas,
                                                    const InstanceKlass* super,
                                                    Array<Method*>* methods,
                                                    AccessFlags class_flags,
@@ -139,7 +140,7 @@ class klassVtable {
                          bool is_interface);
   static void add_new_mirandas_to_lists(
       GrowableArray<Method*>* new_mirandas,
-      GrowableArray<Method*>* all_mirandas,
+      GrowableArray<MirandaMethodRef>* all_mirandas,
       Array<Method*>* current_interface_methods,
       Array<Method*>* class_methods,
       Array<Method*>* default_methods,
@@ -147,7 +148,7 @@ class klassVtable {
       bool is_interface);
   static void get_mirandas(
       GrowableArray<Method*>* new_mirandas,
-      GrowableArray<Method*>* all_mirandas,
+      GrowableArray<MirandaMethodRef>* all_mirandas,
       const InstanceKlass* super,
       Array<Method*>* class_methods,
       Array<Method*>* default_methods,
@@ -181,7 +182,6 @@ class klassVtable {
 //      from_interpreter_entry_point   -> i2cadapter
 class vtableEntry {
   friend class VMStructs;
-  friend class JVMCIVMStructs;
 
  public:
   // size in words
@@ -298,7 +298,7 @@ class klassItable {
   itableMethodEntry* method_entry(int i) { assert(0 <= i && i <= _size_method_table, "index out of bounds");
                                            return &((itableMethodEntry*)method_start())[i]; }
 
-  int size_offset_table()                { return _size_offset_table; }
+  int size_offset_table() const          { return _size_offset_table; }
 
   // Initialization
   void initialize_itable_and_check_constraints(TRAPS);
