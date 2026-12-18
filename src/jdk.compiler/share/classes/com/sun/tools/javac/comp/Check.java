@@ -5843,6 +5843,8 @@ public class Check {
                 }
             }
             case JCTypeCast typeCast -> checkIfIdentityIsExpected(typeCast.clazz.pos(), typeCast.clazz.type, lint);
+            case JCInstanceOf typeTest ->
+                checkIfIdentityIsExpected(typeTest.pattern.pos(), typeTest.pattern.type, lint);
             case JCRecordPattern recordPattern ->
                 checkIfIdentityIsExpected(recordPattern.deconstructor.pos(), recordPattern.deconstructor.type, lint);
             case JCBindingPattern bindingPattern -> {
@@ -5859,7 +5861,11 @@ public class Check {
                 }
             }
             case JCMemberReference mref -> {
-                checkIfIdentityIsExpected(mref.expr.pos(), mref.target, lint);
+                // Checking the target type and the qualifier type can produce identical warnings at the same position. Report at most one.
+                if (!checkIfIdentityIsExpected(mref.expr.pos(), mref.target, lint) &&
+                        TreeInfo.isStaticSelector(mref.expr, names)) {
+                    checkIfIdentityIsExpected(mref.expr.pos(), mref.expr.type, lint);
+                }
                 checkIfTypeParamsRequiresIdentity(mref.sym.getMetadata(), mref.typeargs, lint);
             }
             case JCPolyExpression poly
