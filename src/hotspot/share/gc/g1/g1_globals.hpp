@@ -135,11 +135,6 @@
           "level for gc+remset")                                            \
           range(0, max_intx)                                                \
                                                                             \
-  product(double, G1ConcMarkStepDurationMillis, 10.0,                       \
-          "Target duration of individual concurrent marking steps "         \
-          "in milliseconds.")                                               \
-          range(1.0, DBL_MAX)                                               \
-                                                                            \
   product(uint, G1RefProcDrainInterval, 1000,                               \
           "The number of discovered reference objects to process before "   \
           "draining concurrent marking work queues.")                       \
@@ -152,7 +147,7 @@
   product(double, G1LastPLABAverageOccupancy, 50.0, EXPERIMENTAL,           \
                "The expected average occupancy of the last PLAB in "        \
                "percent.")                                                  \
-               range(0.001, 100.0)                                          \
+               range(0.0, 99.999)                                           \
                                                                             \
   product(size_t, G1SATBBufferSize, 1*K,                                    \
           "Number of entries in an SATB log buffer.")                       \
@@ -339,6 +334,7 @@
           "Number of milliseconds after a previous GC to wait before "      \
           "triggering a periodic gc. A value of zero disables periodically "\
           "enforced gc cycles.")                                            \
+          range(0, NOT_LP64(max_uintx) LP64_ONLY(max_jlong))                \
                                                                             \
   product(bool, G1PeriodicGCInvokesConcurrent, true,                        \
           "Determines the kind of periodic GC. Set to true to have G1 "     \

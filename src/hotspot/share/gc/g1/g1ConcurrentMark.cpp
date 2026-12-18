@@ -70,7 +70,6 @@
 #include "nmt/memTracker.hpp"
 #include "oops/access.inline.hpp"
 #include "oops/oop.inline.hpp"
-#include "oops/oopCast.inline.hpp"
 #include "runtime/globals_extension.hpp"
 #include "runtime/handles.inline.hpp"
 #include "runtime/java.hpp"
@@ -452,7 +451,6 @@ G1ConcurrentMark::G1ConcurrentMark(G1CollectedHeap* g1h,
   _tasks(nullptr),
   _task_queues(new G1CMTaskQueueSet(_max_num_tasks)),
   _terminator(_max_num_tasks, _task_queues),
-  _partial_array_state_manager(new PartialArrayStateManager(_max_num_tasks)),
 
   _first_overflow_barrier_sync(),
   _second_overflow_barrier_sync(),
@@ -553,10 +551,6 @@ bool G1ConcurrentMark::is_in_marking_or_rebuild() const {
 
 bool G1ConcurrentMark::is_in_reset_for_next_cycle() const {
   return cm_thread()->is_in_reset_for_next_cycle();
-}
-
-PartialArrayStateManager* G1ConcurrentMark::partial_array_state_manager() const {
-  return _partial_array_state_manager;
 }
 
 G1ConcurrentMarkThread* G1ConcurrentMark::cm_thread() const {
@@ -823,7 +817,7 @@ private:
           if (_cm->has_aborted()) {
             return true;
           }
-          // Re-read end. The region might have been uncommitted.
+          // Re-read end. The region might have been deactivated.
           end = region_clear_limit(r);
         }
       }
@@ -854,7 +848,7 @@ public:
 void G1ConcurrentMark::clear_bitmap(WorkerThreads* workers, bool may_yield) {
   assert(may_yield || SafepointSynchronize::is_at_safepoint(), "Non-yielding bitmap clear only allowed at safepoint.");
 
-  size_t const num_bytes_to_clear = (G1HeapRegion::GrainBytes * _g1h->num_committed_regions()) / G1CMBitMap::heap_map_factor();
+  size_t const num_bytes_to_clear = (G1HeapRegion::GrainBytes * _g1h->num_active_regions()) / G1CMBitMap::heap_map_factor();
   size_t const num_chunks = align_up(num_bytes_to_clear, G1ClearBitMapTask::chunk_size()) / G1ClearBitMapTask::chunk_size();
 
   uint const num_workers = (uint)MIN2(num_chunks, (size_t)workers->active_workers());
@@ -872,21 +866,18 @@ void G1ConcurrentMark::cleanup_for_next_mark() {
 
   clear_bitmap(_concurrent_workers, true);
 
-  reset_partial_array_state_manager();
+  reset_partial_array_splitters();
 
   // Should not have changed state yet (even if a Full GC interrupted us).
   guarantee(is_in_reset_for_next_cycle(), "invariant");
 }
 
-void G1ConcurrentMark::reset_partial_array_state_manager() {
+void G1ConcurrentMark::reset_partial_array_splitters() {
+  // All concurrent and remark workers have stopped using partial-array states.
+  // Reset every splitter before marking resumes: stolen tasks may have placed
+  // slots from one splitter's arena on another splitter's free-list.
   for (uint i = 0; i < _max_num_tasks; ++i) {
-    _tasks[i]->unregister_partial_array_splitter();
-  }
-
-  partial_array_state_manager()->reset();
-
-  for (uint i = 0; i < _max_num_tasks; ++i) {
-    _tasks[i]->register_partial_array_splitter();
+    _tasks[i]->reset_partial_array_splitter();
   }
 }
 
@@ -1078,8 +1069,7 @@ public:
     task->record_start_time();
     if (!_cm->has_aborted()) {
       do {
-        task->do_marking_step(G1ConcMarkStepDurationMillis,
-                              true  /* do_termination */,
+        task->do_marking_step(true  /* do_termination */,
                               false /* is_serial*/);
 
         _cm->do_yield_check();
@@ -1406,19 +1396,20 @@ void G1ConcurrentMark::remark() {
       GCTraceTime(Debug, gc, phases) debug("Select For Rebuild and Reclaim Empty Regions", _gc_timer_cm);
 
       G1UpdateRegionLivenessAndSelectForRebuildTask cl(_g1h, this, _g1h->workers()->active_workers());
-      uint const num_workers = MIN2(G1UpdateRegionLivenessAndSelectForRebuildTask::desired_num_workers(_g1h->num_committed_regions()),
+      uint const num_workers = MIN2(G1UpdateRegionLivenessAndSelectForRebuildTask::desired_num_workers(_g1h->num_active_regions()),
                                     _g1h->workers()->active_workers());
-      log_debug(gc,ergo)("Running %s using %u workers for %u regions in heap", cl.name(), num_workers, _g1h->num_committed_regions());
+      log_debug(gc,ergo)("Running %s using %u workers for %u regions in heap", cl.name(), num_workers, _g1h->num_active_regions());
       _g1h->workers()->run_task(&cl, num_workers);
 
-      log_debug(gc, remset, tracking)("Remembered Set Tracking update regions total %u, selected %u",
-                                      _g1h->num_committed_regions(), cl.total_selected_for_rebuild());
+      log_debug(gc, remset, tracking)("Remembered Set Tracking update regions total %u, selected rebuild targets %u",
+                                      _g1h->num_active_regions(), cl.total_selected_for_rebuild());
 
       _needs_remembered_set_rebuild = (cl.total_selected_for_rebuild() > 0);
 
       if (_needs_remembered_set_rebuild) {
-        GrowableArrayCHeap<G1HeapRegion*, mtGC>* selected = cl.sort_and_prune_old_selected();
-        _g1h->policy()->candidates()->set_candidates_from_marking(selected);
+        GrowableArrayCHeap<G1HeapRegion*, mtGC>* selected_old = cl.sort_and_prune_selected();
+        _g1h->collection_set_candidates()->set_candidates_from_marking(selected_old);
+        _g1h->humongous_card_set_groups()->add_for_rebuild(cl.humongous_selected());
       }
     }
 
@@ -1494,20 +1485,6 @@ void G1ConcurrentMark::compute_new_sizes() {
   _g1h->monitoring_support()->update_sizes();
 }
 
-class G1UpdateRegionsAfterRebuild : public G1HeapRegionClosure {
-  G1CollectedHeap* _g1h;
-
-public:
-  G1UpdateRegionsAfterRebuild(G1CollectedHeap* g1h) : _g1h(g1h) { }
-
-  bool do_heap_region(G1HeapRegion* r) override {
-    // Update the remset tracking state from updating to complete
-    // if remembered sets have been rebuilt.
-    _g1h->policy()->remset_tracker()->update_after_rebuild(r);
-    return false;
-  }
-};
-
 void G1ConcurrentMark::cleanup() {
   assert_at_safepoint_on_vm_thread();
 
@@ -1527,8 +1504,8 @@ void G1ConcurrentMark::cleanup() {
     // Update the remset tracking information as well as marking all regions
     // as fully parsable.
     GCTraceTime(Debug, gc, phases) debug("Update Remembered Set Tracking After Rebuild", _gc_timer_cm);
-    G1UpdateRegionsAfterRebuild cl(_g1h);
-    _g1h->heap_region_iterate(&cl);
+    _g1h->collection_set_candidates()->after_rebuild();
+    _g1h->humongous_card_set_groups()->after_rebuild();
   } else {
     log_debug(gc, phases)("No Remembered Sets to update after rebuild");
   }
@@ -1600,14 +1577,11 @@ public:
       //
       // Note: G1CMTask::do_marking_step() can set the G1CMTask::has_aborted()
       // flag while there may still be some work to do. (See the comment at
-      // the beginning of G1CMTask::do_marking_step() for those conditions -
-      // one of which is reaching the specified time target.) It is only
-      // when G1CMTask::do_marking_step() returns without setting the
-      // has_aborted() flag that the marking step has completed.
+      // the beginning of G1CMTask::do_marking_step() for those conditions.)
+      // It is only when G1CMTask::do_marking_step() returns without setting
+      // the has_aborted() flag that the marking step has completed.
       do {
-        double mark_step_duration_ms = G1ConcMarkStepDurationMillis;
-        _task->do_marking_step(mark_step_duration_ms,
-                               false      /* do_termination */,
+        _task->do_marking_step(false      /* do_termination */,
                                _is_serial);
       } while (_task->has_aborted() && !_cm->has_overflown());
       _ref_counter = _ref_counter_limit;
@@ -1618,9 +1592,8 @@ public:
 // 'Drain' oop closure used by both serial and parallel reference processing.
 // Uses the G1CMTask associated with a given worker thread (for serial
 // reference processing the G1CMtask for worker 0 is used). Calls the
-// do_marking_step routine, with an unbelievably large timeout value,
-// to drain the marking data structures of the remaining entries
-// added by the 'keep alive' oop closure above.
+// do_marking_step routine to drain the marking data structures of the
+// remaining entries added by the 'keep alive' oop closure above.
 
 class G1CMDrainMarkingStackClosure : public VoidClosure {
   G1ConcurrentMark* _cm;
@@ -1646,13 +1619,11 @@ class G1CMDrainMarkingStackClosure : public VoidClosure {
       //
       // Note: G1CMTask::do_marking_step() can set the G1CMTask::has_aborted()
       // flag while there may still be some work to do. (See the comment at
-      // the beginning of G1CMTask::do_marking_step() for those conditions -
-      // one of which is reaching the specified time target.) It is only
-      // when G1CMTask::do_marking_step() returns without setting the
-      // has_aborted() flag that the marking step has completed.
+      // the beginning of G1CMTask::do_marking_step() for those conditions.)
+      // It is only when G1CMTask::do_marking_step() returns without setting
+      // the has_aborted() flag that the marking step has completed.
 
-      _task->do_marking_step(1000000000.0 /* something very large */,
-                             true         /* do_termination */,
+      _task->do_marking_step(true         /* do_termination */,
                              _is_serial);
     } while (_task->has_aborted() && !_cm->has_overflown());
   }
@@ -1830,8 +1801,7 @@ public:
     }
 
     do {
-      task->do_marking_step(1000000000.0 /* something very large */,
-                            true         /* do_termination       */,
+      task->do_marking_step(true         /* do_termination       */,
                             false        /* is_serial            */);
     } while (task->has_aborted() && !_cm->has_overflown());
     // If we overflow, then we do not want to restart. We instead
@@ -1961,7 +1931,7 @@ public:
 
   void operator()(G1TaskQueueEntry task_entry) const {
     oop obj = task_entry.is_partial_array_state()
-            ? task_entry.to_partial_array_state()->source()
+            ? task_entry.to_partial_array_state()->array()
             : task_entry.to_oop();
     guarantee(oopDesc::is_oop(obj),
               "Non-oop " PTR_FORMAT ", location: %s, index: %d",
@@ -2263,14 +2233,8 @@ void G1CMTask::reset_for_restart() {
   TASKQUEUE_STATS_ONLY(_task_queue->stats.reset());
 }
 
-void G1CMTask::register_partial_array_splitter() {
-
-  ::new (&_partial_array_splitter) PartialArraySplitter(_cm->partial_array_state_manager(),
-                                                        _cm->max_num_tasks());
-}
-
-void G1CMTask::unregister_partial_array_splitter() {
-  _partial_array_splitter.~PartialArraySplitter();
+void G1CMTask::reset_partial_array_splitter() {
+  _partial_array_splitter.reset();
 }
 
 bool G1CMTask::should_exit_termination() {
@@ -2319,22 +2283,14 @@ bool G1CMTask::regular_clock_call() {
     return false;
   }
 
-  // (4) We check whether we should yield. If we have to, then we abort.
+  // (3) We check whether we should yield. If we have to, then we abort.
   if (SuspendibleThreadSet::should_yield()) {
     // We should yield. To do this we abort the task. The caller is
     // responsible for yielding.
     return false;
   }
 
-  // (5) We check whether we've reached our time quota. If we have,
-  // then we abort.
-  double elapsed_time_ms = (double)(os::current_thread_cpu_time() - _start_cpu_time_ns) / NANOSECS_PER_MILLISEC;
-  if (elapsed_time_ms > _time_target_ms) {
-    _has_timed_out = true;
-    return false;
-  }
-
-  // (6) Finally, we check whether there are enough completed STAB
+  // (4) Finally, we check whether there are enough completed SATB
   // buffers available for processing. If there are, we abort.
   SATBMarkQueueSet& satb_mq_set = G1BarrierSet::satb_mark_queue_set();
   if (!_draining_satb_buffers && satb_mq_set.process_completed_buffers()) {
@@ -2451,26 +2407,25 @@ size_t G1CMTask::start_partial_array_processing(objArrayOop obj) {
   process_klass(obj->klass());
 
   size_t array_length = obj->length();
-  size_t initial_chunk_size = _partial_array_splitter.start(_task_queue, obj, nullptr, array_length, ObjArrayMarkingStride);
+  PartialArraySplitter::Claim chunk = _partial_array_splitter.start(_task_queue, obj, array_length, ObjArrayMarkingStride);
 
-  process_array_chunk(obj, 0, initial_chunk_size);
+  process_array_chunk(chunk._array, chunk._start, chunk._end);
 
+  const size_t chunk_len = chunk._end - chunk._start;
   // Include object header size
   if (obj->is_refArray()) {
-    return refArrayOopDesc::object_size(checked_cast<int>(initial_chunk_size));
+    return refArrayOopDesc::object_size(checked_cast<int>(chunk_len));
   } else {
     FlatArrayKlass* fak = FlatArrayKlass::cast(obj->klass());
-    return flatArrayOopDesc::object_size(fak->layout_helper(), checked_cast<int>(initial_chunk_size));
+    return flatArrayOopDesc::object_size(fak->layout_helper(), checked_cast<int>(chunk_len));
   }
 }
 
 size_t G1CMTask::process_partial_array(const G1TaskQueueEntry& task, bool stolen) {
   PartialArrayState* state = task.to_partial_array_state();
-  // Access state before release by claim().
-  objArrayOop obj = oop_cast<objArrayOop>(state->source());
-
   PartialArraySplitter::Claim claim =
     _partial_array_splitter.claim(state, _task_queue, stolen);
+  objArrayOop obj = claim._array;
 
   process_array_chunk(obj, claim._start, claim._end);
 
@@ -2740,15 +2695,7 @@ void G1CMTask::attempt_termination(bool is_serial) {
   }
 }
 
-void G1CMTask::handle_abort(bool is_serial, double elapsed_time_ms) {
-  if (_has_timed_out) {
-    double diff_ms = elapsed_time_ms - _time_target_ms;
-    // Keep statistics of how well we did with respect to hitting
-    // our target only if we actually timed out (if we aborted for
-    // other reasons, then the results might get skewed).
-    _marking_step_diff_ms.add(diff_ms);
-  }
-
+void G1CMTask::handle_abort(bool is_serial) {
   if (!_cm->has_overflown()) {
     return;
   }
@@ -2796,7 +2743,7 @@ void G1CMTask::handle_abort(bool is_serial, double elapsed_time_ms) {
 
 /*****************************************************************************
 
-    The do_marking_step(time_target_ms, ...) method is the building
+    The do_marking_step(...) method is the building
     block of the parallel marking framework. It can be called in parallel
     with other invocations of do_marking_step() on different tasks
     (but only one per task, obviously) and concurrently with the
@@ -2847,9 +2794,7 @@ void G1CMTask::handle_abort(bool is_serial, double elapsed_time_ms) {
       long. During remark, all completed buffers are processed, as
       well as the filled in parts of any uncompleted buffers.
 
-    The do_marking_step() method tries to abort when the time target
-    has been reached. There are a few other cases when the
-    do_marking_step() method also aborts:
+    There are a few cases when the do_marking_step() method aborts:
 
       (1) When the marking phase has been aborted (after a Full GC).
 
@@ -2888,10 +2833,8 @@ void G1CMTask::handle_abort(bool is_serial, double elapsed_time_ms) {
     marking phase has scanned or the number of references the marking
     phase has visited reach a given limit. Additional invocations to
     the method clock have been planted in a few other strategic places
-    too. The initial reason for the clock method was to avoid calling
-    cpu time gathering too regularly, as it is quite expensive. So,
-    once it was in place, it was natural to piggy-back all the other
-    conditions on it too and not constantly check them throughout the code.
+    too. This avoids constantly checking the abort conditions throughout
+    the code.
 
     If do_termination is true then do_marking_step will enter its
     termination protocol.
@@ -2909,22 +2852,15 @@ void G1CMTask::handle_abort(bool is_serial, double elapsed_time_ms) {
 
  *****************************************************************************/
 
-void G1CMTask::do_marking_step(double time_target_ms,
-                               bool do_termination,
+void G1CMTask::do_marking_step(bool do_termination,
                                bool is_serial) {
-  assert(time_target_ms >= 1.0, "minimum granularity is 1ms");
-
-  _start_cpu_time_ns = os::current_thread_cpu_time();
+  jlong start_cpu_time_ns = os::current_thread_cpu_time();
 
   // If do_stealing is true then do_marking_step will attempt to
   // steal work from the other G1CMTasks. It only makes sense to
   // enable stealing when the termination protocol is enabled
   // and do_marking_step() is not being called serially.
   bool do_stealing = do_termination && !is_serial;
-
-  G1Predictions const& predictor = _g1h->policy()->predictor();
-  double diff_prediction_ms = predictor.predict_zero_bounded(&_marking_step_diff_ms);
-  _time_target_ms = time_target_ms - diff_prediction_ms;
 
   // set up the variables that are used in the work-based scheme to
   // call the regular clock method
@@ -2934,7 +2870,6 @@ void G1CMTask::do_marking_step(double time_target_ms,
 
   // clear all flags
   clear_has_aborted();
-  _has_timed_out = false;
   _draining_satb_buffers = false;
 
   ++_calls;
@@ -3009,13 +2944,13 @@ void G1CMTask::do_marking_step(double time_target_ms,
   // escape it by accident.
   set_cm_oop_closure(nullptr);
   jlong end_cpu_time_ns = os::current_thread_cpu_time();
-  double elapsed_time_ms = (double)(end_cpu_time_ns - _start_cpu_time_ns) / NANOSECS_PER_MILLISEC;
+  double elapsed_time_ms = (double)(end_cpu_time_ns - start_cpu_time_ns) / NANOSECS_PER_MILLISEC;
   // Update the step history.
   _step_times_ms.add(elapsed_time_ms);
 
   if (has_aborted()) {
     // The task was aborted for some reason.
-    handle_abort(is_serial, elapsed_time_ms);
+    handle_abort(is_serial);
   }
 }
 
@@ -3028,11 +2963,9 @@ G1CMTask::G1CMTask(uint worker_id,
   _cm(cm),
   _mark_bitmap(nullptr),
   _task_queue(task_queue),
-  _partial_array_splitter(_cm->partial_array_state_manager(), _cm->max_num_tasks()),
+  _partial_array_splitter(_cm->max_num_tasks()),
   _mark_stats_cache(mark_stats, G1RegionMarkStatsCache::RegionMarkStatsCacheSize),
   _calls(0),
-  _time_target_ms(0.0),
-  _start_cpu_time_ns(0),
   _cm_oop_closure(nullptr),
   _curr_region(nullptr),
   _finger(nullptr),
@@ -3044,16 +2977,12 @@ G1CMTask::G1CMTask(uint worker_id,
   _refs_reached_limit(0),
   _real_refs_reached_limit(0),
   _has_aborted(false),
-  _has_timed_out(false),
   _draining_satb_buffers(false),
   _step_times_ms(),
   _elapsed_time_ms(0.0),
-  _termination_time_ms(0.0),
-  _marking_step_diff_ms()
+  _termination_time_ms(0.0)
 {
   guarantee(task_queue != nullptr, "invariant");
-
-  _marking_step_diff_ms.add(0.5);
 }
 
 // These are formatting macros that are used below to ensure
@@ -3266,9 +3195,9 @@ void G1PrintRegionLivenessInfoClosure::log_card_set_groups() {
 
   G1CollectedHeap* g1h = G1CollectedHeap::heap();
 
-  log_card_set_group_add_total(g1h->young_regions_card_set_group(), "Y");
+  log_card_set_group_add_total(g1h->collection_set()->young_regions_card_set_group(), "Y");
 
-  G1CollectionSetCandidates* candidates = g1h->policy()->candidates();
+  G1CollectionSetCandidates* candidates = g1h->collection_set_candidates();
   log_card_set_group_list(candidates->from_marking_groups(), "M");
   log_card_set_group_list(candidates->retained_groups(), "R");
 }

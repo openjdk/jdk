@@ -175,24 +175,22 @@
           "of regions that would be used, within min/max region size "      \
           "limits.")                                                        \
                                                                             \
-  product(ccstr, ShenandoahGCMode, "satb",                                  \
+  product(ccstr, ShenandoahGCMode, "generational",                          \
           "GC mode to use.  Among other things, this defines which "        \
           "barriers are in in use. Possible values are:"                    \
-          " satb - snapshot-at-the-beginning concurrent GC (three pass mark-evac-update);"  \
-          " passive - stop the world GC only (either degenerated or full);" \
+          " satb - single generation, concurrent GCs"                       \
+          " passive - stop the world full GC only (diagnostic mode);"       \
           " generational - generational concurrent GC")                     \
                                                                             \
   product(ccstr, ShenandoahGCHeuristics, "adaptive",                        \
           "GC heuristics to use. This fine-tunes the GC mode selected, "    \
           "by choosing when to start the GC, how much to process on each "  \
           "cycle, and what other features to automatically enable. "        \
-          "When -XX:ShenandoahGCMode is generational, the only supported "  \
-          "option is the default, adaptive. Possible values are:"           \
+          "Possible values are:"                                            \
           " adaptive - adapt to maintain the given amount of free heap "    \
           "at all times, even during the GC cycle;"                         \
-          " static - trigger GC when free heap falls below a specified "    \
-          "threshold;"                                                      \
-          " aggressive - run GC continuously, try to evacuate everything;"  \
+          " aggressive - run GC continuously, try to evacuate everything "  \
+          "(diagnostic);"                                                   \
           " compact - run GC more frequently and with deeper targets to "   \
           "free up more memory.")                                           \
                                                                             \
@@ -233,7 +231,7 @@
           "heap or generation, trigger a learning cycle if we are "         \
           "in learning mode.  Learning mode happens during initialization " \
           "and following a drastic state change, such as following a "      \
-          "degenerated or Full GC cycle.  In percents of soft max "         \
+          "System.GC call or a Full GC cycle.  In percents of soft max "    \
           "heap size.")                                                     \
           range(0,100)                                                      \
                                                                             \
@@ -305,13 +303,17 @@
           "regions that require committing back. Uncommits would be "       \
           "disabled by some heuristics, or with static heap size.")         \
                                                                             \
-  product(uintx, ShenandoahUncommitDelay, 5*60*1000, EXPERIMENTAL,          \
-          "Uncommit memory for regions that were not used for more than "   \
-          "this time. First use after that would incur allocation stalls. " \
-          "Actively used regions would never be uncommitted, because they " \
-          "do not become unused longer than this delay. Time is in "        \
-          "milliseconds. Setting this delay to 0 effectively uncommits "    \
-          "regions almost immediately after they become unused.")           \
+  product(uintx, ShenandoahUncommitDelay, 15*1000, EXPERIMENTAL,            \
+          "Uncommit regions that were not used for longer than this time. " \
+          "First use after uncommit would incur delays to commit memory. "  \
+          "Actively used regions are unlikely to be uncommitted. Time is "  \
+          "in milliseconds.")                                               \
+                                                                            \
+  product(uintx, ShenandoahUncommitDuration, 5*1000, EXPERIMENTAL,          \
+          "When uncommitting eligible regions, try to complete the work "   \
+          "in specified time. Larger values make large uncommits happen "   \
+          "more gradually. Time is in milliseconds.")                       \
+          range(1, max_uintx)                                               \
                                                                             \
   product(bool, ShenandoahRegionSampling, false, EXPERIMENTAL,              \
           "Provide heap region sampling data via jvmstat.")                 \
@@ -424,31 +426,18 @@
                                                                             \
   product(uintx, ShenandoahCriticalFreeThreshold, 1, EXPERIMENTAL,          \
           "How much of the heap needs to be free after recovery cycles, "   \
-          "either Degenerated or Full GC to be claimed successful. If this "\
-          "much space is not available, next recovery step would be "       \
-          "triggered.")                                                     \
+          "for a Full GC to be claimed successful. If this much space is "  \
+          "not available, next recovery step would be triggered.")          \
           range(0, 100)                                                     \
                                                                             \
-  product(bool, ShenandoahDegeneratedGC, true, DIAGNOSTIC,                  \
-          "Enable Degenerated GC as the graceful degradation step. "        \
-          "Disabling this option leads to degradation to Full GC instead. " \
-          "When running in passive mode, this can be toggled to measure "   \
-          "either Degenerated GC or Full GC costs.")                        \
-                                                                            \
-  product(uintx, ShenandoahFullGCThreshold, 3, EXPERIMENTAL,                \
-          "How many back-to-back Degenerated GCs should happen before "     \
-          "going to a Full GC.")                                            \
+  product(uintx, ShenandoahFullGCThreshold, 2, EXPERIMENTAL,                \
+          "How many consecutive concurrent GCs a thread will wait for "     \
+          "before going to a Full GC.")                                     \
                                                                             \
   product(uintx, ShenandoahNoProgressThreshold, 5, EXPERIMENTAL,            \
           "After this number of consecutive Full GCs fail to make "         \
           "progress, Shenandoah will raise out of memory errors. Note "     \
           "that progress is determined by ShenandoahCriticalFreeThreshold") \
-                                                                            \
-  product(bool, ShenandoahImplicitGCInvokesConcurrent, false, EXPERIMENTAL, \
-          "Should internally-caused GC requests invoke concurrent cycles, " \
-          "should they do the stop-the-world (Degenerated / Full GC)? "     \
-          "Many heuristics automatically enable this. This option is "      \
-          "similar to global ExplicitGCInvokesConcurrent.")                 \
                                                                             \
   product(bool, ShenandoahHumongousMoves, true, DIAGNOSTIC,                 \
           "Allow moving humongous regions. This makes GC more resistant "   \
@@ -481,6 +470,7 @@
           "How many items to process during one marking iteration before "  \
           "checking for cancellation, yielding, etc. Larger values improve "\
           "marking performance at expense of responsiveness.")              \
+          range(1, max_uintx)                                               \
                                                                             \
   product(uintx, ShenandoahParallelRegionStride, 0, EXPERIMENTAL,           \
           "How many regions to process at once during parallel region "     \

@@ -597,7 +597,11 @@ static CompileCommandEnum match_option_name(const char* line, int* bytes_read, c
   *bytes_read = 0;
   char option_buf[256];
   int matches = sscanf(line, "%255[a-zA-Z0-9]%n", option_buf, bytes_read);
-  if (matches > 0 && strcasecmp(option_buf, "unknown") != 0) {
+  if (matches != 1) {
+    jio_snprintf(errorbuf, bufsize, "Cannot find option name");
+    return CompileCommandEnum::Unknown;
+  }
+  if (strcasecmp(option_buf, "unknown") != 0) {
     for (uint i = 0; i < ARRAY_SIZE(option_names); i++) {
       if (strcasecmp(option_buf, option_names[i]) == 0) {
         return static_cast<CompileCommandEnum>(i);
@@ -1255,7 +1259,7 @@ bool compilerOracle_init() {
   // Register default compile commands first - any commands specified via CompileCommand will
   // supersede these default commands.
   for (int i = 0; default_compile_commands[i] != nullptr; i ++) {
-    char* s = os::strdup(default_compile_commands[i]);
+    char* s = os::strdup(default_compile_commands[i], mtCompiler);
     success = CompilerOracle::parse_from_line_quietly(s);
     os::free(s);
     assert(success, "default compile command \"%s\" failed to parse", default_compile_commands[i]);

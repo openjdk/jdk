@@ -699,6 +699,10 @@ bool LibraryCallKit::try_to_inline(int predicate) {
     return inline_intpoly_mult_25519();
   case vmIntrinsics::_intpoly_square_25519:
     return inline_intpoly_square_25519();
+  case vmIntrinsics::_intpoly_mult_P384:
+    return inline_intpoly_mult_P384();
+  case vmIntrinsics::_intpoly_square_P384:
+    return inline_intpoly_square_P384();
   case vmIntrinsics::_encodeISOArray:
   case vmIntrinsics::_encodeByteISOArray:
     return inline_encodeISOArray(false);
@@ -1038,9 +1042,9 @@ Node* LibraryCallKit::current_thread_helper(Node*& tls_output, ByteSize handle_o
 
   Node* thread_obj_handle
     = (is_immutable
-      ? LoadNode::make(_gvn, nullptr, immutable_memory(), p, p->bottom_type()->is_ptr(),
+      ? LoadNode::make(_gvn, nullptr, immutable_memory(), p, p->bottom_type()->as_ptr(),
         TypeRawPtr::NOTNULL, T_ADDRESS, MemNode::unordered)
-      : make_load(nullptr, p, p->bottom_type()->is_ptr(), T_ADDRESS, MemNode::unordered));
+      : make_load(nullptr, p, p->bottom_type()->as_ptr(), T_ADDRESS, MemNode::unordered));
   thread_obj_handle = _gvn.transform(thread_obj_handle);
 
   DecoratorSet decorators = IN_NATIVE;
@@ -1202,21 +1206,26 @@ bool LibraryCallKit::inline_countPositives() {
   return true;
 }
 
+// <X extends RuntimeException>
+// int checkIndex(int index, int length,
+//                BiFunction<String, List<Number>, X> oobef)
+// <X extends RuntimeException>
+// long checkIndex(long index, long length,
+//                 BiFunction<String, List<Number>, X> oobef)
 bool LibraryCallKit::inline_preconditions_checkIndex(BasicType bt) {
   Node* index = argument(0);
   Node* length = bt == T_INT ? argument(1) : argument(2);
-  if (too_many_traps(Deoptimization::Reason_intrinsic) || too_many_traps(Deoptimization::Reason_range_check)) {
-    return false;
-  }
 
   // check that length is positive
   Node* len_pos_cmp = _gvn.transform(CmpNode::make(length, integercon(0, bt), bt));
   Node* len_pos_bol = _gvn.transform(new BoolNode(len_pos_cmp, BoolTest::ge));
 
   {
+    // Let the intepreter throw the exception since the actual exception that needs throwing is the
+    // result of oobef, which is not trivial
     BuildCutout unless(this, len_pos_bol, PROB_MAX);
     uncommon_trap(Deoptimization::Reason_intrinsic,
-                  Deoptimization::Action_make_not_entrant);
+                  Deoptimization::Action_none);
   }
 
   if (stopped()) {
@@ -1225,7 +1234,7 @@ bool LibraryCallKit::inline_preconditions_checkIndex(BasicType bt) {
   }
 
   // length is now known positive, add a cast node to make this explicit
-  jlong upper_bound = _gvn.type(length)->is_integer(bt)->hi_as_long();
+  jlong upper_bound = _gvn.type(length)->as_integer(bt)->hi_as_long();
   Node* casted_length = ConstraintCastNode::make_cast_for_basic_type(
       control(), length, TypeInteger::make(0, upper_bound, Type::WidenMax, bt),
       ConstraintCastNode::DependencyType::FloatingNarrowing, bt);
@@ -1244,10 +1253,12 @@ bool LibraryCallKit::inline_preconditions_checkIndex(BasicType bt) {
   }
   set_control(_gvn.transform(new IfTrueNode(rc)));
   {
+    // Let the intepreter throw the exception since the actual exception that needs throwing is the
+    // result of oobef, which is not trivial
     PreserveJVMState pjvms(this);
     set_control(_gvn.transform(new IfFalseNode(rc)));
     uncommon_trap(Deoptimization::Reason_range_check,
-                  Deoptimization::Action_make_not_entrant);
+                  Deoptimization::Action_none);
   }
 
   if (stopped()) {
@@ -1423,7 +1434,7 @@ Node* LibraryCallKit::make_indexOf_node(Node* src_start, Node* src_count, Node* 
 
 //-----------------------------inline_string_indexOfChar-----------------------
 bool LibraryCallKit::inline_string_indexOfChar(StrIntrinsicNode::ArgEnc ae) {
-  if (too_many_traps(Deoptimization::Reason_intrinsic)) {
+  if (too_many_traps_or_recompiles(Deoptimization::Reason_intrinsic)) {
     return false;
   }
   if (!Matcher::match_rule_supported(Op_StrIndexOfChar)) {
@@ -1625,7 +1636,7 @@ bool LibraryCallKit::inline_string_toBytesU() {
     bool aligned = (arrayOopDesc::base_offset_in_bytes(T_BYTE) % HeapWordSize == 0);
     // If true, then check if src array address is aligned to HeapWordSize
     if (aligned) {
-      const TypeInt* toffset = gvn().type(offset)->is_int();
+      const TypeInt* toffset = gvn().type(offset)->as_int();
       aligned = toffset->is_con() && ((arrayOopDesc::base_offset_in_bytes(T_CHAR) +
                                        toffset->get_con() * type2aelembytes(T_CHAR)) % HeapWordSize == 0);
     }
@@ -1704,8 +1715,8 @@ bool LibraryCallKit::inline_string_getCharsU() {
   Node* dst_start = array_element_address(dst, dst_begin, T_CHAR);
 
   // Check if array addresses are aligned to HeapWordSize
-  const TypeInt* tsrc = gvn().type(src_begin)->is_int();
-  const TypeInt* tdst = gvn().type(dst_begin)->is_int();
+  const TypeInt* tsrc = gvn().type(src_begin)->as_int();
+  const TypeInt* tdst = gvn().type(dst_begin)->as_int();
   bool aligned = tsrc->is_con() && ((arrayOopDesc::base_offset_in_bytes(T_BYTE) + tsrc->get_con() * type2aelembytes(T_BYTE)) % HeapWordSize == 0) &&
                  tdst->is_con() && ((arrayOopDesc::base_offset_in_bytes(T_CHAR) + tdst->get_con() * type2aelembytes(T_CHAR)) % HeapWordSize == 0);
 
@@ -2155,7 +2166,7 @@ LibraryCallKit::classify_unsafe_addr(Node* &base, Node* &offset, BasicType type)
     return Type::RawPtr;
   } else if (base_type->base() == Type::RawPtr) {
     return Type::RawPtr;
-  } else if (base_type->isa_oopptr()) {
+  } else if (base_type->is_oopptr()) {
     // Base is never null => always a heap address.
     if (!TypePtr::NULL_PTR->higher_equal(base_type)) {
       return Type::OopPtr;
@@ -2358,10 +2369,10 @@ const TypeOopPtr* LibraryCallKit::sharpen_unsafe_type(Compile::AliasType* alias_
 
   const TypeOopPtr* result = nullptr;
   // See if it is a narrow oop array.
-  if (adr_type->isa_aryptr()) {
+  if (adr_type->is_aryptr()) {
     if (adr_type->offset() >= refArrayOopDesc::base_offset_in_bytes()) {
-      const TypeOopPtr* elem_type = adr_type->is_aryptr()->elem()->make_oopptr();
-      null_free = adr_type->is_aryptr()->is_null_free();
+      const TypeOopPtr* elem_type = adr_type->as_aryptr()->elem()->make_oopptr();
+      null_free = adr_type->as_aryptr()->is_null_free();
       if (elem_type != nullptr && elem_type->is_loaded()) {
         // Sharpen the value type.
         result = elem_type;
@@ -2375,7 +2386,7 @@ const TypeOopPtr* LibraryCallKit::sharpen_unsafe_type(Compile::AliasType* alias_
     // Sharpen the value type.
     result = TypeOopPtr::make_from_klass(sharpened_klass);
     if (null_free) {
-      result = result->join_speculative(TypePtr::NOTNULL)->is_oopptr();
+      result = result->join_speculative(TypePtr::NOTNULL)->as_oopptr();
     }
   }
   if (result != nullptr) {
@@ -2465,6 +2476,9 @@ bool LibraryCallKit::inline_unsafe_access(bool is_store, const BasicType type, c
   assert(Unsafe_field_offset_to_byte_offset(11) == 11,
          "fieldOffset must be byte-scaled");
 
+  // Save state and restore on bailout
+  SavedState old_state(this);
+
   if (base->is_ValueType()) {
     assert(!is_store, "ValueTypeNodes are non-larval value objects");
     ValueTypeNode* vt = base->as_ValueType();
@@ -2488,6 +2502,7 @@ bool LibraryCallKit::inline_unsafe_access(bool is_store, const BasicType type, c
             value = ValueTypeNode::make_from_oop(this, value, value_type->value_klass());
           }
           set_result(value);
+          old_state.discard();
           return true;
         }
       }
@@ -2504,8 +2519,24 @@ bool LibraryCallKit::inline_unsafe_access(bool is_store, const BasicType type, c
   // 32-bit machines ignore the high half!
   offset = ConvL2X(offset);
 
-  // Save state and restore on bailout
-  SavedState old_state(this);
+  if (const TypeAryPtr* base_ary_type = _gvn.type(base)->isa_aryptr(); type == T_OBJECT && base_ary_type != nullptr) {
+    // Read an object from a primitive array, or a Phi some of whose inputs are primitive arrays
+    if (base_ary_type->elem()->make_ptr() == nullptr) {
+      return false;
+    }
+
+    // Must not be a flat array
+    if (base_ary_type->is_flat()) {
+      return false;
+    }
+
+    // Refine the base so alias analysis can work properly
+    Node* refined_base = must_be_not_null(base, false);
+    base_ary_type = base_ary_type->cast_to_not_flat();
+    refined_base = _gvn.transform(new CheckCastPPNode(control(), base, base_ary_type, ConstraintCastNode::DependencyType::NonFloatingNarrowing));
+    replace_in_map(base, refined_base);
+    base = refined_base;
+  }
 
   Node* adr = make_unsafe_address(base, offset, type, kind == Relaxed);
   assert(!stopped(), "Inlining of unsafe access failed: address construction stopped unexpectedly");
@@ -2552,8 +2583,8 @@ bool LibraryCallKit::inline_unsafe_access(bool is_store, const BasicType type, c
   bool mismatched = false;
   BasicType bt = T_ILLEGAL;
   ciField* field = nullptr;
-  if (adr_type->isa_instptr()) {
-    const TypeInstPtr* instptr = adr_type->is_instptr();
+  if (adr_type->is_instptr()) {
+    const TypeInstPtr* instptr = adr_type->as_instptr();
     ciInstanceKlass* k = instptr->instance_klass();
     int off = instptr->offset();
     if (instptr->const_oop() != nullptr &&
@@ -2581,10 +2612,10 @@ bool LibraryCallKit::inline_unsafe_access(bool is_store, const BasicType type, c
 
   if (bt != T_ILLEGAL) {
     assert(alias_type->adr_type()->is_oopptr(), "should be on-heap access");
-    if (bt == T_BYTE && adr_type->isa_aryptr()) {
+    if (bt == T_BYTE && adr_type->is_aryptr()) {
       // Alias type doesn't differentiate between byte[] and boolean[]).
       // Use address type to get the element type.
-      bt = adr_type->is_aryptr()->elem()->array_element_basic_type();
+      bt = adr_type->as_aryptr()->elem()->array_element_basic_type();
     }
     if (is_reference_type(bt, true)) {
       // accessing an array field with getReference is not a mismatch
@@ -2595,7 +2626,7 @@ bool LibraryCallKit::inline_unsafe_access(bool is_store, const BasicType type, c
       return false;
     }
     mismatched = (bt != type);
-  } else if (alias_type->adr_type()->isa_oopptr()) {
+  } else if (alias_type->adr_type()->is_oopptr()) {
     mismatched = true; // conservatively mark all "wide" on-heap accesses as mismatched
   }
 
@@ -2721,12 +2752,8 @@ bool LibraryCallKit::inline_unsafe_flat_access(bool is_store, AccessKind kind) {
     // parameter layoutKind is not a constant
     return false;
   }
-  assert(layout_type->get_con() >= static_cast<int>(LayoutKind::REFERENCE) &&
-         layout_type->get_con() < static_cast<int>(LayoutKind::UNKNOWN),
-         "invalid layoutKind %d", layout_type->get_con());
-  LayoutKind layout = static_cast<LayoutKind>(layout_type->get_con());
-  assert(layout == LayoutKind::REFERENCE || LayoutKindHelper::is_flat(layout),
-         "unexpected layoutKind %d", layout_type->get_con());
+
+  OptionalFlatLayout layout = FlatLayoutEncoding::decode(layout_type->get_con());
 
   null_check(argument(0));
   if (stopped()) {
@@ -2740,14 +2767,14 @@ bool LibraryCallKit::inline_unsafe_flat_access(bool is_store, AccessKind kind) {
   Node* ptr;
   bool immutable_memory = false;
   DecoratorSet decorators = C2_UNSAFE_ACCESS | IN_HEAP | MO_UNORDERED;
-  if (base_type->isa_instptr()) {
+  if (base_type->is_instptr()) {
     const TypeLong* offset_type = _gvn.type(offset)->isa_long();
     if (offset_type == nullptr || !offset_type->is_con()) {
       // Offset into a non-array should be a constant
       decorators |= C2_MISMATCHED;
     } else {
       int offset_con = checked_cast<int>(offset_type->get_con());
-      ciInstanceKlass* base_klass = base_type->is_instptr()->instance_klass();
+      ciInstanceKlass* base_klass = base_type->as_instptr()->instance_klass();
       ciField* field = base_klass->get_non_flat_field_by_offset(offset_con);
       if (field == nullptr) {
         assert(!base_klass->is_final(), "non-existence field at offset %d of class %s", offset_con, base_klass->name()->as_utf8());
@@ -2770,11 +2797,11 @@ bool LibraryCallKit::inline_unsafe_flat_access(bool is_store, AccessKind kind) {
       base = base->as_ValueType()->buffer(this, true);
     }
     ptr = basic_plus_adr(base, ConvL2X(offset));
-  } else if (base_type->isa_aryptr()) {
+  } else if (base_type->is_aryptr()) {
     decorators |= IS_ARRAY;
-    if (layout == LayoutKind::REFERENCE) {
-      if (!base_type->is_aryptr()->is_not_flat()) {
-        const TypeAryPtr* array_type = base_type->is_aryptr()->cast_to_not_flat();
+    if (!layout.is_flat()) {
+      if (!base_type->as_aryptr()->is_not_flat()) {
+        const TypeAryPtr* array_type = base_type->as_aryptr()->cast_to_not_flat();
         // TODO 8388444 This should be a CheckCastPP, can we add a test?
         Node* new_base = _gvn.transform(new CastPPNode(control(), base, array_type, ConstraintCastNode::DependencyType::NonFloatingNarrowing));
         replace_in_map(base, new_base);
@@ -2784,16 +2811,29 @@ bool LibraryCallKit::inline_unsafe_flat_access(bool is_store, AccessKind kind) {
     } else {
       if (UseArrayFlattening) {
         // Flat array must have an exact type
-        bool is_null_free = !LayoutKindHelper::is_nullable_flat(layout);
-        bool is_atomic = LayoutKindHelper::is_atomic_flat(layout);
-        Node* new_base = cast_to_flat_array_exact(base, value_klass, is_null_free, is_atomic);
-        replace_in_map(base, new_base);
-        base = new_base;
-        ptr = basic_plus_adr(base, ConvL2X(offset));
-        const TypeAryPtr* ptr_type = _gvn.type(ptr)->is_aryptr();
-        if (ptr_type->field_offset().get() != 0) {
-          // TODO 8388444 This should be a CheckCastPP, can we add a test?
-          ptr = _gvn.transform(new CastPPNode(control(), ptr, ptr_type->with_field_offset(0), ConstraintCastNode::DependencyType::NonFloatingNarrowing));
+        bool is_null_free = !layout.is_nullable_flat();
+        bool is_atomic = layout.is_atomic_flat();
+        ciObjArrayKlass* array_klass = get_flat_array_klass_exact(value_klass, is_null_free, is_atomic);
+        if (!array_klass->is_loaded()) {
+          uncommon_trap(Deoptimization::Reason_unloaded,
+                        Deoptimization::Action_reinterpret,
+                        array_klass, "Flat array class meta-data unavailable", false, /*keep_exact_action=*/false);
+          return true;
+        } else {
+          Node* new_base = cast_to_flat_array(base, array_klass, true);
+          if (new_base->is_top()) {
+            uncommon_trap(Deoptimization::Reason_intrinsic,
+                          Deoptimization::Action_none);
+            return true;
+          }
+          replace_in_map(base, new_base);
+          base = new_base;
+          ptr = basic_plus_adr(base, ConvL2X(offset));
+          const TypeAryPtr* ptr_type = _gvn.type(ptr)->as_aryptr();
+          if (ptr_type->field_offset().get() != 0) {
+            // TODO 8388444 This should be a CheckCastPP, can we add a test?
+            ptr = _gvn.transform(new CastPPNode(control(), ptr, ptr_type->with_field_offset(0), ConstraintCastNode::DependencyType::NonFloatingNarrowing));
+          }
         }
       } else {
         uncommon_trap(Deoptimization::Reason_intrinsic,
@@ -2819,12 +2859,12 @@ bool LibraryCallKit::inline_unsafe_flat_access(bool is_store, AccessKind kind) {
 
     assert(value_type == TypePtr::NULL_PTR || value_type->value_klass() == value_klass,
            "value is of type %s while value klass is %s", value_type->value_klass()->name()->as_utf8(), value_klass->name()->as_utf8());
-    if (layout == LayoutKind::REFERENCE) {
-      const TypePtr* ptr_type = (decorators & C2_MISMATCHED) != 0 ? TypeRawPtr::BOTTOM : _gvn.type(ptr)->is_ptr();
+    if (!layout.is_flat()) {
+      const TypePtr* ptr_type = (decorators & C2_MISMATCHED) != 0 ? TypeRawPtr::BOTTOM : _gvn.type(ptr)->as_ptr();
       access_store_at(base, ptr, ptr_type, value, value_type, T_OBJECT, decorators);
     } else {
-      bool atomic = LayoutKindHelper::is_atomic_flat(layout);
-      bool null_free = !LayoutKindHelper::is_nullable_flat(layout);
+      bool atomic = layout.is_atomic_flat();
+      bool null_free = !layout.is_nullable_flat();
       if (null_free) {
         null_check(value);
       }
@@ -2835,13 +2875,13 @@ bool LibraryCallKit::inline_unsafe_flat_access(bool is_store, AccessKind kind) {
   } else {
     decorators |= (C2_CONTROL_DEPENDENT_LOAD | C2_UNKNOWN_CONTROL_LOAD);
     ValueTypeNode* result;
-    if (layout == LayoutKind::REFERENCE) {
-      const TypePtr* ptr_type = (decorators & C2_MISMATCHED) != 0 ? TypeRawPtr::BOTTOM : _gvn.type(ptr)->is_ptr();
+    if (!layout.is_flat()) {
+      const TypePtr* ptr_type = (decorators & C2_MISMATCHED) != 0 ? TypeRawPtr::BOTTOM : _gvn.type(ptr)->as_ptr();
       Node* oop = access_load_at(base, ptr, ptr_type, Type::get_const_type(value_klass), T_OBJECT, decorators);
       result = ValueTypeNode::make_from_oop(this, oop, value_klass);
     } else {
-      bool atomic = LayoutKindHelper::is_atomic_flat(layout);
-      bool null_free = !LayoutKindHelper::is_nullable_flat(layout);
+      bool atomic = layout.is_atomic_flat();
+      bool null_free = !layout.is_nullable_flat();
       result = ValueTypeNode::make_from_flat(this, value_klass, base, ptr, atomic, immutable_memory, null_free, decorators);
     }
 
@@ -3010,7 +3050,7 @@ bool LibraryCallKit::inline_unsafe_load_store(const BasicType type, const LoadSt
   Compile::AliasType* alias_type = C->alias_type(adr_type);
   BasicType bt = alias_type->basic_type();
   if (bt != T_ILLEGAL) {
-    if (adr_type->isa_aryptr() && adr_type->is_flat()) {
+    if (adr_type->is_aryptr() && adr_type->is_flat()) {
       // mismatched access to a flat array element:
       // type=T_OBJECT doesn't make sense (and breaks Compile::adjust_flat_array_access_aliases()).
       // Some other type may need to be supported so this may need to be relaxed.
@@ -3059,17 +3099,17 @@ bool LibraryCallKit::inline_unsafe_load_store(const BasicType type, const LoadSt
   if (is_reference_type(type)) {
     decorators |= IN_HEAP | ON_UNKNOWN_OOP_REF;
 
-    if (oldval != nullptr && oldval->is_ValueType()) {
+    if (ValueTypeNode* oldval_vt = Node::isa<ValueTypeNode>(oldval); oldval_vt != nullptr) {
       // Re-execute the unsafe access if allocation triggers deoptimization.
       PreserveReexecuteState preexecs(this);
       jvms()->set_should_reexecute(true);
-      oldval = oldval->as_ValueType()->buffer(this)->get_oop();
+      oldval = oldval_vt->buffer(this)->get_oop();
     }
-    if (newval != nullptr && newval->is_ValueType()) {
+    if (ValueTypeNode* newval_vt = Node::isa<ValueTypeNode>(newval); newval_vt != nullptr) {
       // Re-execute the unsafe access if allocation triggers deoptimization.
       PreserveReexecuteState preexecs(this);
       jvms()->set_should_reexecute(true);
-      newval = newval->as_ValueType()->buffer(this)->get_oop();
+      newval = newval_vt->buffer(this)->get_oop();
     }
 
     // Transformation of a value which could be null pointer (CastPP #null)
@@ -3197,15 +3237,17 @@ bool LibraryCallKit::inline_arrayLayout() {
   Node* klass_node = load_object_klass(array);
   generate_refArray_guard(klass_node, region);
   if (region->req() == 3) {
-    phi->add_req(intcon((jint)LayoutKind::REFERENCE));
+    phi->add_req(intcon(FlatLayoutEncoding::encode_non_flat()));
   }
 
   int layout_kind_offset = in_bytes(FlatArrayKlass::layout_kind_offset());
   Node* layout_kind_addr = basic_plus_adr(top(), klass_node, layout_kind_offset);
   Node* layout_kind = make_load(nullptr, layout_kind_addr, TypeInt::POS, T_INT, MemNode::unordered);
+  // See FlatLayoutEncoding::encode
+  Node* layout_value = AddI(layout_kind, intcon(1));
 
   region->init_req(1, control());
-  phi->init_req(1, layout_kind);
+  phi->init_req(1, layout_value);
 
   set_control(_gvn.transform(region));
   set_result(_gvn.transform(phi));
@@ -3237,7 +3279,10 @@ bool LibraryCallKit::inline_onspinwait() {
   return true;
 }
 
-bool LibraryCallKit::klass_needs_init_guard(Node* kls) {
+bool LibraryCallKit::klass_needs_init_guard(Node* kls) const {
+  if (C->do_clinit_barriers()) {
+    return true; // Generate guard in AOT preload code
+  }
   if (!kls->is_Con()) {
     return true;
   }
@@ -3391,15 +3436,15 @@ bool LibraryCallKit::inline_native_vthread_start_transition(address funcAddr, co
   Node* thread = ideal.thread();
   Node* jt_addr = off_heap_plus_addr(thread, in_bytes(JavaThread::is_in_vthread_transition_offset()));
   Node* vt_addr = basic_plus_adr(vt_oop, java_lang_Thread::is_in_vthread_transition_offset());
-  access_store_at(nullptr, jt_addr, _gvn.type(jt_addr)->is_ptr(), ideal.ConI(1), TypeInt::BOOL, T_BOOLEAN, IN_NATIVE | MO_UNORDERED);
-  access_store_at(nullptr, vt_addr, _gvn.type(vt_addr)->is_ptr(), ideal.ConI(1), TypeInt::BOOL, T_BOOLEAN, IN_NATIVE | MO_UNORDERED);
+  access_store_at(nullptr, jt_addr, _gvn.type(jt_addr)->as_ptr(), ideal.ConI(1), TypeInt::BOOL, T_BOOLEAN, IN_NATIVE | MO_UNORDERED);
+  access_store_at(nullptr, vt_addr, _gvn.type(vt_addr)->as_ptr(), ideal.ConI(1), TypeInt::BOOL, T_BOOLEAN, IN_NATIVE | MO_UNORDERED);
   insert_mem_bar(Op_MemBarStoreLoad);
   ideal.sync_kit(this);
 
   Node* global_disable_addr = makecon(TypeRawPtr::make((address)MountUnmountDisabler::global_vthread_transition_disable_count_address()));
   Node* global_disable = ideal.load(ideal.ctrl(), global_disable_addr, TypeInt::INT, T_INT, Compile::AliasIdxRaw, true /*require_atomic_access*/);
   Node* vt_disable_addr = basic_plus_adr(vt_oop, java_lang_Thread::vthread_transition_disable_count_offset());
-  const TypePtr* vt_disable_addr_t = _gvn.type(vt_disable_addr)->is_ptr();
+  const TypePtr* vt_disable_addr_t = _gvn.type(vt_disable_addr)->as_ptr();
   Node* vt_disable = ideal.load(ideal.ctrl(), vt_disable_addr, TypeInt::INT, T_INT, C->get_alias_index(vt_disable_addr_t), true /*require_atomic_access*/);
   Node* disabled = _gvn.transform(new AddINode(global_disable, vt_disable));
 
@@ -3435,8 +3480,8 @@ bool LibraryCallKit::inline_native_vthread_end_transition(address funcAddr, cons
     Node* vt_addr = basic_plus_adr(vt_oop, java_lang_Thread::is_in_vthread_transition_offset());
 
     sync_kit(ideal);
-    access_store_at(nullptr, jt_addr, _gvn.type(jt_addr)->is_ptr(), ideal.ConI(0), TypeInt::BOOL, T_BOOLEAN, IN_NATIVE | MO_UNORDERED);
-    access_store_at(nullptr, vt_addr, _gvn.type(vt_addr)->is_ptr(), ideal.ConI(0), TypeInt::BOOL, T_BOOLEAN, IN_NATIVE | MO_UNORDERED);
+    access_store_at(nullptr, jt_addr, _gvn.type(jt_addr)->as_ptr(), ideal.ConI(0), TypeInt::BOOL, T_BOOLEAN, IN_NATIVE | MO_UNORDERED);
+    access_store_at(nullptr, vt_addr, _gvn.type(vt_addr)->as_ptr(), ideal.ConI(0), TypeInt::BOOL, T_BOOLEAN, IN_NATIVE | MO_UNORDERED);
     ideal.sync_kit(this);
   } ideal.end_if();
 
@@ -3458,7 +3503,7 @@ bool LibraryCallKit::inline_native_notify_jvmti_sync() {
     Node* thread = ideal.thread();
     Node* arg = argument(0); // argument for notification
     Node* addr = off_heap_plus_addr(thread, in_bytes(JavaThread::is_disable_suspend_offset()));
-    const TypePtr *addr_type = _gvn.type(addr)->isa_ptr();
+    const TypePtr* addr_type = _gvn.type(addr)->as_ptr();
 
     sync_kit(ideal);
     access_store_at(nullptr, addr, addr_type, arg, _gvn.type(arg), T_BOOLEAN, IN_NATIVE | MO_UNORDERED);
@@ -3472,85 +3517,6 @@ bool LibraryCallKit::inline_native_notify_jvmti_sync() {
 #endif // INCLUDE_JVMTI
 
 #ifdef JFR_HAVE_INTRINSICS
-
-/**
- * if oop->klass != null
- *   // normal class
- *   epoch = _epoch_state ? 2 : 1
- *   if oop->klass->trace_id & ((epoch << META_SHIFT) | epoch)) != epoch {
- *     ... // enter slow path when the klass is first recorded or the epoch of JFR shifts
- *   }
- *   id = oop->klass->trace_id >> TRACE_ID_SHIFT // normal class path
- * else
- *   // primitive class
- *   if oop->array_klass != null
- *     id = (oop->array_klass->trace_id >> TRACE_ID_SHIFT) + 1 // primitive class path
- *   else
- *     id = LAST_TYPE_ID + 1 // void class path
- *   if (!signaled)
- *     signaled = true
- */
-bool LibraryCallKit::inline_native_classID() {
-  Node* cls = argument(0);
-
-  IdealKit ideal(this);
-#define __ ideal.
-  IdealVariable result(ideal); __ declarations_done();
-  Node* kls = _gvn.transform(LoadKlassNode::make(_gvn, immutable_memory(),
-                                                 basic_plus_adr(cls, java_lang_Class::klass_offset()),
-                                                 TypeRawPtr::BOTTOM, TypeInstKlassPtr::OBJECT_OR_NULL));
-
-
-  __ if_then(kls, BoolTest::ne, null()); {
-    Node* kls_trace_id_addr = basic_plus_adr(kls, in_bytes(KLASS_TRACE_ID_OFFSET));
-    Node* kls_trace_id_raw = ideal.load(ideal.ctrl(), kls_trace_id_addr,TypeLong::LONG, T_LONG, Compile::AliasIdxRaw);
-
-    Node* epoch_address = makecon(TypeRawPtr::make(JfrIntrinsicSupport::epoch_address()));
-    Node* epoch = ideal.load(ideal.ctrl(), epoch_address, TypeInt::BOOL, T_BOOLEAN, Compile::AliasIdxRaw);
-    epoch = _gvn.transform(new LShiftLNode(longcon(1), epoch));
-    Node* mask = _gvn.transform(new LShiftLNode(epoch, intcon(META_SHIFT)));
-    mask = _gvn.transform(new OrLNode(mask, epoch));
-    Node* kls_trace_id_raw_and_mask = _gvn.transform(new AndLNode(kls_trace_id_raw, mask));
-
-    float unlikely  = PROB_UNLIKELY(0.999);
-    __ if_then(kls_trace_id_raw_and_mask, BoolTest::ne, epoch, unlikely); {
-      sync_kit(ideal);
-      make_runtime_call(RC_LEAF,
-                        OptoRuntime::class_id_load_barrier_Type(),
-                        CAST_FROM_FN_PTR(address, JfrIntrinsicSupport::load_barrier),
-                        "class id load barrier",
-                        TypePtr::BOTTOM,
-                        kls);
-      ideal.sync_kit(this);
-    } __ end_if();
-
-    ideal.set(result,  _gvn.transform(new URShiftLNode(kls_trace_id_raw, ideal.ConI(TRACE_ID_SHIFT))));
-  } __ else_(); {
-    Node* array_kls = _gvn.transform(LoadKlassNode::make(_gvn, immutable_memory(),
-                                                   basic_plus_adr(cls, java_lang_Class::array_klass_offset()),
-                                                   TypeRawPtr::BOTTOM, TypeInstKlassPtr::OBJECT_OR_NULL));
-    __ if_then(array_kls, BoolTest::ne, null()); {
-      Node* array_kls_trace_id_addr = basic_plus_adr(array_kls, in_bytes(KLASS_TRACE_ID_OFFSET));
-      Node* array_kls_trace_id_raw = ideal.load(ideal.ctrl(), array_kls_trace_id_addr, TypeLong::LONG, T_LONG, Compile::AliasIdxRaw);
-      Node* array_kls_trace_id = _gvn.transform(new URShiftLNode(array_kls_trace_id_raw, ideal.ConI(TRACE_ID_SHIFT)));
-      ideal.set(result, _gvn.transform(new AddLNode(array_kls_trace_id, longcon(1))));
-    } __ else_(); {
-      // void class case
-      ideal.set(result, longcon(LAST_TYPE_ID + 1));
-    } __ end_if();
-
-    Node* signaled_flag_address = makecon(TypeRawPtr::make(JfrIntrinsicSupport::signal_address()));
-    Node* signaled = ideal.load(ideal.ctrl(), signaled_flag_address, TypeInt::BOOL, T_BOOLEAN, Compile::AliasIdxRaw, true, MemNode::acquire);
-    __ if_then(signaled, BoolTest::ne, ideal.ConI(1)); {
-      ideal.store(ideal.ctrl(), signaled_flag_address, ideal.ConI(1), T_BOOLEAN, Compile::AliasIdxRaw, MemNode::release, true);
-    } __ end_if();
-  } __ end_if();
-
-  final_sync(ideal);
-  set_result(ideal.value(result));
-#undef __
-  return true;
-}
 
 //------------------------inline_native_jvm_commit------------------
 bool LibraryCallKit::inline_native_jvm_commit() {
@@ -3692,12 +3658,10 @@ bool LibraryCallKit::inline_native_jvm_commit() {
  * oop threadObj = Thread::threadObj();
  * oop vthread = java_lang_Thread::vthread(threadObj);
  * traceid tid;
- * bool pinVirtualThread;
  * bool excluded;
  * if (vthread != threadObj) {  // i.e. current thread is virtual
  *   tid = java_lang_Thread::tid(vthread);
  *   u2 vthread_epoch_raw = java_lang_Thread::jfr_epoch(vthread);
- *   pinVirtualThread = VMContinuations;
  *   excluded = vthread_epoch_raw & excluded_mask;
  *   if (!excluded) {
  *     traceid current_epoch = JfrTraceIdEpoch::current_generation();
@@ -3709,13 +3673,11 @@ bool LibraryCallKit::inline_native_jvm_commit() {
  * } else {
  *   tid = java_lang_Thread::tid(threadObj);
  *   u2 thread_epoch_raw = java_lang_Thread::jfr_epoch(threadObj);
- *   pinVirtualThread = false;
  *   excluded = thread_epoch_raw & excluded_mask;
  * }
  * oop event_writer = JNIHandles::resolve_non_null(h_event_writer);
  * traceid tid_in_event_writer = getField(event_writer, "threadID");
  * if (tid_in_event_writer != tid) {
- *   setField(event_writer, "pinVirtualThread", pinVirtualThread);
  *   setField(event_writer, "excluded", excluded);
  *   setField(event_writer, "threadID", tid);
  * }
@@ -3779,7 +3741,7 @@ bool LibraryCallKit::inline_native_getEventWriter() {
   // Load the raw epoch value from the threadObj.
   Node* threadObj_epoch_offset = basic_plus_adr(threadObj, java_lang_Thread::jfr_epoch_offset());
   Node* threadObj_epoch_raw = access_load_at(threadObj, threadObj_epoch_offset,
-                                             _gvn.type(threadObj_epoch_offset)->isa_ptr(),
+                                             _gvn.type(threadObj_epoch_offset)->as_ptr(),
                                              TypeInt::CHAR, T_CHAR,
                                              IN_HEAP | MO_UNORDERED | C2_MISMATCHED | C2_CONTROL_DEPENDENT_LOAD);
 
@@ -3793,13 +3755,9 @@ bool LibraryCallKit::inline_native_getEventWriter() {
   // Load the tid field from the vthread object.
   Node* vthread_tid = load_field_from_object(vthread, "tid", "J");
 
-  // Continuation support determines if a virtual thread should be pinned.
-  Node* global_addr = makecon(TypeRawPtr::make((address)&VMContinuations));
-  Node* continuation_support = make_load(control(), global_addr, TypeInt::BOOL, T_BOOLEAN, MemNode::unordered);
-
   // Load the raw epoch value from the vthread.
   Node* vthread_epoch_offset = basic_plus_adr(vthread, java_lang_Thread::jfr_epoch_offset());
-  Node* vthread_epoch_raw = access_load_at(vthread, vthread_epoch_offset, _gvn.type(vthread_epoch_offset)->is_ptr(),
+  Node* vthread_epoch_raw = access_load_at(vthread, vthread_epoch_offset, _gvn.type(vthread_epoch_offset)->as_ptr(),
                                            TypeInt::CHAR, T_CHAR,
                                            IN_HEAP | MO_UNORDERED | C2_MISMATCHED | C2_CONTROL_DEPENDENT_LOAD);
 
@@ -3888,8 +3846,6 @@ bool LibraryCallKit::inline_native_getEventWriter() {
   record_for_igvn(tid);
   PhiNode* exclusion = new PhiNode(vthread_compare_rgn, TypeInt::CHAR);
   record_for_igvn(exclusion);
-  PhiNode* pinVirtualThread = new PhiNode(vthread_compare_rgn, TypeInt::BOOL);
-  record_for_igvn(pinVirtualThread);
 
   // Update control and phi nodes.
   vthread_compare_rgn->init_req(_true_path, _gvn.transform(exclude_compare_rgn));
@@ -3902,8 +3858,6 @@ bool LibraryCallKit::inline_native_getEventWriter() {
   tid->init_req(_false_path, thread_obj_tid);
   exclusion->init_req(_true_path, vthread_is_excluded);
   exclusion->init_req(_false_path, threadObj_is_excluded);
-  pinVirtualThread->init_req(_true_path, continuation_support);
-  pinVirtualThread->init_req(_false_path, _gvn.intcon(0));
 
   // Update branch state.
   set_control(_gvn.transform(vthread_compare_rgn));
@@ -3925,8 +3879,6 @@ bool LibraryCallKit::inline_native_getEventWriter() {
   Node* const event_writer_tid_field = field_address_from_object(event_writer, "threadID", "J", false);
   // Get the field offset to, conditionally, store an updated exclusion value later.
   Node* const event_writer_excluded_field = field_address_from_object(event_writer, "excluded", "Z", false);
-  // Get the field offset to, conditionally, store an updated pinVirtualThread value later.
-  Node* const event_writer_pin_field = field_address_from_object(event_writer, "pinVirtualThread", "Z", false);
 
   RegionNode* event_writer_tid_compare_rgn = new RegionNode(PATH_LIMIT);
   record_for_igvn(event_writer_tid_compare_rgn);
@@ -3946,9 +3898,6 @@ bool LibraryCallKit::inline_native_getEventWriter() {
   // True path, tid is not equal, need to update the tid in the event writer.
   Node* tid_is_not_equal = _gvn.transform(new IfTrueNode(iff_tid_not_equal));
   record_for_igvn(tid_is_not_equal);
-
-  // Store the pin state to the event writer.
-  store_to_memory(tid_is_not_equal, event_writer_pin_field, _gvn.transform(pinVirtualThread), T_BOOLEAN, MemNode::unordered);
 
   // Store the exclusion state to the event writer.
   Node* excluded_bool = _gvn.transform(new URShiftINode(_gvn.transform(exclusion), excluded_shift));
@@ -4036,7 +3985,7 @@ void LibraryCallKit::extend_setCurrentThread(Node* jt, Node* thread) {
   // False branch, is carrierThread.
   Node* thread_equal_carrierThread = _gvn.transform(new IfFalseNode(iff_thread_not_equal_carrierThread));
   // Store release
-  Node* vthread_false_memory = store_to_memory(thread_equal_carrierThread, vthread_offset, _gvn.intcon(0), T_BOOLEAN, MemNode::release, true);
+  Node* vthread_false_memory = store_to_memory(thread_equal_carrierThread, vthread_offset, _gvn.intcon(0), T_BOOLEAN, MemNode::release, true, false, false, false, false, 0);
 
   set_all_memory(input_memory_state);
 
@@ -4046,7 +3995,7 @@ void LibraryCallKit::extend_setCurrentThread(Node* jt, Node* thread) {
 
   // Load the raw epoch value from the vthread.
   Node* epoch_offset = basic_plus_adr(thread, java_lang_Thread::jfr_epoch_offset());
-  Node* epoch_raw = access_load_at(thread, epoch_offset, _gvn.type(epoch_offset)->is_ptr(), TypeInt::CHAR, T_CHAR,
+  Node* epoch_raw = access_load_at(thread, epoch_offset, _gvn.type(epoch_offset)->as_ptr(), TypeInt::CHAR, T_CHAR,
                                    IN_HEAP | MO_UNORDERED | C2_MISMATCHED | C2_CONTROL_DEPENDENT_LOAD);
 
   // Mask off the excluded information from the epoch.
@@ -4057,7 +4006,7 @@ void LibraryCallKit::extend_setCurrentThread(Node* jt, Node* thread) {
 
   // Store the vthread tid to the jfr thread local.
   Node* thread_id_offset = off_heap_plus_addr(jt, in_bytes(THREAD_LOCAL_OFFSET_JFR + VTHREAD_ID_OFFSET_JFR));
-  Node* tid_memory = store_to_memory(control(), thread_id_offset, tid, T_LONG, MemNode::unordered, true);
+  Node* tid_memory = store_to_memory(control(), thread_id_offset, tid, T_LONG, MemNode::unordered, true, false, false, false, false, 0);
 
   // Branch is_excluded to conditionalize updating the epoch .
   Node* excluded_cmp = _gvn.transform(new CmpINode(is_excluded, excluded_mask));
@@ -4079,7 +4028,7 @@ void LibraryCallKit::extend_setCurrentThread(Node* jt, Node* thread) {
 
   // Store the vthread epoch to the jfr thread local.
   Node* vthread_epoch_offset = off_heap_plus_addr(jt, in_bytes(THREAD_LOCAL_OFFSET_JFR + VTHREAD_EPOCH_OFFSET_JFR));
-  Node* included_memory = store_to_memory(control(), vthread_epoch_offset, epoch, T_CHAR, MemNode::unordered, true);
+  Node* included_memory = store_to_memory(control(), vthread_epoch_offset, epoch, T_CHAR, MemNode::unordered, true, false, false, false, false, 0);
 
   RegionNode* excluded_rgn = new RegionNode(PATH_LIMIT);
   record_for_igvn(excluded_rgn);
@@ -4102,10 +4051,10 @@ void LibraryCallKit::extend_setCurrentThread(Node* jt, Node* thread) {
 
   // Store the vthread exclusion state to the jfr thread local.
   Node* thread_local_excluded_offset = off_heap_plus_addr(jt, in_bytes(THREAD_LOCAL_OFFSET_JFR + VTHREAD_EXCLUDED_OFFSET_JFR));
-  store_to_memory(control(), thread_local_excluded_offset, _gvn.transform(exclusion), T_BOOLEAN, MemNode::unordered, true);
+  store_to_memory(control(), thread_local_excluded_offset, _gvn.transform(exclusion), T_BOOLEAN, MemNode::unordered, true, false, false, false, false, 0);
 
   // Store release
-  Node * vthread_true_memory = store_to_memory(control(), vthread_offset, _gvn.intcon(1), T_BOOLEAN, MemNode::release, true);
+  Node* vthread_true_memory = store_to_memory(control(), vthread_offset, _gvn.intcon(1), T_BOOLEAN, MemNode::release, true, false, false, false, false, 0);
 
   RegionNode* thread_compare_rgn = new RegionNode(PATH_LIMIT);
   record_for_igvn(thread_compare_rgn);
@@ -4151,7 +4100,7 @@ bool LibraryCallKit::inline_native_try_update_epoch() {
 
   const int jfr_epoch_field_offset = field->offset_in_bytes();
   Node* oop_epoch_field_offset = basic_plus_adr(oop, jfr_epoch_field_offset);
-  const TypePtr* adr_type = _gvn.type(oop_epoch_field_offset)->isa_ptr();
+  const TypePtr* adr_type = _gvn.type(oop_epoch_field_offset)->as_ptr();
   const int alias_idx = C->get_alias_index(adr_type);
   BasicType bt = field->layout_type();
   const Type * oop_epoch_field_type = Type::get_const_basic_type(bt);
@@ -4264,14 +4213,14 @@ bool LibraryCallKit::inline_native_setCurrentThread() {
   Node* thread = _gvn.transform(new ThreadLocalNode());
   Node* p = off_heap_plus_addr(thread, in_bytes(JavaThread::vthread_offset()));
   Node* thread_obj_handle
-    = make_load(nullptr, p, p->bottom_type()->is_ptr(), T_OBJECT, MemNode::unordered);
-  const TypePtr *adr_type = _gvn.type(thread_obj_handle)->isa_ptr();
+    = make_load(nullptr, p, p->bottom_type()->as_ptr(), T_OBJECT, MemNode::unordered);
+  const TypePtr* adr_type = _gvn.type(thread_obj_handle)->as_ptr();
   access_store_at(nullptr, thread_obj_handle, adr_type, arr, _gvn.type(arr), T_OBJECT, IN_NATIVE | MO_UNORDERED);
 
   // Change the _monitor_owner_id of the JavaThread
   Node* tid = load_field_from_object(arr, "tid", "J");
   Node* monitor_owner_id_offset = off_heap_plus_addr(thread, in_bytes(JavaThread::monitor_owner_id_offset()));
-  store_to_memory(control(), monitor_owner_id_offset, tid, T_LONG, MemNode::unordered, true);
+  store_to_memory(control(), monitor_owner_id_offset, tid, T_LONG, MemNode::unordered, true, false, false, false, false, 0);
 
   JFR_ONLY(extend_setCurrentThread(thread, arr);)
   return true;
@@ -4295,9 +4244,9 @@ Node* LibraryCallKit::scopedValueCache_helper() {
   // We cannot use immutable_memory() because we might flip onto a
   // different carrier thread, at which point we'll need to use that
   // carrier thread's cache.
-  // return _gvn.transform(LoadNode::make(_gvn, nullptr, immutable_memory(), p, p->bottom_type()->is_ptr(),
+  // return _gvn.transform(LoadNode::make(_gvn, nullptr, immutable_memory(), p, p->bottom_type()->as_ptr(),
   //       TypeRawPtr::NOTNULL, T_ADDRESS, MemNode::unordered));
-  return make_load(nullptr, p, p->bottom_type()->is_ptr(), T_ADDRESS, MemNode::unordered);
+  return make_load(nullptr, p, p->bottom_type()->as_ptr(), T_ADDRESS, MemNode::unordered);
 }
 
 //------------------------inline_native_scopedValueCache------------------
@@ -4315,7 +4264,7 @@ bool LibraryCallKit::inline_native_setScopedValueCache() {
   Node* cache_obj_handle = scopedValueCache_helper();
   const Type* objects_type = scopedValueCache_type();
 
-  const TypePtr *adr_type = _gvn.type(cache_obj_handle)->isa_ptr();
+  const TypePtr* adr_type = _gvn.type(cache_obj_handle)->as_ptr();
   access_store_at(nullptr, cache_obj_handle, adr_type, arr, objects_type, T_OBJECT, IN_NATIVE | MO_UNORDERED);
 
   return true;
@@ -4656,7 +4605,7 @@ bool LibraryCallKit::inline_Class_cast() {
   }
 
   // Bailout intrinsic and do normal inlining if exception path is frequent.
-  if (too_many_traps(Deoptimization::Reason_intrinsic)) {
+  if (too_many_traps_or_recompiles(Deoptimization::Reason_intrinsic)) {
     return false;
   }
 
@@ -4949,7 +4898,7 @@ bool LibraryCallKit::inline_newArray(bool null_free, bool atomic) {
             }
           }
           Node* obj = new_array(makecon(array_klass_type), length, 0, nullptr, false, init_val);
-          const TypeAryPtr* arytype = gvn().type(obj)->is_aryptr();
+          const TypeAryPtr* arytype = gvn().type(obj)->as_aryptr();
           assert(arytype->is_null_free() == null_free, "inconsistency");
           assert(arytype->is_not_null_free() == !null_free, "inconsistency");
           set_result(obj);
@@ -4965,17 +4914,34 @@ bool LibraryCallKit::inline_newArray(bool null_free, bool atomic) {
 // public static native boolean ValueClass::isNullRestrictedArray(Object array);
 // public static native boolean ValueClass::isAtomicArray(Object array);
 bool LibraryCallKit::inline_getArrayProperties(ArrayPropertiesCheck check) {
+  if (!Arguments::is_valhalla_enabled()) {
+    Node* res = gvn().transform(check == ArrayPropertiesCheck::IsAtomic ? intcon(1) : intcon(0));
+    set_result(res);
+    return true;
+  }
   Node* array = argument(0);
 
   Node* bol;
-  switch(check) {
+  switch (check) {
     case IsFlat:
-      bol = flat_array_test(array);
+      if (UseArrayFlattening) {
+        bol = flat_array_test(array);
+      } else {
+        Node* res = gvn().transform(intcon(0));
+        set_result(res);
+        return true;
+      }
       break;
     case IsNullRestricted:
       bol = null_free_array_test(array);
       break;
     case IsAtomic: {
+      if (!UseArrayFlattening) {
+        // Non-flat arrays are always atomic
+        Node* res = gvn().transform(intcon(1));
+        set_result(res);
+        return true;
+      }
       // See conditions in JVM_IsAtomicArray
       // 1. If not flat, then atomic, or else...
       RegionNode* atomic_region = new RegionNode(1);
@@ -4992,7 +4958,7 @@ bool LibraryCallKit::inline_getArrayProperties(ArrayPropertiesCheck check) {
       Node* array_klass = load_object_klass(array);
       int element_klass_offset = in_bytes(ObjArrayKlass::element_klass_offset());
       Node* array_element_klass_addr = off_heap_plus_addr(array_klass, element_klass_offset);
-      Node* array_element_klass = _gvn.transform(LoadKlassNode::make(_gvn, immutable_memory(), array_element_klass_addr, _gvn.type(array_klass)->is_klassptr()));
+      Node* array_element_klass = _gvn.transform(LoadKlassNode::make(_gvn, immutable_memory(), array_element_klass_addr, _gvn.type(array_klass)->as_klassptr()));
       int klass_flags_offset = in_bytes(InstanceKlass::misc_flags_offset() + InstanceKlassFlags::flags_offset());
       Node* array_element_klass_flags_addr = off_heap_plus_addr(array_element_klass, klass_flags_offset);
       Node* array_element_klass_flags = make_load(control(), array_element_klass_flags_addr, TypeInt::INT, T_INT, MemNode::unordered);
@@ -5185,7 +5151,7 @@ bool LibraryCallKit::inline_unsafe_newArray(bool uninitialized) {
 //----------------------inline_native_getLength--------------------------
 // public static native int java.lang.reflect.Array.getLength(Object array);
 bool LibraryCallKit::inline_native_getLength() {
-  if (too_many_traps(Deoptimization::Reason_intrinsic))  return false;
+  if (too_many_traps_or_recompiles(Deoptimization::Reason_intrinsic))  return false;
 
   Node* array = null_check(argument(0));
   // If array is dead, only null-path is taken.
@@ -5217,7 +5183,7 @@ bool LibraryCallKit::inline_native_getLength() {
 // public static <T,U> T[] java.util.Arrays.copyOf(     U[] original, int newLength,         Class<? extends T[]> newType);
 // public static <T,U> T[] java.util.Arrays.copyOfRange(U[] original, int from,      int to, Class<? extends T[]> newType);
 bool LibraryCallKit::inline_array_copyOf(bool is_copyOfRange) {
-  if (too_many_traps(Deoptimization::Reason_intrinsic))  return false;
+  if (too_many_traps_or_recompiles(Deoptimization::Reason_intrinsic))  return false;
 
   // Get the arguments.
   Node* original          = argument(0);
@@ -5254,8 +5220,8 @@ bool LibraryCallKit::inline_array_copyOf(bool is_copyOfRange) {
 
     klass_node = null_check(klass_node);
 
-    const TypeAryPtr* src_t = _gvn.type(original)->is_aryptr();
-    const TypeKlassPtr* dest_klass_t = _gvn.type(klass_node)->is_klassptr();
+    const TypeAryPtr* src_t = _gvn.type(original)->as_aryptr();
+    const TypeKlassPtr* dest_klass_t = _gvn.type(klass_node)->as_klassptr();
 
     Node* bailout_ctrl;
     if (should_bail_out_on_non_ref_arrays(src_t, dest_klass_t)) {
@@ -5296,8 +5262,10 @@ bool LibraryCallKit::inline_array_copyOf(bool is_copyOfRange) {
     if (Arguments::is_valhalla_enabled()) {
       // Handle value type arrays
       // TODO 8251971 This is too strong
-      generate_fair_guard(flat_array_test(original), bailout);
-      generate_fair_guard(flat_array_test(refined_klass_node), bailout);
+      if (UseArrayFlattening) {
+        generate_fair_guard(flat_array_test(original), bailout);
+        generate_fair_guard(flat_array_test(refined_klass_node), bailout);
+      }
       generate_fair_guard(null_free_array_test(original), bailout);
     }
 
@@ -5328,12 +5296,12 @@ bool LibraryCallKit::inline_array_copyOf(bool is_copyOfRange) {
       // check can be optimized if we know something on the type of
       // the input array from type speculation.
       if (_gvn.type(klass_node)->singleton()) {
-        const TypeKlassPtr* subk = _gvn.type(load_object_klass(original))->is_klassptr();
-        const TypeKlassPtr* superk = _gvn.type(klass_node)->is_klassptr();
+        const TypeKlassPtr* subk = _gvn.type(load_object_klass(original))->as_klassptr();
+        const TypeKlassPtr* superk = _gvn.type(klass_node)->as_klassptr();
 
         int test = C->static_subtype_check(superk, subk);
         if (test != Compile::SSC_always_true && test != Compile::SSC_always_false) {
-          const TypeOopPtr* t_original = _gvn.type(original)->is_oopptr();
+          const TypeOopPtr* t_original = _gvn.type(original)->as_oopptr();
           if (t_original->speculative_type() != nullptr) {
             original = maybe_cast_profiled_obj(original, t_original->speculative_type(), true);
           }
@@ -5409,14 +5377,9 @@ bool LibraryCallKit::should_bail_out_on_non_ref_arrays(const TypeAryPtr* src_typ
   }
 
   // We now know that src and dest are proper array pointers.
-  const bool src_maybe_flat = !src_type->is_not_flat();
-  const bool dest_maybe_flat = !dest_ary_klass_type->is_not_flat();
 
   // We could have abstract flat value class arrays whose layout we don't know. Bail out.
-  const bool can_src_be_abstract_flat_value_class_array = src_maybe_flat && !src_type->elem()->is_valueklassptr();
-  const bool can_dest_be_abstract_flat_value_class_array = dest_maybe_flat &&
-                                                           !dest_ary_klass_type->elem()->is_instklassptr()->instance_klass()->is_value_klass();
-  if (can_src_be_abstract_flat_value_class_array || can_dest_be_abstract_flat_value_class_array) {
+  if (src_type->can_be_abstract_flat_array() || dest_ary_klass_type->can_be_abstract_flat_array()) {
     return true;
   }
 
@@ -5429,9 +5392,7 @@ bool LibraryCallKit::should_bail_out_on_non_ref_arrays(const TypeAryPtr* src_typ
     return false;
   }
 
-  const bool can_src_be_flat_with_oops = src_maybe_flat && src_type->elem()->value_klass()->contains_oops();
-  const bool can_dest_be_flat_with_oops = dest_maybe_flat && dest_ary_klass_type->elem()->is_instklassptr()->instance_klass()->as_value_klass()->contains_oops();
-  if (can_src_be_flat_with_oops || can_dest_be_flat_with_oops) {
+  if (src_type->maybe_flat_array_with_oops() || dest_ary_klass_type->maybe_flat_array_with_oops()) {
     return true;
   }
 
@@ -5550,8 +5511,8 @@ Node* LibraryCallKit::get_hashcode_from_header(Node* header, RegionNode* unset_r
   Node* hash_val = _gvn.transform(new AndINode(hshifted_header, hash_mask));
 
   Node* no_hash_val = _gvn.intcon(markWord::no_hash);
-  Node* chk_assigned = _gvn.transform(new CmpINode( hash_val, no_hash_val));
-  Node* test_assigned = _gvn.transform(new BoolNode( chk_assigned, BoolTest::eq));
+  Node* chk_assigned = _gvn.transform(new CmpINode(hash_val, no_hash_val));
+  Node* test_assigned = _gvn.transform(new BoolNode(chk_assigned, BoolTest::eq));
 
   generate_slow_guard(test_assigned, unset_region);
 
@@ -5701,6 +5662,7 @@ bool LibraryCallKit::inline_native_hashcode(bool is_virtual, bool is_static) {
             unmasked_region->init_req(1, IfTrue(iff_is_empty_object));
             unmasked_result->init_req(1, result_empty);
 
+            // There is a segment (case 2. or 3.)
             set_control(IfFalse(iff_is_empty_object));
 
             Node* obj_payload_addr = basic_plus_adr(obj, ConvI2L(offset));
@@ -5729,9 +5691,28 @@ bool LibraryCallKit::inline_native_hashcode(bool is_virtual, bool is_static) {
             unmasked_region->init_req(3, IfTrue(iff_is_long_payload));
             unmasked_result->init_req(3, result_long);
 
-            Node* fast_path_result = AndI(_gvn.transform(unmasked_result), intcon(markWord::hash_mask));
-            result_reg->init_req(_value_fast_path, _gvn.transform(unmasked_region));
-            result_val->init_req(_value_fast_path, fast_path_result);
+            set_control(_gvn.transform(unmasked_region));
+            Node* hash_mask_con = intcon(markWord::hash_mask);
+            Node* masked_result = AndI(_gvn.transform(unmasked_result), hash_mask_con);
+
+            // Now, we have computed the hash. But we don't want it to be markWord::no_hash.
+            // If it is, let's just take the hash of the Class, and since this Class is an identity object,
+            // it must be different from markWord::no_hash. Let's do a little diamond since it's easy enough
+            // and cmove experimentally failed to be as efficient.
+            RegionNode* avoid_no_hash_region = new RegionNode(3);
+            Node* no_hash_avoided_result = new PhiNode(avoid_no_hash_region, TypeInt::INT);
+
+            Node* no_hash_con = intcon(checked_cast<int>(markWord::no_hash));
+            Node* bol_hash_would_be_no_hash = BoolCmpI(masked_result, BoolTest::eq, no_hash_con);
+            IfNode* iff_hash_would_be_no_hash = create_and_map_if(control(), bol_hash_would_be_no_hash, PROB_FAIR, COUNT_UNKNOWN);
+            avoid_no_hash_region->init_req(1, IfTrue(iff_hash_would_be_no_hash));
+            no_hash_avoided_result->init_req(1, result_empty);
+
+            avoid_no_hash_region->init_req(2, IfFalse(iff_hash_would_be_no_hash));
+            no_hash_avoided_result->init_req(2, masked_result);
+
+            result_reg->init_req(_value_fast_path, _gvn.transform(avoid_no_hash_region));
+            result_val->init_req(_value_fast_path, _gvn.transform(no_hash_avoided_result));
           }
         }
       }
@@ -5777,7 +5758,7 @@ IfNode* LibraryCallKit::hashcode_fast_path_if_from_identity_hash_code_call(Phase
     if (!node->is_Con()) return false;
     TypeNode* con = node->as_Type();
     assert(con->type()->is_intptr_t(), "");
-    return con->type()->is_intptr_t()->is_con(in_bytes(n));
+    return con->type()->as_intptr_t()->is_con(in_bytes(n));
   };
 
   assert(call->in(TypeFunc::Control) != nullptr, "");
@@ -5789,9 +5770,7 @@ IfNode* LibraryCallKit::hashcode_fast_path_if_from_identity_hash_code_call(Phase
     IfProjNode* if_proj = region->in(i)->as_IfProj();
     if (if_proj->_con != 1) continue;
 
-    assert(if_proj->in(0) != nullptr, "");
-    assert(if_proj->in(0)->is_If(), "");
-    IfNode* iff = if_proj->in(0)->as_If();
+    IfNode* iff = Node::as<IfNode>(if_proj->in(0));
 
     assert(iff->in(1) != nullptr, "");
     if (!iff->in(1)->is_Bool()) continue;
@@ -5809,8 +5788,7 @@ IfNode* LibraryCallKit::hashcode_fast_path_if_from_identity_hash_code_call(Phase
     LoadNode* load_offset = cmp_i->in(1)->as_Load();
     if (!cmp_i->in(2)->is_ConI()) continue;
     ConINode* zero_i = cmp_i->in(2)->as_ConI();
-    assert(zero_i->type()->is_int() != nullptr, "");
-    if (!zero_i->type()->is_int()->is_con(0)) continue;
+    if (!zero_i->type()->as_int()->is_con(0)) continue;
 
     assert(load_offset->in(2) != nullptr, "");
     if (!load_offset->in(2)->is_AddP()) continue;
@@ -5832,7 +5810,7 @@ IfNode* LibraryCallKit::hashcode_fast_path_if_from_identity_hash_code_call(Phase
     assert(members_addr_add->in(AddPNode::Address) != nullptr, "");
     assert(members_addr_add->in(AddPNode::Offset) != nullptr, "");
     if (!members_addr_add->in(AddPNode::Base)->is_top()) continue;
-    if (!phase->type(members_addr_add->in(AddPNode::Address))->isa_instklassptr()) continue;
+    if (!phase->type(members_addr_add->in(AddPNode::Address))->is_instklassptr()) continue;
     if (!is_con_offset(members_addr_add->in(AddPNode::Offset), ValueKlass::adr_members_offset())) continue;
 
     return iff;
@@ -5995,7 +5973,7 @@ bool LibraryCallKit::inline_fp_conversions(vmIntrinsics::ID id) {
 
     C->set_has_split_ifs(true); // Has chance for split-if optimization
     result = phi;
-    assert(result->bottom_type()->isa_long(), "must be");
+    assert(result->bottom_type()->is_long(), "must be");
     break;
   }
 
@@ -6036,7 +6014,7 @@ bool LibraryCallKit::inline_fp_conversions(vmIntrinsics::ID id) {
 
     C->set_has_split_ifs(true); // Has chance for split-if optimization
     result = phi;
-    assert(result->bottom_type()->isa_int(), "must be");
+    assert(result->bottom_type()->is_int(), "must be");
     break;
   }
 
@@ -6132,9 +6110,9 @@ bool LibraryCallKit::inline_unsafe_copyMemory() {
   // Adjust memory effects of the runtime call based on input values.
   if (!has_wide_mem(_gvn, src_addr, src_base) &&
       !has_wide_mem(_gvn, dst_addr, dst_base)) {
-    dst_type = _gvn.type(dst_addr)->is_ptr(); // narrow out memory
+    dst_type = _gvn.type(dst_addr)->as_ptr(); // narrow out memory
 
-    const TypePtr* src_type = _gvn.type(src_addr)->is_ptr();
+    const TypePtr* src_type = _gvn.type(src_addr)->as_ptr();
     if (C->get_alias_index(src_type) == C->get_alias_index(dst_type)) {
       flags |= RC_NARROW_MEM; // narrow in memory
     }
@@ -6186,7 +6164,7 @@ bool LibraryCallKit::inline_unsafe_setMemory() {
 
   // Adjust memory effects of the runtime call based on input values.
   if (!has_wide_mem(_gvn, dst_addr, dst_base)) {
-    dst_type = _gvn.type(dst_addr)->is_ptr(); // narrow out memory
+    dst_type = _gvn.type(dst_addr)->as_ptr(); // narrow out memory
 
     flags |= RC_NARROW_MEM; // narrow in memory
   }
@@ -6220,7 +6198,7 @@ void LibraryCallKit::copy_to_clone(Node* obj, Node* alloc_obj, Node* obj_size, b
       // Object.clone() invocation), initialize the array within the allocation.
       // This is needed because some GCs (e.g. ZGC) might fall back in this case
       // to a runtime clone call that assumes fully initialized source arrays.
-      (!is_array || obj->get_ptr_type()->isa_aryptr() != nullptr)) {
+      (!is_array || obj->get_ptr_type()->is_aryptr())) {
     // We will be completely responsible for initializing this object -
     // mark Initialize node as complete.
     alloc = AllocateNode::Ideal_allocation(alloc_obj);
@@ -6250,6 +6228,48 @@ void LibraryCallKit::copy_to_clone(Node* obj, Node* alloc_obj, Node* obj_size, b
   }
 }
 
+// When we require GC barriers, we need different array copy stubs for reference and flat arrays:
+// - Non-Flat array: Use the regular oop array copy stubs.
+// - Flat array:
+//   - Unknown layout: We cannot select a suitable stub to handle all layouts correctly -> slow path.
+//   - Known layout + no embedded oops: Use raw copy stub (no barriers needed).
+//   - Known layout + embedded oops: Slow path because there is no fast copy oop-aware stub.
+bool LibraryCallKit::should_emit_flat_array_guard_for_clone(const TypeOopPtr* obj_type) {
+  if (!UseArrayFlattening) {
+    return false;
+  }
+
+  BarrierSetC2* bs = BarrierSet::barrier_set()->barrier_set_c2();
+  if (!bs->array_copy_requires_gc_barriers(true, T_OBJECT, true, false, BarrierSetC2::Expansion)) {
+    // No barriers required.
+    return false;
+  }
+
+  if (!obj_type->can_be_value_array()) {
+    // Not a value class array.
+    return false;
+  }
+
+  const TypeAryPtr* ary_ptr = obj_type->isa_aryptr();
+  if (ary_ptr == nullptr) {
+    // Not known to be an array and thus unknown whether it's a flat array. Go to slow path when we have a flat array
+    // at runtime.
+    return true;
+  }
+
+  if (ary_ptr->is_not_flat()) {
+    // Not a flat array.
+    return false;
+  }
+
+  if (!ary_ptr->is_flat()) {
+    // We cannot select the correct copy stub when we don't know the flatness. Go to slow path when we have a flat array
+    // at runtime. The non-flat array will choose the T_OBJECT copy in that case.
+    return true;
+  }
+  return ary_ptr->maybe_flat_array_with_oops(); // We don't have a stub that handles embedded oops correctly
+}
+
 //------------------------inline_native_clone----------------------------
 // protected native Object java.lang.Object.clone();
 //
@@ -6269,7 +6289,7 @@ void LibraryCallKit::copy_to_clone(Node* obj, Node* alloc_obj, Node* obj_size, b
 // can be sharply typed as an object array, a type array, or an instance.
 //
 bool LibraryCallKit::inline_native_clone(bool is_virtual) {
-  if (too_many_traps(Deoptimization::Reason_intrinsic)) {
+  if (too_many_traps_or_recompiles(Deoptimization::Reason_intrinsic)) {
     return false;
   }
 
@@ -6284,7 +6304,7 @@ bool LibraryCallKit::inline_native_clone(bool is_virtual) {
     obj = null_check_receiver();
     if (stopped())  return true;
 
-    const TypeOopPtr* obj_type = _gvn.type(obj)->is_oopptr();
+    const TypeOopPtr* obj_type = _gvn.type(obj)->as_oopptr();
     if (obj_type->is_valueklassptr()) {
       // If the object to clone is a value type, we can simply return it (i.e. a nop) since value types have
       // no identity. But we first need to check whether the value class is actually implementing the Cloneable
@@ -6298,6 +6318,22 @@ bool LibraryCallKit::inline_native_clone(bool is_virtual) {
       return true;
     }
 
+#if INCLUDE_JVMTI
+    // Deoptimize and allocate in interpreter to call VMObjectAlloc callback.
+    Node* addr = makecon(TypeRawPtr::make((address) &JvmtiExport::_should_notify_object_alloc));
+    Node* should_post_vm_object_alloc = make_load(this->control(), addr, TypeInt::INT, T_INT, MemNode::unordered);
+    Node* chk = _gvn.transform(new CmpINode(should_post_vm_object_alloc, intcon(0)));
+    Node* tst = _gvn.transform(new BoolNode(chk, BoolTest::eq));
+    {
+      BuildCutout unless(this, tst, PROB_MAX);
+      uncommon_trap(Deoptimization::Reason_intrinsic,
+                    Deoptimization::Action_make_not_entrant);
+    }
+    if (stopped()) {
+      return true;
+    }
+#endif
+
     // If we are going to clone an instance, we need its exact type to
     // know the number and types of fields to convert the clone to
     // loads/stores. Maybe a speculative type can help us.
@@ -6308,8 +6344,8 @@ bool LibraryCallKit::inline_native_clone(bool is_virtual) {
       ciInstanceKlass* spec_ik = obj_type->speculative_type()->as_instance_klass();
       if (spec_ik->nof_nonstatic_fields() <= ArrayCopyLoadStoreMaxElem &&
           !spec_ik->has_injected_fields()) {
-        if (!obj_type->isa_instptr() ||
-            obj_type->is_instptr()->instance_klass()->has_subklass()) {
+        if (!obj_type->is_instptr() ||
+            obj_type->as_instptr()->instance_klass()->has_subklass()) {
           obj = maybe_cast_profiled_obj(obj, obj_type->speculative_type(), false);
         }
       }
@@ -6346,13 +6382,7 @@ bool LibraryCallKit::inline_native_clone(bool is_virtual) {
       PreserveJVMState pjvms(this);
       set_control(array_ctl);
 
-      BarrierSetC2* bs = BarrierSet::barrier_set()->barrier_set_c2();
-      const TypeAryPtr* ary_ptr = obj_type->isa_aryptr();
-      if (UseArrayFlattening && bs->array_copy_requires_gc_barriers(true, T_OBJECT, true, false, BarrierSetC2::Expansion) &&
-          obj_type->can_be_value_array() &&
-          (ary_ptr == nullptr || (!ary_ptr->is_not_flat() && (!ary_ptr->is_flat() || ary_ptr->elem()->value_klass()->contains_oops())))) {
-        // Flat value type array may have object field that would require a
-        // write barrier. Conservatively, go to slow path.
+      if (should_emit_flat_array_guard_for_clone(obj_type)) {
         generate_fair_guard(flat_array_test(obj), slow_region);
       }
 
@@ -6535,7 +6565,7 @@ SafePointNode* LibraryCallKit::create_safepoint_with_state_before_array_allocati
     sfpt->init_req(i, alloc->in(i));
   }
   int adjustment = 1;
-  const TypeAryKlassPtr* ary_klass_ptr = alloc->in(AllocateNode::KlassNode)->bottom_type()->is_aryklassptr();
+  const TypeAryKlassPtr* ary_klass_ptr = alloc->in(AllocateNode::KlassNode)->bottom_type()->as_aryklassptr();
   if (ary_klass_ptr->is_null_free()) {
     // A null-free, tightly coupled array allocation can only come from LibraryCallKit::inline_newArray which
     // also requires the componentType and initVal on stack for re-execution.
@@ -6552,7 +6582,7 @@ SafePointNode* LibraryCallKit::create_safepoint_with_state_before_array_allocati
     // Re-create and push the initVal.
     Node* init_val = alloc->in(AllocateNode::InitValue);
     if (init_val == nullptr) {
-      init_val = ValueTypeNode::make_all_zero(_gvn, ary_klass_ptr->elem()->is_instklassptr()->instance_klass()->as_value_klass());
+      init_val = ValueTypeNode::make_all_zero(_gvn, ary_klass_ptr->elem()->as_instklassptr()->instance_klass()->as_value_klass());
     } else if (UseCompressedOops) {
       init_val = _gvn.transform(new DecodeNNode(init_val, init_val->bottom_type()->make_ptr()));
     }
@@ -6644,9 +6674,9 @@ void LibraryCallKit::arraycopy_move_allocation_here(AllocateArrayNode* alloc, No
 
     // Update memory as done in GraphKit::set_output_for_allocation()
     const TypeInt* length_type = _gvn.find_int_type(alloc->in(AllocateNode::ALength));
-    const TypeOopPtr* ary_type = _gvn.type(alloc->in(AllocateNode::KlassNode))->is_klassptr()->as_exact_instance_type();
-    if (ary_type->isa_aryptr() && length_type != nullptr) {
-      ary_type = ary_type->is_aryptr()->cast_to_size(length_type);
+    const TypeOopPtr* ary_type = _gvn.type(alloc->in(AllocateNode::KlassNode))->as_klassptr()->as_exact_instance_type();
+    if (ary_type->is_aryptr() && length_type != nullptr) {
+      ary_type = ary_type->as_aryptr()->cast_to_size(length_type);
     }
     const TypePtr* telemref = ary_type->add_offset(Type::OffsetBot);
     int            elemidx  = C->get_alias_index(telemref);
@@ -6656,7 +6686,7 @@ void LibraryCallKit::arraycopy_move_allocation_here(AllocateArrayNode* alloc, No
     int klass_idx = C->get_alias_index(ary_type->add_offset(oopDesc::klass_offset_in_bytes()));
 #endif
     auto move_proj = [&](ProjNode* proj) {
-      int alias_idx = C->get_alias_index(proj->adr_type());
+      int alias_idx = C->get_alias_index(proj->out_adr_type());
       assert(alias_idx == Compile::AliasIdxRaw ||
              alias_idx == elemidx ||
              alias_idx == mark_idx ||
@@ -6725,7 +6755,7 @@ void LibraryCallKit::create_new_uncommon_trap(CallStaticJavaNode* uncommon_trap_
   PreserveJVMState pjvms(this);
   set_control(uncommon_trap_call->in(0));
   uncommon_trap(Deoptimization::trap_request_reason(trap_request),
-                Deoptimization::trap_request_action(trap_request));
+                Deoptimization::trap_request_action(trap_request), nullptr, nullptr, false, /*keep_exact_action=*/false);
   assert(stopped(), "Should be stopped");
   _gvn.hash_delete(uncommon_trap_call);
   uncommon_trap_call->set_req(0, top()); // not used anymore, kill it
@@ -6985,8 +7015,8 @@ bool LibraryCallKit::inline_arraycopy() {
   }
 
   if (has_src && has_dest && can_emit_guards) {
-    BasicType src_elem = top_src->isa_aryptr()->elem()->array_element_basic_type();
-    BasicType dest_elem = top_dest->isa_aryptr()->elem()->array_element_basic_type();
+    BasicType src_elem = top_src->elem()->array_element_basic_type();
+    BasicType dest_elem = top_dest->elem()->array_element_basic_type();
     if (is_reference_type(src_elem, true)) src_elem = T_OBJECT;
     if (is_reference_type(dest_elem, true)) dest_elem = T_OBJECT;
 
@@ -7088,16 +7118,16 @@ bool LibraryCallKit::inline_arraycopy() {
     }
 
     if (Arguments::is_valhalla_enabled()) {
-      // TODO 8251971 Improve this. What about atomicity? Make sure this is always folded for type arrays.
+      // TODO 8251971: Add speculative layout checks for src and dest array to enable more optimization opportunities.
       // If destination is null-restricted, source must be null-restricted as well: src_null_restricted || !dst_null_restricted
       Node* src_klass = load_object_klass(src);
       Node* adr_prop_src = basic_plus_adr(top(), src_klass, in_bytes(ArrayKlass::properties_offset()));
       Node* prop_src = _gvn.transform(LoadNode::make(_gvn, control(), immutable_memory(), adr_prop_src,
-                                                     _gvn.type(adr_prop_src)->is_ptr(), TypeInt::INT, T_INT,
+                                                     _gvn.type(adr_prop_src)->as_ptr(), TypeInt::INT, T_INT,
                                                      MemNode::unordered));
       Node* adr_prop_dest = basic_plus_adr(top(), refined_dest_klass, in_bytes(ArrayKlass::properties_offset()));
       Node* prop_dest = _gvn.transform(LoadNode::make(_gvn, control(), immutable_memory(), adr_prop_dest,
-                                                      _gvn.type(adr_prop_dest)->is_ptr(), TypeInt::INT, T_INT,
+                                                      _gvn.type(adr_prop_dest)->as_ptr(), TypeInt::INT, T_INT,
                                                       MemNode::unordered));
 
       const ArrayProperties props_null_restricted = ArrayProperties::Default().with_null_restricted();
@@ -7111,9 +7141,11 @@ bool LibraryCallKit::inline_arraycopy() {
       Node* tst = _gvn.transform(new BoolNode(chk, BoolTest::ne));
       generate_fair_guard(tst, slow_region);
 
-      // TODO 8251971 This is too strong
-      generate_fair_guard(flat_array_test(src), slow_region);
-      generate_fair_guard(flat_array_test(dest), slow_region);
+      // TODO 8397038: This is too strong
+      if (UseArrayFlattening) {
+        generate_fair_guard(flat_array_test(src), slow_region);
+        generate_fair_guard(flat_array_test(dest), slow_region);
+      }
     }
 
     {
@@ -7666,7 +7698,7 @@ bool LibraryCallKit::inline_vectorizedMismatch() {
 
   BasicType elem_bt = T_ILLEGAL;
 
-  const TypeInt* scale_t = _gvn.type(scale)->is_int();
+  const TypeInt* scale_t = _gvn.type(scale)->as_int();
   if (scale_t->is_con()) {
     switch (scale_t->get_con()) {
       case 0: elem_bt = T_BYTE;  break;
@@ -7702,8 +7734,8 @@ bool LibraryCallKit::inline_vectorizedMismatch() {
       if (!stopped()) {
         Node* casted_length = _gvn.transform(new CastIINode(control(), length, TypeInt::make(0, inline_limit, Type::WidenMin)));
 
-        const TypePtr* obja_adr_t = _gvn.type(obja_adr)->isa_ptr();
-        const TypePtr* objb_adr_t = _gvn.type(objb_adr)->isa_ptr();
+        const TypePtr* obja_adr_t = _gvn.type(obja_adr)->as_ptr();
+        const TypePtr* objb_adr_t = _gvn.type(objb_adr)->as_ptr();
         Node* obja_adr_mem = memory(C->get_alias_index(obja_adr_t));
         Node* objb_adr_mem = memory(C->get_alias_index(objb_adr_t));
 
@@ -7765,7 +7797,7 @@ bool LibraryCallKit::inline_vectorizedHashCode() {
     return false; // failed input validation
   }
 
-  const TypeInt* basic_type_t = _gvn.type(basic_type)->is_int();
+  const TypeInt* basic_type_t = _gvn.type(basic_type)->as_int();
   if (!basic_type_t->is_con()) {
     return false; // Only intrinsify if mode argument is constant
   }
@@ -8161,7 +8193,7 @@ bool LibraryCallKit::inline_reference_clear0(bool is_phantom) {
   DecoratorSet decorators = IN_HEAP | AS_NO_KEEPALIVE;
   decorators |= (is_phantom ? ON_PHANTOM_OOP_REF : ON_WEAK_OOP_REF);
   Node* referent_field_addr = basic_plus_adr(reference_obj, java_lang_ref_Reference::referent_offset());
-  const TypePtr* referent_field_addr_type = _gvn.type(referent_field_addr)->isa_ptr();
+  const TypePtr* referent_field_addr_type = _gvn.type(referent_field_addr)->as_ptr();
   const Type* val_type = TypeOopPtr::make_from_klass(env()->Object_klass());
 
   Node* referent = access_load_at(reference_obj,
@@ -9481,6 +9513,70 @@ bool LibraryCallKit::inline_intpoly_square_25519() {
   return true;
 }
 
+bool LibraryCallKit::inline_intpoly_mult_P384() {
+  address stubAddr;
+  const char *stubName;
+  assert(UseIntPolyP384Intrinsics, "need intpolyP384 intrinsics support");
+  assert(callee()->signature()->size() == 3, "intpoly_mult_P384 has %d parameters", callee()->signature()->size());
+  stubAddr = StubRoutines::intpoly_mult_P384();
+  stubName = "intpoly_mult_P384";
+
+  if (!stubAddr) return false;
+  null_check_receiver();  // null-check receiver
+  if (stopped())  return true;
+
+  Node* a = argument(1);
+  Node* b = argument(2);
+  Node* r = argument(3);
+
+  a = must_be_not_null(a, true);
+  b = must_be_not_null(b, true);
+  r = must_be_not_null(r, true);
+
+  Node* a_start = array_element_address(a, intcon(0), T_LONG);
+  assert(a_start, "a array is null");
+  Node* b_start = array_element_address(b, intcon(0), T_LONG);
+  assert(b_start, "b array is null");
+  Node* r_start = array_element_address(r, intcon(0), T_LONG);
+  assert(r_start, "r array is null");
+
+  Node* call = make_runtime_call(RC_LEAF | RC_NO_FP,
+                                 OptoRuntime::intpoly_mult_P384_Type(),
+                                 stubAddr, stubName, TypePtr::BOTTOM,
+                                 a_start, b_start, r_start);
+  return true;
+}
+
+bool LibraryCallKit::inline_intpoly_square_P384() {
+  address stubAddr;
+  const char *stubName;
+  assert(UseIntPolyP384Intrinsics, "need intpolyP384 intrinsics support");
+  assert(callee()->signature()->size() == 2, "intpoly_mult_P384 has %d parameters", callee()->signature()->size());
+  stubAddr = StubRoutines::intpoly_square_P384();
+  stubName = "intpoly_square_P384";
+
+  if (!stubAddr) return false;
+  null_check_receiver();  // null-check receiver
+  if (stopped())  return true;
+
+  Node* a = argument(1);
+  Node* r = argument(2);
+
+  a = must_be_not_null(a, true);
+  r = must_be_not_null(r, true);
+
+  Node* a_start = array_element_address(a, intcon(0), T_LONG);
+  assert(a_start, "a array is null");
+  Node* r_start = array_element_address(r, intcon(0), T_LONG);
+  assert(r_start, "r array is null");
+
+  Node* call = make_runtime_call(RC_LEAF | RC_NO_FP,
+                                 OptoRuntime::intpoly_square_P384_Type(),
+                                 stubAddr, stubName, TypePtr::BOTTOM,
+                                 a_start, r_start);
+  return true;
+}
+
 //------------------------------inline_digestBase_implCompress-----------------------
 //
 // Calculate MD5 for single-block byte[] array.
@@ -10070,8 +10166,8 @@ bool LibraryCallKit::inline_profileBoolean() {
 
     if (false_cnt + true_cnt == 0) {
       // According to profile, never executed.
-      uncommon_trap_exact(Deoptimization::Reason_intrinsic,
-                          Deoptimization::Action_reinterpret);
+      uncommon_trap(Deoptimization::Reason_intrinsic,
+                    Deoptimization::Action_reinterpret);
       return true;
     }
 
@@ -10099,8 +10195,8 @@ bool LibraryCallKit::inline_profileBoolean() {
         set_control(slow_path);
         set_i_o(i_o());
 
-        uncommon_trap_exact(Deoptimization::Reason_intrinsic,
-                            Deoptimization::Action_reinterpret);
+        uncommon_trap(Deoptimization::Reason_intrinsic,
+                      Deoptimization::Action_reinterpret);
       }
       // The guard for never seen value enables sharpening of the result and
       // returning a constant. It allows to eliminate branches on the same value
@@ -10290,7 +10386,7 @@ Node* LibraryCallKit::unbox_fp16_value(const TypeInstPtr* float16_box_type, ciFi
     set_control(null_ctl);
     return nullptr;
   }
-  assert(not_null_box->bottom_type()->is_instptr()->maybe_null() == false, "");
+  assert(not_null_box->bottom_type()->as_instptr()->maybe_null() == false, "");
   const TypePtr* adr_type = C->alias_type(field)->adr_type();
   Node* adr = basic_plus_adr(not_null_box, field->offset_in_bytes());
   return access_load_at(not_null_box, adr, adr_type, TypeInt::SHORT, T_SHORT, IN_HEAP);
@@ -10305,7 +10401,7 @@ Node* LibraryCallKit::box_fp16_value(const TypeInstPtr* float16_box_type, ciFiel
   Node* box = new_instance(klass_node);
 
   Node* value_field = basic_plus_adr(box, field->offset_in_bytes());
-  const TypePtr* value_adr_type = value_field->bottom_type()->is_ptr();
+  const TypePtr* value_adr_type = value_field->bottom_type()->as_ptr();
 
   Node* field_store = _gvn.transform(access_store_at(box,
                                                      value_field,

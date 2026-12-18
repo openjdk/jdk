@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2016, 2020, Red Hat, Inc. All rights reserved.
  * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -140,7 +140,7 @@ void ShenandoahHeapRegionCounters::update() {
   }
 }
 
-static int encode_phase(ShenandoahHeap* heap) {
+static uint encode_phase(ShenandoahHeap* heap) {
   if (heap->is_evacuation_in_progress() || heap->is_full_gc_move_in_progress()) {
     return 2;
   }
@@ -179,7 +179,7 @@ jlong ShenandoahHeapRegionCounters::encode_heap_status(ShenandoahHeap* heap) {
   if (!heap->mode()->is_generational()) {
     status = encode_phase(heap);
   } else {
-    int phase = encode_phase(heap);
+    const uint phase = encode_phase(heap);
     ShenandoahGeneration* generation = heap->active_generation();
     assert(generation != nullptr, "Expected active generation in this mode.");
     int shift = get_generation_shift(generation);
@@ -191,9 +191,10 @@ jlong ShenandoahHeapRegionCounters::encode_heap_status(ShenandoahHeap* heap) {
                           generation->name(), phase, BOOL_TO_STR(heap->is_concurrent_old_mark_in_progress()), status);
   }
 
-  if (heap->is_degenerated_gc_in_progress()) {
+  if (heap->has_self_forwarded_objects()) {
     status |= (1 << 6);
   }
+
   if (heap->is_full_gc_in_progress()) {
     status |= (1 << 7);
   }

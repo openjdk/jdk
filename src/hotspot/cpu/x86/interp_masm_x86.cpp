@@ -845,6 +845,12 @@ void InterpreterMacroAssembler::narrow(Register result) {
   bind(done);
 }
 
+void InterpreterMacroAssembler::return_value_as_fields() {
+  maybe_return_value_as_fields();
+  // call above kills the value in rbx. Reload it.
+  movptr(rbx, Address(rbp, frame::interpreter_frame_sender_sp_offset * wordSize));
+}
+
 // remove activation
 //
 // Unlock the receiver if this is a synchronized method.
@@ -1055,33 +1061,7 @@ void InterpreterMacroAssembler::remove_activation(TosState state,
   }
 
   if (state == atos && ValueTypeReturnedAsFields) {
-    Label skip;
-    Label not_null;
-    testptr(rax, rax);
-    jcc(Assembler::notZero, not_null);
-    // Returned value is null, zero all return registers because they may belong to oop fields
-    xorq(j_rarg1, j_rarg1);
-    xorq(j_rarg2, j_rarg2);
-    xorq(j_rarg3, j_rarg3);
-    xorq(j_rarg4, j_rarg4);
-    xorq(j_rarg5, j_rarg5);
-    jmp(skip);
-    bind(not_null);
-
-    // Check if we are returning a non-null value type and load its fields into registers
-    test_oop_is_not_value_type(rax, rscratch1, skip, /* can_be_null= */ false);
-
-    // Load fields from a buffered value with a value class specific handler
-    load_klass(rdi, rax, rscratch1);
-    movptr(rdi, Address(rdi, ValueKlass::adr_members_offset()));
-    movptr(rdi, Address(rdi, ValueKlass::unpack_handler_offset()));
-    // Unpack handler can be null if value type is not scalarizable in returns
-    testptr(rdi, rdi);
-    jcc(Assembler::zero, skip);
-    call(rdi);
-    // call above kills the value in rbx. Reload it.
-    movptr(rbx, Address(rbp, frame::interpreter_frame_sender_sp_offset * wordSize));
-    bind(skip);
+    return_value_as_fields();
   }
 
   leave();                           // remove frame anchor
@@ -1121,13 +1101,15 @@ void InterpreterMacroAssembler::get_method_counters(Register method,
 }
 
 void InterpreterMacroAssembler::read_flat_field(Register entry, Register obj) {
+  assert(UseFieldFlattening, "Should be used only if field flattening is enabled");
   call_VM(obj, CAST_FROM_FN_PTR(address, InterpreterRuntime::read_flat_field),
           obj, entry);
 }
 
 void InterpreterMacroAssembler::write_flat_field(Register entry, Register tmp1, Register tmp2,
-                                                 Register obj, Register off, Register value) {
-  assert_different_registers(entry, tmp1, tmp2, obj, off, value);
+                                                 Register obj, Register value) {
+  assert(UseFieldFlattening, "Should be used only if field flattening is enabled");
+  assert_different_registers(entry, tmp1, tmp2, obj, value);
 
   Label slow_path, done;
 
@@ -1136,19 +1118,7 @@ void InterpreterMacroAssembler::write_flat_field(Register entry, Register tmp1, 
 
   null_check(value); // FIXME JDK-8341120
 
-  lea(obj, Address(obj, off, Address::times_1));
-
-  load_klass(tmp2, value, tmp1);
-  payload_addr(value, value, tmp2);
-
-  Register idx = tmp1;
-  load_unsigned_short(idx, Address(entry, in_bytes(ResolvedFieldEntry::field_index_offset())));
-  movptr(tmp2, Address(entry, in_bytes(ResolvedFieldEntry::field_holder_offset())));
-
-  Register layout_info = off;
-  value_field_layout_info(tmp2, idx, layout_info);
-
-  flat_field_copy(IN_HEAP, value, obj, layout_info);
+  call_VM_leaf(CAST_FROM_FN_PTR(address, InterpreterRuntime::write_null_free_flat_field), obj, value, entry);
   jmp(done);
 
   bind(slow_path);
@@ -1622,19 +1592,23 @@ template <class ArrayData> void InterpreterMacroAssembler::profile_array_type(Re
     mov(tmp, array);
     profile_obj_type(tmp, Address(mdp, in_bytes(ArrayData::array_offset())));
 
-    Label not_flat;
-    test_non_flat_array_oop(array, tmp, not_flat);
+    if (Arguments::is_valhalla_enabled()) {
+      if (UseArrayFlattening) {
+        Label not_flat;
+        test_non_flat_array_oop(array, tmp, not_flat);
 
-    set_mdp_flag_at(mdp, ArrayData::flat_array_byte_constant());
+        set_mdp_flag_at(mdp, ArrayData::flat_array_byte_constant());
 
-    bind(not_flat);
+        bind(not_flat);
+      }
 
-    Label not_null_free;
-    test_non_null_free_array_oop(array, tmp, not_null_free);
+      Label not_null_free;
+      test_non_null_free_array_oop(array, tmp, not_null_free);
 
-    set_mdp_flag_at(mdp, ArrayData::null_free_array_byte_constant());
+      set_mdp_flag_at(mdp, ArrayData::null_free_array_byte_constant());
 
-    bind(not_null_free);
+      bind(not_null_free);
+    }
 
     bind(profile_continue);
   }
@@ -1699,6 +1673,7 @@ void InterpreterMacroAssembler::profile_acmp(Register mdp,
                                              Register left,
                                              Register right,
                                              Register tmp) {
+  assert(Arguments::is_valhalla_enabled(), "Profiling acmp makes sense only for value types");
   if (ProfileInterpreter) {
     Label profile_continue;
 

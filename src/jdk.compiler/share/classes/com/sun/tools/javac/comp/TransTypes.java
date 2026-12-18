@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1999, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1999, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -1022,7 +1022,7 @@ public class TransTypes extends TreeTranslator {
 
     public void visitUnary(JCUnary tree) {
         tree.arg = translate(tree.arg, (tree.getTag() == Tag.NULLCHK)
-            ? tree.type
+            ? erasure(tree.type)
             : tree.operator.type.getParameterTypes().head);
         result = tree;
     }
@@ -1071,13 +1071,7 @@ public class TransTypes extends TreeTranslator {
 
     public void visitTypeTest(JCInstanceOf tree) {
         tree.pattern = translate(tree.pattern, null);
-        if (tree.pattern.type.isPrimitive()) {
-            tree.erasedExprOriginalType = erasure(tree.expr.type);
-            tree.expr = translate(tree.expr, null);
-        }
-        else {
-            tree.expr = translate(tree.expr, null);
-        }
+        tree.expr = translate(tree.expr, null);
         result = tree;
     }
 

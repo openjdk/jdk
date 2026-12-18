@@ -319,7 +319,7 @@ void VMError::print_stack_trace(outputStream* st, JavaThread* jt,
   }
 #else
   if (jt->has_last_Java_frame()) {
-    st->print_cr("Java frames: (J=compiled Java code, j=interpreted, Vv=VM code)");
+    st->print_cr("Java frames: (J=compiled Java code, A=AOT compiled, P=AOT preloaded, j=interpreted, Vv=VM code)");
     for (StackFrameStream sfs(jt, true /* update */, true /* process_frames */); !sfs.is_done(); sfs.next()) {
       sfs.current()->print_on_error(st, buf, buflen, verbose);
       st->cr();
@@ -1204,7 +1204,7 @@ void VMError::report(outputStream* st, bool _verbose) {
     st->cr();
 
   STEP_IF("printing compressed klass pointers mode", _verbose)
-    CDS_ONLY(AOTMetaspace::print_on(st);)
+    AOTMetaspace::print_on(st);
     Metaspace::print_compressed_class_space(st);
     CompressedKlassPointers::print_mode(st);
     st->cr();
@@ -1425,7 +1425,7 @@ void VMError::print_vm_info(outputStream* st) {
 #endif
 
   // STEP("printing compressed class ptrs mode")
-  CDS_ONLY(AOTMetaspace::print_on(st);)
+  AOTMetaspace::print_on(st);
   Metaspace::print_compressed_class_space(st);
   CompressedKlassPointers::print_mode(st);
   st->cr();

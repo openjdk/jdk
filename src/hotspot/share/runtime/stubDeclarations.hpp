@@ -109,6 +109,8 @@
   do_blob(throw_delayed_StackOverflowError, RuntimeStub)               \
   /* value types stub */                                               \
   do_blob(store_value_type_fields_to_buf, RuntimeStub)                 \
+  do_blob(buffer_value_args, RuntimeStub)                              \
+  do_blob(buffer_value_args_no_receiver, RuntimeStub)                  \
   /* other stubs */                                                    \
   SHARED_JFR_STUBS_DO(do_blob)                                         \
 
@@ -142,8 +144,6 @@
   do_blob(load_flat_array)                                             \
   do_blob(store_flat_array)                                            \
   do_blob(substitutability_check)                                      \
-  do_blob(buffer_value_args)                                           \
-  do_blob(buffer_value_args_no_receiver)                               \
   do_blob(handle_exception_nofpu)         /* optimized version that does not preserve fpu registers */ \
   do_blob(handle_exception)                                            \
   do_blob(handle_exception_from_callee)                                \
@@ -238,6 +238,7 @@
   do_stub(monitor_notifyAll, 0, false, false)                          \
   do_stub(rethrow, 2, true, true)                                      \
   do_stub(slow_arraycopy, 0, false, false)                             \
+  do_stub(compile_method, 0,  true, false)                             \
   do_stub(register_finalizer, 0, false, false)                         \
   do_stub(load_unknown_value, 0, true, false)                         \
   do_stub(store_unknown_value, 0, true, false)                        \
@@ -819,6 +820,12 @@
   do_stub(compiler, intpoly_square_25519)                               \
   do_entry(compiler, intpoly_square_25519,                              \
            intpoly_square_25519, intpoly_square_25519)                  \
+  do_stub(compiler, intpoly_mult_P384)                                  \
+  do_entry(compiler, intpoly_mult_P384,                                 \
+           intpoly_mult_P384, intpoly_mult_P384)                        \
+  do_stub(compiler, intpoly_square_P384)                                \
+  do_entry(compiler, intpoly_square_P384,                               \
+           intpoly_square_P384, intpoly_square_P384)                    \
   do_stub(compiler, md5_implCompress)                                   \
   do_entry(compiler, md5_implCompress, md5_implCompress,                \
            md5_implCompress)                                            \

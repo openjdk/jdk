@@ -44,6 +44,7 @@
 #include "runtime/flags/flagSetting.hpp"
 #include "runtime/frame.inline.hpp"
 #include "runtime/handles.inline.hpp"
+#include "runtime/init.hpp"
 #include "runtime/java.hpp"
 #include "runtime/javaThread.hpp"
 #include "runtime/os.inline.hpp"
@@ -273,7 +274,11 @@ void report_java_out_of_memory(const char* message) {
     // create heap dump before OnOutOfMemoryError commands are executed
     if (HeapDumpOnOutOfMemoryError) {
       tty->print_cr("java.lang.OutOfMemoryError: %s", message);
-      HeapDumper::dump_heap_from_oome();
+      if (!is_init_completed()) {
+        tty->print_cr("WARNING: too early for requested heap dump.");
+      } else {
+        HeapDumper::dump_heap_from_oome();
+      }
     }
 
     if (OnOutOfMemoryError && OnOutOfMemoryError[0]) {

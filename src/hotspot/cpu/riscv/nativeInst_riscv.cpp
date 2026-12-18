@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2014, 2020, Red Hat Inc. All rights reserved.
  * Copyright (c) 2020, 2023, Huawei Technologies Co., Ltd. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
@@ -41,13 +41,6 @@
 #endif
 
 //-----------------------------------------------------------------------------
-// NativeInstruction
-
-bool NativeInstruction::is_call_at(address addr) {
-  return NativeCall::is_at(addr);
-}
-
-//-----------------------------------------------------------------------------
 // NativeCall
 
 // The destination of a reloc call is kept in its address stub.
@@ -69,7 +62,7 @@ void NativeCall::print() {
 void NativeCall::optimize_call(address dest, bool mt_safe) {
   // Skip over auipc + ld
   address jmp_ins_pc = instruction_address() + 2 * NativeInstruction::instruction_size;
-  // Rutime calls may be unaligned, but they are never changed after relocation.
+  // Runtime calls may be unaligned, but they are never changed after relocation.
   assert(!mt_safe || is_aligned(jmp_ins_pc, NativeInstruction::instruction_size), "Must be naturally aligned: %p", jmp_ins_pc);
   // If reachable use JAL
   if (Assembler::reachable_from_branch_at(jmp_ins_pc, dest)) {
@@ -85,8 +78,19 @@ void NativeCall::optimize_call(address dest, bool mt_safe) {
   }
   // We changed instruction stream
   if (mt_safe) {
-    // IC invalidate provides a leading full fence, it thus happens after we changed the instruction stream.
-    ICache::invalidate_range(jmp_ins_pc, NativeInstruction::instruction_size);
+    if (UseZiccid) {
+      // Ziccid provides in-order instruction fetches and eventual store visibility
+      // without FENCE.I for cacheable, coherent memory. It requires Ziccif, which
+      // guarantees atomic, naturally aligned power-of-two instruction fetches up
+      // to min(ILEN, XLEN) bits. This aligned atomic 32-bit jal/jalr replacement
+      // satisfies Ziccif's patching rules, and old/new calls can safely execute
+      // concurrently, so ICache::invalidate_range can be omitted.
+      // Preserve the full data fence otherwise provided by ICache::invalidate_range.
+      OrderAccess::fence();
+    } else {
+      // IC invalidate provides a leading full fence after the instruction store.
+      ICache::invalidate_range(jmp_ins_pc, NativeInstruction::instruction_size);
+    }
   }
 }
 
@@ -133,9 +137,8 @@ address NativeCall::stub_address_destination_at(address src) {
   return dest;
 }
 
-// Returns the address stub of this reloc call, or nullptr if the call does not
-// have an address stub yet, which is the case while code is being emitted into
-// a CodeBuffer.
+// Return the call's address stub, or nullptr if the call is still unlinked
+// and no nmethod relocations are available to locate the stub.
 address NativeCall::stub_address() const {
   address call_addr = instruction_address();
   assert(NativeCall::is_at(call_addr), "unexpected code at call site");
@@ -156,36 +159,49 @@ address NativeCall::stub_address() const {
   // relocation info. See Relocation::pd_set_call_destination.
   CodeBlob *code = CodeCache::find_blob(call_addr);
   if (code == nullptr || !code->is_nmethod()) {
-    // Code is still living in a CodeBuffer, there is no relocation info to
-    // search and nothing to patch yet.
+    // An unlinked call's stub cannot be found without nmethod relocations.
     return nullptr;
   }
 
-  return trampoline_stub_Relocation::get_trampoline_for(call_addr, code->as_nmethod());
+  return address_stub_Relocation::get_stub_for(call_addr, code->as_nmethod());
 }
 
 bool NativeCall::is_at(address addr) {
   assert_cond(addr != nullptr);
   const int instr_size = NativeInstruction::instruction_size;
-  if (MacroAssembler::is_auipc_at(addr) &&
-      MacroAssembler::is_ld_at(addr + instr_size) &&
-      MacroAssembler::is_jalr_at(addr + 2 * instr_size) &&
-      (MacroAssembler::extract_rd(addr)                    == x6) &&
-      (MacroAssembler::extract_rd(addr + instr_size)       == x6) &&
-      (MacroAssembler::extract_rs1(addr + instr_size)      == x6) &&
-      (MacroAssembler::extract_rs1(addr + 2 * instr_size)  == x6) &&
-      (MacroAssembler::extract_rd(addr + 2 * instr_size)   == x1)) {
-    return true;
+
+  // The auipc + ld prefix is changed only by non-MT-safe relocation or patching.
+  // Concurrent verification can therefore read it directly.
+  if (!MacroAssembler::is_load_pc_relative_at(addr) ||
+      MacroAssembler::extract_rd(addr) != t1) {
+    return false;
   }
-  if (MacroAssembler::is_auipc_at(addr) &&
-      MacroAssembler::is_ld_at(addr + instr_size) &&
-      MacroAssembler::is_jal_at(addr + 2 * instr_size) &&
-      (MacroAssembler::extract_rd(addr)                    == x6) &&
-      (MacroAssembler::extract_rd(addr + instr_size)       == x6) &&
-      (MacroAssembler::extract_rs1(addr + instr_size)      == x6) &&
-      (MacroAssembler::extract_rd(addr + 2 * instr_size)   == x1)) {
-    return true;
+
+  // Take a single snapshot as optimize_call() may concurrently replace
+  // jal with jalr or vice versa. For the aligned case, AtomicAccess::load
+  // provides a volatile 32-bit access: the compiler must emit exactly one
+  // load, and natural alignment guarantees single-copy atomicity per RVWMO.
+  // Unaligned runtime calls use ld_instr for safe unaligned access; they are
+  // never patched concurrently.
+  address jump = addr + 2 * instr_size;
+  const uint32_t insn = is_aligned(jump, instr_size)
+                        ? AtomicAccess::load((uint32_t*)jump)
+                        : Assembler::ld_instr(jump);
+  const address snapshot = (address)&insn;
+
+  // Comparing
+  // jal  ra, offset
+  // jalr ra, offset(t1)
+
+  if (MacroAssembler::is_jal_at(snapshot)) {
+    return MacroAssembler::extract_rd(snapshot) == ra;
   }
+
+  if (MacroAssembler::is_jalr_at(snapshot)) {
+    return MacroAssembler::extract_rd(snapshot) == ra &&
+           MacroAssembler::extract_rs1(snapshot) == t1;
+  }
+
   return false;
 }
 

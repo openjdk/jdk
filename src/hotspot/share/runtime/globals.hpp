@@ -126,7 +126,11 @@ const size_t minimumSymbolTableSize = 1024;
                                                                             \
   product(bool, AOTCompatibleOopCompression, false, DIAGNOSTIC,             \
           "Always use HeapBasedNarrowOop mode, so that AOT code will "      \
-          "always work regardless of runtime heap range")                   \
+          "always work regardless of runtime heap range; this is set "      \
+          "by default when assembling an AOT cache which contains code, "   \
+          "and by default in a production run that uses that AOT cache; "   \
+          "to diagnose possible effects on performance, you can assemble "  \
+          "an AOT cache by disabling either AOTCodeCaching or this flag")   \
                                                                             \
   product(bool, UseCompactObjectHeaders, true,                              \
           "Use compact 64-bit object headers in 64-bit VM")                 \
@@ -235,6 +239,9 @@ const int ObjectAlignmentInBytes = 8;
                                                                             \
   product(bool, UseIntPoly25519Intrinsics, false, DIAGNOSTIC,               \
           "Use intrinsics for sun.security.util.math.intpoly.IntegerPolynomial25519") \
+                                                                            \
+  product(bool, UseIntPolyP384Intrinsics, false, DIAGNOSTIC,                \
+          "Use intrinsics for sun.security.util.math.intpoly.IntegerPolynomialP384") \
                                                                             \
   product(size_t, LargePageSizeInBytes, 0,                                  \
           "Maximum large page size used (0 will use the default large "     \
@@ -995,7 +1002,8 @@ const int ObjectAlignmentInBytes = 8;
           "Use population count instruction")                               \
                                                                             \
   develop(bool, TraceMethodReplacement, false,                              \
-          "Print when methods are replaced do to recompilation")            \
+          "Print when AOT or tiered JIT methods are replaced due to "       \
+          "recompilation")                                                  \
                                                                             \
   product(intx, MinPassesBeforeFlush, 10, DIAGNOSTIC,                       \
           "Minimum number of sweeper passes before an nmethod "             \
@@ -1391,10 +1399,16 @@ const int ObjectAlignmentInBytes = 8;
   product(size_t, MetaspaceSize, NOT_LP64(16 * M) LP64_ONLY(21 * M),        \
           "Initial threshold (in bytes) at which a garbage collection "     \
           "is done to reduce Metaspace usage")                              \
+          /* Metaspace::ergo_initialize() will silently lower a */          \
+          /* default MetaspaceSize value that is higher than a */           \
+          /* specified MaxMetaspaceSize. */                                 \
           constraint(MetaspaceSizeConstraintFunc,AfterErgo)                 \
                                                                             \
   product(size_t, MaxMetaspaceSize, max_uintx,                              \
           "Maximum size of Metaspaces (in bytes)")                          \
+          /* 128K is the current minimum needed to run "java -version" */   \
+          /* with CDS; non-CDS will require more space. */                  \
+          range(128 * K, max_uintx)                                         \
           constraint(MaxMetaspaceSizeConstraintFunc,AfterErgo)              \
                                                                             \
   product(size_t, CompressedClassSpaceSize, 1*G,                            \
@@ -1952,14 +1966,20 @@ const int ObjectAlignmentInBytes = 8;
   product(bool, UseFastUnorderedTimeStamps, false, EXPERIMENTAL,            \
           "Use platform unstable time where supported for timestamps only") \
                                                                             \
-  product_pd(bool, ValueTypePassFieldsAsArgs, DIAGNOSTIC,                  \
-          "Pass each value type field as an argument at calls")            \
+  product_pd(bool, ValueTypePassFieldsAsArgs, DIAGNOSTIC,                   \
+             "Pass each value type field as an argument at calls")          \
                                                                             \
-  product_pd(bool, ValueTypeReturnedAsFields, DIAGNOSTIC,                  \
-          "Return fields instead of a value type reference")              \
+  product_pd(bool, ValueTypeReturnedAsFields, DIAGNOSTIC,                   \
+             "Return fields instead of a value type reference")             \
                                                                             \
   develop(bool, StressCallingConvention, false,                             \
           "Stress the scalarized calling convention.")                      \
+                                                                            \
+  develop(int, ThrowOOMEAtC2iC1NativeEntryPoints, 0,                        \
+          "Throw an OOME on method entry when buffering incoming values"    \
+          "c2i, C1 and native nmethods only"                                \
+          "1: c2i, 2: c1, 3: native")                                       \
+          range(0, 3)                                                       \
                                                                             \
   develop(bool, PreloadClasses, true,                                       \
           "Preloading all classes from the LoadableDescriptors attribute")  \

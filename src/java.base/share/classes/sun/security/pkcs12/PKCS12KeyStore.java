@@ -1966,7 +1966,11 @@ public final class PKCS12KeyStore extends KeyStoreSpi {
                     debug.println("Loading PKCS#7 data");
                 }
 
-                loadSafeContents(new DerInputStream(safeContents.getData()));
+                byte[] data = safeContents.getData();
+                if (data == null) {
+                    throw new IOException("PKCS#7 data content missing");
+                }
+                loadSafeContents(new DerInputStream(data));
             } else if (contentType.equals(ContentInfo.ENCRYPTED_DATA_OID)) {
                 if (password == null) {
 
@@ -1992,8 +1996,11 @@ public final class PKCS12KeyStore extends KeyStoreSpi {
                     continue;
                 }
 
-                DerInputStream edi =
-                                safeContents.getContent().toDerInputStream();
+                DerValue content = safeContents.getContent();
+                if (content == null) {
+                    throw new IOException("PKCS#7 encryptedData content missing");
+                }
+                DerInputStream edi = content.toDerInputStream();
                 int edVersion = edi.getInteger();
                 DerValue[] seq = edi.getSequence(3);
                 if (seq.length != 3) {
@@ -2393,8 +2400,14 @@ public final class PKCS12KeyStore extends KeyStoreSpi {
                                 " should have a value " + e.getMessage());
                     }
                     if (attrId.equals(PKCS9FriendlyName_OID)) {
+                        if (valSet.length == 0) {
+                            throw new IOException("Empty attribute value set for " + attrId);
+                        }
                         alias = valSet[0].getBMPString();
                     } else if (attrId.equals(PKCS9LocalKeyId_OID)) {
+                        if (valSet.length == 0) {
+                            throw new IOException("Empty attribute value set for " + attrId);
+                        }
                         keyId = valSet[0].getOctetString();
                     } else if
                         (attrId.equals(TrustedKeyUsage_OID)) {

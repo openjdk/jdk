@@ -71,6 +71,7 @@ class ShenandoahGeneration;
 class ShenandoahGCSession : public StackObj {
 private:
   ShenandoahHeap* const _heap;
+  GCCause::Cause const _cause;
   ShenandoahGeneration* const _generation;
   GCTimer*  const _timer;
   GCTracer* const _tracer;
@@ -79,8 +80,7 @@ private:
 
   static const char* cycle_end_message(ShenandoahGenerationType type);
 public:
-  ShenandoahGCSession(GCCause::Cause cause, ShenandoahGeneration* generation,
-                      bool is_degenerated = false, bool is_out_of_cycle = false);
+  ShenandoahGCSession(GCCause::Cause cause, ShenandoahGeneration* generation);
   ~ShenandoahGCSession();
 };
 
@@ -227,8 +227,7 @@ public:
            type == VM_Operation::VMOp_ShenandoahInitUpdateRefs ||
            type == VM_Operation::VMOp_ShenandoahFinalUpdateRefs ||
            type == VM_Operation::VMOp_ShenandoahFinalVerify ||
-           type == VM_Operation::VMOp_ShenandoahFullGC ||
-           type == VM_Operation::VMOp_ShenandoahDegeneratedGC;
+           type == VM_Operation::VMOp_ShenandoahFullGC;
   }
 };
 
@@ -259,18 +258,13 @@ public:
   ~ShenandoahParallelWorkerSession();
 };
 
-// Regions cannot be uncommitted when concurrent reset is zeroing out the bitmaps.
-// This CADR class enforces this by forbidding region uncommits while it is in scope.
-class ShenandoahNoUncommitMark : public StackObj {
-  ShenandoahHeap* const _heap;
+// Emit log messages for the beginning and end of an allocation stall.
+class ShenandoahAllocationStallLogger : public StackObj {
 public:
-  explicit ShenandoahNoUncommitMark(ShenandoahHeap* heap) : _heap(heap) {
-    _heap->forbid_uncommit();
-  }
-
-  ~ShenandoahNoUncommitMark() {
-    _heap->allow_uncommit();
-  }
+  ShenandoahAllocationStallLogger();
+  ~ShenandoahAllocationStallLogger();
+private:
+  const double _stall_start_seconds;
 };
 
 // Casting a double that cannot be represented as a size_t may result in undefined behavior.

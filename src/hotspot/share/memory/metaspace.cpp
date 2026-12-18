@@ -457,12 +457,21 @@ void MetaspaceGC::compute_new_size() {
     // If we have less capacity below the metaspace HWM, then
     // increment the HWM.
     size_t expand_bytes = minimum_desired_capacity - capacity_until_GC;
+    size_t saved_expand_bytes = expand_bytes;
     expand_bytes = align_up(expand_bytes, Metaspace::commit_alignment());
+    if (capacity_until_GC + expand_bytes > MaxMetaspaceSize) {
+      // The new aligned expand_bytes exceeds MaxMetaspaceSize
+      // so we have to align_down at this point.
+      expand_bytes = align_down(saved_expand_bytes, Metaspace::commit_alignment());
+    }
     // Don't expand unless it's significant
     if (expand_bytes >= MinMetaspaceExpansion) {
       size_t new_capacity_until_GC = 0;
       bool succeeded = MetaspaceGC::inc_capacity_until_GC(expand_bytes, &new_capacity_until_GC);
-      assert(succeeded, "Should always successfully increment HWM when at safepoint");
+      assert(succeeded, "Should always successfully increment HWM "
+             "when at safepoint: MaxMetaspaceSize=%zu, "
+             "capacity_until_GC=%zu, expand_bytes=%zu",
+             MaxMetaspaceSize, capacity_until_GC, expand_bytes);
 
       Metaspace::tracer()->report_gc_threshold(capacity_until_GC,
                                                new_capacity_until_GC,
@@ -625,6 +634,16 @@ size_t Metaspace::commit_alignment_words() {
   return metaspace::Settings::commit_granule_words();
 }
 
+// Helper macro to align_down flag by alignment and use FLAG_SET_ERGO
+// to set the actual flag value if the value changed.
+// FLAG_SET_ERGO is a macro so we can't use a function here.
+#define ALIGN_DOWN_FLAG(flag, alignment) {                    \
+  size_t aligned_size = align_down_bounded(flag, alignment);  \
+  if (aligned_size != flag) {                                 \
+    FLAG_SET_ERGO(flag, aligned_size);                        \
+  }                                                           \
+}
+
 void Metaspace::ergo_initialize() {
 
   // Must happen before using any setting from Settings::---
@@ -654,7 +673,12 @@ void Metaspace::ergo_initialize() {
   // We still adjust CompressedClassSpaceSize to reasonable limits, mainly to
   //  save on reserved space, and to make ergnonomics less confusing.
 
-  MaxMetaspaceSize = MAX2(MaxMetaspaceSize, commit_alignment());
+  // The lower bound of MaxMetaspaceSize is currently 128K so it can
+  // never be smaller than commit_alignment(). If that ever changes,
+  // then use ALIGN_DOWN_FLAG() to update MaxMetaspaceSize.
+  assert(MaxMetaspaceSize > commit_alignment(),
+         "MaxMetaspaceSize=%zu should be larger than commit_alignment=%zu",
+         MaxMetaspaceSize, commit_alignment());
 
 #if INCLUDE_CLASS_SPACE
 
@@ -703,17 +727,26 @@ void Metaspace::ergo_initialize() {
 
   // Set MetaspaceSize, MinMetaspaceExpansion and MaxMetaspaceExpansion
   if (MetaspaceSize > MaxMetaspaceSize) {
-    MetaspaceSize = MaxMetaspaceSize;
+    if (FLAG_IS_DEFAULT(MetaspaceSize)) {
+      // The default values defined in globals.hpp are out of order if
+      // this assert fails.
+      assert(!FLAG_IS_DEFAULT(MaxMetaspaceSize), "default MetaspaceSize is > default MaxMetaspaceSize");
+      // The user specified MaxMetaspaceSize is < the default MetaspaceSize
+      // value so silently trim MetaspaceSize down.
+      FLAG_SET_ERGO(MetaspaceSize, MaxMetaspaceSize);
+    }
+    // Implied else:
+    // We let the constraint functions deal with the mis-configuration.
   }
 
-  MetaspaceSize = align_down_bounded(MetaspaceSize, commit_alignment());
+  ALIGN_DOWN_FLAG(MetaspaceSize, commit_alignment());
 
-  assert(MetaspaceSize <= MaxMetaspaceSize, "MetaspaceSize should be limited by MaxMetaspaceSize");
+  ALIGN_DOWN_FLAG(MinMetaspaceExpansion, commit_alignment());
 
-  MinMetaspaceExpansion = align_down_bounded(MinMetaspaceExpansion, commit_alignment());
-  MaxMetaspaceExpansion = align_down_bounded(MaxMetaspaceExpansion, commit_alignment());
-
+  ALIGN_DOWN_FLAG(MaxMetaspaceExpansion, commit_alignment());
 }
+
+#undef ALIGN_DOWN_FLAG
 
 void Metaspace::global_initialize() {
   MetaspaceGC::initialize(); // <- since we do not prealloc init chunks anymore is this still needed?
@@ -791,7 +824,9 @@ void Metaspace::global_initialize() {
     // ...failing that, reserve anywhere, but let platform do optimized placement:
     if (!rs.is_reserved()) {
       log_info(metaspace)("Reserving compressed class space anywhere");
-      rs = Metaspace::reserve_address_space_for_compressed_classes(size, true);
+      // No need to optimize for zero based encoding if Compressed Object Headers are enabled
+      const bool optimize_for_zero_base = !UseCompactObjectHeaders;
+      rs = Metaspace::reserve_address_space_for_compressed_classes(size, optimize_for_zero_base);
     }
 
     // ...failing that, give up.
@@ -849,7 +884,7 @@ void Metaspace::global_initialize() {
   LogTarget(Info, gc, metaspace) lt;
   if (lt.is_enabled()) {
     LogStream ls(lt);
-    CDS_ONLY(AOTMetaspace::print_on(&ls);)
+    AOTMetaspace::print_on(&ls);
     Metaspace::print_compressed_class_space(&ls);
     CompressedKlassPointers::print_mode(&ls);
   }

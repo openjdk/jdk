@@ -1,4 +1,5 @@
 /*
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -39,17 +40,26 @@ import jdk.jfr.consumer.RecordedClass;
 import jdk.jfr.consumer.RecordedEvent;
 import jdk.test.lib.jfr.EventNames;
 import jdk.test.lib.jfr.Events;
-import jdk.test.lib.thread.TestThread;
 import jdk.test.lib.thread.XRun;
 
 /**
- * @test StressJavaMonitorEvents
+ * @test id=platform
  * @summary Tests that VM does not crash when monitor-related JFR events are enabled
  * @requires vm.flagless
  * @requires vm.hasJFR
  * @library /test/lib
- * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:GuaranteedAsyncDeflationInterval=100 jdk.jfr.event.runtime.StressJavaMonitorEvents
+ * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:GuaranteedAsyncDeflationInterval=100 jdk.jfr.event.runtime.StressJavaMonitorEvents platform
  */
+
+/**
+ * @test id=virtual
+ * @summary Tests that VM does not crash when monitor-related JFR events are enabled
+ * @requires vm.flagless
+ * @requires vm.hasJFR
+ * @library /test/lib
+ * @run main/othervm -XX:+UnlockDiagnosticVMOptions -XX:GuaranteedAsyncDeflationInterval=100 jdk.jfr.event.runtime.StressJavaMonitorEvents virtual
+ */
+
 public class StressJavaMonitorEvents {
 
     static final int RUN_TIME_MS = 5000;
@@ -75,8 +85,8 @@ public class StressJavaMonitorEvents {
 
     static final Object[] LOCKS = new Object[NUM_LOCKS];
 
-    public static TestThread startThread(final long deadline) {
-        TestThread t = new TestThread(new XRun() {
+    public static Thread startThread(Thread.Builder builder, final long deadline) {
+        return builder.start(new XRun() {
             @Override
             public void xrun() throws Throwable {
                 ThreadLocalRandom r = ThreadLocalRandom.current();
@@ -110,11 +120,12 @@ public class StressJavaMonitorEvents {
                 }
             }
         });
-        t.start();
-        return t;
     }
 
     public static void main(String[] args) throws Exception {
+        boolean testVirtual = args.length > 0 && args[0].equals("virtual");
+        Thread.Builder builder = testVirtual ? Thread.ofVirtual() : Thread.ofPlatform();
+
         Map<String, AtomicLong> counters = new HashMap<>();
 
         try (RecordingStream rs = new RecordingStream()) {
@@ -128,9 +139,9 @@ public class StressJavaMonitorEvents {
             rs.startAsync();
 
             long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RUN_TIME_MS);
-            List<TestThread> threads = new ArrayList<>();
+            List<Thread> threads = new ArrayList<>();
             for (int t = 0; t < THREADS; t++) {
-                threads.add(startThread(deadline));
+                threads.add(startThread(builder, deadline));
             }
 
             // Trigger GCs periodically to yield dead objects with inflated monitors.
@@ -140,7 +151,7 @@ public class StressJavaMonitorEvents {
             }
 
             // Wait for all threads to exit and close the recording.
-            for (TestThread t : threads) {
+            for (Thread t : threads) {
                 t.join();
             }
             rs.close();

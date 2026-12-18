@@ -26,6 +26,7 @@
 
 #include "asm/assembler.hpp"
 #include "asm/assembler.inline.hpp"
+#include "asm/register.hpp"
 #include "cds/archiveBuilder.hpp"
 #include "ci/ciEnv.hpp"
 #include "ci/ciValueKlass.hpp"
@@ -330,6 +331,16 @@ public:
     return 2;
   }
   static int immediate(address insn_addr, address &target) {
+    // Metadata pointers are either narrow (32 bits) or wide (48 bits).
+    // We encode narrow ones by setting the upper 16 bits in the first
+    // instruction.
+    if (Instruction_aarch64::extract(insn_at(insn_addr, 0), 31, 21) == 0b11010010101) {
+      assert(nativeInstruction_at(insn_addr+4)->is_movk(), "wrong insns in patch");
+      narrowKlass nk = CompressedKlassPointers::encode((Klass*)target);
+      Instruction_aarch64::patch(insn_addr, 20, 5, nk >> 16);
+      Instruction_aarch64::patch(insn_addr+4, 20, 5, nk & 0xffff);
+      return 2;
+    }
     assert(Instruction_aarch64::extract(insn_at(insn_addr, 0), 31, 21) == 0b11010010100, "must be");
     uint64_t dest = (uint64_t)target;
     // Move wide constant
@@ -457,6 +468,16 @@ public:
   }
   static int immediate(address insn_addr, address &target) {
     uint32_t *insns = (uint32_t *)insn_addr;
+    // Metadata pointers are either narrow (32 bits) or wide (48 bits).
+    // We encode narrow ones by setting the upper 16 bits in the first
+    // instruction.
+    if (Instruction_aarch64::extract(insns[0], 31, 21) == 0b11010010101) {
+      assert(nativeInstruction_at(insn_addr+4)->is_movk(), "wrong insns in patch");
+      narrowKlass nk = (narrowKlass)((uint32_t(Instruction_aarch64::extract(insns[0], 20, 5)) << 16)
+                                   +  uint32_t(Instruction_aarch64::extract(insns[1], 20, 5)));
+      target = (address)CompressedKlassPointers::decode(nk);
+      return 2;
+    }
     assert(Instruction_aarch64::extract(insns[0], 31, 21) == 0b11010010100, "must be");
     // Move wide constant: movz, movk, movk.  See movptr().
     assert(nativeInstruction_at(insns+1)->is_movk(), "wrong insns in patch");
@@ -1693,10 +1714,18 @@ bool MacroAssembler::lookup_secondary_supers_table_const(Register r_sub_klass,
 
   // Get the first array index that can contain super_klass into r_array_index.
   if (bit != 0) {
-    shld(vtemp, vtemp, Klass::SECONDARY_SUPERS_TABLE_MASK - bit);
+    int shift = Klass::SECONDARY_SUPERS_TABLE_MASK - bit;
+    shld(vtemp, vtemp, shift);
     cnt(vtemp, T8B, vtemp);
-    addv(vtemp, T8B, vtemp);
-    fmovd(r_array_index, vtemp);
+    // If the left shift is so great that all bytes below the most
+    // significant are zero, don't add across all byte lanes, just use
+    // the top byte.
+    if (BitsPerLong - shift <= BitsPerByte) {
+      umov(r_array_index, vtemp, B, BytesPerLong - 1);
+    } else {
+      addv(vtemp, T8B, vtemp);
+      umov(r_array_index, vtemp, B, 0);
+    }
   } else {
     mov(r_array_index, (u1)1);
   }
@@ -2028,13 +2057,10 @@ void MacroAssembler::_verify_oop(Register reg, const char* s, const char* file, 
     ResourceMark rm;
     stringStream ss;
     ss.print("verify_oop: %s: %s (%s:%d)", reg->name(), s, file, line);
-#if INCLUDE_CDS
     if (AOTCodeCache::is_on_for_dump() && !code_section()->scratch_emit()) {
       // this will duplicate string to preserve it
       b = AOTCodeCache::add_C_string(ss.as_string());
-    } else
-#endif
-    {
+    } else {
       b = code_string(ss.as_string());
     }
   }
@@ -2072,13 +2098,10 @@ void MacroAssembler::_verify_oop_addr(Address addr, const char* s, const char* f
     ResourceMark rm;
     stringStream ss;
     ss.print("verify_oop_addr: %s (%s:%d)", s, file, line);
-#if INCLUDE_CDS
     if (AOTCodeCache::is_on_for_dump() && !code_section()->scratch_emit()) {
       // this will duplicate string to preserve it
       b = AOTCodeCache::add_C_string(ss.as_string());
-    } else
-#endif
-    {
+    } else {
       b = code_string(ss.as_string());
     }
   }
@@ -2376,6 +2399,7 @@ void MacroAssembler::null_check(Register reg, int offset) {
 }
 
 void MacroAssembler::test_markword_is_value_type(Register markword, Label& is_value_type) {
+  assert(Arguments::is_valhalla_enabled(), "should not be used without value types enabled");
   assert_different_registers(markword, rscratch2);
   mov(rscratch2, markWord::value_type_pattern_mask);
   andr(markword, markword, rscratch2);
@@ -2385,6 +2409,7 @@ void MacroAssembler::test_markword_is_value_type(Register markword, Label& is_va
 }
 
 void MacroAssembler::test_oop_is_not_value_type(Register object, Register tmp, Label& not_value_type, bool can_be_null) {
+  assert(Arguments::is_valhalla_enabled(), "should not be used without value types enabled");
   assert_different_registers(tmp, rscratch1);
   if (can_be_null) {
     cbz(object, not_value_type);
@@ -2398,16 +2423,19 @@ void MacroAssembler::test_oop_is_not_value_type(Register object, Register tmp, L
 }
 
 void MacroAssembler::test_field_is_null_free_value_type(Register flags, Register temp_reg, Label& is_null_free_value_type) {
+  assert(Arguments::is_valhalla_enabled(), "should not be used without value types enabled");
   assert(temp_reg == noreg, "not needed"); // keep signature uniform with x86
   tbnz(flags, ResolvedFieldEntry::is_null_free_value_type_shift, is_null_free_value_type);
 }
 
 void MacroAssembler::test_field_is_not_null_free_value_type(Register flags, Register temp_reg, Label& not_null_free_value_type) {
+  assert(Arguments::is_valhalla_enabled(), "should not be used without value types enabled");
   assert(temp_reg == noreg, "not needed"); // keep signature uniform with x86
   tbz(flags, ResolvedFieldEntry::is_null_free_value_type_shift, not_null_free_value_type);
 }
 
 void MacroAssembler::test_field_is_flat(Register flags, Register temp_reg, Label& is_flat) {
+  assert(UseFieldFlattening, "should not be used without field flattening enabled");
   assert(temp_reg == noreg, "not needed"); // keep signature uniform with x86
   tbnz(flags, ResolvedFieldEntry::is_flat_shift, is_flat);
 }
@@ -2424,23 +2452,28 @@ void MacroAssembler::test_oop_prototype_bit(Register oop, Register temp_reg, int
 }
 
 void MacroAssembler::test_flat_array_oop(Register oop, Register temp_reg, Label& is_flat_array) {
+  assert(UseArrayFlattening, "should not be used without array flattening enabled");
   test_oop_prototype_bit(oop, temp_reg, markWord::flat_array_bit_in_place, true, is_flat_array);
 }
 
 void MacroAssembler::test_non_flat_array_oop(Register oop, Register temp_reg,
                                                   Label&is_non_flat_array) {
+  assert(UseArrayFlattening, "should not be used without array flattening enabled");
   test_oop_prototype_bit(oop, temp_reg, markWord::flat_array_bit_in_place, false, is_non_flat_array);
 }
 
 void MacroAssembler::test_null_free_array_oop(Register oop, Register temp_reg, Label& is_null_free_array) {
+  assert(Arguments::is_valhalla_enabled(), "should not be used without value types enabled");
   test_oop_prototype_bit(oop, temp_reg, markWord::null_free_array_bit_in_place, true, is_null_free_array);
 }
 
 void MacroAssembler::test_non_null_free_array_oop(Register oop, Register temp_reg, Label&is_non_null_free_array) {
+  assert(Arguments::is_valhalla_enabled(), "should not be used without value types enabled");
   test_oop_prototype_bit(oop, temp_reg, markWord::null_free_array_bit_in_place, false, is_non_null_free_array);
 }
 
 void MacroAssembler::test_flat_array_layout(Register lh, Label& is_flat_array) {
+  assert(UseArrayFlattening, "should not be used without array flattening enabled");
   tst(lh, Klass::_lh_array_tag_flat_value_bit_inplace);
   br(Assembler::NE, is_flat_array);
 }
@@ -2460,7 +2493,7 @@ void MacroAssembler::mov(Register r, Address dest) {
 // reach anywhere.
 void MacroAssembler::movptr(Register r, uintptr_t imm64) {
 #ifndef PRODUCT
-  {
+  if (!AOTCodeCache::is_on_for_dump()) {
     char buffer[64];
     os::snprintf_checked(buffer, sizeof(buffer), "0x%" PRIX64, (uint64_t)imm64);
     block_comment(buffer);
@@ -2518,7 +2551,7 @@ void MacroAssembler::mov(FloatRegister Vd, SIMD_Arrangement T, uint64_t imm64) {
 void MacroAssembler::mov_immediate64(Register dst, uint64_t imm64)
 {
 #ifndef PRODUCT
-  {
+  if (!AOTCodeCache::is_on_for_dump()) {
     char buffer[64];
     os::snprintf_checked(buffer, sizeof(buffer), "0x%" PRIX64, imm64);
     block_comment(buffer);
@@ -2631,7 +2664,7 @@ void MacroAssembler::mov_immediate64(Register dst, uint64_t imm64)
 void MacroAssembler::mov_immediate32(Register dst, uint32_t imm32)
 {
 #ifndef PRODUCT
-    {
+    if (!AOTCodeCache::is_on_for_dump()) {
       char buffer[64];
       os::snprintf_checked(buffer, sizeof(buffer), "0x%" PRIX32, imm32);
       block_comment(buffer);
@@ -2794,13 +2827,21 @@ void MacroAssembler::membar(Membar_mask_bits order_constraint) {
   dmb(Assembler::barrier(order_constraint));
 }
 
-bool MacroAssembler::try_merge_ldst(Register rt, const Address &adr, size_t size_in_bytes, bool is_store) {
-  if (ldst_can_merge(rt, adr, size_in_bytes, is_store)) {
-    merge_ldst(rt, adr, size_in_bytes, is_store);
+template <typename T>
+bool MacroAssembler::try_merge_ldst(T rt, const Address& adr,
+                                    unsigned size_in_bytes, AccessDir dir) {
+  constexpr bool is_simd = std::is_same<T, FloatRegister>::value;
+  static_assert(is_simd || std::is_same<T, Register>::value,
+                "unsupported register parameter type");
+  if (!can_form_ldst_pair(size_in_bytes, is_simd)) {
+    return false;
+  }
+
+  if (ldst_can_merge(rt, adr, size_in_bytes, dir)) {
+    merge_ldst(rt, adr, size_in_bytes, dir);
     code()->clear_last_merge_candidate();
     return true;
   } else {
-    assert(size_in_bytes == 8 || size_in_bytes == 4, "only 8 bytes or 4 bytes load/store is supported.");
     const uint64_t mask = size_in_bytes - 1;
     if (adr.getMode() == Address::base_plus_offset &&
         (adr.offset() & mask) == 0) { // only supports base_plus_offset.
@@ -2812,29 +2853,41 @@ bool MacroAssembler::try_merge_ldst(Register rt, const Address &adr, size_t size
 
 void MacroAssembler::ldr(Register Rx, const Address &adr) {
   // We always try to merge two adjacent loads into one ldp.
-  if (!try_merge_ldst(Rx, adr, 8, false)) {
+  if (!try_merge_ldst(Rx, adr, 8, LOAD)) {
     Assembler::ldr(Rx, adr);
   }
 }
 
 void MacroAssembler::ldrw(Register Rw, const Address &adr) {
   // We always try to merge two adjacent loads into one ldp.
-  if (!try_merge_ldst(Rw, adr, 4, false)) {
+  if (!try_merge_ldst(Rw, adr, 4, LOAD)) {
     Assembler::ldrw(Rw, adr);
   }
 }
 
 void MacroAssembler::str(Register Rx, const Address &adr) {
   // We always try to merge two adjacent stores into one stp.
-  if (!try_merge_ldst(Rx, adr, 8, true)) {
+  if (!try_merge_ldst(Rx, adr, 8, STORE)) {
     Assembler::str(Rx, adr);
   }
 }
 
 void MacroAssembler::strw(Register Rw, const Address &adr) {
   // We always try to merge two adjacent stores into one stp.
-  if (!try_merge_ldst(Rw, adr, 4, true)) {
+  if (!try_merge_ldst(Rw, adr, 4, STORE)) {
     Assembler::strw(Rw, adr);
+  }
+}
+
+void MacroAssembler::ldr(FloatRegister Rq, SIMD_RegVariant T, const Address& adr) {
+  if (!try_merge_ldst(Rq, adr, (1 << T), LOAD)) {
+    Assembler::ldr(Rq, T, adr);
+  }
+}
+
+void MacroAssembler::str(FloatRegister Rq, SIMD_RegVariant T, const Address& adr) {
+  if (!try_merge_ldst(Rq, adr, (1 << T), STORE)) {
+    Assembler::str(Rq, T, adr);
   }
 }
 
@@ -3606,6 +3659,14 @@ void MacroAssembler::cmpxchg(Register addr, Register expected,
                              enum atomic_memory_order order,
                              bool weak,
                              Register result) {
+  // Be careful to not use overlapping register with rscratch1 and result
+  assert_different_registers(rscratch1, addr);
+  assert_different_registers(rscratch1, expected);
+  assert_different_registers(rscratch1, new_val);
+  assert_different_registers(result, addr);
+  assert_different_registers(result, expected);
+  assert_different_registers(result, new_val);
+
   bool acquire, release;
 
   switch (order) {
@@ -3659,22 +3720,21 @@ void MacroAssembler::cmpxchg(Register addr, Register expected,
 }
 
 // A generic comparison. Only compares for equality, clobbers rscratch1.
-void MacroAssembler::compare_eq(Register rm, Register rn, enum operand_size size) {
+void MacroAssembler::compare_eq(Register rn, Register rm, enum operand_size size) {
   if (size == xword) {
-    cmp(rm, rn);
+    cmp(rn, rm);
   } else if (size == word) {
-    cmpw(rm, rn);
+    cmpw(rn, rm);
   } else if (size == halfword) {
-    eorw(rscratch1, rm, rn);
+    eorw(rscratch1, rn, rm);
     ands(zr, rscratch1, 0xffff);
   } else if (size == byte) {
-    eorw(rscratch1, rm, rn);
+    eorw(rscratch1, rn, rm);
     ands(zr, rscratch1, 0xff);
   } else {
     ShouldNotReachHere();
   }
 }
-
 
 static bool different(Register a, RegisterOrConstant b, Register c) {
   if (b.is_constant())
@@ -3990,14 +4050,21 @@ bool MacroAssembler::merge_alignment_check(Register base,
 
 // Checks whether current and previous loads/stores can be merged.
 // Returns true if it can be merged, else false.
-bool MacroAssembler::ldst_can_merge(Register rt,
-                                    const Address &adr,
-                                    size_t cur_size_in_bytes,
-                                    bool is_store) const {
+template <typename T>
+bool MacroAssembler::ldst_can_merge(T rt,
+                                    const Address& adr,
+                                    unsigned cur_size_in_bytes,
+                                    AccessDir dir) const {
+  constexpr bool is_simd = std::is_same<T, FloatRegister>::value;
+  static_assert(is_simd || std::is_same<T, Register>::value,
+                "unsupported register parameter type");
+  assert(can_form_ldst_pair(cur_size_in_bytes, is_simd),
+         "only supports 32/64-bit for integers and additionally 128-bit for FP/SIMD merging.");
+
   address prev = pc() - NativeInstruction::instruction_size;
   address last = code()->last_merge_candidate();
 
-  if (last == nullptr || !nativeInstruction_at(last)->is_Imm_LdSt()) {
+  if (last == nullptr || !nativeInstruction_at(last)->is_Imm_LdSt<T>()) {
     return false;
   }
 
@@ -4005,13 +4072,13 @@ bool MacroAssembler::ldst_can_merge(Register rt,
     return false;
   }
 
-  NativeLdSt* prev_ldst = NativeLdSt_at(prev);
+  NativeLdSt<T>* prev_ldst = NativeLdSt_at<T>(prev);
   size_t prev_size_in_bytes = prev_ldst->size_in_bytes();
 
-  assert(prev_size_in_bytes == 4 || prev_size_in_bytes == 8, "only supports 64/32bit merging.");
-  assert(cur_size_in_bytes == 4 || cur_size_in_bytes == 8, "only supports 64/32bit merging.");
+  assert(can_form_ldst_pair(prev_size_in_bytes, is_simd),
+         "only supports 32/64-bit for integers and additionally 128-bit for FP/SIMD merging.");
 
-  if (cur_size_in_bytes != prev_size_in_bytes || is_store != prev_ldst->is_store()) {
+  if (cur_size_in_bytes != prev_size_in_bytes || dir != prev_ldst->dir()) {
     return false;
   }
 
@@ -4032,14 +4099,18 @@ bool MacroAssembler::ldst_can_merge(Register rt,
     return false;
   }
 
-  // Following cases can not be merged:
-  // ldr x2, [x2, #8]
-  // ldr x3, [x2, #16]
-  // or:
+  // Following case can not be merged:
   // ldr x2, [x3, #8]
   // ldr x2, [x3, #16]
   // If t1 and t2 is the same in "ldp t1, t2, [xn, #imm]", we'll get SIGILL.
-  if (!is_store && (adr.base() == prev_ldst->target() || rt == prev_ldst->target())) {
+  T prev_rt = prev_ldst->target();
+  if (dir == LOAD && rt == prev_rt) {
+    return false;
+  }
+  // Following case can not be merged:
+  // ldr x2, [x2, #8]
+  // ldr x3, [x2, #16]
+  if (dir == LOAD && same_register(adr.base(), prev_rt)) {
     return false;
   }
 
@@ -4057,16 +4128,19 @@ bool MacroAssembler::ldst_can_merge(Register rt,
 }
 
 // Merge current load/store with previous load/store into ldp/stp.
-void MacroAssembler::merge_ldst(Register rt,
-                                const Address &adr,
-                                size_t cur_size_in_bytes,
-                                bool is_store) {
+template <typename T>
+void MacroAssembler::merge_ldst(T rt,
+                                const Address& adr,
+                                unsigned cur_size_in_bytes,
+                                AccessDir dir) {
+  static_assert(std::is_same<T, FloatRegister>::value ||
+                std::is_same<T, Register>::value, "unsupported register parameter type");
+  assert(ldst_can_merge(rt, adr, cur_size_in_bytes, dir) == true,
+                        "cur and prev must be able to be merged.");
 
-  assert(ldst_can_merge(rt, adr, cur_size_in_bytes, is_store) == true, "cur and prev must be able to be merged.");
-
-  Register rt_low, rt_high;
+  T rt_low, rt_high;
   address prev = pc() - NativeInstruction::instruction_size;
-  NativeLdSt* prev_ldst = NativeLdSt_at(prev);
+  NativeLdSt<T>* prev_ldst = NativeLdSt_at<T>(prev);
 
   int64_t offset;
 
@@ -4084,22 +4158,18 @@ void MacroAssembler::merge_ldst(Register rt,
   // Overwrite previous generated binary.
   code_section()->set_end(prev);
 
-  const size_t sz = prev_ldst->size_in_bytes();
-  assert(sz == 8 || sz == 4, "only supports 64/32bit merging.");
-  if (!is_store) {
-    BLOCK_COMMENT("merged ldr pair");
-    if (sz == 8) {
-      ldp(rt_low, rt_high, adr_p);
-    } else {
-      ldpw(rt_low, rt_high, adr_p);
-    }
-  } else {
-    BLOCK_COMMENT("merged str pair");
-    if (sz == 8) {
-      stp(rt_low, rt_high, adr_p);
-    } else {
-      stpw(rt_low, rt_high, adr_p);
-    }
+  const unsigned sz = (unsigned)prev_ldst->size_in_bytes();
+  SIMD_RegVariant variant = sz == 16 ? Q : elemBytes_to_regVariant(sz);
+  switch (dir) {
+    case LOAD:
+      BLOCK_COMMENT("merged ldr pair");
+      load_pair(rt_low, rt_high, adr_p, variant);
+      break;
+    case STORE:
+      BLOCK_COMMENT("merged str pair");
+      store_pair(rt_low, rt_high, adr_p, variant);
+      break;
+    default: ShouldNotReachHere();
   }
 }
 
@@ -5666,18 +5736,14 @@ void MacroAssembler::access_store_at(BasicType type, DecoratorSet decorators,
   }
 }
 
-void MacroAssembler::flat_field_copy(DecoratorSet decorators, Register src, Register dst,
-                                     Register value_field_layout_info) {
-  BarrierSetAssembler* bs = BarrierSet::barrier_set()->barrier_set_assembler();
-  bs->flat_field_copy(this, decorators, src, dst, value_field_layout_info);
-}
-
 void MacroAssembler::payload_offset(Register value_klass, Register offset) {
+  assert(Arguments::is_valhalla_enabled(), "Must be");
   ldr(offset, Address(value_klass, ValueKlass::adr_members_offset()));
   ldrw(offset, Address(offset, ValueKlass::payload_offset_offset()));
 }
 
 void MacroAssembler::payload_address(Register oop, Register data, Register value_klass) {
+  assert(Arguments::is_valhalla_enabled(), "Must be");
   // ((address) (void*) o) + vk->payload_offset();
   Register offset = (data == oop) ? rscratch1 : data;
   payload_offset(value_klass, offset);
@@ -5802,21 +5868,6 @@ void MacroAssembler::verify_tlab() {
 #endif
 }
 
-void MacroAssembler::value_field_layout_info(Register holder_klass, Register index, Register layout_info) {
-  assert_different_registers(holder_klass, index, layout_info);
-  ValueFieldLayoutInfo array[2];
-  int size = (char*)&array[1] - (char*)&array[0]; // computing size of array elements
-  if (is_power_of_2(size)) {
-    lsl(index, index, log2i_exact(size)); // Scale index by power of 2
-  } else {
-    mov(layout_info, size);
-    mul(index, index, layout_info); // Scale the index to be the entry index * array_element_size
-  }
-  ldr(layout_info, Address(holder_klass, InstanceKlass::value_field_layout_info_array_offset()));
-  add(layout_info, layout_info, Array<ValueFieldLayoutInfo>::base_offset_in_bytes());
-  lea(layout_info, Address(layout_info, index));
-}
-
 // Writes to stack successive pages until offset reached to check for
 // stack overflow + shadow pages.  This clobbers tmp.
 void MacroAssembler::bang_stack_size(Register size, Register tmp) {
@@ -5880,7 +5931,11 @@ void MacroAssembler::adrp(Register reg1, const Address &dest, uint64_t &byte_off
   code_section()->relocate(inst_mark(), dest.rspec());
   // 8143067: Ensure that the adrp can reach the dest from anywhere within
   // the code cache so that if it is relocated we know it will still reach
-  if (offset_high >= -(1<<20) && offset_low < (1<<20)) {
+  // For AOT code force far distance for external_word relocation.
+  const bool force_far = AOTCodeCache::is_on_for_dump() &&
+                         (dest.rspec().type() == relocInfo::external_word_type) &&
+                         !CodeCache::contains(dest.target());
+  if (!force_far && offset_high >= -(1<<20) && offset_low < (1<<20)) {
     _adrp(reg1, dest.target());
   } else {
     uint64_t target = (uint64_t)dest.target();
@@ -5894,14 +5949,12 @@ void MacroAssembler::adrp(Register reg1, const Address &dest, uint64_t &byte_off
 }
 
 void MacroAssembler::load_byte_map_base(Register reg) {
-#if INCLUDE_CDS
   if (AOTCodeCache::is_on_for_dump()) {
     address byte_map_base_adr = AOTRuntimeConstants::card_table_base_address();
     lea(reg, ExternalAddress(byte_map_base_adr));
     ldr(reg, Address(reg));
     return;
   }
-#endif
   CardTableBarrierSet* ctbs = CardTableBarrierSet::barrier_set();
 
   // Strictly speaking the card table base isn't an address at all, and it might
@@ -5912,7 +5965,7 @@ void MacroAssembler::load_byte_map_base(Register reg) {
 void MacroAssembler::load_aotrc_address(Register reg, address a) {
 #if INCLUDE_CDS
   assert(AOTRuntimeConstants::contains(a), "address out of range for data area");
-  if (AOTCodeCache::is_on_for_dump()) {
+  if (ciEnv::current()->is_aot_compile()) {
     // all aotrc field addresses should be registered in the AOTCodeCache address table
     lea(reg, ExternalAddress(a));
   } else {
@@ -6157,7 +6210,7 @@ address MacroAssembler::arrays_equals(Register a1, Register a2, Register tmp3,
          "start offset must be 8-byte-aligned or be the klass offset");
   assert(base_offset != start_offset, "must include the length field");
   extra_length = extra_length / elem_size; // We count in elements, not bytes.
-  int stubBytesThreshold = 3 * 64 + (UseSIMDForArrayEquals ? 0 : 16);
+  const int stubBytesThreshold = 96; // 8 compared inline + 8 alignment + 80-byte loop iteration
 
   assert(elem_size == 1 || elem_size == 2, "must be char or byte");
   assert_different_registers(a1, a2, result, cnt1, rscratch1, rscratch2);
@@ -6270,7 +6323,7 @@ address MacroAssembler::arrays_equals(Register a1, Register a2, Register tmp3,
     cmp(cnt1, (u1)elem_per_word);
     br(LE, SHORT); // short or same
     ldr(tmp3, Address(pre(a1, start_offset)));
-    subs(zr, cnt1, stubBytesThreshold);
+    subs(zr, cnt1, stubBytesThreshold >> log_elem_size);
     br(GE, STUB);
     ldr(tmp4, Address(pre(a2, start_offset)));
     sub(tmp5, zr, cnt1, LSL, 3 + log_elem_size);
@@ -6321,10 +6374,6 @@ address MacroAssembler::arrays_equals(Register a1, Register a2, Register tmp3,
     }
     b(DONE);
 
-    // (a1 != null && a2 == null) || (a1 != null && a2 != null && a1 == a2)
-    // so, if a2 == null => return false(0), else return true, so we can return a2
-    mov(result, a2);
-    b(DONE);
     bind(SHORT);
     sub(tmp5, zr, cnt1, LSL, 3 + log_elem_size);
     ldr(tmp3, Address(a1, start_offset));
@@ -7050,6 +7099,7 @@ void MacroAssembler::verified_entry(Compile* C, int sp_inc, bool do_stack_bang) 
 
 int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_interpreter) {
   assert(ValueTypeReturnedAsFields, "Value types should never be returned as fields");
+  assert(vk == nullptr || !from_interpreter, "Interpreter passes only nullptr for vk");
   // A value type might be returned. If fields are in registers we
   // need to allocate a value type instance and initialize it with
   // the value of the fields.
@@ -7072,7 +7122,7 @@ int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_i
 
   if (vk != nullptr) {
     // Called from C1, where the return type is statically known.
-    movptr(klass, (intptr_t)vk->get_ValueKlass());
+    mov_metadata(klass, vk->get_ValueKlass()); // get_ValueKlass asserts that vk is ValueKlass
     jint lh = vk->layout_helper();
     assert(lh != Klass::_lh_neutral_value, "value class in return type must have been resolved");
     if (UseTLAB && !Klass::layout_helper_needs_slow_path(lh)) {
@@ -7111,7 +7161,19 @@ int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_i
     }
     // 3. Initialize its fields with a value class specific handler
     if (vk != nullptr) {
-      far_call(RuntimeAddress(vk->pack_handler())); // no need for call info as this will not safepoint.
+      if (ciEnv::current()->is_aot_compile()) {
+        // in AOT compiled code call the pack handler indirectly via
+        // the klass. The handler's blob does not currently get saved
+        // to the archive. So, a direct call to the handler address
+        // cannot be injected into a caller that is saved and
+        // restored.
+        mov_metadata(tmp1, vk->constant_encoding());
+        ldr(tmp1, Address(tmp1, ValueKlass::adr_members_offset()));
+        ldr(tmp1, Address(tmp1, ValueKlass::pack_handler_offset()));
+        blr(tmp1);
+      } else {
+        far_call(RuntimeAddress(vk->pack_handler())); // no need for call info as this will not safepoint.
+      }
     } else {
       ldr(tmp1, Address(klass, ValueKlass::adr_members_offset()));
       ldr(tmp1, Address(tmp1, ValueKlass::pack_handler_offset()));
@@ -7145,6 +7207,7 @@ int MacroAssembler::store_value_type_fields_to_buf(ciValueKlass* vk, bool from_i
 
 // Move a value between registers/stack slots and update the reg_state
 bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState reg_state[]) {
+  assert(ValueTypePassFieldsAsArgs, "Must be");
   assert(from->is_valid() && to->is_valid(), "source and destination must be valid");
   if (reg_state[to->value()] == reg_written) {
     return true; // Already written
@@ -7207,6 +7270,7 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
 // Calculate the extra stack space required for packing or unpacking value
 // args and adjust the stack pointer
 int MacroAssembler::extend_stack_for_value_args(int args_on_stack) {
+  assert(ValueTypePassFieldsAsArgs, "Must be");
   int sp_inc = args_on_stack * VMRegImpl::stack_slot_size;
   sp_inc = align_up(sp_inc, StackAlignmentInBytes);
   assert(sp_inc > 0, "sanity");
@@ -7238,6 +7302,7 @@ int MacroAssembler::extend_stack_for_value_args(int args_on_stack) {
 bool MacroAssembler::unpack_value_helper(const GrowableArray<SigEntry>* sig, int& sig_index,
                                          VMReg from, int& from_index, VMRegPair* to, int to_count, int& to_index,
                                          RegState reg_state[]) {
+  assert(ValueTypePassFieldsAsArgs, "Must be");
   assert(sig->at(sig_index)._bt == T_VOID, "should be at end delimiter");
   assert(from->is_valid(), "source must be valid");
   bool progress = false;
@@ -7384,6 +7449,7 @@ bool MacroAssembler::unpack_value_helper(const GrowableArray<SigEntry>* sig, int
 bool MacroAssembler::pack_value_helper(const GrowableArray<SigEntry>* sig, int& sig_index, int vtarg_index,
                                        VMRegPair* from, int from_count, int& from_index, VMReg to,
                                        RegState reg_state[], Register val_array) {
+  assert(ValueTypePassFieldsAsArgs, "Must be");
   assert(sig->at(sig_index)._bt == T_METADATA, "should be at delimiter");
   assert(to->is_valid(), "destination must be valid");
 
@@ -8054,4 +8120,117 @@ void MacroAssembler::try_to_replace_prev_vector_copy_with_movprfx(FloatRegister 
   uint32_t rn = Instruction_aarch64::extract(insn, 9, 5);
   Instruction_aarch64::patch(prev, 31, 0,
                              NativeInstruction::encode_sve_movprfx(rd, rn));
+}
+
+void MacroAssembler::build_c1_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc, bool reset_orig_pc) {
+  MacroAssembler::build_frame(frame_size_in_bytes);
+
+  if (reset_orig_pc && sp_offset_for_orig_pc >= 0) {
+    // Zero orig_pc to detect deoptimization during buffering in the entry points
+    str(zr, Address(sp, sp_offset_for_orig_pc));
+  }
+}
+
+int MacroAssembler::scalarized_entry(const CompiledEntrySignature* ces, int frame_size_in_bytes,
+                                     int bang_size_in_bytes, int sp_offset_for_orig_pc,
+                                     Label& verified_value_entry_label, bool is_value_ro_entry,
+                                     bool for_native_wrapper) {
+  assert(ValueTypePassFieldsAsArgs, "sanity");
+  // Make sure there is enough stack space for this method's activation.
+  assert(bang_size_in_bytes >= frame_size_in_bytes, "stack bang size incorrect");
+  generate_stack_overflow_check(bang_size_in_bytes);
+
+  GrowableArray<SigEntry>* sig    = ces->sig();
+  GrowableArray<SigEntry>* sig_cc = is_value_ro_entry ? ces->sig_cc_ro() : ces->sig_cc();
+  VMRegPair* regs      = ces->regs();
+  VMRegPair* regs_cc   = is_value_ro_entry ? ces->regs_cc_ro() : ces->regs_cc();
+  int args_on_stack    = ces->args_on_stack();
+  int args_on_stack_cc = is_value_ro_entry ? ces->args_on_stack_cc_ro() : ces->args_on_stack_cc();
+
+  assert(sig->length() <= sig_cc->length(), "Zero-sized value class not allowed!");
+  BasicType* sig_bt = NEW_RESOURCE_ARRAY(BasicType, sig_cc->length());
+  int args_passed = sig->length();
+  int args_passed_cc = SigEntry::fill_sig_bt(sig_cc, sig_bt);
+
+  // Create a temp frame so we can call into the runtime. It must be properly set up to accommodate GC.
+  if (for_native_wrapper) {
+    enter();
+    // -2 below because enter already pushed fp + lr
+    sub(sp, sp, frame_size_in_bytes - 2*wordSize);
+  } else {
+    build_c1_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, true);
+  }
+
+  // The runtime call might safepoint, make sure nmethod entry barrier is executed
+  BarrierSetAssembler* bs = BarrierSet::barrier_set()->barrier_set_assembler();
+  // C1/native code is not hot enough to micro optimize the nmethod entry barrier with an out-of-line stub
+  bs->nmethod_entry_barrier(this, nullptr /* slow_path */, nullptr /* continuation */, nullptr /* guard */);
+
+  mov_metadata(r19, ces->method());
+  if (is_value_ro_entry) {
+    far_call(RuntimeAddress(SharedRuntime::buffer_value_args_no_receiver_entry()));
+  } else {
+    far_call(RuntimeAddress(SharedRuntime::buffer_value_args_entry()));
+  }
+  int rt_call_offset = offset();
+
+  // The runtime call returns the new array in r20 instead of the usual r0
+  // because r0 is also j_rarg7 which may be holding a live argument here.
+  Register val_array = r20;
+
+  // Remove the temp frame
+  if (for_native_wrapper) {
+    leave();
+  } else {
+    remove_frame(frame_size_in_bytes);
+  }
+
+  assert(args_on_stack <= args_on_stack_cc, "Sanity check");
+
+  shuffle_value_args(true, is_value_ro_entry, sig_cc,
+                     args_passed_cc, args_on_stack_cc, regs_cc, // from
+                     args_passed, args_on_stack, regs,          // to
+                     0, val_array);
+
+  // Create the real frame. Below jump will then skip over the stack banging and frame
+  // setup code in the verified_value_entry.
+  if (for_native_wrapper) {
+    enter();
+    sub(sp, sp, frame_size_in_bytes - 2*wordSize);
+  } else {
+    build_c1_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, false);
+  }
+
+  b(verified_value_entry_label);
+  return rt_call_offset;
+}
+
+void MacroAssembler::maybe_return_value_as_fields() {
+  Label skip;
+  Label not_null;
+  cbnz(r0, not_null);
+  // Returned value is null, zero all return registers because they may belong to oop fields
+  mov(j_rarg0, zr);
+  mov(j_rarg1, zr);
+  mov(j_rarg2, zr);
+  mov(j_rarg3, zr);
+  mov(j_rarg4, zr);
+  mov(j_rarg5, zr);
+  mov(j_rarg6, zr);
+  mov(j_rarg7, zr);
+  b(skip);
+  bind(not_null);
+
+  // Check if we are returning a non-null value type and load its fields into registers
+  test_oop_is_not_value_type(r0, rscratch2, skip, /* can_be_null= */ false);
+
+  // Load fields from a buffered value with a value class specific handler
+  load_klass(rscratch1 /*dst*/, r0 /*src*/, rscratch2 /*tmp*/);
+  ldr(rscratch1, Address(rscratch1, ValueKlass::adr_members_offset()));
+  ldr(rscratch1, Address(rscratch1, ValueKlass::unpack_handler_offset()));
+  // Unpack handler can be null if value type is not scalarizable in returns
+  cbz(rscratch1, skip);
+  blr(rscratch1);
+
+  bind(skip);
 }

@@ -412,7 +412,7 @@ JVMFlag::Error MaxMetaspaceSizeConstraintFunc(size_t value, bool verbose) {
     JVMFlag::printError(verbose,
                         "MaxMetaspaceSize (%zu) must be "
                         "greater than or equal to MetaspaceSize (%zu)\n",
-                        value, MaxMetaspaceSize);
+                        value, MetaspaceSize);
     return JVMFlag::VIOLATES_CONSTRAINT;
   } else {
     return JVMFlag::SUCCESS;

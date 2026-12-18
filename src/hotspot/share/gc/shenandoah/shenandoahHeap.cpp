@@ -26,7 +26,7 @@
 
 
 #include "cds/aotMappedHeapWriter.hpp"
-#include "classfile/systemDictionary.hpp"
+#include "gc/shared/allocTracer.hpp"
 #include "gc/shared/classUnloadingContext.hpp"
 #include "gc/shared/fullGCForwarding.hpp"
 #include "gc/shared/gc_globals.hpp"
@@ -37,6 +37,7 @@
 #include "gc/shared/memAllocator.hpp"
 #include "gc/shared/plab.hpp"
 #include "gc/shared/tlab_globals.hpp"
+#include "gc/shared/workerUtils.hpp"
 #include "gc/shenandoah/heuristics/shenandoahOldHeuristics.hpp"
 #include "gc/shenandoah/heuristics/shenandoahYoungHeuristics.hpp"
 #include "gc/shenandoah/mode/shenandoahGenerationalMode.hpp"
@@ -105,6 +106,7 @@
 #include "utilities/events.hpp"
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/powerOfTwo.hpp"
+#include "utilities/stack.inline.hpp"
 #if INCLUDE_JFR
 #include "gc/shenandoah/shenandoahJfrSupport.hpp"
 #endif
@@ -145,8 +147,8 @@ public:
   virtual void work(uint worker_id) {
     ShenandoahHeapRegion* r = _regions.next();
     while (r != nullptr) {
-      size_t start = r->index()       * ShenandoahHeapRegion::region_size_bytes() / MarkBitMap::heap_map_factor();
-      size_t end   = (r->index() + 1) * ShenandoahHeapRegion::region_size_bytes() / MarkBitMap::heap_map_factor();
+      size_t start = r->index()       * ShenandoahHeapRegion::region_size_bytes() / ShenandoahMarkBitMap::heap_map_factor();
+      size_t end   = (r->index() + 1) * ShenandoahHeapRegion::region_size_bytes() / ShenandoahMarkBitMap::heap_map_factor();
       assert (end <= _bitmap_size, "end is sane: %zu < %zu", end, _bitmap_size);
 
       if (r->is_committed()) {
@@ -229,17 +231,15 @@ jint ShenandoahHeap::initialize() {
                                           heap_rs.base(),
                                           heap_rs.size(), heap_rs.page_size());
 
-#if SHENANDOAH_OPTIMIZED_MARKTASK
-  // The optimized ShenandoahMarkTask takes some bits away from the full object bits.
+  // The optimized ShenandoahTask takes some bits away from the full object bits.
   // Fail if we ever attempt to address more than we can.
-  if ((uintptr_t)heap_rs.end() >= ShenandoahMarkTask::max_addressable()) {
+  if ((uintptr_t)heap_rs.end() > ShenandoahTask::max_addressable()) {
     FormatBuffer<512> buf("Shenandoah reserved [" PTR_FORMAT ", " PTR_FORMAT") for the heap, \n"
                           "but max object address is " PTR_FORMAT ". Try to reduce heap size, or try other \n"
                           "VM options that allocate heap at lower addresses (HeapBaseMinAddress, AllocateHeapAt, etc).",
-                p2i(heap_rs.base()), p2i(heap_rs.end()), ShenandoahMarkTask::max_addressable());
+                p2i(heap_rs.base()), p2i(heap_rs.end()), ShenandoahTask::max_addressable());
     vm_exit_during_initialization("Fatal Error", buf);
   }
-#endif
 
   ReservedSpace sh_rs = heap_rs.first_part(max_byte_size);
   if (!_heap_region_special) {
@@ -269,11 +269,6 @@ jint ShenandoahHeap::initialize() {
     vm_exit_during_initialization("Failed necessary allocation.");
   } else {
     _workers->initialize_workers();
-  }
-
-  if (ParallelGCThreads > 1) {
-    _safepoint_workers = new ShenandoahWorkerThreads("Safepoint Cleanup Thread", ParallelGCThreads);
-    _safepoint_workers->initialize_workers();
   }
 
   //
@@ -357,8 +352,10 @@ jint ShenandoahHeap::initialize() {
   //
   // Create regions and region sets
   //
-  size_t region_align = align_up(sizeof(ShenandoahHeapRegion), SHENANDOAH_CACHE_LINE_SIZE);
-  size_t region_storage_size_orig = region_align * _num_regions;
+  size_t region_granule = align_up(sizeof(ShenandoahHeapRegion), SHENANDOAH_CACHE_LINE_SIZE);
+  assert(region_granule == 2 * SHENANDOAH_CACHE_LINE_SIZE,
+         "Performance: should take exactly two cache lines: %zu", region_granule);
+  size_t region_storage_size_orig = region_granule * _num_regions;
   size_t region_storage_size = align_up(region_storage_size_orig,
                                         MAX2(region_page_size, os::vm_allocation_granularity()));
 
@@ -372,6 +369,7 @@ jint ShenandoahHeap::initialize() {
     os::commit_memory_or_exit(region_storage.base(), region_storage_size, region_page_size, false,
                               "Cannot commit region memory");
   }
+  _region_storage_base = region_storage.base();
 
   // Try to fit the collection set bitmap at lower addresses. This optimizes code generation for cset checks.
   // Go up until a sensible limit (subject to encoding constraints) and try to reserve the space there.
@@ -419,7 +417,7 @@ jint ShenandoahHeap::initialize() {
     for (size_t i = 0; i < _num_regions; i++) {
       HeapWord* start = (HeapWord*)sh_rs.base() + ShenandoahHeapRegion::region_size_words() * i;
       bool is_committed = i < num_committed_regions;
-      void* loc = region_storage.base() + i * region_align;
+      void* loc = region_storage.base() + i * region_granule;
 
       ShenandoahHeapRegion* r = new (loc) ShenandoahHeapRegion(start, i, is_committed);
       assert(is_aligned(r, SHENANDOAH_CACHE_LINE_SIZE), "Sanity");
@@ -522,30 +520,21 @@ void ShenandoahHeap::print_init_logger() const {
 }
 
 void ShenandoahHeap::initialize_mode() {
-  if (ShenandoahGCMode != nullptr) {
-    if (strcmp(ShenandoahGCMode, "satb") == 0) {
-      _gc_mode = new ShenandoahSATBMode();
-    } else if (strcmp(ShenandoahGCMode, "passive") == 0) {
-      _gc_mode = new ShenandoahPassiveMode();
-    } else if (strcmp(ShenandoahGCMode, "generational") == 0) {
+  switch (ShenandoahModeFlag::value()) {
+    case ShenandoahModeFlag::Mode::GENERATIONAL:
       _gc_mode = new ShenandoahGenerationalMode();
-    } else {
-      vm_exit_during_initialization("Unknown -XX:ShenandoahGCMode option");
-    }
-  } else {
-    vm_exit_during_initialization("Unknown -XX:ShenandoahGCMode option (null)");
+      break;
+    case ShenandoahModeFlag::Mode::SATB:
+      _gc_mode = new ShenandoahSATBMode();
+      break;
+    case ShenandoahModeFlag::Mode::PASSIVE:
+      _gc_mode = new ShenandoahPassiveMode();
+      break;
+    default:
+      ShouldNotReachHere();
   }
+
   _gc_mode->initialize_flags();
-  if (_gc_mode->is_diagnostic() && !UnlockDiagnosticVMOptions) {
-    vm_exit_during_initialization(
-            err_msg("GC mode \"%s\" is diagnostic, and must be enabled via -XX:+UnlockDiagnosticVMOptions.",
-                    _gc_mode->name()));
-  }
-  if (_gc_mode->is_experimental() && !UnlockExperimentalVMOptions) {
-    vm_exit_during_initialization(
-            err_msg("GC mode \"%s\" is experimental, and must be enabled via -XX:+UnlockExperimentalVMOptions.",
-                    _gc_mode->name()));
-  }
 }
 
 void ShenandoahHeap::initialize_heuristics() {
@@ -558,7 +547,7 @@ void ShenandoahHeap::initialize_heuristics() {
 #pragma warning( disable:4355 ) // 'this' : used in base member initializer list
 #endif
 
-ShenandoahHeap::ShenandoahHeap(ShenandoahCollectorPolicy* policy) :
+ShenandoahHeap::ShenandoahHeap() :
   CollectedHeap(),
   _active_generation(nullptr),
   _initial_size(0),
@@ -566,22 +555,20 @@ ShenandoahHeap::ShenandoahHeap(ShenandoahCollectorPolicy* policy) :
   _alloc_rate_decay(&_alloc_rate),
   _max_workers(MAX3(ConcGCThreads, ParallelGCThreads, 1U)),
   _workers(nullptr),
-  _safepoint_workers(nullptr),
   _heap_region_special(false),
   _num_regions(0),
   _regions(nullptr),
+  _region_storage_base(nullptr),
   _affiliations(nullptr),
   _biased_affiliations(nullptr),
   _gc_state_changed(false),
   _gc_no_progress_count(0),
   _cancel_requested_time(0),
-  _update_refs_iterator(this),
   _global_generation(nullptr),
   _control_thread(nullptr),
   _uncommit_thread(nullptr),
   _young_generation(nullptr),
   _old_generation(nullptr),
-  _shenandoah_policy(policy),
   _gc_mode(nullptr),
   _free_set(nullptr),
   _allocator(nullptr),
@@ -606,7 +593,8 @@ ShenandoahHeap::ShenandoahHeap(ShenandoahCollectorPolicy* policy) :
 {
   // Initialize GC mode early, many subsequent initialization procedures depend on it
   initialize_mode();
-  _cancelled_gc.set(GCCause::_no_gc);
+  _cancelled_gc.unset();
+  _shenandoah_policy = new ShenandoahCollectorPolicy(mode());
 }
 
 #ifdef _MSC_VER
@@ -650,7 +638,6 @@ void ShenandoahHeap::print_heap_on(outputStream* st) const {
   }
   if (is_evacuation_in_progress())             st->print("evacuating, ");
   if (is_update_refs_in_progress())            st->print("updating refs, ");
-  if (is_degenerated_gc_in_progress())         st->print("degenerated gc, ");
   if (is_full_gc_in_progress())                st->print("full gc, ");
   if (is_full_gc_move_in_progress())           st->print("full gc move, ");
   if (is_concurrent_weak_root_in_progress())   st->print("concurrent weak roots, ");
@@ -706,7 +693,7 @@ void ShenandoahHeap::initialize_generations() {
 void ShenandoahHeap::post_initialize() {
   CollectedHeap::post_initialize();
 
-  check_soft_max_changed();
+  consume_soft_max_change();
 
   // Schedule periodic task to report on gc thread CPU utilization
   _mmu_tracker.initialize();
@@ -724,13 +711,6 @@ void ShenandoahHeap::post_initialize() {
   // gclab can not be initialized early during VM startup, as it can not determinate its max_size.
   // Now, we will let WorkerThreads to initialize gclab when new worker is created.
   _workers->set_initialize_gclab();
-
-  // Note that the safepoint workers may require gclabs if the threads are used to create a heap dump
-  // during a concurrent evacuation phase.
-  if (_safepoint_workers != nullptr) {
-    _safepoint_workers->threads_do(&init_gclabs);
-    _safepoint_workers->set_initialize_gclab();
-  }
 
   JFR_ONLY(ShenandoahJFRSupport::register_jfr_type_serializers();)
 }
@@ -821,19 +801,7 @@ bool ShenandoahHeap::is_in(const void* p) const {
   return r->is_trash() && is_concurrent_weak_root_in_progress();
 }
 
-void ShenandoahHeap::notify_soft_max_changed() {
-  if (_uncommit_thread != nullptr) {
-    _uncommit_thread->notify_soft_max_changed();
-  }
-}
-
-void ShenandoahHeap::notify_explicit_gc_requested() {
-  if (_uncommit_thread != nullptr) {
-    _uncommit_thread->notify_explicit_gc_requested();
-  }
-}
-
-bool ShenandoahHeap::check_soft_max_changed() {
+void ShenandoahHeap::consume_soft_max_change() {
   size_t new_soft_max = AtomicAccess::load(&SoftMaxHeapSize);
   size_t old_soft_max = soft_max_capacity();
   if (new_soft_max != old_soft_max) {
@@ -844,10 +812,8 @@ bool ShenandoahHeap::check_soft_max_changed() {
                    byte_size_in_proper_unit(new_soft_max), proper_unit_for_byte_size(new_soft_max)
       );
       set_soft_max_capacity(new_soft_max);
-      return true;
     }
   }
-  return false;
 }
 
 void ShenandoahHeap::notify_heap_changed() {
@@ -960,11 +926,7 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
     // Shenandoah will grind along for quite a while allocating one
     // object at a time using shared (non-tlab) allocations. This check
     // is testing that the GC overhead limit has not been exceeded.
-    // This will notify the collector to start a cycle, but will raise
-    // an OOME to the mutator if the last Full GCs have not made progress.
-    // gc_no_progress_count is incremented following each degen or full GC that fails to achieve is_good_progress().
-    if (result == nullptr && !req.is_lab_alloc() && get_gc_no_progress_count() > ShenandoahNoProgressThreshold) {
-      control_thread()->handle_alloc_failure(req, false);
+    if (result == nullptr && !req.is_lab_alloc() && get_gc_no_progress_count() >= ShenandoahNoProgressThreshold) {
       req.set_actual_size(0);
       return nullptr;
     }
@@ -972,26 +934,41 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
     if (result == nullptr) {
       // Block until control thread reacted, then retry allocation.
       //
-      // It might happen that one of the threads requesting allocation would unblock
-      // way later after GC happened, only to fail the second allocation, because
-      // other threads have already depleted the free storage. In this case, a better
-      // strategy is to try again, until at least one full GC has completed.
-      //
-      // Stop retrying and return nullptr to cause OOMError exception if our allocation failed even after:
-      //   a) We experienced a GC that had good progress, or
-      //   b) We experienced at least one Full GC (whether or not it had good progress)
+      // When a thread cannot allocate, it will signal the control thread to run a concurrent cycle. It
+      // will then wait for the control thread to signal in turn that the cycle has completed. The thread
+      // then retries the allocation. It will do this ShenandoahFullGCThreshold times. If no full gc has
+      // yet run, it will request one and retry the allocation one more time. If another thread has caused
+      // a full GC to run, other threads will not request another full GC.
 
-      const size_t original_count = shenandoah_policy()->full_gc_count();
-      while (result == nullptr && should_retry_allocation(original_count)) {
-        control_thread()->handle_alloc_failure(req, true);
+      const size_t req_byte = req.size() * HeapWordSize;
+      AllocTracer::send_allocation_requiring_gc_event(req_byte, checked_cast<uint>(control_thread()->get_gc_id()));
+      ShenandoahAllocationStallLogger stall_logger;
+
+      const size_t original_full_count = shenandoah_policy()->full_gc_count();
+      const size_t original_count = shenandoah_policy()->reclaiming_gc_count();
+      while (result == nullptr && !control_thread()->should_terminate()) {
+        control_thread()->handle_alloc_failure(req);
         result = allocate_memory_work(req, in_new_region);
+        if (result == nullptr) {
+          const size_t current_count = shenandoah_policy()->reclaiming_gc_count();
+          if (current_count - original_count >= ShenandoahFullGCThreshold) {
+            if (original_full_count == shenandoah_policy()->full_gc_count()) {
+              // We are not getting what we need from concurrent collections, and no full gcs ran
+              // while we waited, so request a full gc. Whether this satisfies the allocation or not,
+              // we are done trying.
+              control_thread()->handle_alloc_failure_full();
+              result = allocate_memory_work(req, in_new_region);
+            }
+            break;
+          }
+        }
       }
+
       if (result != nullptr) {
         // If our allocation request has been satisfied after it initially failed, we count this as good gc progress
         notify_gc_progress();
       }
       if (log_develop_is_enabled(Debug, gc, alloc)) {
-        ResourceMark rm;
         log_debug(gc, alloc)("Thread: %s, Result: " PTR_FORMAT ", Request: %s, Size: %zu"
                              ", Original: %zu, Latest: %zu",
                              Thread::current()->name(), p2i(result), req.type_string(), req.size(),
@@ -1001,8 +978,6 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
   } else {
     assert(req.is_gc_alloc(), "Can only accept GC allocs here");
     result = allocate_memory_work(req, in_new_region);
-    // Do not call handle_alloc_failure() here, because we cannot block.
-    // The allocation failure would be handled by the LRB slowpath with handle_alloc_failure_evac().
   }
 
   if (in_new_region) {
@@ -1022,12 +997,15 @@ HeapWord* ShenandoahHeap::allocate_memory(ShenandoahAllocRequest& req) {
             req.type_string(), requested, actual);
   }
 
-  return result;
-}
+  if (result == nullptr && req.is_mutator_alloc() && !is_vm_created()) {
+    if (SafepointSynchronize::is_at_safepoint()) {
+      oom_at_safepoint_during_initialization();
+    } else {
+      safepoint_and_oom_during_initialization();
+    }
+  }
 
-inline bool ShenandoahHeap::should_retry_allocation(size_t original_full_gc_count) const {
-  return shenandoah_policy()->full_gc_count() == original_full_gc_count
-      && !shenandoah_policy()->is_at_shutdown();
+  return result;
 }
 
 HeapWord* ShenandoahHeap::allocate_memory_work(ShenandoahAllocRequest& req, bool& in_new_region) {
@@ -1115,7 +1093,7 @@ public:
 
   void do_object(oop p) {
     shenandoah_assert_marked(nullptr, p);
-    if (!p->is_forwarded()) {
+    if (!ShenandoahForwarding::is_forwarded(p)) {
       _heap->evacuate_object(p, _thread);
     }
   }
@@ -1125,28 +1103,19 @@ class ShenandoahEvacuationTask : public WorkerTask {
 private:
   ShenandoahHeap* const _sh;
   ShenandoahCollectionSet* const _cs;
-  bool _concurrent;
 public:
   ShenandoahEvacuationTask(ShenandoahHeap* sh,
-                           ShenandoahCollectionSet* cs,
-                           bool concurrent) :
+                           ShenandoahCollectionSet* cs) :
     WorkerTask("Shenandoah Evacuation"),
     _sh(sh),
-    _cs(cs),
-    _concurrent(concurrent)
-  {}
+    _cs(cs) {
+  }
 
   void work(uint worker_id) {
-    if (_concurrent) {
-      ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_evac, ShenandoahPhaseTimings::Work, worker_id, true);
-      ShenandoahConcurrentWorkerSession worker_session(worker_id);
-      SuspendibleThreadSetJoiner stsj;
-      do_work();
-    } else {
-      ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::degen_gc_evac, ShenandoahPhaseTimings::Work, worker_id, true);
-      ShenandoahParallelWorkerSession worker_session(worker_id);
-      do_work();
-    }
+    ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_evac, ShenandoahPhaseTimings::Work, worker_id, true);
+    ShenandoahConcurrentWorkerSession worker_session(worker_id);
+    SuspendibleThreadSetJoiner stsj;
+    do_work();
   }
 
 private:
@@ -1157,7 +1126,11 @@ private:
       assert(r->has_live(), "Region %zu should have been reclaimed early", r->index());
       _sh->marked_object_iterate(r, &cl);
 
-      if (_sh->check_cancelled_gc_and_yield(_concurrent)) {
+      if (ShenandoahCollectorPolicy::should_abandon_evacuations(r)) {
+        break;
+      }
+
+      if (_sh->check_cancelled_gc_and_yield()) {
         break;
       }
     }
@@ -1176,6 +1149,9 @@ public:
     if (_resize && ShenandoahThreadLocalData::gclab_size(thread) > 0) {
       ShenandoahThreadLocalData::set_gclab_size(thread, 0);
     }
+
+    // Clear this for next evacuation phase
+    ShenandoahThreadLocalData::set_has_evac_failures(thread, false);
 
     if (ShenandoahHeap::heap()->mode()->is_generational()) {
       ShenandoahPLAB* shenandoah_plab = ShenandoahThreadLocalData::shenandoah_plab(thread);
@@ -1227,10 +1203,66 @@ private:
   ShenandoahGCStatePropagatorHandshakeClosure _propagator;
 };
 
-void ShenandoahHeap::evacuate_collection_set(ShenandoahGeneration* generation, bool concurrent) {
+class ShenandoahSelfForwardClosure : public ObjectClosure {
+  bool _self_forwarded;
+public:
+  ShenandoahSelfForwardClosure() : _self_forwarded(false) {}
+
+  void do_object(oop obj) override {
+    oop resolved = ShenandoahForwarding::try_forward_to(obj, obj);
+    if (resolved == obj) {
+      _self_forwarded = true;
+    }
+  }
+
+  bool self_forwarded_objects() const { return _self_forwarded; }
+};
+
+ShenandoahSelfForwardTask::ShenandoahSelfForwardTask(ShenandoahHeap* heap, ShenandoahCollectionSet* cs) :
+  WorkerTask("Shenandoah Self-Forward"),
+  _heap(heap),
+  _cs(cs) {
+  // Do not reset claim index, these workers pick up from where the evacuation workers left off
+  assert(!_cs->all_regions_claimed(), "Only here to self forward objects in unclaimed regions");
+  assert(_heap->has_self_forwarded_objects(), "Workers that did not evacuate a region must set this flag");
+}
+
+void ShenandoahSelfForwardTask::work(uint worker_id) {
+  ShenandoahConcurrentWorkerSession worker_session(worker_id);
+  SuspendibleThreadSetJoiner joiner;
+  ShenandoahHeapRegion* r;
+  while ((r = _cs->claim_next()) != nullptr) {
+    ShenandoahSelfForwardClosure cl;
+    _heap->marked_object_iterate(r, &cl);
+    if (cl.self_forwarded_objects()) {
+      r->set_has_self_forwards();
+    }
+
+    if (_heap->check_cancelled_gc_and_yield()) {
+      break;
+    }
+  }
+}
+
+void ShenandoahHeap::evacuate_collection_set(ShenandoahGeneration* generation) {
   assert(generation->is_global(), "Only global generation expected here");
-  ShenandoahEvacuationTask task(this, _collection_set, concurrent);
+  ShenandoahEvacuationTask task(this, _collection_set);
   workers()->run_task(&task);
+}
+
+void ShenandoahHeap::self_forward_stranded_objects() {
+  // When an object cannot be evacuated, it will be self-forwarded. Regions with self-forwarded objects
+  // can only be "partially" recycled. We have made a policy/design decision to stop trying to evacuate
+  // such regions. Instead, the workers will focus on evacuating regions that still have a chance of being
+  // completely evacuated. However, once a worker itself cannot refill its LABs, it will do nothing more
+  // beside create more partially evacuated regions. For this reason, such a worker exits the evacuation
+  // task. This leaves the remaining regions to the remaining workers who, we hope, may yet complete more
+  // successful evacuations. For the case that all workers exit before all the collection set regions are
+  // evacuated, we have this step below which simply self forwards all the objects in all the regions that
+  // were not evacuated out of the collection set.
+  log_debug(gc)("Cleaning up failed evacuations");
+  ShenandoahSelfForwardTask self_forward_task(this, collection_set());
+  workers()->run_task(&self_forward_task);
 }
 
 class ShenandoahCompleteStackWatermarkHandshakeClosure : public HandshakeClosure {
@@ -1258,7 +1290,6 @@ void ShenandoahHeap::concurrent_prepare_for_update_refs() {
     // by the following handshake.
     MutexLocker lock(Threads_lock);
 
-    // A cancellation at this point means the degenerated cycle must resume from update-refs.
     set_gc_state_concurrent(EVACUATION, false);
     set_gc_state_concurrent(UPDATE_REFS, true);
   }
@@ -1271,8 +1302,6 @@ void ShenandoahHeap::concurrent_prepare_for_update_refs() {
 
   // Now retire gclabs and plabs and propagate gc_state for mutator threads
   Handshake::execute(&prepare_for_update_refs);
-
-  _update_refs_iterator.reset();
 }
 
 void ShenandoahHeap::op_final_roots() {
@@ -1307,22 +1336,26 @@ oop ShenandoahHeap::evacuate_object(oop p, Thread* thread) {
   assert(thread == Thread::current(), "Expected thread parameter to be current thread.");
 
   ShenandoahHeapRegion* r = heap_region_containing(p);
-  assert(!r->is_humongous(), "never evacuate humongous objects");
+  if (has_self_forwarded_objects() && r->has_self_forwards()) {
+    // We don't want GC threads to evacuate objects in regions that have evacuation failures. We'd
+    // rather have them concentrate on regions that still have a chance of being completely evacuated.
+    return ShenandoahForwarding::try_forward_to(p, p);
+  }
 
-  ShenandoahAffiliation target_gen = r->affiliation();
-  return try_evacuate_object(p, thread, r, target_gen);
+  assert(!r->is_humongous(), "never evacuate humongous objects");
+  assert(r->is_young(), "Only expect evacuations from young in this mode");
+  return try_evacuate_object(p, thread, r, YOUNG_GENERATION);
 }
 
 oop ShenandoahHeap::try_evacuate_object(oop p, Thread* thread, ShenandoahHeapRegion* from_region,
                                                ShenandoahAffiliation target_gen) {
   assert(target_gen == YOUNG_GENERATION, "Only expect evacuations to young in this mode");
-  assert(from_region->is_young(), "Only expect evacuations from young in this mode");
   bool alloc_from_lab = true;
   HeapWord* copy = nullptr;
   size_t size = ShenandoahForwarding::size(p);
 
 #ifdef ASSERT
-  if (ShenandoahOOMDuringEvacALot &&
+  if (ShenandoahOOMDuringEvacALot && is_vm_created() &&
       (os::random() & 1) == 0) { // Simulate OOM every ~2nd slow-path call
     copy = nullptr;
   } else {
@@ -1341,33 +1374,34 @@ oop ShenandoahHeap::try_evacuate_object(oop p, Thread* thread, ShenandoahHeapReg
 #endif
 
   if (copy == nullptr) {
-    control_thread()->handle_alloc_failure_evac(size);
-
     // Install the self-forwarded bit on p so other evacuators/LRBs see
     // the object as "already handled, do not try to evacuate". The CAS
     // may fail if another thread concurrently installed a real forwardee
     // (they succeeded where we failed) or self-forwarded first.
-    markWord old_mark = p->mark();
-    if (old_mark.is_forwarded()) {
-      return ShenandoahForwarding::get_forwardee(p);
-    }
-    oop winner = ShenandoahForwarding::try_forward_to_self(p, old_mark);
-    if (winner == nullptr) {
-      // We own the self-forwarding. Flag the region so the degen/full GC
-      // entry drain knows to scan it for self_fwd bits to clear.
+    oop fwd = ShenandoahForwarding::try_forward_to(p, p);
+    if (fwd == p) {
+      // Now self-forwarded. Flag the region so other threads will not
+      // try to evacuate objects from here.
+      set_has_self_forwarded_objects();
       from_region->set_has_self_forwards();
-      return p;
     }
-    return winner;
+
+    // It does not matter if this thread did the self forwarding or not.
+    // This thread failed to allocate an evacuation copy.
+    ShenandoahThreadLocalData::set_has_evac_failures(thread, true);
+    return fwd;
   }
 
   if (ShenandoahEvacTracking) {
     evac_tracker()->begin_evacuation(thread, size * HeapWordSize, from_region->affiliation(), target_gen);
   }
 
-  // Copy the object:
-  Copy::aligned_disjoint_words(cast_from_oop<HeapWord*>(p), copy, size);
-
+  // Copy the object. The first word is critical for correctness, as we are checking
+  // the forwarding pointer that can be concurrently updated. Copy it directly and atomically.
+  // Then copy the rest non-atomically.
+  assert(size > 0, "Should be at least one word");
+  AtomicAccess::store(copy, AtomicAccess::load(cast_from_oop<HeapWord*>(p)));
+  Copy::disjoint_words(cast_from_oop<HeapWord*>(p) + 1, copy + 1, size - 1);
   oop copy_val = cast_to_oop(copy);
 
   // Relativize stack chunks before publishing the copy. After the forwarding CAS,
@@ -1380,7 +1414,7 @@ oop ShenandoahHeap::try_evacuate_object(oop p, Thread* thread, ShenandoahHeapReg
   }
 
   // Try to install the new forwarding pointer.
-  oop result = ShenandoahForwarding::try_update_forwardee(p, copy_val);
+  oop result = ShenandoahForwarding::try_forward_to(p, copy_val);
   if (result == copy_val) {
     // Successfully evacuated. Our copy is now the public one!
     shenandoah_assert_correct(nullptr, copy_val);
@@ -1413,81 +1447,48 @@ oop ShenandoahHeap::try_evacuate_object(oop p, Thread* thread, ShenandoahHeapReg
   }
 }
 
-// Clear the self_fwd bit on a live cset object, if set. Runs at a safepoint,
-// so a plain store is sufficient — no concurrent writers to the mark word.
-class ShenandoahUnSelfForwardObjectClosure : public ObjectClosure {
+class ShenandoahTrashRegionTask : public WorkerTask {
+  ShenandoahCollectionSet* _collection_set;
+  Atomic<size_t> _free_bytes_in_evac_failed_regions;
 public:
-  void do_object(oop obj) override {
-    markWord m = obj->mark();
-    if (m.is_self_forwarded()) {
-      obj->set_mark(m.unset_self_forwarded());
-    }
+  explicit ShenandoahTrashRegionTask(ShenandoahCollectionSet* collection_set)
+    : WorkerTask("ShenandoahTrashRegions")
+    , _collection_set(collection_set), _free_bytes_in_evac_failed_regions(0) {}
+
+  size_t free_bytes_in_evac_failed_regions() const {
+    return _free_bytes_in_evac_failed_regions.load_relaxed();
   }
-};
-
-// Parallel task over flagged cset regions. Iterates the live objects via the
-// mark bitmap (skipping evacuated and never-marked memory), clears self_fwd
-// bits, and resets the region flag once done.
-class ShenandoahUnSelfForwardTask : public WorkerTask {
-private:
-  ShenandoahHeap*          const _heap;
-  ShenandoahCollectionSet* const _cs;
-
-public:
-  ShenandoahUnSelfForwardTask(ShenandoahHeap* heap, ShenandoahCollectionSet* cs) :
-    WorkerTask("Shenandoah Un-Self-Forward"),
-    _heap(heap),
-    _cs(cs) {}
 
   void work(uint worker_id) override {
-    ShenandoahParallelWorkerSession worker_session(worker_id);
-    ShenandoahUnSelfForwardObjectClosure cl;
     ShenandoahHeapRegion* r;
-    while ((r = _cs->claim_next()) != nullptr) {
+    size_t free_bytes = 0;
+    while ((r = _collection_set->claim_next()) != nullptr) {
       if (r->has_self_forwards()) {
-        _heap->marked_object_iterate(r, &cl);
-        r->clear_has_self_forwards();
+        r->partially_recycle();
+        free_bytes += r->free();
+      } else {
+        r->make_trash();
       }
     }
+    _free_bytes_in_evac_failed_regions.add_then_fetch(free_bytes, memory_order_relaxed);
   }
 };
 
-void ShenandoahHeap::un_self_forward_cset_regions() {
-  assert(ShenandoahSafepoint::is_at_shenandoah_safepoint(), "must be at safepoint");
-  ShenandoahCollectionSet* cs = collection_set();
-  if (cs == nullptr || cs->is_empty()) {
-    return;
-  }
-  cs->clear_current_index();
-  ShenandoahUnSelfForwardTask task(this, cs);
-  workers()->run_task(&task);
-  DEBUG_ONLY(assert_no_self_forwards());
-}
-
-#ifdef ASSERT
-void ShenandoahHeap::assert_no_self_forwards() const {
-  assert(ShenandoahSafepoint::is_at_shenandoah_safepoint(), "must be at safepoint");
-  ShenandoahCollectionSet* cs = collection_set();
-  if (cs == nullptr) return;
-  cs->clear_current_index();
-  ShenandoahHeapRegion* r;
-  while ((r = cs->next()) != nullptr) {
-    assert(!r->has_self_forwards(), "region still flagged after drain");
-  }
-  cs->clear_current_index();
-}
-#endif
-
 void ShenandoahHeap::trash_cset_regions() {
-  ShenandoahHeapLocker locker(lock());
-
   ShenandoahCollectionSet* set = collection_set();
-  ShenandoahHeapRegion* r;
   set->clear_current_index();
-  while ((r = set->next()) != nullptr) {
-    r->make_trash();
+  if (has_self_forwarded_objects()) {
+    ShenandoahTrashRegionTask task(set);
+    workers()->run_task(&task);
+    log_debug(gc, free)("Memory available in regions that failed evacuation: " PROPERFMT,
+                        PROPERFMTARGS(task.free_bytes_in_evac_failed_regions()));
+  } else {
+    ShenandoahHeapRegion* r;
+    while ((r = set->next()) != nullptr) {
+      r->make_trash();
+    }
   }
-  collection_set()->clear();
+  set->clear();
 }
 
 void ShenandoahHeap::print_heap_regions_on(outputStream* st) const {
@@ -1574,10 +1575,6 @@ void ShenandoahHeap::labs_make_parsable() {
   }
 
   workers()->threads_do(&cl);
-
-  if (safepoint_workers() != nullptr) {
-    safepoint_workers()->threads_do(&cl);
-  }
 }
 
 void ShenandoahHeap::tlabs_retire(bool resize) {
@@ -1614,10 +1611,6 @@ void ShenandoahHeap::gclabs_retire(bool resize) {
   }
 
   workers()->threads_do(&cl);
-
-  if (safepoint_workers() != nullptr) {
-    safepoint_workers()->threads_do(&cl);
-  }
 }
 
 // Returns size in bytes
@@ -1634,7 +1627,7 @@ size_t ShenandoahHeap::max_tlab_size() const {
 
 void ShenandoahHeap::collect_as_vm_thread(GCCause::Cause cause) {
   // These requests are ignored because we can't easily have Shenandoah jump into
-  // a synchronous (degenerated or full) cycle while it is in the middle of a concurrent
+  // a synchronous (full) cycle while it is in the middle of a concurrent
   // cycle. We _could_ cancel the concurrent cycle and then try to run a cycle directly
   // on the VM thread, but this would confuse the control thread mightily and doesn't
   // seem worth the trouble. Instead, we will have the caller thread run (and wait for) a
@@ -1692,9 +1685,6 @@ void ShenandoahHeap::gc_threads_do(ThreadClosure* tcl) const {
   }
 
   workers()->threads_do(tcl);
-  if (_safepoint_workers != nullptr) {
-    _safepoint_workers->threads_do(tcl);
-  }
 }
 
 void ShenandoahHeap::print_tracing_info() const {
@@ -1734,8 +1724,7 @@ void ShenandoahHeap::set_active_generation(ShenandoahGeneration* generation) {
   _active_generation = generation;
 }
 
-void ShenandoahHeap::on_cycle_start(GCCause::Cause cause, ShenandoahGeneration* generation,
-                                    bool is_degenerated, bool is_out_of_cycle) {
+void ShenandoahHeap::on_cycle_start(GCCause::Cause cause, ShenandoahGeneration* generation) {
   shenandoah_policy()->record_collection_cause(cause);
 
   const GCCause::Cause current = gc_cause();
@@ -1744,21 +1733,30 @@ void ShenandoahHeap::on_cycle_start(GCCause::Cause cause, ShenandoahGeneration* 
 
   set_gc_cause(cause);
 
-  if (is_degenerated) {
-    generation->heuristics()->record_degenerated_cycle_start(is_out_of_cycle);
-  } else {
-    generation->heuristics()->record_cycle_start();
+  if (_uncommit_thread != nullptr) {
+    _uncommit_thread->on_gc_cycle_start();
+  }
+
+  generation->heuristics()->record_cycle_start();
+  if (mode()->is_generational() && generation->is_global()) {
+    // We are starting a global cycle, for heuristic's purposes, inform young and old too
+    young_generation()->heuristics()->record_cycle_start();
+    old_generation()->heuristics()->record_cycle_start();
   }
 }
 
-void ShenandoahHeap::on_cycle_end(ShenandoahGeneration* generation) {
-  assert(gc_cause() != GCCause::_no_gc, "cause wasn't set");
+void ShenandoahHeap::on_cycle_end(GCCause::Cause cause, ShenandoahGeneration* generation) {
+  assert(cause != GCCause::_no_gc, "cause wasn't set");
 
   generation->heuristics()->record_cycle_end();
   if (mode()->is_generational() && generation->is_global()) {
     // If we just completed a GLOBAL GC, claim credit for completion of young-gen and old-gen GC as well
     young_generation()->heuristics()->record_cycle_end();
     old_generation()->heuristics()->record_cycle_end();
+  }
+
+  if (_uncommit_thread != nullptr) {
+    _uncommit_thread->on_gc_cycle_end(ShenandoahCollectorPolicy::is_explicit_gc(cause));
   }
 
   set_gc_cause(GCCause::_no_gc);
@@ -1782,6 +1780,7 @@ class ObjectIterateScanRootClosure : public BasicOopIterateClosure {
 private:
   MarkBitMap* _bitmap;
   ShenandoahScanObjectStack* _oop_stack;
+  ShenandoahTaskQueue* _q;
 
   template <class T>
   void do_oop_work(T* p) {
@@ -1797,13 +1796,18 @@ private:
       assert(oopDesc::is_oop(obj), "must be a valid oop");
       if (!_bitmap->is_marked(obj)) {
         _bitmap->mark(obj);
-        _oop_stack->push(obj);
+        if (_oop_stack != nullptr) {
+          _oop_stack->push(obj);
+        }
+        if (_q != nullptr) {
+          _q->push(ShenandoahTask(obj));
+        }
       }
     }
   }
 public:
-  ObjectIterateScanRootClosure(MarkBitMap* bitmap, ShenandoahScanObjectStack* oop_stack) :
-    _bitmap(bitmap), _oop_stack(oop_stack) {}
+  ObjectIterateScanRootClosure(MarkBitMap* bitmap, ShenandoahScanObjectStack* oop_stack, ShenandoahTaskQueue* q) :
+    _bitmap(bitmap), _oop_stack(oop_stack), _q(q) {}
   void do_oop(oop* p)       { do_oop_work(p); }
   void do_oop(narrowOop* p) { do_oop_work(p); }
 };
@@ -1839,9 +1843,9 @@ void ShenandoahHeap::object_iterate(ObjectClosure* cl) {
     return;
 
   ShenandoahScanObjectStack oop_stack;
-  ObjectIterateScanRootClosure oops(&_aux_bit_map, &oop_stack);
+  ObjectIterateScanRootClosure oops(&_aux_bit_map, &oop_stack, nullptr);
   // Seed the stack with root scan
-  scan_roots_for_iteration(&oop_stack, &oops);
+  scan_roots_for_iteration(&oops, 1);
 
   // Work through the oop stack to traverse heap
   while (! oop_stack.is_empty()) {
@@ -1870,13 +1874,12 @@ bool ShenandoahHeap::prepare_aux_bitmap_for_iteration() {
   return true;
 }
 
-void ShenandoahHeap::scan_roots_for_iteration(ShenandoahScanObjectStack* oop_stack, ObjectIterateScanRootClosure* oops) {
+void ShenandoahHeap::scan_roots_for_iteration(ObjectIterateScanRootClosure* oops, uint num_workers) {
   // Process GC roots according to current GC cycle
   // This populates the work stack with initial objects
   // It is important to relinquish the associated locks before diving
   // into heap dumper
-  uint n_workers = safepoint_workers() != nullptr ? safepoint_workers()->active_workers() : 1;
-  ShenandoahHeapIterationRootScanner rp(n_workers);
+  ShenandoahHeapIterationRootScanner rp(num_workers);
   rp.roots_do(oops);
 }
 
@@ -1890,7 +1893,7 @@ void ShenandoahHeap::reclaim_aux_bitmap_for_iteration() {
 class ShenandoahObjectIterateParScanClosure : public BasicOopIterateClosure {
 private:
   MarkBitMap* _bitmap;
-  ShenandoahObjToScanQueue* _queue;
+  ShenandoahTaskQueue* _queue;
 
   template <class T>
   void do_oop_work(T* p) {
@@ -1904,63 +1907,62 @@ private:
       }
       assert(oopDesc::is_oop(obj), "Must be a valid oop");
       if (_bitmap->par_mark(obj)) {
-        _queue->push(ShenandoahMarkTask(obj));
+        _queue->push(ShenandoahTask(obj));
       }
     }
   }
 public:
-  ShenandoahObjectIterateParScanClosure(MarkBitMap* bitmap, ShenandoahObjToScanQueue* q) :
+  ShenandoahObjectIterateParScanClosure(MarkBitMap* bitmap, ShenandoahTaskQueue* q) :
     _bitmap(bitmap), _queue(q) {}
   void do_oop(oop* p)       { do_oop_work(p); }
   void do_oop(narrowOop* p) { do_oop_work(p); }
 };
 
-// Object iterator for parallel heap iteraion.
-// The root scanning phase happenes in construction as a preparation of
-// parallel marking queues.
-// Every worker processes it's own marking queue. work-stealing is used
-// to balance workload.
+// Object iterator for parallel heap iteration.
 class ShenandoahParallelObjectIterator : public ParallelObjectIteratorImpl {
 private:
   uint                         _num_workers;
   bool                         _init_ready;
   MarkBitMap*                  _aux_bit_map;
   ShenandoahHeap*              _heap;
-  ShenandoahScanObjectStack    _roots_stack; // global roots stack
-  ShenandoahObjToScanQueueSet* _task_queues;
+  ShenandoahTaskQueueSet*      _task_queues;
 public:
   ShenandoahParallelObjectIterator(uint num_workers, MarkBitMap* bitmap) :
         _num_workers(num_workers),
         _init_ready(false),
         _aux_bit_map(bitmap),
-        _heap(ShenandoahHeap::heap()) {
+        _heap(ShenandoahHeap::heap()),
+        _task_queues(nullptr) {
     // Initialize bitmap
-    _init_ready = _heap->prepare_aux_bitmap_for_iteration();
-    if (!_init_ready) {
+    if (!_heap->prepare_aux_bitmap_for_iteration()) {
       return;
     }
 
-    ObjectIterateScanRootClosure oops(_aux_bit_map, &_roots_stack);
-    _heap->scan_roots_for_iteration(&_roots_stack, &oops);
+    _task_queues = new ShenandoahTaskQueueSet(_num_workers);
 
-    _init_ready = prepare_worker_queues();
+    _task_queues->resize(1);
+    ObjectIterateScanRootClosure oops(_aux_bit_map, nullptr, _task_queues->queue(0));
+    _heap->scan_roots_for_iteration(&oops, 1);
+
+    if (_task_queues->is_empty()) {
+      return;
+    }
+
+    // Redistribute work over the queues, let no attached queue have work.
+    // The iterator does not promise that all workers would show up, so we
+    // want to start off with a small collection of stacks to work on.
+    // Slice the work in current queue, and then resize.
+    while (_task_queues->queue(0)->share());
+    _task_queues->resize(_num_workers);
+
+    _init_ready = true;
   }
 
   ~ShenandoahParallelObjectIterator() {
     // Reclaim bitmap
     _heap->reclaim_aux_bitmap_for_iteration();
     // Reclaim queue for workers
-    if (_task_queues!= nullptr) {
-      for (uint i = 0; i < _num_workers; ++i) {
-        ShenandoahObjToScanQueue* q = _task_queues->queue(i);
-        if (q != nullptr) {
-          delete q;
-          _task_queues->register_queue(i, nullptr);
-        }
-      }
-      delete _task_queues;
-      _task_queues = nullptr;
-    }
+    delete _task_queues;
   }
 
   virtual void object_iterate(ObjectClosure* cl, uint worker_id) {
@@ -1970,52 +1972,43 @@ public:
   }
 
 private:
-  // Divide global root_stack into worker queues
-  bool prepare_worker_queues() {
-    _task_queues = new ShenandoahObjToScanQueueSet((int) _num_workers);
-    // Initialize queues for every workers
-    for (uint i = 0; i < _num_workers; ++i) {
-      ShenandoahObjToScanQueue* task_queue = new ShenandoahObjToScanQueue();
-      _task_queues->register_queue(i, task_queue);
-    }
-    // Divide roots among the workers. Assume that object referencing distribution
-    // is related with root kind, use round-robin to make every worker have same chance
-    // to process every kind of roots
-    size_t roots_num = _roots_stack.size();
-    if (roots_num == 0) {
-      // No work to do
-      return false;
-    }
-
-    for (uint j = 0; j < roots_num; j++) {
-      uint stack_id = j % _num_workers;
-      oop obj = _roots_stack.pop();
-      _task_queues->queue(stack_id)->push(ShenandoahMarkTask(obj));
-    }
-    return true;
-  }
-
   void object_iterate_parallel(ObjectClosure* cl,
                                uint worker_id,
-                               ShenandoahObjToScanQueueSet* queue_set) {
+                               ShenandoahTaskQueueSet* queue_set) {
     assert(SafepointSynchronize::is_at_safepoint(), "safe iteration is only available during safepoints");
     assert(queue_set != nullptr, "task queue must not be null");
 
-    ShenandoahObjToScanQueue* q = queue_set->queue(worker_id);
+    ShenandoahTaskQueue* q = queue_set->queue(worker_id);
     assert(q != nullptr, "object iterate queue must not be null");
 
-    ShenandoahMarkTask t;
+    ShenandoahTask t;
     ShenandoahObjectIterateParScanClosure oops(_aux_bit_map, q);
 
-    // Work through the queue to traverse heap.
-    // Steal when there is no task in queue.
-    while (q->pop(t) || queue_set->steal(worker_id, t)) {
-      oop obj = t.obj();
-      assert(oopDesc::is_oop(obj), "must be a valid oop");
-      cl->do_object(obj);
-      obj->oop_iterate(&oops);
+    // Let the workers leave only after all queues are empty.
+    while (!_task_queues->is_empty()) {
+      // Work through the local queue.
+      uint stride = 0;
+      while (q->pop(t)) {
+        oop obj = t.obj();
+        assert(oopDesc::is_oop(obj), "must be a valid oop");
+        cl->do_object(obj);
+        obj->oop_iterate(&oops);
+        if (stride++ > ShenandoahMarkLoopStride) {
+          stride = 0;
+          while (_task_queues->is_starving() && q->share());
+        }
+      }
+
+      // No local/shared work, wait a little.
+      // This avoids contending over global queue status.
+      constexpr int SPINS = 1000;
+      for (int s = 0; s < SPINS; s++) {
+        if (_task_queues->has_shared_work()) {
+          break;
+        }
+        SpinPause();
+      }
     }
-    assert(q->is_empty(), "should be empty");
   }
 };
 
@@ -2138,29 +2131,6 @@ void ShenandoahHeap::do_class_unloading() {
   }
 }
 
-void ShenandoahHeap::stw_weak_refs(ShenandoahGeneration* generation, bool full_gc) {
-  // Weak refs processing
-  ShenandoahPhaseTimings::Phase phase = full_gc ? ShenandoahPhaseTimings::full_gc_weakrefs
-                                                : ShenandoahPhaseTimings::degen_gc_weakrefs;
-  ShenandoahTimingsTracker t(phase);
-  ShenandoahGCWorkerPhase worker_phase(phase);
-  generation->ref_processor()->process_references(phase, workers(), false /* concurrent */);
-}
-
-void ShenandoahHeap::prepare_update_heap_references() {
-  assert(ShenandoahSafepoint::is_at_shenandoah_safepoint(), "must be at safepoint");
-
-  // Evacuation is over, no GCLABs are needed anymore. GCLABs are under URWM, so we need to
-  // make them parsable for update code to work correctly. Plus, we can compute new sizes
-  // for future GCLABs here.
-  if (UseTLAB) {
-    ShenandoahGCPhase phase(ShenandoahPhaseTimings::degen_gc_init_update_refs_manage_gclabs);
-    gclabs_retire(ResizeTLAB);
-  }
-
-  _update_refs_iterator.reset();
-}
-
 void ShenandoahHeap::propagate_gc_state_to_all_threads() {
   assert(ShenandoahSafepoint::is_at_shenandoah_safepoint(), "Must be at Shenandoah safepoint");
   if (_gc_state_changed) {
@@ -2278,19 +2248,8 @@ size_t ShenandoahHeap::tlab_used() const {
   return _free_set->used_not_holding_lock();
 }
 
-bool ShenandoahHeap::try_cancel_gc(GCCause::Cause cause) {
-  while (true) {
-    const GCCause::Cause prev = _cancelled_gc.get();
-    if (prev != GCCause::_no_gc && prev != GCCause::_shenandoah_concurrent_gc && cause != GCCause::_shenandoah_stop_vm) {
-      // Only when the gc has not been cancelled, or it has been cancelled to interrupt an old marking cycle
-      // do we allow the new cancellation request to happen. We make an exception for stopping the VM.
-      return false;
-    }
-
-    if (_cancelled_gc.cmpxchg(cause, prev) == prev) {
-      return true;
-    }
-  }
+bool ShenandoahHeap::try_cancel_gc() {
+  return !is_stopping() && _cancelled_gc.try_set();
 }
 
 void ShenandoahHeap::cancel_concurrent_mark() {
@@ -2305,7 +2264,7 @@ void ShenandoahHeap::cancel_concurrent_mark() {
 }
 
 bool ShenandoahHeap::cancel_gc(GCCause::Cause cause) {
-  if (try_cancel_gc(cause)) {
+  if (try_cancel_gc()) {
     FormatBuffer<> msg("Cancelling GC: %s", GCCause::to_string(cause));
     log_info(gc,thread)("%s", msg.buffer());
     Events::log(Thread::current(), "%s", msg.buffer());
@@ -2340,90 +2299,6 @@ void ShenandoahHeap::stop() {
   }
 }
 
-void ShenandoahHeap::stw_unload_classes(bool full_gc) {
-  if (!unload_classes()) return;
-  ClassUnloadingContext ctx(_workers->active_workers(),
-                            true /* unregister_nmethods_during_purge */,
-                            false /* lock_nmethod_free_separately */);
-
-  // Unload classes and purge SystemDictionary.
-  {
-    ShenandoahPhaseTimings::Phase phase = full_gc ?
-                                          ShenandoahPhaseTimings::full_gc_purge_class_unload :
-                                          ShenandoahPhaseTimings::degen_gc_purge_class_unload;
-    ShenandoahIsAliveSelector is_alive;
-    {
-      CodeCache::UnlinkingScope scope(is_alive.is_alive_closure());
-      ShenandoahGCPhase gc_phase(phase);
-      ShenandoahGCWorkerPhase worker_phase(phase);
-      bool unloading_occurred = SystemDictionary::do_unloading(gc_timer());
-
-      ShenandoahClassUnloadingTask unlink_task(phase, unloading_occurred);
-      _workers->run_task(&unlink_task);
-    }
-    // Release unloaded nmethods's memory.
-    ClassUnloadingContext::context()->purge_and_free_nmethods();
-  }
-
-  {
-    ShenandoahGCPhase phase(full_gc ?
-                            ShenandoahPhaseTimings::full_gc_purge_cldg :
-                            ShenandoahPhaseTimings::degen_gc_purge_cldg);
-    ClassLoaderDataGraph::purge(true /* at_safepoint */);
-  }
-  // Resize and verify metaspace
-  MetaspaceGC::compute_new_size();
-
-  if (mode()->is_generational()) {
-    old_generation()->set_parsable(false);
-  }
-
-  DEBUG_ONLY(MetaspaceUtils::verify();)
-}
-
-// Weak roots are either pre-evacuated (final mark) or updated (final update refs),
-// so they should not have forwarded oops.
-// However, we do need to "null" dead oops in the roots, if can not be done
-// in concurrent cycles.
-void ShenandoahHeap::stw_process_weak_roots(bool full_gc) {
-  uint num_workers = _workers->active_workers();
-  ShenandoahPhaseTimings::Phase timing_phase = full_gc ?
-                                               ShenandoahPhaseTimings::full_gc_purge_weak_par :
-                                               ShenandoahPhaseTimings::degen_gc_purge_weak_par;
-  ShenandoahGCPhase phase(timing_phase);
-  ShenandoahGCWorkerPhase worker_phase(timing_phase);
-  // Cleanup weak roots
-  if (has_forwarded_objects()) {
-    ShenandoahForwardedIsAliveClosure is_alive;
-    ShenandoahNonConcUpdateRefsClosure keep_alive;
-    ShenandoahParallelWeakRootsCleaningTask<ShenandoahForwardedIsAliveClosure, ShenandoahNonConcUpdateRefsClosure>
-      cleaning_task(timing_phase, &is_alive, &keep_alive, num_workers);
-    _workers->run_task(&cleaning_task);
-  } else {
-    ShenandoahIsAliveClosure is_alive;
-#ifdef ASSERT
-    ShenandoahAssertNotForwardedClosure verify_cl;
-    ShenandoahParallelWeakRootsCleaningTask<ShenandoahIsAliveClosure, ShenandoahAssertNotForwardedClosure>
-      cleaning_task(timing_phase, &is_alive, &verify_cl, num_workers);
-#else
-    ShenandoahParallelWeakRootsCleaningTask<ShenandoahIsAliveClosure, DoNothingClosure>
-      cleaning_task(timing_phase, &is_alive, &do_nothing_cl, num_workers);
-#endif
-    _workers->run_task(&cleaning_task);
-  }
-}
-
-void ShenandoahHeap::parallel_cleaning(ShenandoahGeneration* generation, bool full_gc) {
-  assert(SafepointSynchronize::is_at_safepoint(), "Must be at a safepoint");
-  assert(is_stw_gc_in_progress(), "Only for Degenerated and Full GC");
-  ShenandoahGCPhase phase(full_gc ?
-                          ShenandoahPhaseTimings::full_gc_purge :
-                          ShenandoahPhaseTimings::degen_gc_purge);
-  stw_weak_refs(generation, full_gc);
-  stw_process_weak_roots(full_gc);
-  stw_unload_classes(full_gc);
-}
-
 void ShenandoahHeap::set_has_forwarded_objects(bool cond) {
   set_gc_state_at_safepoint(HAS_FORWARDED, cond);
 }
@@ -2440,10 +2315,6 @@ address ShenandoahHeap::in_cset_fast_test_addr() {
   ShenandoahHeap* heap = ShenandoahHeap::heap();
   assert(heap->collection_set() != nullptr, "Sanity");
   return (address) heap->collection_set()->biased_map_address();
-}
-
-void ShenandoahHeap::set_degenerated_gc_in_progress(bool in_progress) {
-  _degenerated_gc_in_progress.set_cond(in_progress);
 }
 
 void ShenandoahHeap::set_full_gc_in_progress(bool in_progress) {
@@ -2582,10 +2453,6 @@ void ShenandoahHeap::assert_gc_workers(uint nworkers) {
     // Use ParallelGCThreads inside safepoints
     assert(nworkers == ParallelGCThreads, "Use ParallelGCThreads (%u) within safepoint, not %u",
            ParallelGCThreads, nworkers);
-  } else {
-    // Use ConcGCThreads outside safepoints
-    assert(nworkers == ConcGCThreads, "Use ConcGCThreads (%u) outside safepoints, %u",
-           ConcGCThreads, nworkers);
   }
 }
 #endif
@@ -2596,7 +2463,6 @@ ShenandoahVerifier* ShenandoahHeap::verifier() {
   return _verifier;
 }
 
-template<bool CONCURRENT>
 class ShenandoahUpdateHeapRefsTask : public WorkerTask {
 private:
   ShenandoahHeap* _heap;
@@ -2609,25 +2475,19 @@ public:
   }
 
   void work(uint worker_id) {
-    if (CONCURRENT) {
-      ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_update_refs, ShenandoahPhaseTimings::Work, worker_id, true);
-      ShenandoahConcurrentWorkerSession worker_session(worker_id);
-      SuspendibleThreadSetJoiner stsj;
-      do_work<ShenandoahConcUpdateRefsClosure>(worker_id);
-    } else {
-      ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::degen_gc_update_refs, ShenandoahPhaseTimings::Work, worker_id, true);
-      ShenandoahParallelWorkerSession worker_session(worker_id);
-      do_work<ShenandoahNonConcUpdateRefsClosure>(worker_id);
-    }
+    ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_update_refs, ShenandoahPhaseTimings::Work, worker_id, true);
+    ShenandoahConcurrentWorkerSession worker_session(worker_id);
+    SuspendibleThreadSetJoiner stsj;
+    do_work<ShenandoahUpdateRefsClosure<true>>(worker_id);
   }
 
 private:
   template<class T>
   void do_work(uint worker_id) {
-    if (CONCURRENT && (worker_id == 0)) {
+    if (worker_id == 0) {
       // We ask the first worker to replenish the Mutator free set by moving regions previously reserved to hold the
       // results of evacuation.  These reserves are no longer necessary because evacuation has completed.
-      size_t cset_regions = _heap->collection_set()->count();
+      const size_t cset_regions = _heap->collection_set()->count();
 
       // Now that evacuation is done, we can reassign any regions that had been reserved to hold the results of evacuation
       // to the mutator free set.  At the end of GC, we will have cset_regions newly evacuated fully empty regions from
@@ -2635,16 +2495,18 @@ private:
       // next GC cycle.
       _heap->free_set()->move_regions_from_collector_to_mutator(cset_regions);
     }
-    // If !CONCURRENT, there's no value in expanding Mutator free set
+
     T cl;
     ShenandoahHeapRegion* r = _regions->next();
     while (r != nullptr) {
+      // Regions put into service after final mark will not have an update watermark. Regions with self forwarded objects
+      // must also have the references in these objects be updated.
       HeapWord* update_watermark = r->get_update_watermark();
       assert (update_watermark >= r->bottom(), "sanity");
-      if (r->is_active() && !r->is_cset()) {
+      if (r->is_update_required()) {
         _heap->marked_object_oop_iterate(r, &cl, update_watermark);
       }
-      if (_heap->check_cancelled_gc_and_yield(CONCURRENT)) {
+      if (_heap->check_cancelled_gc_and_yield()) {
         return;
       }
       r = _regions->next();
@@ -2652,37 +2514,26 @@ private:
   }
 };
 
-void ShenandoahHeap::update_heap_references(ShenandoahGeneration* generation, bool concurrent) {
+void ShenandoahHeap::update_heap_references(ShenandoahGeneration* generation) {
   assert(generation->is_global(), "Should only get global generation here");
-  assert(!is_full_gc_in_progress(), "Only for concurrent and degenerated GC");
-
-  if (concurrent) {
-    ShenandoahUpdateHeapRefsTask<true> task(&_update_refs_iterator);
-    workers()->run_task(&task);
-  } else {
-    ShenandoahUpdateHeapRefsTask<false> task(&_update_refs_iterator);
-    workers()->run_task(&task);
-  }
+  assert(!is_full_gc_in_progress(), "Only for concurrent GC");
+  ShenandoahRegionIterator update_refs_iterator(this);
+  ShenandoahUpdateHeapRefsTask task(&update_refs_iterator);
+  workers()->run_task(&task);
 }
 
-void ShenandoahHeap::update_heap_region_states(bool concurrent) {
+void ShenandoahHeap::update_heap_region_states() {
   assert(SafepointSynchronize::is_at_safepoint(), "Must be at a safepoint");
-  assert(!is_full_gc_in_progress(), "Only for concurrent and degenerated GC");
+  assert(!is_full_gc_in_progress(), "Only for concurrent GC");
 
   {
-    ShenandoahGCPhase phase(concurrent ?
-                            ShenandoahPhaseTimings::final_update_refs_update_region_states :
-                            ShenandoahPhaseTimings::degen_gc_final_update_refs_update_region_states);
-
+    ShenandoahGCPhase phase(ShenandoahPhaseTimings::final_update_refs_update_region_states);
     final_update_refs_update_region_states();
-
     assert_pinned_region_status();
   }
 
   {
-    ShenandoahGCPhase phase(concurrent ?
-                            ShenandoahPhaseTimings::final_update_refs_trash_cset :
-                            ShenandoahPhaseTimings::degen_gc_final_update_refs_trash_cset);
+    ShenandoahGCPhase phase(ShenandoahPhaseTimings::final_update_refs_trash_cset);
     trash_cset_regions();
   }
 }
@@ -2730,10 +2581,8 @@ void ShenandoahHeap::rebuild_free_set_within_phase() {
   }
 }
 
-void ShenandoahHeap::rebuild_free_set(bool concurrent) {
-  ShenandoahGCPhase phase(concurrent ?
-                          ShenandoahPhaseTimings::final_update_refs_rebuild_freeset :
-                          ShenandoahPhaseTimings::degen_gc_final_update_refs_rebuild_freeset);
+void ShenandoahHeap::rebuild_free_set() {
+  ShenandoahGCPhase phase(ShenandoahPhaseTimings::final_update_refs_rebuild_freeset);
   rebuild_free_set_within_phase();
 }
 
@@ -2794,22 +2643,10 @@ void ShenandoahHeap::uncommit_bitmap_slice(ShenandoahHeapRegion *r) {
   os::uncommit_memory(addr, len);
 }
 
-void ShenandoahHeap::forbid_uncommit() {
-  if (_uncommit_thread != nullptr) {
-    _uncommit_thread->forbid_uncommit();
-  }
-}
-
-void ShenandoahHeap::allow_uncommit() {
-  if (_uncommit_thread != nullptr) {
-    _uncommit_thread->allow_uncommit();
-  }
-}
-
 #ifdef ASSERT
-bool ShenandoahHeap::is_uncommit_in_progress() {
+bool ShenandoahHeap::is_uncommit_allowed() {
   if (_uncommit_thread != nullptr) {
-    return _uncommit_thread->is_uncommit_in_progress();
+    return _uncommit_thread->is_uncommit_allowed();
   }
   return false;
 }
@@ -2825,12 +2662,8 @@ void ShenandoahHeap::safepoint_synchronize_end() {
 }
 
 void ShenandoahHeap::try_inject_alloc_failure() {
-  if (ShenandoahAllocFailureALot && !cancelled_gc() && ((os::random() % 1000) > 950)) {
+  if (ShenandoahAllocFailureALot && is_vm_created() && !cancelled_gc() && ((os::random() % 1000) > 950)) {
     _inject_alloc_failure.set();
-    os::naked_short_sleep(1);
-    if (cancelled_gc()) {
-      log_info(gc)("Allocation failure was successfully injected");
-    }
   }
 }
 
