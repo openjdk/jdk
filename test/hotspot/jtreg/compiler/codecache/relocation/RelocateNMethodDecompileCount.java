@@ -77,6 +77,12 @@ public class RelocateNMethodDecompileCount {
 
         // Verify relocation did not count as a decompilation
         Asserts.assertEQ(0, WHITE_BOX.getMethodDecompileCount(method));
+
+        // Now actually deoptimize the method
+        WHITE_BOX.deoptimizeMethod(method);
+
+        // Ensure the decompile count was updated
+        Asserts.assertEQ(1, WHITE_BOX.getMethodDecompileCount(method));
     }
 
     private static void compileFunc() {
