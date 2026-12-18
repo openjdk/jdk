@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -138,13 +138,16 @@ public class HexFormatTest {
         return bytes;
     }
 
-    @Test
-    static void testToHex() {
-        HexFormat hex = HexFormat.of();
-        for (int i = 0; i < 32; i++) {
-            char c = hex.toLowHexDigit((byte)i);
-            String expected = Integer.toHexString(i & 0xf);
-            assertEquals(c, expected.charAt(0), "toHex formatting");
+    @Test(dataProvider="HexFormattersParsers")
+    static void testToHex(String unused1, String unused2, String unused3,
+                          boolean uppercase, HexFormat hex) {
+        for (int i = -512; i < 512; i++) {
+            char low = Character.forDigit(i & 0xf, 16);
+            char high = Character.forDigit((i >> 4) & 0xf, 16);
+            assertEquals(hex.toLowHexDigit(i), uppercase ? Character.toUpperCase(low) : low,
+                    "toLowHexDigit: " + i);
+            assertEquals(hex.toHighHexDigit(i), uppercase ? Character.toUpperCase(high) : high,
+                    "toHighHexDigit: " + i);
         }
     }
 
@@ -561,28 +564,33 @@ public class HexFormatTest {
                 .replace("\r", "\\r");
     }
 
-    @Test
-    static void testfromHexDigitsToInt() {
-        HexFormat hex = HexFormat.of();
-
-        String allHex = "76543210";
-        final int orig = 0x76543210;
-        for (int digits = 0; digits <= 8; digits++) {
-            String s = hex.toHexDigits(orig, digits);
-            long actual = HexFormat.fromHexDigits(s, 0, digits);
-            System.out.printf("    digits: %2d, formatted: \"%s\", parsed as: 0x%08x%n",
-                    digits, s, actual);
-            assertEquals(s, allHex.substring(8 - digits, 8));
-            long expected = (digits < 8) ? orig & ~(0xffffffff << (4 * digits)) : orig;
-            assertEquals(actual, expected);
+    @Test(dataProvider="HexFormattersParsers")
+    static void testfromHexDigitsToInt(String unused1, String unused2, String unused3,
+                                       boolean uppercase, HexFormat hex) {
+        for (String allHex : new String[]{"76543210", "fedcba98"}) {
+            if (uppercase) {
+                allHex = allHex.toUpperCase(Locale.ROOT);
+            }
+            final int orig = Integer.parseUnsignedInt(allHex, 16);
+            for (int digits = 0; digits <= 8; digits++) {
+                String s = hex.toHexDigits(orig, digits);
+                long actual = HexFormat.fromHexDigits(s, 0, digits);
+                System.out.printf("    digits: %2d, formatted: \"%s\", parsed as: 0x%08x%n",
+                        digits, s, actual);
+                assertEquals(s, allHex.substring(8 - digits, 8));
+                long expected = (digits < 8) ? orig & ~(0xffffffff << (4 * digits)) : orig;
+                assertEquals(actual, expected);
+            }
         }
     }
 
-    @Test
-    static void testfromHexDigitsToLong() {
-        HexFormat hex = HexFormat.of();
-
+    @Test(dataProvider="HexFormattersParsers")
+    static void testfromHexDigitsToLong(String unused1, String unused2, String unused3,
+                                        boolean uppercase, HexFormat hex) {
         String allHex = "fedcba9876543210";
+        if (uppercase) {
+            allHex = allHex.toUpperCase(Locale.ROOT);
+        }
         final long orig = 0xfedcba9876543210L;
         for (int digits = 0; digits <= 16; digits++) {
             String s = hex.toHexDigits(orig, digits);

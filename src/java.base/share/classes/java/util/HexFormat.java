@@ -622,14 +622,7 @@ public final class HexFormat {
      * @return the hexadecimal character for the low 4 bits {@code 0-3} of the value
      */
     public char toLowHexDigit(int value) {
-        value = value & 0xf;
-        if (value < 10) {
-            return (char)('0' + value);
-        }
-        if (!ucase) {
-            return (char)('a' - 10 + value);
-        }
-        return (char)('A' - 10 + value);
+        return (char)(HexDigits.digitPair(value, ucase) >> 8);
     }
 
     /**
@@ -643,14 +636,7 @@ public final class HexFormat {
      * @return the hexadecimal character for the bits {@code 4-7} of the value
      */
     public char toHighHexDigit(int value) {
-        value = (value >> 4) & 0xf;
-        if (value < 10) {
-            return (char)('0' + value);
-        }
-        if (!ucase) {
-            return (char)('a' - 10 + value);
-        }
-        return (char)('A' - 10 + value);
+        return (char)(HexDigits.digitPair(value, ucase) & 0xff);
     }
 
     /**
@@ -797,9 +783,14 @@ public final class HexFormat {
         if (digits == 0)
             return "";
         byte[] rep = new byte[digits];
-        for (int i = rep.length - 1; i >= 0; i--) {
-            rep[i] = (byte)toLowHexDigit((byte)(value));
-            value = value >>> 4;
+        for (int i = rep.length - 1; i > 0; i -= 2) {
+            short pair = HexDigits.digitPair((byte)value, ucase);
+            rep[i - 1] = (byte)pair;
+            rep[i] = (byte)(pair >>> 8);
+            value = value >>> 8;
+        }
+        if (digits % 2 != 0) {
+            rep[0] = (byte)toLowHexDigit((byte)value);
         }
         return jla.uncheckedNewStringWithLatin1Bytes(rep);
     }
