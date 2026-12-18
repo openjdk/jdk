@@ -41,11 +41,13 @@
 #include "nativeInst_x86.hpp"
 #include "oops/objArrayKlass.hpp"
 #include "oops/oop.inline.hpp"
+#include "prims/jvmtiExport.hpp"
 #include "runtime/frame.inline.hpp"
 #include "runtime/safepointMechanism.hpp"
 #include "runtime/sharedRuntime.hpp"
 #include "runtime/stubRoutines.hpp"
 #include "runtime/threadIdentifier.hpp"
+#include "utilities/macros.hpp"
 #include "utilities/powerOfTwo.hpp"
 #include "vmreg_x86.inline.hpp"
 
@@ -482,35 +484,22 @@ void LIR_Assembler::return_op(LIR_Opr result, C1SafepointPollStub* code_stub) {
       if (vk->can_be_returned_as_fields()) {
         address unpack_handler = vk->unpack_handler();
         assert(unpack_handler != nullptr, "must be");
-        __ call(RuntimeAddress(unpack_handler));
+        if (compilation()->env()->is_aot_compile()) {
+          // in AOT compiled code call the unpack handler indirectly
+          // via the klass. The handler's blob does not currently get
+          // saved to the archive. So, a direct call to the handler
+          // address cannot be injected into a caller that is saved
+          // and restored.
+          __ mov_metadata(rdi, vk->constant_encoding());
+          __ movptr(rdi, Address(rdi, ValueKlass::adr_members_offset()));
+          __ movptr(rdi, Address(rdi, ValueKlass::unpack_handler_offset()));
+          __ call(rdi);
+        } else {
+          __ call(RuntimeAddress(unpack_handler));
+        }
       }
     } else if (return_type->is_instance_klass() && (!return_type->is_loaded() || StressCallingConvention)) {
-      Label skip;
-      Label not_null;
-      __ testptr(rax, rax);
-      __ jcc(Assembler::notZero, not_null);
-      // Returned value is null, zero all return registers because they may belong to oop fields
-      __ xorq(j_rarg1, j_rarg1);
-      __ xorq(j_rarg2, j_rarg2);
-      __ xorq(j_rarg3, j_rarg3);
-      __ xorq(j_rarg4, j_rarg4);
-      __ xorq(j_rarg5, j_rarg5);
-      __ jmp(skip);
-      __ bind(not_null);
-
-      // Check if we are returning a non-null value type and load its fields into registers
-      __ test_oop_is_not_value_type(rax, rscratch1, skip, /* can_be_null= */ false);
-
-      // Load fields from a buffered value with a value class specific handler
-      __ load_klass(rdi, rax, rscratch1);
-      __ movptr(rdi, Address(rdi, ValueKlass::adr_members_offset()));
-      __ movptr(rdi, Address(rdi, ValueKlass::unpack_handler_offset()));
-      // Unpack handler can be null if value type is not scalarizable in returns
-      __ testptr(rdi, rdi);
-      __ jcc(Assembler::zero, skip);
-      __ call(rdi);
-
-      __ bind(skip);
+      __ maybe_return_value_as_fields();
     }
     // At this point, rax points to the value object (for interpreter or C1 caller).
     // The fields of the object are copied into registers (for C2 caller).
@@ -580,29 +569,24 @@ void LIR_Assembler::const2reg(LIR_Opr src, LIR_Opr dest, LIR_PatchCode patch_cod
     }
 
     case T_LONG: {
-#if INCLUDE_CDS
-      if (AOTCodeCache::is_on_for_dump()) {
-        address b = c->as_pointer();
-        if (b == (address)ThreadIdentifier::unsafe_offset()) {
-          __ lea(dest->as_register_lo(), ExternalAddress(b));
-          break;
-        }
-      }
-#endif
       assert(patch_code == lir_patch_none, "no patching handled here");
-#if INCLUDE_CDS
-      if (AOTCodeCache::is_on_for_dump()) {
+      if (compilation()->env()->is_aot_compile()) {
         address b = c->as_pointer();
         if (b == (address)ThreadIdentifier::unsafe_offset()) {
           __ lea(dest->as_register_lo(), ExternalAddress(b));
           break;
         }
+#if INCLUDE_JVMTI
+        if (b == (address)&JvmtiExport::_should_notify_object_alloc) {
+          __ lea(dest->as_register_lo(), ExternalAddress(b));
+          break;
+        }
+#endif
         if (AOTRuntimeConstants::contains(b)) {
           __ load_aotrc_address(dest->as_register_lo(), b);
           break;
         }
       }
-#endif
       __ movptr(dest->as_register_lo(), (intptr_t)c->as_jlong());
       break;
     }
@@ -813,6 +797,13 @@ void LIR_Assembler::reg2reg(LIR_Opr src, LIR_Opr dest) {
   } else {
     ShouldNotReachHere();
   }
+}
+
+void LIR_Assembler::decode_heap_oop(LIR_Opr src, LIR_Opr dest) {
+  assert(UseCompressedOops, "should only be used with compressed oops");
+  Register dst = dest->as_pointer_register();
+  move_regs(src->as_pointer_register(), dst);
+  __ decode_heap_oop(dst);
 }
 
 void LIR_Assembler::reg2stack(LIR_Opr src, LIR_Opr dest, BasicType type) {
@@ -1569,21 +1560,6 @@ void LIR_Assembler::emit_opTypeCheck(LIR_OpTypeCheck* op) {
         ShouldNotReachHere();
       }
 
-}
-
-void LIR_Assembler::emit_opFlattenedArrayCheck(LIR_OpFlattenedArrayCheck* op) {
-  // We are loading/storing from/to an array that *may* be a flat array (the
-  // declared type is Object[], abstract[], interface[] or VT.ref[]).
-  // If this array is a flat array, take the slow path.
-  __ test_flat_array_oop(op->array()->as_register(), op->tmp()->as_register(), *op->stub()->entry());
-}
-
-void LIR_Assembler::emit_opNullFreeArrayCheck(LIR_OpNullFreeArrayCheck* op) {
-  // We are storing into an array that *may* be null-free (the declared type is
-  // Object[], abstract[], interface[] or VT.ref[]).
-  Register tmp = op->tmp()->as_register();
-  __ movptr(tmp, Address(op->array()->as_register(), oopDesc::mark_offset_in_bytes()));
-  __ testl(tmp, markWord::null_free_array_bit_in_place);
 }
 
 void LIR_Assembler::emit_opSubstitutabilityCheck(LIR_OpSubstitutabilityCheck* op) {
@@ -2433,7 +2409,7 @@ void LIR_Assembler::shift_op(LIR_Code code, LIR_Opr left, jint count, LIR_Opr de
   if (dest->is_single_cpu()) {
     // first move left into dest so that left is not destroyed by the shift
     Register value = dest->as_register();
-    count = count & 0x1F; // Java spec
+    count &= right_n_bits(LogBitsPerInt); // Java spec
 
     move_regs(left->as_register(), value);
     switch (code) {
@@ -2445,7 +2421,7 @@ void LIR_Assembler::shift_op(LIR_Code code, LIR_Opr left, jint count, LIR_Opr de
   } else if (dest->is_double_cpu()) {
     // first move left into dest so that left is not destroyed by the shift
     Register value = dest->as_register_lo();
-    count = count & 0x1F; // Java spec
+    count &= right_n_bits(LogBitsPerLong); // Java spec
 
     move_regs(left->as_register_lo(), value);
     switch (code) {
@@ -2533,7 +2509,7 @@ void LIR_Assembler::emit_arraycopy(LIR_OpArrayCopy* op) {
   }
 
   // if we don't know anything, just go through the generic arraycopy
-  if (default_type == nullptr) {
+  if (default_type == nullptr || !default_type->is_loaded()) {
     // save outgoing arguments on stack in case call to System.arraycopy is needed
     // HACK ALERT. This code used to push the parameters in a hardwired fashion
     // for interpreter calling conventions. Now we have to do it in new style conventions.

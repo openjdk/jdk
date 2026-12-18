@@ -152,9 +152,9 @@ public class TestEliminateAutoBox {
 
     // Eliminate an implicit Integer unbox followed by an implicit box.
     @Test
-    @IR(failOn = {IRNode.ALLOC_OF, "Integer", IRNode.STATIC_CALL_OF_METHOD, "Integer::intValue"})
+    @IR(failOn = {IRNode.STATIC_CALL_OF_METHOD, "Integer::intValue"})
     @IR(applyIf = {"ValueTypeReturnedAsFields", "true"},
-        failOn = {IRNode.STATIC_CALL_OF_METHOD, "Integer::valueOf"})
+        failOn = {IRNode.ALLOC_OF, "Integer", IRNode.STATIC_CALL_OF_METHOD, "Integer::valueOf"})
     public static Integer testUnboxBoxImplicitInt(Integer i) {
         int res = i;
         return res;
@@ -175,9 +175,9 @@ public class TestEliminateAutoBox {
 
     // Eliminate an explicit Integer.intValue followed by valueOf.
     @Test
-    @IR(failOn = {IRNode.ALLOC_OF, "Integer", IRNode.STATIC_CALL_OF_METHOD, "Integer::intValue"})
+    @IR(failOn = {IRNode.STATIC_CALL_OF_METHOD, "Integer::intValue"})
     @IR(applyIf = {"ValueTypeReturnedAsFields", "true"},
-        failOn = {IRNode.STATIC_CALL_OF_METHOD, "Integer::valueOf"})
+        failOn = {IRNode.ALLOC_OF, "Integer", IRNode.STATIC_CALL_OF_METHOD, "Integer::valueOf"})
     public static Integer testUnboxBoxExplicitInt(Integer i) {
         int res = i.intValue();
         return Integer.valueOf(res);
@@ -259,9 +259,9 @@ public class TestEliminateAutoBox {
 
     // Eliminate an implicit Long unbox followed by an implicit box.
     @Test
-    @IR(failOn = {IRNode.ALLOC_OF, "Long", IRNode.STATIC_CALL_OF_METHOD, "Long::longValue"})
+    @IR(failOn = {IRNode.STATIC_CALL_OF_METHOD, "Long::longValue"})
     @IR(applyIf = {"ValueTypeReturnedAsFields", "true"},
-        failOn = {IRNode.STATIC_CALL_OF_METHOD, "Long::valueOf"})
+        failOn = {IRNode.ALLOC_OF, "Long", IRNode.STATIC_CALL_OF_METHOD, "Long::valueOf"})
     public static Long testUnboxBoxImplicitLong(Long l) {
         long res = l;
         return res;
@@ -282,9 +282,9 @@ public class TestEliminateAutoBox {
 
     // Eliminate an explicit Long.longValue followed by valueOf.
     @Test
-    @IR(failOn = {IRNode.ALLOC_OF, "Long", IRNode.STATIC_CALL_OF_METHOD, "Long::longValue"})
+    @IR(failOn = {IRNode.STATIC_CALL_OF_METHOD, "Long::longValue"})
     @IR(applyIf = {"ValueTypeReturnedAsFields", "true"},
-        failOn = {IRNode.STATIC_CALL_OF_METHOD, "Long::valueOf"})
+        failOn = {IRNode.ALLOC_OF, "Long", IRNode.STATIC_CALL_OF_METHOD, "Long::valueOf"})
     public static Long testUnboxBoxExplicitLong(Long l) {
         long res = l.longValue();
         return Long.valueOf(res);
@@ -366,9 +366,9 @@ public class TestEliminateAutoBox {
 
     // Eliminate an implicit Double unbox followed by an implicit box.
     @Test
-    @IR(failOn = {IRNode.ALLOC_OF, "Double", IRNode.STATIC_CALL_OF_METHOD, "Double::doubleValue"})
+    @IR(failOn = {IRNode.STATIC_CALL_OF_METHOD, "Double::doubleValue"})
     @IR(applyIf = {"ValueTypeReturnedAsFields", "true"},
-        failOn = {IRNode.STATIC_CALL_OF_METHOD, "Double::valueOf"})
+        failOn = {IRNode.ALLOC_OF, "Double", IRNode.STATIC_CALL_OF_METHOD, "Double::valueOf"})
     public static Double testUnboxBoxImplicitDouble(Double d) {
         double res = d;
         return res;
@@ -389,9 +389,9 @@ public class TestEliminateAutoBox {
 
     // Eliminate an explicit Double.doubleValue followed by valueOf.
     @Test
-    @IR(failOn = {IRNode.ALLOC_OF, "Double", IRNode.STATIC_CALL_OF_METHOD, "Double::doubleValue"})
+    @IR(failOn = {IRNode.STATIC_CALL_OF_METHOD, "Double::doubleValue"})
     @IR(applyIf = {"ValueTypeReturnedAsFields", "true"},
-        failOn = {IRNode.STATIC_CALL_OF_METHOD, "Double::valueOf"})
+        failOn = {IRNode.ALLOC_OF, "Double", IRNode.STATIC_CALL_OF_METHOD, "Double::valueOf"})
     public static Double testUnboxBoxExplicitDouble(Double d) {
         double res = d.doubleValue();
         return Double.valueOf(res);

@@ -63,7 +63,10 @@ ShenandoahGenerationalEvacuationTask::ShenandoahGenerationalEvacuationTask(Shena
 }
 
 void ShenandoahGenerationalEvacuationTask::work(uint worker_id) {
-  ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_evac, ShenandoahPhaseTimings::Work, worker_id, true);
+  ShenandoahPhaseTimings::Phase phase = _only_promote_regions ?
+    ShenandoahPhaseTimings::complete_abbreviated_promote_in_place :
+    ShenandoahPhaseTimings::conc_evac;
+  ShenandoahWorkerTimingsTracker timer(phase, ShenandoahPhaseTimings::Work, worker_id, true);
   ShenandoahConcurrentWorkerSession worker_session(worker_id);
   SuspendibleThreadSetJoiner stsj;
   do_work();
@@ -80,7 +83,7 @@ void ShenandoahGenerationalEvacuationTask::do_work() {
 }
 
 void log_region(const ShenandoahHeapRegion* r, LogStream* ls) {
-  ls->print_cr("GenerationalEvacuationTask, looking at %s region %zu, (age: %d) [%s, %s, %s]",
+  ls->print_cr("GenerationalEvacuationTask, looking at %s region %zu, (age: %u) [%s, %s, %s]",
               r->is_old()? "old": r->is_young()? "young": "free", r->index(), r->age(),
               r->is_active()? "active": "inactive",
               r->is_humongous()? (r->is_humongous_start()? "humongous_start": "humongous_continuation"): "regular",

@@ -27,6 +27,7 @@
 
 #include "gc/shenandoah/shenandoahClosures.hpp"
 
+#include "classfile/classLoaderData.inline.hpp"
 #include "gc/shared/barrierSetNMethod.hpp"
 #include "gc/shenandoah/shenandoahAsserts.hpp"
 #include "gc/shenandoah/shenandoahBarrierSet.hpp"
@@ -67,14 +68,23 @@ void ShenandoahFlushSATBHandshakeClosure::do_thread(Thread* thread) {
   _qset.flush_queue(ShenandoahThreadLocalData::satb_mark_queue(thread));
 }
 
-ShenandoahMarkRefsSuperClosure::ShenandoahMarkRefsSuperClosure(ShenandoahObjToScanQueue* q,
+ShenandoahMarkRefsSuperClosure::ShenandoahMarkRefsSuperClosure(ShenandoahTaskQueue* q,
                                                                ShenandoahReferenceProcessor* rp,
-                                                               ShenandoahObjToScanQueue* old_q) :
+                                                               ShenandoahTaskQueue* old_q) :
         ShenandoahSuperClosure(rp),
         _queue(q),
         _old_queue(old_q),
         _mark_context(ShenandoahHeap::heap()->marking_context()),
         _weak(false) {}
+
+void ShenandoahMarkRefsSuperClosure::do_cld(ClassLoaderData* cld) {
+  cld->oops_do(this, _weak ? ClassLoaderData::_claim_finalizable
+                           : ClassLoaderData::_claim_strong);
+}
+
+void ShenandoahMarkRefsSuperClosure::do_klass(Klass* k) {
+  do_cld(k->class_loader_data());
+}
 
 template<class T, ShenandoahGenerationType GENERATION, bool REDIRTY>
 ALWAYSINLINE

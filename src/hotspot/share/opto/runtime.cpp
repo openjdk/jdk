@@ -245,15 +245,14 @@ const TypeFunc* OptoRuntime::_intpoly_montgomeryMult_P256_Type    = nullptr;
 const TypeFunc* OptoRuntime::_intpoly_assign_Type                 = nullptr;
 const TypeFunc* OptoRuntime::_intpoly_mult_25519_Type             = nullptr;
 const TypeFunc* OptoRuntime::_intpoly_square_25519_Type           = nullptr;
+const TypeFunc* OptoRuntime::_intpoly_mult_P384_Type              = nullptr;
+const TypeFunc* OptoRuntime::_intpoly_square_P384_Type            = nullptr;
 const TypeFunc* OptoRuntime::_updateBytesCRC32_Type               = nullptr;
 const TypeFunc* OptoRuntime::_updateBytesCRC32C_Type              = nullptr;
 const TypeFunc* OptoRuntime::_updateBytesAdler32_Type             = nullptr;
 const TypeFunc* OptoRuntime::_osr_end_Type                        = nullptr;
 const TypeFunc* OptoRuntime::_register_finalizer_Type             = nullptr;
 const TypeFunc* OptoRuntime::_vthread_transition_Type             = nullptr;
-#if INCLUDE_JFR
-const TypeFunc* OptoRuntime::_class_id_load_barrier_Type          = nullptr;
-#endif // INCLUDE_JFR
 const TypeFunc* OptoRuntime::_dtrace_method_entry_exit_Type       = nullptr;
 const TypeFunc* OptoRuntime::_dtrace_object_alloc_Type            = nullptr;
 
@@ -299,6 +298,23 @@ void OptoRuntime::complete_monitor_locking_C(oopDesc* obj, BasicLock* lock, Java
 
 JRT_ENTRY(void, OptoRuntime::compile_method_C(Method* method, JavaThread* current))
   methodHandle m(current, method);
+  if (m->method_holder()->is_not_initialized()) {
+    // 'is_not_initialized' means not only '!is_initialized', but also that
+    // initialization has not been started yet ('!being_initialized')
+    // Do not compile methods in uninitialized classes.
+    // A non-static method of an interface can be called before the interface is initialized.
+    MutexLocker ml(NMethodState_lock, Mutex::_no_safepoint_check_flag);
+    MethodCounters* mc = method->method_counters();
+    nmethod* nm = method->code();
+    if (nm != nullptr && nm->is_aot() &&     // AOT code is still used?
+        mc != nullptr &&
+        mc->invocation_counter()->carry()) { // Still armed?
+      // Reset AOT code invocation counter to request C2 JIT compilation again later.
+      mc->invocation_counter()->init();
+    }
+    return;
+  }
+
   CompLevel level = CompLevel_full_optimization;
   CompileBroker::compile_method(m, InvocationEntryBci, level, 0, nullptr, CompileTask::Reason_MustBeCompiled, current);
   if (HAS_PENDING_EXCEPTION) {
@@ -1872,6 +1888,41 @@ static const TypeFunc* make_intpoly_square_25519_Type() {
   return TypeFunc::make(domain, range);
 }
 
+static const TypeFunc* make_intpoly_mult_P384_Type() {
+  int argcnt = 3;
+
+  const Type** fields = TypeTuple::fields(argcnt);
+  int argp = TypeFunc::Parms;
+  fields[argp++] = TypePtr::NOTNULL;    // a array
+  fields[argp++] = TypePtr::NOTNULL;    // b array
+  fields[argp++] = TypePtr::NOTNULL;    // r(esult) array
+  assert(argp == TypeFunc::Parms + argcnt, "correct decoding");
+  const TypeTuple* domain = TypeTuple::make(TypeFunc::Parms+argcnt, fields);
+
+  // result type needed
+  fields = TypeTuple::fields(1);
+  fields[TypeFunc::Parms + 0] = nullptr; // void
+  const TypeTuple* range = TypeTuple::make(TypeFunc::Parms, fields);
+  return TypeFunc::make(domain, range);
+}
+
+static const TypeFunc* make_intpoly_square_P384_Type() {
+  int argcnt = 2;
+
+  const Type** fields = TypeTuple::fields(argcnt);
+  int argp = TypeFunc::Parms;
+  fields[argp++] = TypePtr::NOTNULL;    // a array
+  fields[argp++] = TypePtr::NOTNULL;    // r(esult) array
+  assert(argp == TypeFunc::Parms + argcnt, "correct decoding");
+  const TypeTuple* domain = TypeTuple::make(TypeFunc::Parms+argcnt, fields);
+
+  // result type needed
+  fields = TypeTuple::fields(1);
+  fields[TypeFunc::Parms + 0] = nullptr; // void
+  const TypeTuple* range = TypeTuple::make(TypeFunc::Parms, fields);
+  return TypeFunc::make(domain, range);
+}
+
 //------------- Interpreter state for on stack replacement
 static const TypeFunc* make_osr_end_Type() {
   // create input type (domain)
@@ -2239,22 +2290,6 @@ static const TypeFunc* make_register_finalizer_Type() {
   return TypeFunc::make(domain, range);
 }
 
-#if INCLUDE_JFR
-static const TypeFunc* make_class_id_load_barrier_Type() {
-  // create input type (domain)
-  const Type **fields = TypeTuple::fields(1);
-  fields[TypeFunc::Parms+0] = TypeInstPtr::KLASS;
-  const TypeTuple *domain = TypeTuple::make(TypeFunc::Parms + 1, fields);
-
-  // create result type (range)
-  fields = TypeTuple::fields(0);
-
-  const TypeTuple *range = TypeTuple::make(TypeFunc::Parms + 0, fields);
-
-  return TypeFunc::make(domain,range);
-}
-#endif // INCLUDE_JFR
-
 //-----------------------------------------------------------------------------
 static const TypeFunc* make_dtrace_method_entry_exit_Type() {
   // create input type (domain)
@@ -2444,15 +2479,14 @@ void OptoRuntime::initialize_types() {
   _intpoly_assign_Type                = make_intpoly_assign_Type();
   _intpoly_mult_25519_Type            = make_intpoly_mult_25519_Type();
   _intpoly_square_25519_Type          = make_intpoly_square_25519_Type();
+  _intpoly_mult_P384_Type             = make_intpoly_mult_P384_Type();
+  _intpoly_square_P384_Type           = make_intpoly_square_P384_Type();
   _updateBytesCRC32_Type              = make_updateBytesCRC32_Type();
   _updateBytesCRC32C_Type             = make_updateBytesCRC32C_Type();
   _updateBytesAdler32_Type            = make_updateBytesAdler32_Type();
   _osr_end_Type                       = make_osr_end_Type();
   _register_finalizer_Type            = make_register_finalizer_Type();
   _vthread_transition_Type            = make_vthread_transition_Type();
-  JFR_ONLY(
-    _class_id_load_barrier_Type       = make_class_id_load_barrier_Type();
-  )
   _dtrace_method_entry_exit_Type      = make_dtrace_method_entry_exit_Type();
   _dtrace_object_alloc_Type           = make_dtrace_object_alloc_Type();
 }

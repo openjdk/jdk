@@ -112,10 +112,13 @@ static OSStatus completeCertChain(
     CFIndex                     numResCerts;
     CFIndex                     dex;
     OSStatus                     ortn;
-      SecCertificateRef             certRef;
+    SecCertificateRef             certRef;
 
     /* First element in out array is the SecIdentity */
     certArray = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+    if (certArray == NULL) {
+        return memFullErr;
+    }
     CFArrayAppendValue(certArray, identity);
 
     /* the single element in certs-to-be-evaluated comes from the identity */
@@ -134,7 +137,12 @@ static OSStatus completeCertChain(
      * root cert DB.
      */
     subjCerts = CFArrayCreateMutable(NULL, 1, &kCFTypeArrayCallBacks);
-    CFArraySetValueAtIndex(subjCerts, 0, certRef);
+    if (subjCerts == NULL) {
+        CFRelease(certArray);
+        CFRelease(certRef);
+        return memFullErr;
+    }
+    CFArrayAppendValue(subjCerts, certRef);
 
     /* the array owns the subject cert ref now */
     CFRelease(certRef);
@@ -182,6 +190,9 @@ static OSStatus completeCertChain(
                                               CFArrayGetCount(currAnchors) + 1,
                                               currAnchors);
         CFRelease(currAnchors);
+        if (newAnchors == NULL) {
+            goto errOut;
+        }
         CFArrayAppendValue(newAnchors, trustedAnchor);
         ortn = SecTrustSetAnchorCertificates(secTrust, newAnchors);
         CFRelease(newAnchors);
@@ -762,26 +773,11 @@ JNIEXPORT jlong JNICALL Java_apple_security_KeychainStore__1addItemToKeychain
 
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init]; \
     @try {
-        jsize dataSize = (*env)->GetArrayLength(env, rawDataObj);
-        jbyte *rawData = (*env)->GetByteArrayElements(env, rawDataObj, NULL);
-        if (rawData == NULL) {
-            goto errOut;
-        }
-
-        CFDataRef cfDataToImport = CFDataCreate(kCFAllocatorDefault, (UInt8 *)rawData, dataSize);
-        CFArrayRef createdItems = NULL;
-
-        SecKeychainRef defaultKeychain = NULL;
-        SecKeychainCopyDefault(&defaultKeychain);
-
-        SecExternalFormat dataFormat = (isCertificate == JNI_TRUE ? kSecFormatX509Cert : kSecFormatWrappedPKCS8);
-
         // Convert the password obj into a CFStringRef that the keychain importer can use for encryption.
-        SecKeyImportExportParameters paramBlock;
         CFStringRef passwordStrRef = NULL;
-
         jsize passwordLen = 0;
         jchar *passwordChars = NULL;
+        jbyte *rawData = NULL;
 
         if (passwordObj) {
             passwordLen = (*env)->GetArrayLength(env, passwordObj);
@@ -799,6 +795,24 @@ JNIEXPORT jlong JNICALL Java_apple_security_KeychainStore__1addItemToKeychain
             }
         }
 
+        jsize dataSize = (*env)->GetArrayLength(env, rawDataObj);
+        rawData = (*env)->GetByteArrayElements(env, rawDataObj, NULL);
+        if (rawData == NULL) {
+            goto errOut;
+        }
+
+        CFDataRef cfDataToImport = CFDataCreate(kCFAllocatorDefault, (UInt8 *)rawData, dataSize);
+        CFArrayRef createdItems = NULL;
+        if (cfDataToImport == NULL) {
+            goto errOut;
+        }
+
+        SecKeychainRef defaultKeychain = NULL;
+        SecKeychainCopyDefault(&defaultKeychain);
+
+        SecExternalFormat dataFormat = (isCertificate == JNI_TRUE ? kSecFormatX509Cert : kSecFormatWrappedPKCS8);
+        SecKeyImportExportParameters paramBlock;
+
         paramBlock.version = SEC_KEY_IMPORT_EXPORT_PARAMS_VERSION;
         // Note that setting the flags field **requires** you to pass in a password of some kind.  The keychain will not prompt you.
         paramBlock.flags = 0;
@@ -811,9 +825,7 @@ JNIEXPORT jlong JNICALL Java_apple_security_KeychainStore__1addItemToKeychain
 
         err = SecKeychainItemImport(cfDataToImport, NULL, &dataFormat, NULL,
                                     0, &paramBlock, defaultKeychain, &createdItems);
-        if (cfDataToImport != NULL) {
-            CFRelease(cfDataToImport);
-        }
+        CFRelease(cfDataToImport);
 
         if (err == noErr) {
             SecKeychainItemRef anItem = (SecKeychainItemRef)CFArrayGetValueAtIndex(createdItems, 0);

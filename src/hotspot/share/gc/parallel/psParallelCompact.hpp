@@ -132,12 +132,12 @@ public:
     bool completed() const { return state_status(state()) == status_completed; }
     const char* status_name() const {
       switch (state_status(state())) {
-        case status_init:          return "init";
-        case status_normal:        return "normal";
-        case status_shadow:        return "shadow";
-        case status_filled_shadow: return "filled_shadow";
-        case status_completed:     return "completed";
-        default:                   return "unknown";
+        case status_init:           return "init";
+        case status_normal:         return "normal";
+        case status_shadow_claimed: return "shadow_claimed";
+        case status_shadow_filled:  return "shadow_filled";
+        case status_completed:      return "completed";
+        default:                    return "unknown";
       }
     }
 
@@ -150,29 +150,29 @@ public:
       _partial_obj_size = (region_sz_t) words;
     }
 
-    inline void set_destination_count(uint count);
+    void set_destination_count(uint count);
 
-    inline void set_completed();
-    inline bool available_to_normal();
+    void set_completed();
+    bool available_to_normal();
 
     // These are atomic.
     void add_live_obj(size_t words) {
       assert(words <= RegionSize - live_obj_size(), "overflow");
       _live_obj_size.add_then_fetch(static_cast<region_sz_t>(words));
     }
-    inline void decrement_destination_count();
-    inline bool try_mark_normal();
-    inline bool try_complete_filled_shadow();
+    void decrement_destination_count();
+    bool try_mark_normal();
+    bool try_complete_filled_shadow();
 
-    // Mark the current region as shadow to enter the shadow processing path.
-    inline bool try_mark_shadow();
+    // Claim this target region for filling via a shadow region.
+    bool try_mark_shadow_claimed();
     // Finish shadow filling. Returns true if the caller must copy back immediately.
-    inline bool finish_shadow_fill();
-    // Special case: see PSParallelCompact::fill_and_update_shadow_region.
-    inline void shadow_to_normal();
+    bool finish_shadow_fill();
+    // Special case: see PSParallelCompact::fill_and_update_unavailable_region.
+    void shadow_claimed_to_normal();
     bool is_init() const { return state_status(state()) == status_init; }
     bool is_normal() const { return state_status(state()) == status_normal; }
-    bool is_shadow() const { return state_status(state()) == status_shadow; }
+    bool is_shadow_claimed() const { return state_status(state()) == status_shadow_claimed; }
 
     bool is_clear();
 
@@ -201,16 +201,15 @@ public:
     //     status_init -> status_normal -> status_completed
     //     The first transition happens during initial task setup or when dest_count reaches 0.
     //
-    //   2. Shadow selected, but no shadow region is available when dest_count reaches 0:
-    //     status_init -> status_shadow -> status_normal -> status_completed
-    //     status_shadow with dest_count 0 can fall back to normal filling.
+    //   2. The shadow-region lookup finds the target available:
+    //     status_init -> status_shadow_claimed -> status_normal -> status_completed
     //
     //   3. Shadow fill completes before dest_count reaches 0:
-    //     status_init -> status_shadow -> status_filled_shadow -> status_completed
+    //     status_init -> status_shadow_claimed -> status_shadow_filled -> status_completed
     //     The last transition claims copy-back when dest_count reaches 0.
     //
     //   4. Dest_count reaches 0 before shadow fill completes:
-    //     status_init -> status_shadow -> status_completed
+    //     status_init -> status_shadow_claimed -> status_completed
     //     The last transition claims immediate copy-back when shadow fill completes.
     enum StateBits : state_t {
       max_destination_count = 2,
@@ -218,11 +217,11 @@ public:
       status_shift = 2,
       status_mask = 0x7 << status_shift,
 
-      status_init = 0 << status_shift,          // Not yet selected for filling.
-      status_normal = 1 << status_shift,        // Selected for direct filling.
-      status_shadow = 2 << status_shift,        // Selected for filling via a shadow region.
-      status_filled_shadow = 3 << status_shift, // Shadow filled, waiting for destination dependencies.
-      status_completed = 4 << status_shift      // Direct fill done, or shadow copy-back exclusively claimed.
+      status_init = 0 << status_shift,           // Not yet selected for filling.
+      status_normal = 1 << status_shift,         // Selected for direct filling.
+      status_shadow_claimed = 2 << status_shift, // Target claimed; no filled shadow region published yet.
+      status_shadow_filled = 3 << status_shift,  // Shadow region filled; copy-back not yet claimed.
+      status_completed = 4 << status_shift       // Direct fill done, or shadow copy-back exclusively claimed.
     };
 
     // The destination count occupies the low status_shift bits, so decrementing the whole
@@ -306,93 +305,6 @@ private:
   RegionData*     _region_data;
   size_t          _region_count;
 };
-
-inline void
-ParallelCompactData::RegionData::set_destination_count(uint count)
-{
-  assert(count <= max_destination_count, "count too large");
-  const state_t old_state = state();
-  assert(state_status(old_state) == status_init, "cannot reset processed region");
-  _state.store_relaxed(with_dest_count(old_state, static_cast<state_t>(count)));
-}
-
-inline void ParallelCompactData::RegionData::decrement_destination_count()
-{
-  state_t old_state = _state.fetch_then_sub(static_cast<state_t>(1));
-  assert(state_dest_count(old_state) > 0, "count would go negative");
-}
-
-inline void ParallelCompactData::RegionData::set_completed()
-{
-  const state_t old_state = state();
-  assert(state_status(old_state) == status_normal, "can only complete normal regions");
-  _state.store_relaxed(with_status(old_state, status_completed));
-}
-
-inline bool ParallelCompactData::RegionData::available_to_normal()
-{
-  const state_t old_state = state();
-  assert(state_status(old_state) == status_init, "initial regions must be unprocessed");
-  if (state_dest_count(old_state) == 0) {
-    _state.store_relaxed(make_state(0, status_normal));
-    return true;
-  }
-  return false;
-}
-
-inline bool ParallelCompactData::RegionData::try_mark_normal()
-{
-  assert(available(), "region must have no remaining destination dependencies");
-  return _state.compare_set(make_state(0, status_init), make_state(0, status_normal));
-}
-
-inline bool ParallelCompactData::RegionData::try_complete_filled_shadow()
-{
-  assert(available(), "region must have no remaining destination dependencies");
-  return _state.compare_set(make_state(0, status_filled_shadow), make_state(0, status_completed));
-}
-
-inline bool ParallelCompactData::RegionData::try_mark_shadow() {
-  state_t old_state = state();
-  while (true) {
-    if (state_dest_count(old_state) == 0 ||
-        state_status(old_state) != status_init) {
-      return false;
-    }
-    const state_t new_state = with_status(old_state, status_shadow);
-    if (_state.compare_set(old_state, new_state)) {
-      return true;
-    }
-    old_state = state();
-  }
-}
-
-inline bool ParallelCompactData::RegionData::finish_shadow_fill() {
-  state_t old_state = state();
-  while (true) {
-    state_t new_state;
-    bool copy_now = false;
-    assert(state_status(old_state) == status_shadow, "must be shadow");
-    if (state_dest_count(old_state) == 0) {
-      new_state = with_status(old_state, status_completed);
-      copy_now = true;
-    } else {
-      new_state = with_status(old_state, status_filled_shadow);
-    }
-    if (_state.compare_set(old_state, new_state)) {
-      return copy_now;
-    }
-    old_state = state();
-  }
-}
-
-void ParallelCompactData::RegionData::shadow_to_normal() {
-  assert(available(), "region must have no remaining destination dependencies");
-  const state_t old_state = make_state(0, status_shadow);
-  const state_t new_state = make_state(0, status_normal);
-  bool result = _state.compare_set(old_state, new_state);
-  assert(result, "Fail to mark the region as normal");
-}
 
 inline ParallelCompactData::RegionData*
 ParallelCompactData::region(size_t region_idx) const
@@ -747,7 +659,8 @@ public:
 
   // Decrement the destination count for each non-empty source region in the
   // range [beg_region, region(region_align_up(end_addr))).  If the destination
-  // count for a region goes to 0 and it needs to be filled, enqueue it.
+  // count for a target region goes to 0, enqueue it for direct filling or
+  // copy back its shadow region if already filled, as applicable.
   static void decrement_destination_counts(ParCompactionManager* cm,
                                            SpaceId src_space_id,
                                            size_t beg_region,
@@ -755,15 +668,16 @@ public:
 
   static HeapWord* partial_obj_end(HeapWord* region_start_addr);
 
-  static void fill_region(ParCompactionManager* cm, MoveAndUpdateClosure& closure, size_t region);
-  static void fill_and_update_region(ParCompactionManager* cm, size_t region);
+  static void fill_region(ParCompactionManager* cm, MoveAndUpdateClosure& closure, size_t region_idx);
+  static void fill_and_update_region(ParCompactionManager* cm, size_t region_idx);
 
-  static bool steal_unavailable_region(ParCompactionManager* cm, size_t& region_idx);
-  static void fill_and_update_shadow_region(ParCompactionManager* cm, size_t region);
+  static bool try_claim_unavailable_region(ParCompactionManager* cm, size_t& region_idx);
+  // Fill the target claimed by try_claim_unavailable_region() via a shadow region,
+  // or directly if the shadow-region lookup finds the target is already available.
+  static void fill_and_update_unavailable_region(ParCompactionManager* cm, size_t target_region_idx);
   // Copy the content of a shadow region back to its corresponding heap region
   static void copy_back(HeapWord* shadow_addr, HeapWord* region_addr);
-  // Collect empty regions as shadow regions and initialize the
-  // _next_shadow_region filed for each compact manager
+  // Collect empty regions as shadow regions and initialize each worker's region scan cursor.
   static void initialize_shadow_regions(uint parallel_gc_threads);
 
   static ParMarkBitMap* mark_bitmap() { return &_mark_bitmap; }
@@ -789,23 +703,20 @@ public:
 
 class MoveAndUpdateClosure: public StackObj {
 private:
-  ParMarkBitMap* const        _bitmap;
   size_t                      _words_remaining; // Words left to copy.
-  static inline size_t calculate_words_remaining(size_t region);
+  static inline size_t calculate_words_remaining(size_t region_idx);
 
 protected:
   HeapWord*               _source;          // Next addr that would be read.
   HeapWord*               _destination;     // Next addr to be written.
   ObjectStartArray* const _start_array;
-  size_t                  _offset;
+  const size_t            _offset;
 
   inline void decrement_words_remaining(size_t words);
   // Update variables to indicate that word_count words were processed.
   inline void update_state(size_t words);
 
 public:
-  ParMarkBitMap*        bitmap() const { return _bitmap; }
-
   size_t    words_remaining()    const { return _words_remaining; }
   bool      is_full()            const { return _words_remaining == 0; }
   HeapWord* source()             const { return _source; }
@@ -818,7 +729,7 @@ public:
   // destination, update the interior oops and the start array.
   void do_addr(HeapWord* addr, size_t words, markWord mark);
 
-  inline MoveAndUpdateClosure(ParMarkBitMap* bitmap, size_t region);
+  inline MoveAndUpdateClosure(size_t region_idx, size_t offset = 0);
 
   // Accessors.
   HeapWord* destination() const         { return _destination; }
@@ -837,8 +748,8 @@ inline void MoveAndUpdateClosure::decrement_words_remaining(size_t words) {
   _words_remaining -= words;
 }
 
-inline size_t MoveAndUpdateClosure::calculate_words_remaining(size_t region) {
-  HeapWord* dest_addr = PSParallelCompact::summary_data().region_to_addr(region);
+inline size_t MoveAndUpdateClosure::calculate_words_remaining(size_t region_idx) {
+  HeapWord* dest_addr = PSParallelCompact::summary_data().region_to_addr(region_idx);
   HeapWord* new_top = PSParallelCompact::old_space_new_top();
   return MIN2(pointer_delta(new_top, dest_addr),
               ParallelCompactData::RegionSize);
@@ -850,13 +761,12 @@ static ObjectStartArray* start_array_for_addr(void* addr) {
 }
 
 inline
-MoveAndUpdateClosure::MoveAndUpdateClosure(ParMarkBitMap* bitmap, size_t region_idx) :
-  _bitmap(bitmap),
+MoveAndUpdateClosure::MoveAndUpdateClosure(size_t region_idx, size_t offset) :
   _words_remaining(calculate_words_remaining(region_idx)),
   _source(nullptr),
   _destination(PSParallelCompact::summary_data().region_to_addr(region_idx)),
   _start_array(start_array_for_addr(_destination)),
-  _offset(0) {}
+  _offset(offset) {}
 
 inline void MoveAndUpdateClosure::update_state(size_t words)
 {
@@ -866,29 +776,27 @@ inline void MoveAndUpdateClosure::update_state(size_t words)
 }
 
 class MoveAndUpdateShadowClosure: public MoveAndUpdateClosure {
-  inline size_t calculate_shadow_offset(size_t region_idx, size_t shadow_idx);
+  size_t _shadow_region_idx;
+
+  static inline size_t calculate_shadow_offset(size_t region_idx, size_t shadow_region_idx);
+
 public:
-  inline MoveAndUpdateShadowClosure(ParMarkBitMap* bitmap, size_t region, size_t shadow);
+  inline MoveAndUpdateShadowClosure(size_t region_idx, size_t shadow_region_idx);
 
   virtual void complete_region(HeapWord* dest_addr, PSParallelCompact::RegionData* region_ptr);
 
-private:
-  size_t _shadow;
 };
 
-inline size_t MoveAndUpdateShadowClosure::calculate_shadow_offset(size_t region_idx, size_t shadow_idx) {
+inline size_t MoveAndUpdateShadowClosure::calculate_shadow_offset(size_t region_idx, size_t shadow_region_idx) {
   ParallelCompactData& sd = PSParallelCompact::summary_data();
   HeapWord* dest_addr = sd.region_to_addr(region_idx);
-  HeapWord* shadow_addr = sd.region_to_addr(shadow_idx);
+  HeapWord* shadow_addr = sd.region_to_addr(shadow_region_idx);
   return pointer_delta(shadow_addr, dest_addr);
 }
 
-inline
-MoveAndUpdateShadowClosure::MoveAndUpdateShadowClosure(ParMarkBitMap* bitmap, size_t region, size_t shadow) :
-  MoveAndUpdateClosure(bitmap, region),
-  _shadow(shadow) {
-  _offset = calculate_shadow_offset(region, shadow);
-}
+inline MoveAndUpdateShadowClosure::MoveAndUpdateShadowClosure(size_t region_idx, size_t shadow_region_idx) :
+  MoveAndUpdateClosure(region_idx, calculate_shadow_offset(region_idx, shadow_region_idx)),
+  _shadow_region_idx(shadow_region_idx) {}
 
 void steal_marking_work(TaskTerminator& terminator, uint worker_id);
 

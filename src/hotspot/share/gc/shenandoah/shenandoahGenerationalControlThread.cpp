@@ -180,7 +180,7 @@ ShenandoahGenerationalControlThread::GCMode ShenandoahGenerationalControlThread:
   }
 
   if (request.generation->is_global()) {
-    _heap->set_unload_classes(request.generation->heuristics()->should_unload_classes());
+    _heap->set_unload_classes(request.generation->heuristics()->can_unload_classes());
   } else {
     _heap->set_unload_classes(false);
   }
@@ -256,9 +256,6 @@ void ShenandoahGenerationalControlThread::run_gc_cycle(const ShenandoahGCRequest
   _heap->free_set()->log_status_under_lock();
 
   {
-    // Cannot uncommit bitmap slices during concurrent reset
-    ShenandoahNoUncommitMark forbid_region_uncommit(_heap);
-
     // When a whitebox full GC is requested, set the age census to always tenure
     // so that all young objects are promoted to old. This ensures that tests
     // using WB.fullGC() to promote objects to old gen will not loop forever.
@@ -321,15 +318,8 @@ void ShenandoahGenerationalControlThread::run_gc_cycle(const ShenandoahGCRequest
   // Print Metaspace change following GC (if logging is enabled).
   MetaspaceUtils::print_metaspace_change(meta_sizes);
 
-  // Check if we have seen a new target for soft max heap size or if a gc was requested.
-  // Either of these conditions will attempt to uncommit regions.
-  if (ShenandoahUncommit) {
-    if (_heap->check_soft_max_changed()) {
-      _heap->notify_soft_max_changed();
-    } else if (ShenandoahCollectorPolicy::is_explicit_gc(request.cause)) {
-      _heap->notify_explicit_gc_requested();
-    }
-  }
+  // Check if we have seen a soft max heap change.
+  _heap->consume_soft_max_change();
 
   log_debug(gc, thread)("Completed GC (%s): %s, %s, cancelled: %s",
     gc_mode_name(gc_mode()), GCCause::to_string(request.cause), request.generation->name(), BOOL_TO_STR(_heap->cancelled_gc()));
@@ -418,7 +408,7 @@ void ShenandoahGenerationalControlThread::service_concurrent_old_cycle(const She
 
 void ShenandoahGenerationalControlThread::resume_concurrent_old_cycle(ShenandoahOldGeneration* generation, GCCause::Cause cause) {
   assert(_heap->is_concurrent_old_mark_in_progress(), "Old mark should be in progress");
-  log_debug(gc)("Resuming old generation with " UINT32_FORMAT " marking tasks queued", generation->task_queues()->tasks());
+  log_debug(gc)("Resuming old generation");
 
   // We can only tolerate being cancelled during concurrent marking or during preparation for mixed
   // evacuation. This flag here (passed by reference) is used to control precisely where the regulator
@@ -439,7 +429,7 @@ void ShenandoahGenerationalControlThread::resume_concurrent_old_cycle(Shenandoah
     // for an old cycle and because cycle waiters would have requested a global cycle that would
     // have cancelled the old mark anyway.
     clear_allocation_failure_and_notify_waiters();
-  } else if (cause == GCCause::_shenandoah_concurrent_gc) {
+  } else {
     _heap->shenandoah_policy()->record_interrupted_old();
   }
 }
@@ -499,8 +489,8 @@ void ShenandoahGenerationalControlThread::service_concurrent_cycle(ShenandoahGen
       }
     }
   } else {
-    assert(generation->is_global(), "If not young, must be GLOBAL");
-    assert(!do_old_gc_bootstrap, "Do not bootstrap with GLOBAL GC");
+    assert(generation->is_global(), "If not young, must be Global");
+    assert(!do_old_gc_bootstrap, "Do not bootstrap with Global GC");
     if (_heap->cancelled_gc()) {
       msg = "At end of Interrupted Concurrent Global GC";
     } else {

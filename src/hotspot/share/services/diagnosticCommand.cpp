@@ -53,6 +53,7 @@
 #include "prims/jvmtiAgentList.hpp"
 #include "runtime/fieldDescriptor.inline.hpp"
 #include "runtime/flags/jvmFlag.hpp"
+#include "runtime/globals.hpp"
 #include "runtime/handles.inline.hpp"
 #include "runtime/javaCalls.hpp"
 #include "runtime/jniHandles.hpp"
@@ -110,6 +111,7 @@ void DCmd::register_dcmds() {
   DCmdFactory::register_DCmdFactory(new DCmdFactoryImpl<RunFinalizationDCmd>(full_export));
   DCmdFactory::register_DCmdFactory(new DCmdFactoryImpl<HeapInfoDCmd>(full_export));
   DCmdFactory::register_DCmdFactory(new DCmdFactoryImpl<FinalizerInfoDCmd>(full_export));
+  DCmdFactory::register_DCmdFactory(new DCmdFactoryImpl<ShowSettingsDCmd>(full_export));
 #if INCLUDE_SERVICES
   DCmdFactory::register_DCmdFactory(new DCmdFactoryImpl<HeapDumpDCmd>(DCmd_Source_Internal | DCmd_Source_AttachAPI));
   DCmdFactory::register_DCmdFactory(new DCmdFactoryImpl<ClassHistogramDCmd>(full_export));
@@ -464,6 +466,50 @@ void FinalizerInfoDCmd::execute(DCmdSource source, TRAPS) {
     int count = element_oop->int_field(count_fd.offset());
     output()->print_cr("%10d  %s", count, name);
   }
+}
+
+void ShowSettingsDCmd::execute(DCmdSource source, TRAPS) {
+  ResourceMark rm(THREAD);
+  HandleMark hm(THREAD);
+
+  const char* sec = _section.value();
+  if (sec == nullptr || sec[0] == '\0') {
+    sec = "all";
+  }
+
+  char flag_buf[64];
+  jio_snprintf(flag_buf, sizeof(flag_buf), "-XshowSettings:%s", sec);
+
+  // resolve jdk.internal.settings.ShowSettings
+  Symbol* klass_sym = vmSymbols::jdk_internal_settings_ShowSettings();
+  Klass* k = SystemDictionary::resolve_or_fail(klass_sym, true, CHECK);
+
+  // call ShowSettings.showSettingsBytes(String, long, long, long)
+  JavaValue result(T_OBJECT);
+  JavaCallArguments args;
+
+  Handle option_str = java_lang_String::create_from_str(flag_buf, CHECK);
+
+  args.push_oop(option_str);
+  args.push_long((jlong)InitialHeapSize);
+  args.push_long((jlong)MaxHeapSize);
+  args.push_long((jlong)ThreadStackSize * K);
+
+  JavaCalls::call_static(&result,
+                         k,
+                         vmSymbols::showSettingsBytes_name(),
+                         vmSymbols::showSettingsBytes_signature(),
+                         &args,
+                         CHECK);
+
+  oop res = result.get_oop();
+  if (res == nullptr) {
+    return;
+  }
+
+  typeArrayOop ba = typeArrayOop(res);
+  jbyte* addr = ba->byte_at_addr(0);
+  output()->print_raw((const char*)addr, ba->length());
 }
 
 #if INCLUDE_SERVICES // Heap dumping/inspection supported
@@ -891,16 +937,18 @@ EventLogDCmd::EventLogDCmd(outputStream* output, bool heap) :
 }
 
 void EventLogDCmd::execute(DCmdSource source, TRAPS) {
-  int max = (int)_max.value();
-  if (max < 0) {
-    output()->print_cr("Invalid max option: \"%d\".", max);
+  jlong max = _max.value();
+  if (max < 0 || max > max_jint) {
+    output()->print_cr("Invalid max option: \"" JLONG_FORMAT "\".", max);
     return;
   }
+
+  int max_int = (int)max;
   const char* log_name = _log.value();
   if (log_name != nullptr) {
-    Events::print_one(output(), log_name, max);
+    Events::print_one(output(), log_name, max_int);
   } else {
-    Events::print_all(output(), max);
+    Events::print_all(output(), max_int);
   }
 }
 
@@ -1008,18 +1056,18 @@ void ClassesDCmd::execute(DCmdSource source, TRAPS) {
 
 #if INCLUDE_CDS
 void AOTEndRecordingDCmd::execute(DCmdSource source, TRAPS) {
-  if (!CDSConfig::is_dumping_preimage_static_archive()) {
+  if (!CDSConfig::is_dumping_aot_configuration()) {
     output()->print_cr("AOT.end_recording is unsupported when VM flags -XX:AOTMode=record or -XX:AOTCacheOutput=<file> are missing.");
     return;
   }
 
-  if (AOTMetaspace::preimage_static_archive_dumped()) {
+  if (AOTMetaspace::aot_configuration_dumped()) {
     output()->print_cr("Recording has already ended.");
     return;
   }
 
   AOTMetaspace::dump_static_archive(THREAD);
-  if (!AOTMetaspace::preimage_static_archive_dumped()) {
+  if (!AOTMetaspace::aot_configuration_dumped()) {
     output()->print_cr("Error: Failed to end recording.");
     return;
   }

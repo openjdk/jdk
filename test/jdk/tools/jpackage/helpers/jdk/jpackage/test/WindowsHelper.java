@@ -45,6 +45,7 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.ResourceBundle;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import jdk.jpackage.internal.model.DottedVersion;
@@ -309,9 +310,28 @@ public class WindowsHelper {
         return MsiDatabaseCache.INSTANCE.findProperty(cmd.outputBundle(), propertyName).orElseThrow();
     }
 
+    /**
+     * Returns the platform of an MSI package as stored in the "Template" summary
+     * information property, e.g. "x64" or "Arm64".
+     *
+     * @param cmd jpackage command that built the MSI package
+     * @return the platform of the MSI package
+     */
+    public static String getMsiPlatform(JPackageCommand cmd) {
+        cmd.verifyIsOfType(PackageType.WIN_MSI);
+        // https://learn.microsoft.com/en-us/windows/win32/msi/template-summary
+        var template = MsiDatabaseCache.INSTANCE.findSummaryProperty(cmd.outputBundle(), 7).orElseThrow();
+        return template.substring(0, template.indexOf(';'));
+    }
+
     public static MsiDatabase.UIAlterations getUIAlterations(JPackageCommand cmd) {
         cmd.verifyIsOfType(PackageType.WIN_MSI);
         return MsiDatabaseCache.INSTANCE.uiAlterations(cmd.outputBundle());
+    }
+
+    public static Collection<UUID> getMsiComponentIds(JPackageCommand cmd) {
+        cmd.verifyIsOfType(PackageType.WIN_MSI);
+        return MsiDatabaseCache.INSTANCE.getMsiComponentIds(cmd.outputBundle());
     }
 
     static Collection<MsiDatabase.Shortcut> getMsiShortcuts(JPackageCommand cmd) {
@@ -606,12 +626,20 @@ public class WindowsHelper {
             return ensureTables(msiPath, MsiDatabase.Table.FIND_PROPERTY_REQUIRED_TABLES).findProperty(propertyName);
         }
 
+        Optional<String> findSummaryProperty(Path msiPath, int propertyId) {
+            return ensureTables(msiPath, MsiDatabase.Table.FIND_SUMMARY_PROPERTY_REQUIRED_TABLES).findSummaryProperty(propertyId);
+        }
+
         Collection<MsiDatabase.Shortcut> listShortcuts(Path msiPath) {
             return ensureTables(msiPath, MsiDatabase.Table.LIST_SHORTCUTS_REQUIRED_TABLES).listShortcuts();
         }
 
         MsiDatabase.UIAlterations uiAlterations(Path msiPath) {
             return ensureTables(msiPath, MsiDatabase.Table.UI_ALTERATIONS_REQUIRED_TABLES).uiAlterations();
+        }
+
+        Collection<UUID> getMsiComponentIds(Path msiPath) {
+            return ensureTables(msiPath, MsiDatabase.Table.LIST_COMPONENT_IDS_REQUIRED_TABLES).listComponentIds();
         }
 
         MsiDatabase ensureTables(Path msiPath, Set<MsiDatabase.Table> tableNames) {

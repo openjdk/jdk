@@ -2359,6 +2359,15 @@ JDWP "Java(tm) Debug Wire Protocol"
         "from the target VM. The two exceptions to this are the VM Start Event and "
         "the VM Death Event which are automatically generated events - see "
         "<a href=\"#JDWP_Event_Composite\">Composite Command</a> for further details."
+        "<p>"
+        "When preview features are enabled in the target VM, "
+        "<a href=\"#JDWP_Event_Composite_eventKind_FieldAccess\">Field Access</a> and "
+        "<a href=\"#JDWP_Event_Composite_eventKind_FieldModification\">Field Modification</a> "
+        "events are not generated during construction of objects with "
+        "<a href=\"../../api/java.base/java/lang/reflect/Field.html#isStrictInit()\">"
+        "strictly-initialized<sup>PREVIEW</sup></a> instance fields or initialization "
+        "of classes with strictly-initialized static fields as detailed in the "
+        "event descriptions."
         (Out
             (byte eventKind "Event kind to request. "
                       "See <a href=\"#JDWP_EventKind\">JDWP.EventKind</a> "
@@ -2625,14 +2634,12 @@ JDWP "Java(tm) Debug Wire Protocol"
         "index can be determined for method arguments from the method "
         "signature without access to the local variable table information.) "
         "<p>"
-        "When preview features are enabled in the target VM, "
-        "if the local variable is the 'this' object and represents a "
-        "<a href=../../api/java.base/java/lang/Class.html#isValue()>value object<sup>PREVIEW</sup></a> "
-        "under construction, the value returned "
-        "will be for a snapshot of the value object, not a reference to the actual "
-        "value object under construction. Therefore the value returned will not reflect "
-        "changes to the value object that happen later on during construction."
-        
+        "When preview features are enabled on the target VM, OPAQUE_FRAME "
+        "is returned if slot 0 is requested and the specified frame is a "
+        "constructor frame whose declaring class or any of its superclasses has "
+        "<a href=../../api/java.base/java/lang/reflect/Field.html#isStrictInit()>"
+        "strictly-initialized<sup>PREVIEW</sup></a> instance fields. "
+
         (Out
             (threadObject thread "The frame's thread. ")
             (frame frame "The frame ID. ")
@@ -2655,8 +2662,12 @@ JDWP "Java(tm) Debug Wire Protocol"
             (Error INVALID_OBJECT)
             (Error INVALID_FRAMEID)
             (Error INVALID_SLOT)
-            (Error OPAQUE_FRAME      "Unable to get the value of local variables in the frame "
-                                     "(e.g. the frame is executing a native method).")
+            (Error OPAQUE_FRAME      "Unable to get the value of local variables in the frame. "
+                                     "For example, the frame is executing a native method, "
+                                     "or slot 0 is requested and the specified frame is a "
+                                     "constructor frame whose declaring class or any of its superclasses has  "
+                                     "<a href=../../api/java.base/java/lang/reflect/Field.html#isStrictInit()>"
+                                     "strictly-initialized<sup>PREVIEW</sup></a> instance fields.")
             (Error VM_DEAD)
         )
     )
@@ -2705,14 +2716,11 @@ JDWP "Java(tm) Debug Wire Protocol"
         "If the frame's method is static or native, the reply "
         "will contain the null object reference. "
         "<p>"
-        "When preview features are enabled on the target VM, "
-        "if 'this' represents a "
-        "<a href=../../api/java.base/java/lang/Class.html#isValue()>value object<sup>PREVIEW</sup></a> "
-        "under construction, the value returned will be for a snapshot of the "
-        "value object, not a reference to the actual value object under "
-        "construction. Therefore the value returned will not reflect "
-        "changes to the value object that happen later on during "
-        "construction."
+        "When preview features are enabled on the target VM, OPAQUE_FRAME "
+        "is returned if the specified frame is a "
+        "constructor frame whose declaring class or any of its superclasses has "
+        "<a href=../../api/java.base/java/lang/reflect/Field.html#isStrictInit()>"
+        "strictly-initialized<sup>PREVIEW</sup></a> instance fields."
         (Out
             (threadObject thread "The frame's thread. ")
             (frame frame "The frame ID. ")
@@ -2724,6 +2732,10 @@ JDWP "Java(tm) Debug Wire Protocol"
             (Error INVALID_THREAD)
             (Error INVALID_OBJECT)
             (Error INVALID_FRAMEID)
+            (Error OPAQUE_FRAME      "The specified frame is a constructor frame whose declaring "
+                                     "class or any of its superclasses has "
+                                     "<a href=../../api/java.base/java/lang/reflect/Field.html#isStrictInit()>"
+                                     "strictly-initialized<sup>PREVIEW</sup></a> instance fields.")
             (Error VM_DEAD)
         )
     )
@@ -3152,6 +3164,17 @@ JDWP "Java(tm) Debug Wire Protocol"
                         "Notification of a field access in the target VM. "
                         "Field modifications "
                         "are not considered field accesses. "
+                        "<p>"
+                        "When preview features are enabled in the target VM, this event "
+                        "is not generated for an instance field if the event thread is "
+                        "executing a constructor for the object containing the field and "
+                        "the constructor's declaring class or any of its superclasses has "
+                        "<a href=\"../../api/java.base/java/lang/reflect/Field.html#isStrictInit()\">"
+                        "strictly-initialized<sup>PREVIEW</sup></a> instance fields. "
+                        "This event is also not generated for a static field when the thread "
+                        "accessing the field is initializing its declaring class and that "
+                        "class declares strictly-initialized static fields."
+                        "<p>"
                         "Requires canWatchFieldAccess capability - see "
                         "<a href=\"#JDWP_VirtualMachine_CapabilitiesNew\">CapabilitiesNew</a>."
 
@@ -3167,6 +3190,17 @@ JDWP "Java(tm) Debug Wire Protocol"
                     )
                     (Alt FieldModification=JDWP.EventKind.FIELD_MODIFICATION
                         "Notification of a field modification in the target VM. "
+                        "<p>"
+                        "When preview features are enabled in the target VM, this event "
+                        "is not generated for an instance field if the event thread is "
+                        "executing a constructor for the object containing the field and "
+                        "the constructor's declaring class or any of its superclasses has "
+                        "<a href=\"../../api/java.base/java/lang/reflect/Field.html#isStrictInit()\">"
+                        "strictly-initialized<sup>PREVIEW</sup></a> instance fields. "
+                        "This event is also not generated for a static field when the thread "
+                        "modifying the field is initializing its declaring class and that "
+                        "class declares strictly-initialized static fields."
+                        "<p>"
                         "Requires canWatchFieldModification capability - see "
                         "<a href=\"#JDWP_VirtualMachine_CapabilitiesNew\">CapabilitiesNew</a>."
 
