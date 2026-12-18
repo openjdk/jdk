@@ -146,6 +146,10 @@ public:
     CPU_MODEL_ARM_NEOVERSE_N3   = 0xd8e,
   };
 
+  enum NVIDIA_CPU_Model {
+    CPU_MODEL_NVIDIA_OLYMPUS = 0x10,
+  };
+
 #define CPU_FEATURE_FLAGS(decl)            \
     decl(FP,            fp            )    \
     decl(ASIMD,         asimd         )    \

@@ -337,6 +337,25 @@ void VM_Version::initialize() {
     }
   }
 
+  // NVIDIA Olympus
+  if (_cpu == CPU_NVIDIA && model_is(CPU_MODEL_NVIDIA_OLYMPUS)) {
+    if (FLAG_IS_DEFAULT(UseSIMDForMemoryOps)) {
+      FLAG_SET_DEFAULT(UseSIMDForMemoryOps, true);
+    }
+    if (FLAG_IS_DEFAULT(AvoidMLAChain)) {
+      FLAG_SET_DEFAULT(AvoidMLAChain, true);
+    }
+    if (FLAG_IS_DEFAULT(UseCryptoPmullForCRC32)) {
+      FLAG_SET_DEFAULT(UseCryptoPmullForCRC32, true);
+    }
+    if (FLAG_IS_DEFAULT(AllocatePrefetchDistance)) {
+      FLAG_SET_DEFAULT(AllocatePrefetchDistance, MIN2(512, 4 * dcache_line));
+    }
+    if (FLAG_IS_DEFAULT(AllocatePrefetchLines)) {
+      FLAG_SET_DEFAULT(AllocatePrefetchLines, 8);
+    }
+  }
+
   if (supports_feature(CPU_FP) || supports_feature(CPU_ASIMD)) {
     if (FLAG_IS_DEFAULT(UseSignumIntrinsic)) {
       FLAG_SET_DEFAULT(UseSignumIntrinsic, true);
@@ -378,7 +397,9 @@ void VM_Version::initialize() {
   }
 
   if (UseCryptoPmullForCRC32 && (!supports_pmull() || !supports_sha3() || !supports_crc32())) {
-    warning("UseCryptoPmullForCRC32 specified, but not supported on this CPU");
+    if (!FLAG_IS_DEFAULT(UseCryptoPmullForCRC32)) {
+      warning("UseCryptoPmullForCRC32 specified, but not supported on this CPU");
+    }
     FLAG_SET_DEFAULT(UseCryptoPmullForCRC32, false);
   }
 
@@ -472,9 +493,11 @@ void VM_Version::initialize() {
 
   if (UseSHA3Intrinsics && supports_sha3()) {
     // Auto-enable UseSIMDForSHA3Intrinsic on hardware with performance benefit.
-    // Note that the evaluation of SHA3 extension Intrinsics shows better performance
-    // on Apple and Qualcomm silicon but worse performance on Neoverse V1 and N2.
-    if (_cpu == CPU_APPLE || _cpu == CPU_QUALCOMM) {  // Apple or Qualcomm silicon
+    // Note that the evaluation of SHA3 extension Intrinsics shows better
+    // performance on Apple, Qualcomm, and NVIDIA Olympus silicon but worse
+    // performance on Neoverse V1 and N2.
+    if (_cpu == CPU_APPLE || _cpu == CPU_QUALCOMM ||
+        (_cpu == CPU_NVIDIA && model_is(CPU_MODEL_NVIDIA_OLYMPUS))) {
       if (FLAG_IS_DEFAULT(UseSIMDForSHA3Intrinsic)) {
         FLAG_SET_DEFAULT(UseSIMDForSHA3Intrinsic, true);
       }
@@ -731,6 +754,12 @@ void VM_Version::initialize() {
 
   if (FLAG_IS_DEFAULT(UseVectorizedHashCodeIntrinsic)) {
     FLAG_SET_DEFAULT(UseVectorizedHashCodeIntrinsic, true);
+  }
+
+  if (_cpu == CPU_NVIDIA && model_is(CPU_MODEL_NVIDIA_OLYMPUS)) {
+    if (FLAG_IS_DEFAULT(SuperWordStoreToLoadForwardingFailureDetection)) {
+      FLAG_SET_DEFAULT(SuperWordStoreToLoadForwardingFailureDetection, 16);
+    }
   }
 #endif
 
