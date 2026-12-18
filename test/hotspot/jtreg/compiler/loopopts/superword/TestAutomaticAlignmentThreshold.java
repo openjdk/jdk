@@ -22,11 +22,35 @@
  */
 
 /**
- * @test
+ * @test id=batch1
  * @bug 8376728
  * @summary IR tests for SuperWordAutomaticAlignmentThreshold.
  * @library /test/lib /
- * @run driver ${test.main.class}
+ * @run driver ${test.main.class} batch1
+ */
+
+/**
+ * @test id=batch2
+ * @bug 8376728
+ * @summary IR tests for SuperWordAutomaticAlignmentThreshold.
+ * @library /test/lib /
+ * @run driver ${test.main.class} batch2
+ */
+
+/**
+ * @test id=batch3
+ * @bug 8376728
+ * @summary IR tests for SuperWordAutomaticAlignmentThreshold.
+ * @library /test/lib /
+ * @run driver ${test.main.class} batch3
+ */
+
+/**
+ * @test id=batch4
+ * @bug 8376728
+ * @summary IR tests for SuperWordAutomaticAlignmentThreshold.
+ * @library /test/lib /
+ * @run driver ${test.main.class} batch4
  */
 
 package compiler.loopopts.superword;
@@ -43,22 +67,29 @@ public class TestAutomaticAlignmentThreshold {
 
     public static void main(String[] args) {
         TestFramework f = new TestFramework();
-        f.addScenarios(
-            new Scenario(0),
-            new Scenario(1, "-XX:SuperWordAutomaticAlignmentThreshold=0"),
-            new Scenario(2, "-XX:SuperWordAutomaticAlignmentThreshold=1"),
-            new Scenario(3, "-XX:SuperWordAutomaticAlignmentThreshold=10000"),
-            new Scenario(4, "-XX:SuperWordAutomaticAlignment=0"),
-            new Scenario(5, "-XX:SuperWordAutomaticAlignment=1"),
-            new Scenario(6, "-XX:SuperWordAutomaticAlignment=2"),
-            new Scenario(7, "-XX:+AlignVector")
-        );
-        f.addCrossProductScenarios(Set.of("-XX:-AlignVector",
-                                          "-XX:+AlignVector"),
-                                   Set.of("-XX:SuperWordAutomaticAlignment=0",
-                                          "-XX:SuperWordAutomaticAlignment=1"),
-                                   Set.of("-XX:SuperWordAutomaticAlignmentThreshold=0",
-                                          "-XX:SuperWordAutomaticAlignmentThreshold=10000"));
+        switch (args[0]) {
+            case "batch1" -> f.addScenarios(
+                new Scenario(0),
+                new Scenario(1, "-XX:SuperWordAutomaticAlignmentThreshold=0"),
+                new Scenario(2, "-XX:SuperWordAutomaticAlignmentThreshold=1"),
+                new Scenario(3, "-XX:SuperWordAutomaticAlignmentThreshold=10000"));
+            case "batch2" -> f.addScenarios(
+                new Scenario(4, "-XX:SuperWordAutomaticAlignment=0"),
+                new Scenario(5, "-XX:SuperWordAutomaticAlignment=1"),
+                new Scenario(6, "-XX:SuperWordAutomaticAlignment=2"),
+                new Scenario(7, "-XX:+AlignVector"));
+            case "batch3" -> f.addCrossProductScenarios(Set.of("-XX:-AlignVector"),
+                                                        Set.of("-XX:SuperWordAutomaticAlignment=0",
+                                                               "-XX:SuperWordAutomaticAlignment=1"),
+                                                        Set.of("-XX:SuperWordAutomaticAlignmentThreshold=0",
+                                                               "-XX:SuperWordAutomaticAlignmentThreshold=10000"));
+            case "batch4" -> f.addCrossProductScenarios(Set.of("-XX:+AlignVector"),
+                                                        Set.of("-XX:SuperWordAutomaticAlignment=0",
+                                                               "-XX:SuperWordAutomaticAlignment=1"),
+                                                        Set.of("-XX:SuperWordAutomaticAlignmentThreshold=0",
+                                                               "-XX:SuperWordAutomaticAlignmentThreshold=10000"));
+            default -> throw new RuntimeException("unknown case: " + args[0]);
+        }
         f.start();
     }
 
