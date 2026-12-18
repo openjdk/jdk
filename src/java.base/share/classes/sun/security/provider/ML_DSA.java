@@ -47,14 +47,14 @@ public class ML_DSA {
     private static final int ML_DSA_N = 256;
     private static final int SHAKE256_BLOCK_SIZE = 136; // the block length for SHAKE256
     private static final int SHAKE128_BLOCK_SIZE = 168; // the block length for SHAKE128
-    private final int A_SEED_LEN = 32;
-    private final int S1S2_SEED_LEN = 64;
-    private final int K_LEN = 32;
-    private final int TR_LEN = 64;
-    private final int MU_LEN = 64;
-    private final int MASK_SEED_LEN = 64;
+    private static final int A_SEED_LEN = 32;
+    private static final int S1S2_SEED_LEN = 64;
+    private static final int K_LEN = 32;
+    private static final int TR_LEN = 64;
+    private static final int MU_LEN = 64;
+    private static final int MASK_SEED_LEN = 64;
     private static final int D_MASK = (1 << ML_DSA_D) - 1;
-    private final int T0_COEFF_SIZE = 13;
+    private static final int T0_COEFF_SIZE = 13;
 
     private static final int MONT_R_BITS = 32;
     private static final int MONT_Q = 8380417;
@@ -577,6 +577,45 @@ public class ML_DSA {
         return clone;
     }
 
+    /**
+     * Calculates mu from public key and mPrime message.
+     *
+     * @param hash a SHAKE256 XOF object, must be reset before the call, and
+     *             it's always reset after the call
+     * @param pk the public key
+     * @param mPrime M' in ML-DSA.Sign_internal (Algo 7)
+     * @return mu
+     */
+    public static byte[] calculateMuFromPk(SHAKE256 hash, byte[] pk, byte[] mPrime) {
+        byte[] tr;
+        try {
+            hash.update(pk);
+            tr = hash.squeeze(TR_LEN);
+        } finally {
+            hash.reset();
+        }
+        return calculateMuFromTr(hash, tr, mPrime);
+    }
+
+    /**
+     * Calculates mu from tr and mPrime message.
+     *
+     * @param hash a SHAKE256 XOF object, must be reset before the call, and
+     *             it's always reset after the call
+     * @param tr SHAKE256-512 hash of the public key, might come from secret key
+     * @param mPrime M' in ML-DSA.Sign_internal (Algo 7)
+     * @return mu
+     */
+    public static byte[] calculateMuFromTr(SHAKE256 hash, byte[] tr, byte[] mPrime) {
+        try {
+            hash.update(tr);
+            hash.update(mPrime);
+            return hash.squeeze(MU_LEN);
+        } finally {
+            hash.reset();
+        }
+    }
+
     // This is similar to the generateKeyPairInternal method. Instead of
     // generating from a seed, it uses stored fields inside the private key
     // to calculate the public key. It performs several checks during the
@@ -617,7 +656,8 @@ public class ML_DSA {
         return new ML_DSA_PublicKey(sk.rho, t1);
     }
 
-    public ML_DSA_Signature signInternal(byte[] message, byte[] rnd, byte[] skBytes) {
+    public ML_DSA_Signature signInternal(
+            boolean externalMu, byte[] input, byte[] rnd, byte[] skBytes) {
         //Decode private key and initialize hash function
         ML_DSA_PrivateKey sk = skDecode(skBytes);
         var hash = new SHAKE256(0);
@@ -628,11 +668,13 @@ public class ML_DSA {
         mlDsaVectorNtt(sk.t0());
         int[][][] aHat = generateA(sk.rho());
 
-        //Compute mu
-        hash.update(sk.tr());
-        hash.update(message);
-        byte[] mu = hash.squeeze(MU_LEN);
-        hash.reset();
+        byte[] mu;
+        if (externalMu) {
+            assert input.length == MU_LEN;
+            mu = input;
+        } else {
+            mu = calculateMuFromTr(hash, sk.tr(), input);
+        }
 
         //Compute rho'
         hash.update(sk.k());
@@ -708,7 +750,8 @@ public class ML_DSA {
         }
     }
 
-    public boolean verifyInternal(byte[] pkBytes, byte[] message, byte[] sigBytes)
+    public boolean verifyInternal(
+            byte[] pkBytes, boolean externalMu, byte[] input, byte[] sigBytes)
             throws SignatureException {
         //Decode sig and initialize hash
         ML_DSA_Signature sig = sigDecode(sigBytes);
@@ -720,16 +763,14 @@ public class ML_DSA {
         //Expand A
         int[][][] aHat = generateA(pk.rho());
 
-        //Generate tr
-        hash.update(pkBytes);
-        byte[] tr = hash.squeeze(TR_LEN);
-        hash.reset();
-
-        //Generate mu
-        hash.update(tr);
-        hash.update(message);
-        byte[] mu = hash.squeeze(MU_LEN);
-        hash.reset();
+        byte[] mu;
+        if (externalMu) {
+            assert input.length == MU_LEN;
+            mu = input;
+        } else {
+            //Generate mu
+            mu = calculateMuFromPk(hash, pkBytes, input);
+        }
 
         //Get verifiers challenge
         int[] cHat = new int[ML_DSA_N];
