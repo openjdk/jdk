@@ -1588,10 +1588,19 @@ public class Flow {
         @Override
         public void visitBreak(JCBreak tree) {
             breaksTo |= breakTo == tree.target && super.alive == Liveness.ALIVE;
+            super.visitBreak(tree);
         }
 
         public boolean breaksTo() {
             return breaksTo;
+        }
+
+        @Override
+        public void visitClassDef(JCClassDecl tree) {
+        }
+
+        @Override
+        public void visitLambda(JCLambda tree) {
         }
     }
 
@@ -1627,6 +1636,7 @@ public class Flow {
         @Override
         protected boolean trackable(VarSymbol sym) {
             return enclosedSymbols.includes(sym) &&
+                   (sym.flags_field & MATCH_BINDING) == 0 &&
                    sym.owner.kind == MTH;
         }
 
@@ -1782,10 +1792,12 @@ public class Flow {
 
         /** Do we need to track init/uninit state of this symbol?
          *  I.e. is symbol either a local or a blank final variable?
+         *  init/uninit state is not tracked for binding variables.
          */
         protected boolean trackable(VarSymbol sym) {
             return
                 sym.pos >= startPos &&
+                (sym.flags_field & MATCH_BINDING) == 0 &&
                 ((sym.owner.kind == MTH || sym.owner.kind == VAR ||
                 isBlankFinalOrStrictField(sym)));
         }
@@ -1844,6 +1856,8 @@ public class Flow {
                     }
                 }
                 inits.incl(sym.adr);
+            } else if ((sym.flags_field & MATCH_BINDING) != 0) {
+                sym.flags_field &= ~EFFECTIVELY_FINAL;
             } else if ((sym.flags() & FINAL) != 0) {
                 log.error(pos, Errors.VarMightAlreadyBeAssigned(sym));
             }
@@ -2186,6 +2200,8 @@ public class Flow {
             boolean track = trackable(tree.sym);
             if (track && (tree.sym.owner.kind == MTH || tree.sym.owner.kind == VAR)) {
                 newVar(tree);
+            } else if ((tree.sym.flags_field & MATCH_BINDING) != 0) {
+                tree.sym.flags_field |= Flags.EFFECTIVELY_FINAL;
             }
             if (tree.init != null) {
                 scanExpr(tree.init);
@@ -2807,7 +2823,6 @@ public class Flow {
         @Override
         public void visitBindingPattern(JCBindingPattern tree) {
             scan(tree.var);
-            initParam(tree.var);
         }
 
         void referenced(Symbol sym) {

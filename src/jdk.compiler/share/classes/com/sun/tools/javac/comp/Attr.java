@@ -1578,6 +1578,11 @@ public class Attr extends JCTree.Visitor {
             introducingStatement = labeled;
         }
 
+        if (!searchEnv.tree.hasTag(Tag.BLOCK) && !searchEnv.tree.hasTag(CASE)
+            && !(searchEnv.tree instanceof JCLambda lambda && lambda.body.hasTag(Tag.BLOCK))) {
+            return; //cannot introduce the bindings unless in a block or a switch (case)
+        }
+
         //include condition's body when false after the while, if cannot get out of the loop
         bindings.forEach(env.info.scope::enter);
         bindings.forEach(BindingSymbol::preserveBinding);
