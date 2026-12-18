@@ -1342,9 +1342,10 @@ public class ForkJoinPool extends AbstractExecutorService
         private ForkJoinTask<?> localPoll() {
             int s = U.getInt(this, TOP) - 1, cap; ForkJoinTask<?>[] a;
             if ((a = array) != null && (cap = a.length) > 0) {
-                int m = cap - 1, spins = 0;
+                int m = cap - 1;
                 for (long b = base;;) {
-                    int d; Object t; long k, bp;
+                    int d; Object t; long k;
+                    long bp = slotOffset(m & b), nb = (b + 1) & ~BUSY;
                     if ((d = s - (int)b) < 0)
                         break;
                     else if (d == 0) {             // act as pop
@@ -1355,25 +1356,16 @@ public class ForkJoinPool extends AbstractExecutorService
                         }
                         break;
                     }
-                    else if (b >= 0 &&
-                             U.getReference(a, bp = slotOffset(m & b)) != null) {
-                        long nb = (b + 1) & ~BUSY;
-                        if (b == (b = cmpxBase(b, nb | BUSY))) {
-                            t = U.getAndSetReference(a, bp, null);
-                            base = (t == null) ? b : nb;
-                            if (t != null)
-                                return (ForkJoinTask<?>)t;
-                        }
+                    else if (b < 0 || U.getReference(a, bp) == null) {
+                        while (b == (b = base) &&
+                               (b < 0 || U.getReferenceVolatile(a, bp) == null))
+                            Thread.onSpinWait(); // reduce memory traffic
                     }
-                    else {
-                        while (b == (b = base)) {  // reduce memory traffic
-                            if (++spins < SPIN_WAITS)
-                                Thread.onSpinWait();
-                            else {
-                                Thread.yield();
-                                spins = 0;
-                            }
-                        }
+                    else if (b == (b = cmpxBase(b, nb | BUSY))) {
+                        t = U.getAndSetReference(a, bp, null);
+                        base = (t == null) ? b : nb;
+                        if (t != null)
+                            return (ForkJoinTask<?>)t;
                     }
                 }
             }
@@ -1568,34 +1560,32 @@ public class ForkJoinPool extends AbstractExecutorService
          */
         final void helpAsyncBlocker(ManagedBlocker blocker) {
             if (blocker != null) {
-                int spins = 0;
-                for (long b = base;;) {
-                    ForkJoinTask<?> t; ForkJoinTask<?>[] a; int cap; long bp;
-                    if (top - (int)b <= 0 ||
-                        (a = array) == null || (cap = a.length) <= 0)
-                        break;
-                    else if (b < 0 ||
-                             (t = (ForkJoinTask<?>)U.getReference(
-                                 a, bp = slotOffset((cap - 1) & b))) == null) {
-                        Thread.onSpinWait();
-                        b = base;
-                    }
-                    else if (!(t instanceof CompletableFuture
-                               .AsynchronousCompletionTask))
-                        break;
-                    else if (blocker.isReleasable())
-                        break;
-                    else if (U.getReference(a, bp) != t)
-                        b = base;
-                    else {
-                        long nb = (b + 1) & ~BUSY;
-                        if (b == (b = cmpxBase(b, nb | BUSY))) {
+                ForkJoinTask<?>[] a; int cap;
+                while (!blocker.isReleasable() &&
+                       (a = array) != null && (cap = a.length) > 0) {
+                    long b, bp, nb; Object t;
+                    if ((t = U.getReferenceVolatile(
+                             a, bp = slotOffset((cap - 1) & (b = base)))) != null &&
+                        !(t instanceof CompletableFuture.AsynchronousCompletionTask))
+                        break;                   // ineligible
+                    else if (t != null && b >= 0) {
+                        if (b == cmpxBase(b, (nb = (b + 1) & ~BUSY) | BUSY)) {
                             boolean taken = U.compareAndSetReference(a, bp, t, null);
                             base = (taken) ? nb : b;
-                            if (taken) {
-                                t.doExec();
-                                b = base;
-                            }
+                            if (taken)
+                                ((ForkJoinTask<?>)t).doExec();
+                        }
+                    }
+                    else if (t == null && b >= 0 && top - (int)b <= 0)
+                        break;                   // empty
+                    else {                       // busy or possibly empty
+                        for (int spins = SPIN_WAITS;;) {
+                            if (base != b ||
+                                (b >= 0 && U.getReferenceVolatile(a, bp) != null))
+                                break;
+                            if (--spins == 0)
+                                break;           // for full check
+                            Thread.onSpinWait();
                         }
                     }
                 }
@@ -1781,7 +1771,6 @@ public class ForkJoinPool extends AbstractExecutorService
             if (((s = runState) & RS_LOCK) == 0L) {
                 if (casRunState(s, u = s + RS_LOCK))
                     return u;
-                Thread.yield();
                 waits = 0;
             } else if (waits < SPIN_WAITS) {
                 ++waits;
@@ -2091,12 +2080,12 @@ public class ForkJoinPool extends AbstractExecutorService
         if ((qs = queues) == null || (n = qs.length) <= 0 || w == null)
             return 0L;
         int polls = (running) ? n << 2 : n, stolen = 0;
-        scan: for (boolean otherStealers = false;;) {
+        scan: for (int otherStealers = 0;;) {
             WorkQueue q;
             int qid = index & (n - 1);
             index += stride;
             if ((q = qs[qid]) != null) {
-                for (long b = q.base;;) {
+                for (long b = q.base, signalled = b - 1;;) {
                     ForkJoinTask<?>[] a; int cap, m; long nb, bp; Object t;
                     if (b < 0 || (a = q.array) == null || (cap = a.length) <= 0)
                         break scan;            // busy
@@ -2115,19 +2104,18 @@ public class ForkJoinPool extends AbstractExecutorService
                         q.base = (taken)? nb : b;
                         if (!taken)
                             break scan;        // contended
-                        if (signal)
+                        if (signal && signalled != b) {
+                            signalled = nb;    // avoid resignalling
                             signalWork();
+                        }
                         if (stolen == 0)
                             w.source = qid;
                         w.topLevelExec((ForkJoinTask<?>)t);
-                        b = q.base;
                         if (++stolen == MAX_CONSEC_STEALS)
                             break scan;        // bound unfairness
-                        if (b == nb)
-                            otherStealers = false;
-                        else if (!otherStealers)
-                            otherStealers = true;
-                        else
+                        if ((b = q.base) == nb)
+                            otherStealers = Math.max(otherStealers - 1, 0);
+                        else if (++otherStealers > 2)
                             break scan;        // reduce interference
                     }
                 }
@@ -2149,7 +2137,8 @@ public class ForkJoinPool extends AbstractExecutorService
         if (w == null)                        // currently impossible
             return 0;
         w.phase = phase | IDLE;
-        long ap = (phase + (IDLE << 1)) & LMASK, qc;
+        int activePhase = phase + (IDLE << 1);
+        long ap = activePhase & LMASK, qc;
         for (long pc = ctl, ac = pc & RC_MASK;;) { // try to enqueue
             qc = ((pc - RC_UNIT) & UMASK) | ap;
             w.stackPred = (int)pc;            // set ctl stack link
@@ -2159,7 +2148,7 @@ public class ForkJoinPool extends AbstractExecutorService
                 return w.phase = phase;       // back out on possible signal
         }
         long checkSum = 0L;
-        for (int i = phase;;) {               // missed signal check
+        for (int i = activePhase;;) {         // missed signal check
             WorkQueue[] qs; int n;
             if ((runState & STOP) != 0L || (qs = queues) == null ||
                 (n = qs.length) <= 0)
@@ -2200,15 +2189,19 @@ public class ForkJoinPool extends AbstractExecutorService
                     sum += b * (qid + 1) + m; // for stability check
                 }
                 if (--polls == 0) {
-                    long e;
-                    if (((e = runState) & STOP) != 0L ||
-                        ((e & SHUTDOWN) != 0L && (ctl & RC_MASK) == 0L &&
-                         quiescent() > 0))
-                        return 0;             // quiescent termination
-                    if (checkSum != 0L) {     // reduce unproductive rescanning
+                    long e; int qscnt;
+                    if (((e = runState) & STOP) != 0L)
+                        return 0;
+                    if ((e & SHUTDOWN) != 0L && (ctl & RC_MASK) == 0L) {
+                        if ((qscnt = quiescent()) > 0)
+                            return 0;         // quiescent termination
+                        if (qscnt < 0)
+                            break;            // a task may still exist
+                    }
+                    if (checkSum != 0L || (int)(ctl) == activePhase) {
                         int spins = SPIN_WAITS | ((r >>> 16) & (SPIN_WAITS - 1));
                         while (((phase = w.phase) & IDLE) != 0 && --spins != 0)
-                            Thread.onSpinWait();
+                            Thread.onSpinWait(); // reduce unproductive rescanning
                         if ((phase & IDLE) == 0)
                             return phase;
                     }
@@ -2233,14 +2226,9 @@ public class ForkJoinPool extends AbstractExecutorService
         long deadline = 0L;
         int parked = 0, activePhase = phase + IDLE;
         for (;;) {
-            boolean trimmable; long d, c;
-            Thread.interrupted();        // clear status
-            if ((runState & STOP) != 0L) {
-                phase = 0;
-                break;
-            }
-            if (trimmable =
-                (((c = ctl) & RC_MASK) == 0L && (int)c == activePhase)) {
+            boolean trimmable = false;
+            long d = 0L, c = ctl, ac = c & RC_MASK;
+            if (ac == 0L && (int)c == activePhase) {
                 boolean canTrim = false;
                 long now = System.currentTimeMillis();
                 if (parked == 0) {
@@ -2256,23 +2244,29 @@ public class ForkJoinPool extends AbstractExecutorService
                     phase = 0;
                     break;
                 }
+                trimmable = true;
             }
-            else
-                d = 0L;
+            if (parked == 0) {
+                if (((phase = w.phase) & IDLE) == 0)
+                    break;
+                if (ac > 1L) {        // yield before park if others could signal
+                    Thread.yield();
+                    if (((phase = w.phase) & IDLE) == 0)
+                        break;
+                }
+                LockSupport.setCurrentBlocker(this);
+                w.parking = parked = 1;
+            }
             if (((phase = w.phase) & IDLE) == 0)
                 break;
-            if (parked == 0) {
-                Thread.yield();          // yield before park
-                if (((phase = w.phase) & IDLE) == 0)
-                    break;
-                LockSupport.setCurrentBlocker(this);
-                w.parking = parked = 1;  // must recheck
-                if (((phase = w.phase) & IDLE) == 0)
-                    break;
+            if ((runState & STOP) != 0L) {
+                phase = 0;
+                break;
             }
             U.park(trimmable, d);
             if (((phase = w.phase) & IDLE) == 0)
                 break;
+            Thread.interrupted();        // clear status
         }
         if (parked != 0) {
             w.parking = 0;
@@ -2324,7 +2318,7 @@ public class ForkJoinPool extends AbstractExecutorService
             int stride = (!submissionsOnly) ? r | 1 : (r | 2) & ~1;
             if ((qs = queues) == null || (n = qs.length) <= 0)
                 break;
-            for (int polls = n << 1; ;) {
+            for (int polls = (submissionsOnly) ? n : n << 1; ;) {
                 WorkQueue q;
                 if ((q = qs[(i += stride) & (n - 1)]) != null) {
                     long b, nb, bp; int cap, m; ForkJoinTask<?>[] a; Object t;
