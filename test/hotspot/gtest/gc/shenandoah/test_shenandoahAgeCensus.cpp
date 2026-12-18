@@ -22,7 +22,7 @@
  *
  */
 
-#include "gc/shenandoah/shenandoahAgeCensus.inline.hpp"
+#include "gc/shenandoah/shenandoahAgeCensus.hpp"
 #include "unittest.hpp"
 
 class ShenandoahAgeCensusTest : public ::testing::Test {
@@ -81,19 +81,19 @@ protected:
   }
 };
 
-TEST_F(ShenandoahAgeCensusTest, initialize) {
+TEST_VM_F(ShenandoahAgeCensusTest, initialize) {
   const ShenandoahAgeCensus census(1);
   EXPECT_EQ(census.tenuring_threshold(), ShenandoahAgeCensus::MAX_COHORTS);
 }
 
-TEST_F(ShenandoahAgeCensusTest, get_tenurable_bytes) {
+TEST_VM_F(ShenandoahAgeCensusTest, get_tenurable_bytes) {
   ShenandoahAgeCensus census(1);
   update(census);
   EXPECT_EQ(get_total_population_older_than(1), census.get_tenurable_bytes(1));
   EXPECT_LT(census.get_tenurable_bytes(2), census.get_tenurable_bytes(1));
 }
 
-TEST_F(ShenandoahAgeCensusTest, ignore_small_populations) {
+TEST_VM_F(ShenandoahAgeCensusTest, ignore_small_populations) {
   // Small populations are ignored so we do not return early before reaching the youngest cohort.
   ShenandoahAgeCensus census(1);
   add_population(census,1, 32);
@@ -102,7 +102,7 @@ TEST_F(ShenandoahAgeCensusTest, ignore_small_populations) {
   EXPECT_EQ(1u, census.tenuring_threshold());
 }
 
-TEST_F(ShenandoahAgeCensusTest, find_high_mortality_rate) {
+TEST_VM_F(ShenandoahAgeCensusTest, find_high_mortality_rate) {
   ShenandoahAgeCensus census(1);
 
   // Initial threshold, no data
@@ -139,7 +139,7 @@ TEST_F(ShenandoahAgeCensusTest, find_high_mortality_rate) {
   EXPECT_EQ(5u, census.tenuring_threshold());
 }
 
-TEST_F(ShenandoahAgeCensusTest, ignore_mortality_caused_by_promotions) {
+TEST_VM_F(ShenandoahAgeCensusTest, ignore_mortality_caused_by_promotions) {
   ShenandoahAgeCensus census(1);
 
   // Simulate a sequence of censuses with the same mortality rate. Each one will see a

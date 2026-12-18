@@ -82,6 +82,11 @@ public:
    */
   static inline uint age(oop obj);
 
+  /* Gets the age of the object, assuming no forwardings.
+   * WARNING: If unsure, use the generic version instead.
+   */
+  static inline uint age_not_forwarded(oop obj);
+
   /* Bumps the age of the object.
    * WARNING: This method is expected to operate on a copy that is
    * not accessible to normal use.

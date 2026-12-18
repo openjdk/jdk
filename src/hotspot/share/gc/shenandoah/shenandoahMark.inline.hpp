@@ -30,7 +30,7 @@
 #include "gc/shenandoah/shenandoahMark.hpp"
 
 #include "gc/shared/continuationGCSupport.inline.hpp"
-#include "gc/shenandoah/shenandoahAgeCensus.inline.hpp"
+#include "gc/shenandoah/shenandoahAgeCensus.hpp"
 #include "gc/shenandoah/shenandoahAsserts.hpp"
 #include "gc/shenandoah/shenandoahBarrierSet.inline.hpp"
 #include "gc/shenandoah/shenandoahClosures.inline.hpp"
@@ -49,7 +49,7 @@
 #include "utilities/powerOfTwo.hpp"
 
 template <class T, class OT, ShenandoahGenerationType GENERATION, bool STRING_DEDUP>
-void ShenandoahMark::do_task(ShenandoahTaskQueue* q, T* cl, ShenandoahLiveData* live_data, StringDedup::Requests* const req, ShenandoahTask* task, uint worker_id) {
+void ShenandoahMark::do_task(ShenandoahTaskQueue* q, T* cl, ShenandoahLiveData* live_data, ShenandoahAgeTable* age_data, StringDedup::Requests* const req, ShenandoahTask* task) {
   oop obj = task->obj();
 
   shenandoah_assert_not_forwarded(nullptr, obj);
@@ -126,7 +126,7 @@ void ShenandoahMark::do_task(ShenandoahTaskQueue* q, T* cl, ShenandoahLiveData* 
     // Avoid double-counting objects that are visited twice due to upgrade
     // from final- to strong mark.
     if (task->count_liveness()) {
-      count_liveness<GENERATION>(live_data, obj, klass, worker_id);
+      count_liveness<GENERATION>(live_data, age_data, obj, klass);
     }
   } else {
     // Reference array chunk. Process it.
@@ -151,7 +151,7 @@ inline void ShenandoahMark::dedup_string(oop obj, StringDedup::Requests* const r
 }
 
 template <ShenandoahGenerationType GENERATION>
-void ShenandoahMark::count_liveness(ShenandoahLiveData* live_data, oop obj, Klass* klass, uint worker_id) {
+void ShenandoahMark::count_liveness(ShenandoahLiveData* live_data, ShenandoahAgeTable* age_data, oop obj, Klass* klass) {
   const ShenandoahHeap* const heap = ShenandoahHeap::heap();
   const size_t region_idx = heap->heap_region_index_containing(obj);
   ShenandoahHeapRegion* const region = heap->get_region(region_idx);
@@ -161,9 +161,8 @@ void ShenandoahMark::count_liveness(ShenandoahLiveData* live_data, oop obj, Klas
   if (GENERATION == YOUNG || (GENERATION == GLOBAL && region->is_young())) {
     assert(heap->mode()->is_generational(), "Only if generational");
     assert(region->is_young(), "Only for young objects");
-    const uint age = ShenandoahForwarding::age(obj);
-    ShenandoahAgeCensus* const census = ShenandoahGenerationalHeap::heap()->age_census();
-    census->add(age, region->age(), size, worker_id);
+    assert(age_data != nullptr, "Must be provided");
+    age_data->add(ShenandoahForwarding::age_not_forwarded(obj) + region->age(), size);
   }
 
   if (!region->is_humongous_start()) {
