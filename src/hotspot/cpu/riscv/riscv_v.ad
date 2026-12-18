@@ -6393,7 +6393,7 @@ instruct vtest_anytrue_branch(cmpOpEqNe cop, vRegMask op1, vRegMask op2, label l
     BasicType bt = Matcher::vector_element_basic_type(this, $op1);
     __ vsetvli_helper(bt, vector_length);
     __ vcpop_m(t0, as_VectorRegister($op1$$reg));
-    __ enc_cmpEqNe_imm0_branch($cop$$cmpcode, t0, *($lbl$$label), /* is_far */ true);
+    __ cmp_branch($cop$$cmpcode, t0, zr, *($lbl$$label), /* is_far */ true);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -6411,7 +6411,7 @@ instruct vtest_alltrue_branch(cmpOpEqNe cop, vRegMask op1, vRegMask op2, label l
     __ vsetvli_helper(bt, vector_length);
     __ vcpop_m(t0, as_VectorRegister($op1$$reg));
     __ sub(t0, t0, vector_length);
-    __ enc_cmpEqNe_imm0_branch($cop$$cmpcode, t0, *($lbl$$label), /* is_far */ true);
+    __ cmp_branch($cop$$cmpcode, t0, zr, *($lbl$$label), /* is_far */ true);
   %}
   ins_pipe(pipe_slow);
 %}
