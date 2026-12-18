@@ -85,7 +85,7 @@ void Jfr::on_unloading_classes() {
 
 void Jfr::on_klass_creation(InstanceKlass*& ik, ClassFileParser& parser, TRAPS) {
   JfrTraceId::assign(ik);
-  if (IS_EVENT_OR_HOST_KLASS(ik)) {
+  if (IS_EVENT_KLASS(ik)) {
     JfrEventClassTransformer::on_klass_creation(ik, parser, THREAD);
   } else if (JfrMethodTracer::in_use()) {
     JfrMethodTracer::on_klass_creation(ik, parser, THREAD);

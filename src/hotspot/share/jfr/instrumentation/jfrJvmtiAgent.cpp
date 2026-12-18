@@ -25,9 +25,7 @@
 #include "jfr/instrumentation/jfrJvmtiAgent.hpp"
 #include "jfr/jni/jfrJavaSupport.hpp"
 #include "jfr/jni/jfrUpcalls.hpp"
-#include "jfr/recorder/checkpoint/types/traceid/jfrTraceId.inline.hpp"
 #include "jfr/recorder/service/jfrOptionSet.hpp"
-#include "jfr/support/jfrJdkJfrEvent.hpp"
 #include "jvm.h"
 #include "logging/log.hpp"
 #include "memory/resourceArea.hpp"
@@ -142,7 +140,7 @@ void JfrJvmtiAgent::retransform_classes(JNIEnv* env, jobjectArray classes_array,
     return;
   }
   ResourceMark rm(THREAD);
-  // WXWrite is needed before entering the vm below and in callee methods.
+  // The callees below transition from native to VM.
   MACOS_AARCH64_ONLY(ThreadWXEnable __wx(WXWrite, THREAD));
   jclass* const classes = create_classes_array(classes_count, CHECK);
   assert(classes != nullptr, "invariant");
@@ -150,17 +148,6 @@ void JfrJvmtiAgent::retransform_classes(JNIEnv* env, jobjectArray classes_array,
     jclass clz = (jclass)env->GetObjectArrayElement(classes_array, i);
     check_exception_and_log(env, THREAD);
     classes[i] = clz;
-  }
-  {
-    // inspecting the oop/klass requires a thread transition
-    ThreadInVMfromNative transition(THREAD);
-    for (jint i = 0; i < classes_count; ++i) {
-      jclass clz = classes[i];
-      if (!JdkJfrEvent::is_a(clz)) {
-        // outside the event hierarchy
-        JdkJfrEvent::tag_as_host(clz);
-      }
-    }
   }
   retransform_classes(env, classes, classes_count, THREAD);
 }

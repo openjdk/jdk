@@ -120,13 +120,6 @@ class JfrTraceId : public AllStatic {
   static void untag_jdk_jfr_event_sub(const Klass* k);
 
   static bool in_jdk_jfr_event_hierarchy(const Klass* k);
-  static bool in_jdk_jfr_event_hierarchy(const jclass jc);
-
-  // klasses that host an event
-  static bool is_event_host(const Klass* k);
-  static bool is_event_host(const jclass jc);
-  static void tag_as_event_host(const Klass* k);
-  static void tag_as_event_host(const jclass jc);
 
   // Sticky bits and timing bits
   static bool has_sticky_bit(const Klass* k);

@@ -30,11 +30,9 @@
 #include "oops/instanceKlass.inline.hpp"
 #include "oops/method.hpp"
 #include "oops/oop.inline.hpp"
-#include "prims/jvmtiThreadState.hpp"
 #include "runtime/atomicAccess.hpp"
 #include "runtime/javaThread.hpp"
 #include "runtime/jniHandles.inline.hpp"
-#include "utilities/growableArray.hpp"
 
 static_assert(JfrTraceFlag::cleared_epochs == (EPOCH_0_CLEARED_META_BIT | EPOCH_1_CLEARED_META_BIT));
 
@@ -115,32 +113,8 @@ void JfrTraceId::assign(const Klass* klass) {
   klass->init_trace_id(next_class_id());
   check_klass(klass);
   const Klass* const super = klass->super();
-  if (super == nullptr) {
-    return;
-  }
-  if (IS_EVENT_KLASS(super)) {
+  if (super != nullptr && IS_EVENT_KLASS(super)) {
     tag_as_jdk_jfr_event_sub(klass);
-    return;
-  }
-  // Redefining / retransforming?
-  JavaThread* const jt = JavaThread::current();
-  assert(jt != nullptr, "invariant");
-  JvmtiThreadState* const state = jt->jvmti_thread_state();
-  if (state == nullptr) {
-    return;
-  }
-  const GrowableArray<Klass*>* const redef_klasses = state->get_classes_being_redefined();
-  if (redef_klasses == nullptr || redef_klasses->is_empty()) {
-    return;
-  }
-  for (int i = 0; i < redef_klasses->length(); ++i) {
-    if (klass->name() == redef_klasses->at(i)->name() && klass->class_loader_data() == redef_klasses->at(i)->class_loader_data()) {
-      // 'klass' is a scratch klass. If the klass being redefined is a host klass, then tag the scratch klass as well.
-      if (is_event_host(redef_klasses->at(i))) {
-        SET_EVENT_HOST_KLASS(klass);
-        assert(is_event_host(klass), "invariant");
-      }
-    }
   }
 }
 
@@ -239,13 +213,6 @@ bool JfrTraceId::in_visible_set(const jclass jc) {
   return in_visible_set(java_lang_Class::as_Klass(mirror));
 }
 
-bool JfrTraceId::in_jdk_jfr_event_hierarchy(const jclass jc) {
-  assert(jc != nullptr, "invariant");
-  const oop mirror = JNIHandles::resolve(jc);
-  assert(mirror != nullptr, "invariant");
-  return in_jdk_jfr_event_hierarchy(java_lang_Class::as_Klass(mirror));
-}
-
 bool JfrTraceId::is_jdk_jfr_event_sub(const jclass jc) {
   assert(jc != nullptr, "invariant");
   const oop mirror = JNIHandles::resolve(jc);
@@ -260,13 +227,6 @@ bool JfrTraceId::is_jdk_jfr_event(const jclass jc) {
   return is_jdk_jfr_event(java_lang_Class::as_Klass(mirror));
 }
 
-bool JfrTraceId::is_event_host(const jclass jc) {
-  assert(jc != nullptr, "invariant");
-  const oop mirror = JNIHandles::resolve(jc);
-  assert(mirror != nullptr, "invariant");
-  return is_event_host(java_lang_Class::as_Klass(mirror));
-}
-
 void JfrTraceId::tag_as_jdk_jfr_event_sub(const jclass jc) {
   assert(jc != nullptr, "invariant");
   const oop mirror = JNIHandles::resolve(jc);
@@ -274,15 +234,6 @@ void JfrTraceId::tag_as_jdk_jfr_event_sub(const jclass jc) {
   const Klass* const k = java_lang_Class::as_Klass(mirror);
   tag_as_jdk_jfr_event_sub(k);
   assert(IS_JDK_JFR_EVENT_SUBKLASS(k), "invariant");
-}
-
-void JfrTraceId::tag_as_event_host(const jclass jc) {
-  assert(jc != nullptr, "invariant");
-  const oop mirror = JNIHandles::resolve(jc);
-  assert(mirror != nullptr, "invariant");
-  const Klass* const k = java_lang_Class::as_Klass(mirror);
-  tag_as_event_host(k);
-  assert(IS_EVENT_HOST_KLASS(k), "invariant");
 }
 
 void JfrTraceId::untag_jdk_jfr_event_sub(const Klass* k) {

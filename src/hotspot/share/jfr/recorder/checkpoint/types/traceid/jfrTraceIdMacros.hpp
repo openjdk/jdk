@@ -25,22 +25,13 @@
 #ifndef SHARE_JFR_RECORDER_CHECKPOINT_TYPES_TRACEID_JFRTRACEIDMACROS_HPP
 #define SHARE_JFR_RECORDER_CHECKPOINT_TYPES_TRACEID_JFRTRACEIDMACROS_HPP
 
-/**
- *
- * If a traceid is used, depending on epoch, either the first or the second bit is tagged.
- * If a class member (method) is used, either the third or fourth bit is tagged.
- * Which bit to set is a function of the epoch. This allows for concurrent tagging.
- *
- * We also tag individual methods by using the _trace_flags field,
- * (see jfr/support/jfrTraceIdExtension.hpp for details)
- *
- */
+// Tagging a method sets the current epoch bit on both the holder and the
+// method. Tagging the holder alone leaves the individual method flags untouched.
 
 // the following are defined in jfr/support/jfrKlassExtension.hpp
 //
 // #define JDK_JFR_EVENT_SUBKLASS                 16
 // #define JDK_JFR_EVENT_KLASS                    32
-// #define EVENT_HOST_KLASS                       64
 
 // static bits
 #define EPOCH_0_CLEARED_META_BIT                  BIT
@@ -53,11 +44,10 @@
 #define BLESSED_METHOD_BIT                        (JDK_JFR_EVENT_SUBKLASS)
 #define TRACE_ID_SHIFT                            16
 #define METHOD_ID_NUM_MASK                        ((1 << TRACE_ID_SHIFT) - 1)
-#define EVENT_BITS                                (EVENT_HOST_KLASS | JDK_JFR_EVENT_KLASS | JDK_JFR_EVENT_SUBKLASS)
-#define TAG_BITS                                  (EPOCH_1_METHOD_BIT | EPOCH_0_METHOD_BIT | EPOCH_1_BIT | EPOCH_0_BIT)
-#define PRELOAD_TAG_BIT_STICKY                    (EPOCH_1_METHOD_BIT)
+#define EVENT_BITS                                (JDK_JFR_EVENT_KLASS | JDK_JFR_EVENT_SUBKLASS)
+#define PRELOAD_TAG_BIT_STICKY                    (BIT << 3)
 #define PRELOAD_TAG_BIT_STICKY_MASK               (~(PRELOAD_TAG_BIT_STICKY))
-#define PRELOAD_TAG_BIT_BOOTLOADER                (EPOCH_0_METHOD_BIT)
+#define PRELOAD_TAG_BIT_BOOTLOADER                (BIT << 2)
 #define PRELOAD_TAG_BIT_BOOTLOADER_MASK           (~(PRELOAD_TAG_BIT_BOOTLOADER))
 #define PRELOAD_TAG_BITS                          (PRELOAD_TAG_BIT_STICKY | PRELOAD_TAG_BIT_BOOTLOADER)
 #define PRELOAD_TAG_BITS_CLEAR_MASK               (~(PRELOAD_TAG_BITS))
@@ -65,10 +55,6 @@
 // epoch relative bits
 #define THIS_EPOCH_BIT                            (JfrTraceIdEpoch::this_epoch_bit())
 #define PREVIOUS_EPOCH_BIT                        (JfrTraceIdEpoch::previous_epoch_bit())
-#define THIS_EPOCH_METHOD_BIT                     (JfrTraceIdEpoch::this_epoch_method_bit())
-#define PREVIOUS_EPOCH_METHOD_BIT                 (JfrTraceIdEpoch::previous_epoch_method_bit())
-#define THIS_EPOCH_METHOD_AND_CLASS_BITS          (JfrTraceIdEpoch::this_epoch_method_and_class_bits())
-#define PREVIOUS_EPOCH_METHOD_AND_CLASS_BITS      (JfrTraceIdEpoch::previous_epoch_method_and_class_bits())
 
 // Pass true to select the serialized bit for the previous epoch or false for the current epoch.
 #define SERIALIZED_META_BIT(use_previous_epoch)   (EPOCH_0_SERIALIZED_META_BIT << ((use_previous_epoch) ? JfrTraceIdEpoch::previous() : JfrTraceIdEpoch::current()))
@@ -94,13 +80,8 @@
 #define NOT_USED_THIS_EPOCH(ptr)                  (!(USED_THIS_EPOCH(ptr)))
 #define USED_PREVIOUS_EPOCH(ptr)                  (TRACE_ID_TAG_OR_META(ptr, PREVIOUS_EPOCH_BIT, STICKY_META_BIT | TRANSIENT_META_BIT))
 #define USED_ANY_EPOCH(ptr)                       (TRACE_ID_TAG_OR_META(ptr, EPOCH_1_BIT | EPOCH_0_BIT, STICKY_META_BIT | TRANSIENT_META_BIT))
-#define METHOD_USED_THIS_EPOCH(kls)               (TRACE_ID_TAG_OR_META(kls, THIS_EPOCH_METHOD_BIT, STICKY_META_BIT))
-#define METHOD_NOT_USED_THIS_EPOCH(kls)           (!(METHOD_USED_THIS_EPOCH(kls)))
-#define METHOD_USED_PREVIOUS_EPOCH(kls)           (TRACE_ID_TAG_OR_META(kls, PREVIOUS_EPOCH_METHOD_BIT, STICKY_META_BIT))
-#define METHOD_USED_ANY_EPOCH(kls)                (TRACE_ID_TAG_PREDICATE(kls, EPOCH_1_METHOD_BIT | EPOCH_0_METHOD_BIT))
-#define METHOD_AND_CLASS_USED_THIS_EPOCH(kls)     (TRACE_ID_TAG_PREDICATE(kls, THIS_EPOCH_METHOD_AND_CLASS_BITS))
-#define METHOD_AND_CLASS_USED_PREVIOUS_EPOCH(kls) (TRACE_ID_TAG_PREDICATE(kls, PREVIOUS_EPOCH_METHOD_AND_CLASS_BITS))
-#define METHOD_AND_CLASS_USED_ANY_EPOCH(kls)      (METHOD_USED_ANY_EPOCH(kls) && USED_ANY_EPOCH(kls))
+#define USED_THIS_EPOCH_BIT(ptr)                  (TRACE_ID_TAG_PREDICATE(ptr, THIS_EPOCH_BIT))
+#define USED_PREVIOUS_EPOCH_BIT(ptr)              (TRACE_ID_TAG_PREDICATE(ptr, PREVIOUS_EPOCH_BIT))
 #define METHOD_FLAG_USED_THIS_EPOCH(method)       (TRACE_ID_TAG_OR_META(method, THIS_EPOCH_BIT, STICKY_META_BIT | TRANSIENT_META_BIT))
 #define METHOD_FLAG_NOT_USED_THIS_EPOCH(method)   (!(METHOD_FLAG_USED_THIS_EPOCH(method)))
 #define METHOD_FLAG_USED_PREVIOUS_EPOCH(method)   (TRACE_ID_TAG_OR_META(method, PREVIOUS_EPOCH_BIT, STICKY_META_BIT | TRANSIENT_META_BIT))
@@ -112,10 +93,8 @@
 
 // setters
 #define SET_USED_THIS_EPOCH(ptr)                  (TRACE_ID_TAG(ptr, THIS_EPOCH_BIT))
-#define SET_METHOD_AND_CLASS_USED_THIS_EPOCH(kls) (TRACE_ID_TAG(kls, THIS_EPOCH_METHOD_AND_CLASS_BITS))
 #define SET_METHOD_FLAG_USED_THIS_EPOCH(method)   (METHOD_FLAG_TAG(method, THIS_EPOCH_BIT))
-#define PREVIOUS_EPOCH_METHOD_AND_CLASS_BIT_MASK  (~(PREVIOUS_EPOCH_METHOD_BIT | PREVIOUS_EPOCH_BIT))
-#define CLEAR_PREVIOUS_EPOCH_METHOD_AND_CLASS(kls) (TRACE_ID_MASK_CLEAR(kls, PREVIOUS_EPOCH_METHOD_AND_CLASS_BIT_MASK))
+#define CLEAR_PREVIOUS_EPOCH_TAG(ptr)             (TRACE_ID_MASK_CLEAR(ptr, ~PREVIOUS_EPOCH_BIT))
 #define CLEAR_PREVIOUS_EPOCH_METHOD_FLAG(method)  (METHOD_FLAG_CLEAR(method, PREVIOUS_EPOCH_BIT))
 #define BLESS_METHOD(method)                      (METHOD_FLAG_TAG(method, BLESSED_METHOD_BIT))
 #define SET_PRELOAD_TAG_BIT_STICKY(ptr)           (TRACE_ID_TAG(ptr, PRELOAD_TAG_BIT_STICKY))
@@ -127,12 +106,10 @@
 #define IS_JDK_JFR_EVENT_KLASS(kls)               (TRACE_ID_TAG_PREDICATE(kls, JDK_JFR_EVENT_KLASS))
 #define IS_JDK_JFR_EVENT_SUBKLASS(kls)            (TRACE_ID_TAG_PREDICATE(kls, JDK_JFR_EVENT_SUBKLASS))
 #define IS_NOT_AN_EVENT_SUB_KLASS(kls)            (!(IS_JDK_JFR_EVENT_SUBKLASS(kls)))
-#define IS_EVENT_HOST_KLASS(kls)                  (TRACE_ID_TAG_PREDICATE(kls, EVENT_HOST_KLASS))
 #define SET_JDK_JFR_EVENT_KLASS(kls)              (TRACE_ID_TAG(kls, JDK_JFR_EVENT_KLASS))
 #define SET_JDK_JFR_EVENT_SUBKLASS(kls)           (TRACE_ID_TAG(kls, JDK_JFR_EVENT_SUBKLASS))
 #define JDK_JFR_EVENT_SUBKLASS_MASK               (~(JDK_JFR_EVENT_SUBKLASS))
 #define CLEAR_JDK_JFR_EVENT_SUBKLASS(kls)         (TRACE_ID_MASK_CLEAR(kls, JDK_JFR_EVENT_SUBKLASS_MASK))
-#define SET_EVENT_HOST_KLASS(kls)                 (TRACE_ID_TAG(kls, EVENT_HOST_KLASS))
 #define EVENT_KLASS_MASK(kls)                     ((kls)->jfr_trace_flags().tag() & EVENT_BITS)
 
 // meta
@@ -158,7 +135,6 @@
 #define IS_THIS_EPOCH_CLEARED_BIT_SET(ptr)        (TRACE_ID_META_PREDICATE(ptr, THIS_EPOCH_BIT))
 #define IS_PREVIOUS_EPOCH_CLEARED_BIT_SET(ptr)    (TRACE_ID_META_PREDICATE(ptr, PREVIOUS_EPOCH_BIT))
 #define SHOULD_TAG(ptr)                           (NOT_USED_THIS_EPOCH(ptr))
-#define SHOULD_TAG_KLASS_METHOD(ptr)              (METHOD_NOT_USED_THIS_EPOCH(ptr))
 #define CLEAR_SERIALIZED_PREVIOUS_EPOCH(ptr)      (TRACE_ID_META_MASK_CLEAR(ptr, PREVIOUS_EPOCH_META_MASK))
 #define SET_PREVIOUS_EPOCH_CLEARED_BIT(ptr)       (TRACE_ID_META_TAG(ptr, PREVIOUS_EPOCH_BIT))
 #define IS_THIS_EPOCH_CLEARED(ptr)                (TRACE_ID_TAG_PREDICATE(ptr, THIS_EPOCH_BIT))
