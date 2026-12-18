@@ -76,6 +76,7 @@ import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.xml.sax.SAXParseException;
 
 
 public class AppImageFileTest {
@@ -104,6 +105,21 @@ public class AppImageFileTest {
         var ex = assertThrowsExactly(JPackageException.class, () -> createFromXml(List.of("<a>"), OperatingSystem.current(), tempFolder));
         Assertions.assertEquals(I18N.format("error.malformed-app-image-file", ".jpackage.xml", tempFolder), ex.getMessage());
         assertNotNull(ex.getCause());
+    }
+
+    @Test
+    public void testDoctypeRejected() throws IOException {
+        var os = OperatingSystem.current();
+
+        var xmlData = new ArrayList<>(createValidBodyWithHeader(AppImageFile.getPlatform(os), AppImageFile.getVersion()));
+        assertNotNull(createFromXml(xmlData, os, tempFolder));
+
+        xmlData.addFirst("<!DOCTYPE jpackage-state>");
+        var ex = assertThrowsExactly(JPackageException.class, () -> {
+            createFromXml(xmlData, os, tempFolder);
+        });
+        Assertions.assertEquals(I18N.format("error.malformed-app-image-file", ".jpackage.xml", tempFolder), ex.getMessage());
+        Assertions.assertInstanceOf(SAXParseException.class, ex.getCause());
     }
 
     @Test
