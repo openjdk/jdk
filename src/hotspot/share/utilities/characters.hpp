@@ -81,6 +81,23 @@ public:
   CONVERT(tolower)
   CONVERT(toupper)
 #undef CONVERT
+
+  // isascii() is not ISO C, has been dropped from POSIX, and is a macro
+  // in some C libraries, so it is not forwarded like the others.
+  static bool is_ascii(int c) {
+    return static_cast<unsigned int>(c) <= 0x7f;
+  }
+  static bool is_ascii(unsigned char c) {
+    return is_ascii(static_cast<int>(c));
+  }
+  static bool is_ascii(char c) {
+    return is_ascii(static_cast<int>(static_cast<unsigned char>(c)));
+  }
+  static bool is_ascii(signed char c) {
+    return is_ascii(static_cast<int>(static_cast<unsigned char>(c)));
+  }
+  template <typename T>
+  static void is_ascii(T) = delete;
 };
 
 #endif // SHARE_UTILITIES_CHARACTERS_HPP

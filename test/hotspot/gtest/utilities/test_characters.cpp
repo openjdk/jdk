@@ -67,6 +67,11 @@ TEST(Characters, bytes) {
     CHECK_CLASSIFY(isxdigit)
     CHECK_CONVERT(tolower)
     CHECK_CONVERT(toupper)
+    bool ascii = b <= 0x7f;
+    EXPECT_EQ(Characters::is_ascii(static_cast<char>(u)), ascii) << b;
+    EXPECT_EQ(Characters::is_ascii(static_cast<signed char>(u)), ascii) << b;
+    EXPECT_EQ(Characters::is_ascii(u), ascii) << b;
+    EXPECT_EQ(Characters::is_ascii(b), ascii) << b;
   }
 #undef CHECK_CLASSIFY
 #undef CHECK_CONVERT
@@ -79,6 +84,7 @@ TEST(Characters, out_of_range) {
     EXPECT_FALSE(Characters::isalnum(c)) << c;
     EXPECT_FALSE(Characters::isprint(c)) << c;
     EXPECT_FALSE(Characters::isspace(c)) << c;
+    EXPECT_FALSE(Characters::is_ascii(c)) << c;
     EXPECT_EQ(Characters::tolower(c), c) << c;
     EXPECT_EQ(Characters::toupper(c), c) << c;
   }
