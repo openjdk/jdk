@@ -534,11 +534,6 @@ private:
   void verify_numa_regions(const char* desc);
 
 public:
-  // If during a concurrent start pause we may install a pending list head which is not
-  // otherwise reachable, ensure that it is marked in the bitmap for concurrent marking
-  // to discover.
-  void make_pending_list_reachable();
-
   G1ServiceThread* service_thread() const { return _service_thread; }
 
   WorkerThreads* workers() const { return _workers; }
