@@ -24,7 +24,7 @@
 /* @test
  * @summary Basic tests for lazy map methods
  * @enablePreview
- * @bug 8398559
+ * @bug 8398559 8400448
  * @modules java.base/java.util:+open
  * @run junit LazyMapTest
  */
@@ -508,6 +508,24 @@ final class LazyMapTest {
         assertFalse(lazy instanceof Serializable);
         assertFalse(lazy.entrySet() instanceof Serializable);
         assertFalse(lazy.values() instanceof Serializable);
+    }
+
+    @ParameterizedTest
+    @MethodSource("allSets")
+    void copyOfPreservesLaziness(Set<Value> keys) {
+        var function = new LazyConstantTestUtil.CountingFunction<>(MAPPER);
+        var lazy = Map.ofLazy(keys, function);
+        var copy = Map.copyOf(lazy);
+        var entries = Set.copyOf(lazy.entrySet());
+
+        assertEquals(0, function.cnt());
+        assertFalse(copy instanceof Serializable);
+        assertFalse(entries instanceof Serializable);
+        var expected = newRegularMap(keys);
+        assertEquals(expected, copy);
+        assertEquals(expected.entrySet(), entries);
+        assertEquals(expected, lazy);
+        assertEquals(keys.size(), function.cnt());
     }
 
     @Test
