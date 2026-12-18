@@ -60,20 +60,30 @@
 
 
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Graphics;
+import java.awt.GridLayout;
 import java.awt.event.ActionEvent;
+import java.awt.event.ItemEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
+import java.util.Arrays;
 import java.awt.image.BufferedImage;
 
 import javax.swing.AbstractButton;
+import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
 import javax.swing.ImageIcon;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFrame;
+import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.MenuElement;
+import javax.swing.MenuSelectionManager;
+import javax.swing.event.ChangeListener;
 import javax.swing.JRadioButtonMenuItem;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
@@ -84,8 +94,8 @@ public class TestRadioAndCheckMenuItemWithIcon {
     private static final String INSTRUCTIONS1 = """
         <ul>
             <li>
-               A window is displayed which has 2 Menu on the menu bar.
-               One is "Menu" and another "Menu2".
+               A window is displayed with three menus on the menu bar.
+               They are "Menu", "Menu2", and "Embedded Menu".
             </li>
             <br>
             <li>
@@ -145,13 +155,12 @@ public class TestRadioAndCheckMenuItemWithIcon {
                 and "Menu2" rendering is as described, test passes else fails.
             </li>
         </ul>
-        </html>
         """;
 
     private static final String INSTRUCTIONS3 = """
         <ul>
            <li>
-                <b>The red square imgae, check mark and radio bullet
+                <b>The red square image, check mark and radio bullet
                    should all be rendered in the 1st column
                 <br>and the menu text of all the menuitems should be aligned.
             <li>
@@ -160,9 +169,24 @@ public class TestRadioAndCheckMenuItemWithIcon {
                 and "Menu2" rendering is as described, test passes else fails.
             </li>
         </ul>
-        </html>
         """;
 
+
+    private static final String EMBEDDED_INSTRUCTIONS = """
+        <p><b>Menu items embedded in a panel:</b></p>
+        <ul>
+            <li>Click "Embedded Menu" on the menu bar to open a popup containing
+                three radio menu items directly
+                inside a panel. Each has a red square image.</li>
+            <li>The first item is initially selected. Verify that its radio
+                bullet is visible alongside the image, without overlap.</li>
+            <li>Click each embedded item. Verify that the selection label
+                changes, only one item remains selected, and the selected
+                item's bullet stays visible beside its image.</li>
+            <li>Fail the test if the bullet is hidden by the image or the
+                image overlaps the text, even if the popup menus look correct.</li>
+        </ul>
+        """;
 
     private static volatile String lafName;
 
@@ -196,16 +220,16 @@ public class TestRadioAndCheckMenuItemWithIcon {
         String instructions = null;
         int colWidth = 60;
         if (lafName.equals("Windows")) {
-            instructions = INSTRUCTIONS1 + INSTRUCTIONS3;
+            instructions = INSTRUCTIONS1 + INSTRUCTIONS3 + EMBEDDED_INSTRUCTIONS;
         } else {
-            instructions = INSTRUCTIONS1 + INSTRUCTIONS2;
+            instructions = INSTRUCTIONS1 + INSTRUCTIONS2 + EMBEDDED_INSTRUCTIONS;
         }
         PassFailJFrame.builder()
                 .title("JRadioButtonMenuItem Instructions")
                 .instructions("<html>\n" +
                               "<p><b>Look and Feel:</b> " +
                               lafName + "</p>\n" +
-                              instructions)
+                              instructions + "</html>")
                 .columns(colWidth)
                 .rows(35)
                 .testUI(TestRadioAndCheckMenuItemWithIcon::doTest)
@@ -286,9 +310,91 @@ public class TestRadioAndCheckMenuItemWithIcon {
         menu2.add(radioMenuItem);
         menuBar.add(menu2);
 
+        JPanel embeddedPanel = new EmbeddedMenuPanel();
+        embeddedPanel.setBorder(BorderFactory.createTitledBorder(
+                "Radio menu items in JPanel"));
+        JLabel selectedItem = new JLabel();
+        ButtonGroup embeddedGroup = new ButtonGroup();
+        for (int i = 1; i <= 3; i++) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(
+                    "Embedded radio " + i, imageIcon1);
+            embeddedGroup.add(item);
+            embeddedPanel.add(item);
+            item.addItemListener(event -> {
+                if (event.getStateChange() == ItemEvent.SELECTED) {
+                    selectedItem.setText("Selected: " + item.getText());
+                }
+            });
+            if (i == 1) {
+                item.setSelected(true);
+            }
+        }
+        embeddedPanel.add(selectedItem);
+        JMenu embeddedMenu = new JMenu("Embedded Menu");
+        embeddedMenu.add(embeddedPanel);
+        menuBar.add(embeddedMenu);
+
         frame.setJMenuBar(menuBar);
         frame.setSize(300, 300);
         return frame;
 
+    }
+
+    private static final class EmbeddedMenuPanel extends JPanel
+            implements MenuElement {
+        private final MenuSelectionManager manager =
+                MenuSelectionManager.defaultManager();
+        private final ChangeListener selectionListener = event -> {
+            MenuElement[] path = manager.getSelectedPath();
+            if (path.length > 0
+                    && path[path.length - 1].getComponent() == getParent()) {
+                MenuElement[] extended = Arrays.copyOf(path, path.length + 1);
+                extended[path.length] = this;
+                manager.setSelectedPath(extended);
+            }
+        };
+
+        EmbeddedMenuPanel() {
+            super(new GridLayout(0, 1));
+        }
+
+        @Override
+        public void addNotify() {
+            super.addNotify();
+            manager.addChangeListener(selectionListener);
+        }
+
+        @Override
+        public void removeNotify() {
+            manager.removeChangeListener(selectionListener);
+            super.removeNotify();
+        }
+
+        @Override
+        public MenuElement[] getSubElements() {
+            return Arrays.stream(getComponents())
+                    .filter(MenuElement.class::isInstance)
+                    .map(MenuElement.class::cast)
+                    .toArray(MenuElement[]::new);
+        }
+
+        @Override
+        public Component getComponent() {
+            return this;
+        }
+
+        @Override
+        public void menuSelectionChanged(boolean included) {
+        }
+
+        @Override
+        public void processMouseEvent(MouseEvent event, MenuElement[] path,
+                                      MenuSelectionManager manager) {
+        }
+
+        @Override
+        public void processKeyEvent(KeyEvent event, MenuElement[] path,
+                                    MenuSelectionManager manager) {
+        }
     }
 }
