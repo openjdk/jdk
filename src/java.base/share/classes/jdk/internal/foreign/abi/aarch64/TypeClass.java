@@ -26,6 +26,7 @@
 
 package jdk.internal.foreign.abi.aarch64;
 
+import java.io.Serial;
 import java.lang.foreign.GroupLayout;
 import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
@@ -64,13 +65,10 @@ public enum TypeClass {
         return type.byteSize() <= MAX_AGGREGATE_REGS_SIZE * 8;
     }
 
-    private static final int MAX_HFA_SCALARS = 4;
-
     public record HFAScalarLayout(ValueLayout layout, long count) {
         static final HFAScalarLayout EMPTY = new HFAScalarLayout(null, 0);
 
         public HFAScalarLayout {
-            assert count <= MAX_HFA_SCALARS;
             assert layout == null || classifyValueType(layout) == FLOAT;
         }
 
@@ -85,8 +83,15 @@ public enum TypeClass {
         }
     }
 
+    private static class NotAnHFAError extends RuntimeException {
+        static final NotAnHFAError INSTANCE = new NotAnHFAError();
+
+        @Serial
+        private static final long serialVersionUID = 0L;
+    }
+
     // groups are classified as HFAs when:
-    // - their 'flattened' layout has in total > 0 and <= MAX_HFA_SCALARS floats or doubles.
+    // - their 'flattened' layout has in total > 0 and <= 4 floats or doubles.
     // - a mix of floats and double is not allowed.
     // - padding is not allowed.
     // - top-level zero-byte groups are not allowed, but nested is fine.
@@ -94,80 +99,63 @@ public enum TypeClass {
     // - alignment constraint mismatches between the floats/doubles are not allowed,
     //   but we reject non-natural alignment in AbstractLinker already.
     public static Optional<HFAScalarLayout> hfaScalarLayout(GroupLayout layout) {
-        return hfaScalarLayoutInternal(layout).filter(layouts -> !layouts.isEmpty());
+        try {
+            HFAScalarLayout result = hfaScalarLayoutInternal(layout);
+            return result.count() > 0 && result.count() <= 4
+                ? Optional.of(result)
+                : Optional.empty();
+        } catch (NotAnHFAError _) {
+            return Optional.empty();
+        }
     }
 
-    private static Optional<HFAScalarLayout> hfaScalarLayoutInternal(MemoryLayout layout) {
+    private static HFAScalarLayout hfaScalarLayoutInternal(MemoryLayout layout) throws NotAnHFAError {
         return switch (layout) {
             // empty structs and unions are skipped entirely
-            case GroupLayout gl when gl.byteSize() == 0 -> Optional.of(HFAScalarLayout.EMPTY);
+            case GroupLayout gl when gl.byteSize() == 0 -> HFAScalarLayout.EMPTY;
             case StructLayout sl -> {
                 HFAScalarLayout merged = HFAScalarLayout.EMPTY;
                 for (MemoryLayout member : sl.memberLayouts()) {
-                    Optional<HFAScalarLayout> memberLayoutsOpt = hfaScalarLayoutInternal(member);
-                    if (memberLayoutsOpt.isEmpty()) {
-                        yield Optional.empty();
+                    HFAScalarLayout memberLayout = hfaScalarLayoutInternal(member);
+                    if (!merged.compatibleWith(memberLayout)) {
+                        throw NotAnHFAError.INSTANCE;
                     }
-                    HFAScalarLayout memberLayouts = memberLayoutsOpt.get();
-
-                    // member is HFA compatible, merge
-                    if (!merged.compatibleWith(memberLayouts)) {
-                        yield Optional.empty();
-                    }
-                    long newCount = merged.count() + memberLayouts.count();
-                    if (newCount > MAX_HFA_SCALARS) {
-                        yield Optional.empty();
-                    }
-                    ValueLayout newLayout = merged.layout() == null ? memberLayouts.layout() : merged.layout();
+                    long newCount = merged.count() + memberLayout.count();
+                    ValueLayout newLayout = merged.isEmpty() ? memberLayout.layout() : merged.layout();
                     merged = new HFAScalarLayout(newLayout, newCount);
                 }
-                yield Optional.of(merged);
+                yield merged;
             }
             case UnionLayout ul -> {
                 HFAScalarLayout merged = HFAScalarLayout.EMPTY;
                 for (MemoryLayout member : ul.memberLayouts()) {
-                    Optional<HFAScalarLayout> memberLayoutsOpt = hfaScalarLayoutInternal(member);
-                    if (memberLayoutsOpt.isEmpty()) {
-                        yield Optional.empty();
+                    HFAScalarLayout memberLayout = hfaScalarLayoutInternal(member);
+                    if (!merged.compatibleWith(memberLayout)) {
+                        throw NotAnHFAError.INSTANCE;
                     }
-                    HFAScalarLayout memberLayouts = memberLayoutsOpt.get();
-
-                    // member is HFA compatible, merge
-                    if (!merged.compatibleWith(memberLayouts)) {
-                        yield Optional.empty();
-                    }
-                    if (memberLayouts.count() > merged.count()) {
-                        merged = memberLayouts;
+                    if (memberLayout.count() > merged.count()) {
+                        merged = memberLayout;
                     }
                 }
-                yield Optional.of(merged);
+                yield merged;
             }
             case SequenceLayout sl -> {
                 if (sl.elementCount() == 0) {
                     // a non-empty aggregate (see first case) may not have a zero-length sequence
-                    yield Optional.empty();
+                    throw NotAnHFAError.INSTANCE;
                 }
-                Optional<HFAScalarLayout> elementLayoutsOpt = hfaScalarLayoutInternal(sl.elementLayout());
-                if (elementLayoutsOpt.isEmpty()) {
-                    yield Optional.empty();
-                }
-                HFAScalarLayout elementLayouts = elementLayoutsOpt.get();
-
-                // element is HFA compatible, merge
-                long newCount = elementLayouts.count() * sl.elementCount();
-                if (newCount > MAX_HFA_SCALARS) {
-                    yield Optional.empty();
-                }
-                yield Optional.of(new HFAScalarLayout(elementLayouts.layout(), newCount));
+                HFAScalarLayout elementLayout = hfaScalarLayoutInternal(sl.elementLayout());
+                long newCount = elementLayout.count() * sl.elementCount();
+                yield new HFAScalarLayout(elementLayout.layout(), newCount);
             }
             case ValueLayout vl -> {
                 TypeClass argClass = classifyValueType(vl);
                 if (argClass != FLOAT) {
-                    yield Optional.empty();
+                    throw NotAnHFAError.INSTANCE;
                 }
-                yield Optional.of(new HFAScalarLayout(vl, 1));
+                yield new HFAScalarLayout(vl, 1);
             }
-            case PaddingLayout _ -> Optional.empty();
+            case PaddingLayout _ -> throw NotAnHFAError.INSTANCE;
         };
     }
 
