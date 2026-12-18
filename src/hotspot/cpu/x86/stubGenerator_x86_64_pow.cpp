@@ -783,7 +783,7 @@ address StubGenerator::generate_libmPow() {
   Label L_2TAG_PACKET_44_0_2, L_2TAG_PACKET_45_0_2, L_2TAG_PACKET_46_0_2, L_2TAG_PACKET_47_0_2;
   Label L_2TAG_PACKET_48_0_2, L_2TAG_PACKET_49_0_2, L_2TAG_PACKET_50_0_2, L_2TAG_PACKET_51_0_2;
   Label L_2TAG_PACKET_52_0_2, L_2TAG_PACKET_53_0_2, L_2TAG_PACKET_54_0_2, L_2TAG_PACKET_55_0_2;
-  Label L_2TAG_PACKET_56_0_2;
+  Label L_2TAG_PACKET_56_0_2, L_2TAG_PACKET_57_0_2;
   Label B1_2, B1_3, B1_5;
   Label L_POW;
 
@@ -1241,7 +1241,7 @@ address StubGenerator::generate_libmPow() {
   __ jcc(Assembler::above, L_2TAG_PACKET_24_0_2);
   __ jcc(Assembler::equal, L_2TAG_PACKET_26_0_2);
   __ cmpl(rcx, 1074);
-  __ jcc(Assembler::above, L_2TAG_PACKET_23_0_2);
+  __ jcc(Assembler::equal, L_2TAG_PACKET_23_0_2);
   __ cmpl(rcx, 1023);
   __ jcc(Assembler::below, L_2TAG_PACKET_24_0_2);
   __ movq(xmm1, Address(rsp, 16));
@@ -1514,6 +1514,8 @@ address StubGenerator::generate_libmPow() {
   __ cmpl(rdx, 1075);
   __ jcc(Assembler::above, L_2TAG_PACKET_41_0_2);
   __ jcc(Assembler::equal, L_2TAG_PACKET_42_0_2);
+  __ cmpl(rdx, 1074);
+  __ jcc(Assembler::equal, L_2TAG_PACKET_57_0_2);
   __ cmpl(rdx, 1023);
   __ jcc(Assembler::below, L_2TAG_PACKET_41_0_2);
   __ movq(xmm1, Address(rsp, 16));
@@ -1556,6 +1558,15 @@ address StubGenerator::generate_libmPow() {
   __ movdqu(xmm0, xmm1);
   __ movl(Address(rsp, 0), 27);
   __ jmp(L_2TAG_PACKET_17_0_2);
+
+  __ bind(L_2TAG_PACKET_57_0_2);
+  __ movq(xmm1, Address(rsp, 16));
+  __ movdl(rax, xmm1);
+  __ testl(rax, 1);
+  __ jcc(Assembler::notEqual, L_2TAG_PACKET_41_0_2);
+  __ testl(rax, 2);
+  __ jcc(Assembler::notEqual, L_2TAG_PACKET_43_0_2);
+  __ jmp(L_2TAG_PACKET_41_0_2);
 
   __ bind(L_2TAG_PACKET_12_0_2);
   __ movq(xmm2, Address(rsp, 8));
