@@ -33,6 +33,7 @@
 #include "runtime/globals.hpp"
 #include "runtime/java.hpp"
 #include "runtime/vmThread.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/numberSeq.hpp"
 
 #include <sys/stat.h>
@@ -434,7 +435,7 @@ void HashtableTextDump::put_utf8(outputStream* st, const char* utf8_string, size
     case '\n': st->print("\\n"); break;
     case '\\': st->print("\\\\"); break;
     default:
-      if (isprint(*c)) {
+      if (Characters::isprint(*c)) {
         st->print("%c", *c);
       } else {
         st->print("\\x%02x", ((unsigned int)*c) & 0xff);

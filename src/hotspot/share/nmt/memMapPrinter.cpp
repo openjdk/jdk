@@ -42,6 +42,7 @@
 #include "services/diagnosticWorkers.hpp"
 #include "utilities/bitMap.hpp"
 #include "utilities/bitMap.inline.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/ostream.hpp"
 #include "utilities/permitForbiddenFunctions.hpp"
@@ -196,7 +197,7 @@ static void print_thread_details(uintx thread_id, const char* name, outputStream
   stringStream ss(tmp, sizeof(tmp));
   ss.print(":%zu-%s", (uintx)thread_id, name);
   for (int i = 0; tmp[i] != '\0'; i++) {
-    if (!isalnum(tmp[i])) {
+    if (!Characters::isalnum(tmp[i])) {
       tmp[i] = '-';
     }
   }
