@@ -1196,6 +1196,7 @@ public:
     delete _methods;
     delete _bcis;
     _thread_name.release(oop_storage());
+    _carrier_thread.release(oop_storage());
     if (_locks != nullptr) {
       for (int i = 0; i < _locks->length(); i++) {
         _locks->at(i)._obj.release(oop_storage());
