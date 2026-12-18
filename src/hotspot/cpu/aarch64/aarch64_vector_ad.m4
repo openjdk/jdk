@@ -3061,7 +3061,6 @@ instruct vcvtItoX_narrow_neon(vReg dst, vReg src) %{
              Matcher::vector_element_basic_type(n) == T_SHORT) &&
             VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(1))));
   match(Set dst (VectorCastI2X src));
-  effect(TEMP_DEF dst);
   format %{ "vcvtItoX_narrow_neon $dst, $src" %}
   ins_encode %{
     // 2I to 2S, 4I to 4B/4S
@@ -3073,17 +3072,29 @@ instruct vcvtItoX_narrow_neon(vReg dst, vReg src) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vcvtItoX_narrow_sve(vReg dst, vReg src, vReg tmp) %{
-  predicate((Matcher::vector_element_basic_type(n) == T_BYTE ||
-             Matcher::vector_element_basic_type(n) == T_SHORT) &&
+instruct vcvtItoB_narrow_sve(vReg dst, vReg src, vReg tmp) %{
+  predicate(Matcher::vector_element_basic_type(n) == T_BYTE &&
             !VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(1))));
   match(Set dst (VectorCastI2X src));
   effect(TEMP_DEF dst, TEMP tmp);
-  format %{ "vcvtItoX_narrow_sve $dst, $src\t# KILL $tmp" %}
+  format %{ "vcvtItoB_narrow_sve $dst, $src\t# KILL $tmp" %}
   ins_encode %{
     assert(UseSVE > 0, "must be sve");
-    BasicType bt = Matcher::vector_element_basic_type(this);
-    __ sve_vector_narrow($dst$$FloatRegister, __ elemType_to_regVariant(bt),
+    __ sve_vector_narrow($dst$$FloatRegister, __ B,
+                         $src$$FloatRegister, __ S, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct vcvtItoS_narrow_sve(vReg dst, vReg src, vReg tmp) %{
+  predicate(Matcher::vector_element_basic_type(n) == T_SHORT &&
+            !VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(1))));
+  match(Set dst (VectorCastI2X src));
+  effect(TEMP tmp);
+  format %{ "vcvtItoS_narrow_sve $dst, $src\t# KILL $tmp" %}
+  ins_encode %{
+    assert(UseSVE > 0, "must be sve");
+    __ sve_vector_narrow($dst$$FloatRegister, __ H,
                          $src$$FloatRegister, __ S, $tmp$$FloatRegister);
   %}
   ins_pipe(pipe_slow);
@@ -3175,17 +3186,30 @@ instruct vcvtLtoF_neon(vReg dst, vReg src, vRegF tmp) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vcvtLtoF_sve(vReg dst, vReg src, vReg tmp) %{
-  predicate(UseSVE > 0 && Matcher::vector_element_basic_type(n) == T_FLOAT);
-  match(Set dst (VectorCastL2X src));
-  effect(TEMP_DEF dst, TEMP tmp);
-  format %{ "vcvtLtoF_sve $dst, $src\t# KILL $tmp" %}
+instruct vcvtLtoF_sve_convert(vReg dst, vReg src) %{
+  effect(DEF dst, USE src);
+  format %{ "vcvtLtoF_sve_convert $dst, $src" %}
   ins_encode %{
+    assert(UseSVE > 0, "must be sve");
     __ sve_scvtf($dst$$FloatRegister, __ S, ptrue, $src$$FloatRegister, __ D);
-    __ sve_vector_narrow($dst$$FloatRegister, __ S,
-                         $dst$$FloatRegister, __ D, $tmp$$FloatRegister);
   %}
   ins_pipe(pipe_slow);
+%}
+
+dnl
+dnl VCVT_NARROW_SVE_SPLIT($1,                $2,       $3)
+dnl VCVT_NARROW_SVE_SPLIT(converting_helper, src_size, narrowing_helper)
+define(`VCVT_NARROW_SVE_SPLIT', `expand %{
+    vReg tmp1;
+    vReg tmp2;
+    immI src_size %{ (int)Assembler::$2 %}
+    $1(tmp1, src);
+    $3(dst, tmp1, tmp2, src_size);
+  %}')dnl
+instruct vcvtLtoF_sve(vReg dst, vReg src) %{
+  predicate(UseSVE > 0 && Matcher::vector_element_basic_type(n) == T_FLOAT);
+  match(Set dst (VectorCastL2X src));
+  VCVT_NARROW_SVE_SPLIT(vcvtLtoF_sve_convert, D, vcvtXtoX_narrow_sve_single_step)
 %}
 
 instruct vcvtLtoD(vReg dst, vReg src) %{
@@ -3226,21 +3250,65 @@ instruct vcvtFtoX_narrow_neon(vReg dst, vReg src) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vcvtFtoX_narrow_sve(vReg dst, vReg src, vReg tmp) %{
-  predicate(!VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(1))) &&
-            (Matcher::vector_element_basic_type(n) == T_BYTE ||
-             Matcher::vector_element_basic_type(n) == T_SHORT));
-  match(Set dst (VectorCastF2X src));
-  effect(TEMP_DEF dst, TEMP tmp);
-  format %{ "vcvtFtoX_narrow_sve $dst, $src\t# KILL $tmp" %}
+instruct vcvtFPtoI_sve_convert(vReg dst, vReg src) %{
+  effect(DEF dst, USE src);
+  format %{ "vcvtFPtoI_sve_convert $dst, $src" %}
+  ins_encode %{
+    assert(UseSVE > 0, "must be sve");
+    BasicType src_bt = Matcher::vector_element_basic_type(this, $src);
+    assert(src_bt == T_FLOAT || src_bt == T_DOUBLE, "unsupported type");
+    __ sve_fcvtzs($dst$$FloatRegister, __ S, ptrue, $src$$FloatRegister,
+                  __ elemType_to_regVariant(src_bt));
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+dnl
+dnl VCVT_XTOX_NARROW_SVE($1,   $2,     $3)
+dnl VCVT_XTOX_NARROW_SVE(name, effect, size_check)
+define(`VCVT_XTOX_NARROW_SVE', `instruct $1(vReg dst, vReg src, vReg tmp, immI src_size) %{
+  predicate(false);
+  match(Set dst (VectorCastI2X src));
+  effect($2);
+  format %{ "$1 $dst, $src\t# KILL $tmp" %}
   ins_encode %{
     assert(UseSVE > 0, "must be sve");
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ sve_fcvtzs($dst$$FloatRegister, __ S, ptrue, $src$$FloatRegister, __ S);
-    __ sve_vector_narrow($dst$$FloatRegister, __ elemType_to_regVariant(bt),
-                         $dst$$FloatRegister, __ S, $tmp$$FloatRegister);
+    Assembler::SIMD_RegVariant dst_sz = __ elemType_to_regVariant(bt);
+    Assembler::SIMD_RegVariant src_sz = (Assembler::SIMD_RegVariant)$src_size$$constant;
+    assert(src_sz == Assembler::S || src_sz == Assembler::D, "unsupported source size");
+    assert(dst_sz == Assembler::B || dst_sz == Assembler::H || dst_sz == Assembler::S, "unsupported destination size");
+    assert((int)src_sz - (int)dst_sz $3, "unexpected sizes");
+    __ sve_vector_narrow($dst$$FloatRegister, dst_sz,
+                         $src$$FloatRegister, src_sz, $tmp$$FloatRegister);
   %}
   ins_pipe(pipe_slow);
+%}')dnl
+// For one-step conversions (D -> S and S -> H), sve_vector_narrow emits one UZP1
+// so dst and tmp can share a register.
+VCVT_XTOX_NARROW_SVE(vcvtXtoX_narrow_sve_single_step,
+                     `TEMP tmp, USE src_size',
+                     `== 1')
+
+// For multi-step conversions (D -> H, D -> B, and S -> B), sve_vector_narrow emits
+// multiple UZP1 instructions. TEMP_DEF dst is required to keep dst and tmp in
+// separate registers because later UZP1 instructions still read tmp.
+VCVT_XTOX_NARROW_SVE(vcvtXtoX_narrow_sve_multi_step,
+                     `TEMP_DEF dst, TEMP tmp, USE src_size',
+                     `> 1')
+
+instruct vcvtFtoB_narrow_sve(vReg dst, vReg src) %{
+  predicate(!VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(1))) &&
+            Matcher::vector_element_basic_type(n) == T_BYTE);
+  match(Set dst (VectorCastF2X src));
+  VCVT_NARROW_SVE_SPLIT(vcvtFPtoI_sve_convert, S, vcvtXtoX_narrow_sve_multi_step)
+%}
+
+instruct vcvtFtoS_narrow_sve(vReg dst, vReg src) %{
+  predicate(!VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(1))) &&
+            Matcher::vector_element_basic_type(n) == T_SHORT);
+  match(Set dst (VectorCastF2X src));
+  VCVT_NARROW_SVE_SPLIT(vcvtFPtoI_sve_convert, S, vcvtXtoX_narrow_sve_single_step)
 %}
 
 instruct vcvtFtoX(vReg dst, vReg src) %{
@@ -3308,21 +3376,19 @@ instruct vcvtDtoI_neon(vReg dst, vReg src) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vcvtDtoI_sve(vReg dst, vReg src, vReg tmp) %{
+instruct vcvtDtoBOrS_sve(vReg dst, vReg src) %{
   predicate(UseSVE > 0 &&
             (Matcher::vector_element_basic_type(n) == T_BYTE ||
-             Matcher::vector_element_basic_type(n) == T_SHORT ||
-             Matcher::vector_element_basic_type(n) == T_INT));
+             Matcher::vector_element_basic_type(n) == T_SHORT));
   match(Set dst (VectorCastD2X src));
-  effect(TEMP_DEF dst, TEMP tmp);
-  format %{ "vcvtDtoI_sve $dst, $src\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this);
-    __ sve_fcvtzs($dst$$FloatRegister, __ S, ptrue, $src$$FloatRegister, __ D);
-    __ sve_vector_narrow($dst$$FloatRegister, __ elemType_to_regVariant(bt),
-                         $dst$$FloatRegister, __ D, $tmp$$FloatRegister);
-  %}
-  ins_pipe(pipe_slow);
+  VCVT_NARROW_SVE_SPLIT(vcvtFPtoI_sve_convert, D, vcvtXtoX_narrow_sve_multi_step)
+%}
+
+instruct vcvtDtoI_sve(vReg dst, vReg src) %{
+  predicate(UseSVE > 0 &&
+            Matcher::vector_element_basic_type(n) == T_INT);
+  match(Set dst (VectorCastD2X src));
+  VCVT_NARROW_SVE_SPLIT(vcvtFPtoI_sve_convert, D, vcvtXtoX_narrow_sve_single_step)
 %}
 
 instruct vcvtDtoL(vReg dst, vReg src) %{
@@ -3401,18 +3467,20 @@ instruct vcvtFtoHF_neon(vReg dst, vReg src) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vcvtFtoHF_sve(vReg dst, vReg src, vReg tmp) %{
-  predicate(!VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(1))));
-  match(Set dst (VectorCastF2HF src));
-  effect(TEMP_DEF dst, TEMP tmp);
-  format %{ "vcvtFtoHF_sve $dst, $src\t# KILL $tmp" %}
+instruct vcvtFtoHF_sve_convert(vReg dst, vReg src) %{
+  effect(DEF dst, USE src);
+  format %{ "vcvtFtoHF_sve_convert $dst, $src" %}
   ins_encode %{
     assert(UseSVE > 0, "must be sve");
     __ sve_fcvt($dst$$FloatRegister, __ H, ptrue, $src$$FloatRegister, __ S);
-    __ sve_vector_narrow($dst$$FloatRegister, __ H,
-                         $dst$$FloatRegister, __ S, $tmp$$FloatRegister);
   %}
   ins_pipe(pipe_slow);
+%}
+
+instruct vcvtFtoHF_sve(vReg dst, vReg src) %{
+  predicate(!VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(1))));
+  match(Set dst (VectorCastF2HF src));
+  VCVT_NARROW_SVE_SPLIT(vcvtFtoHF_sve_convert, S, vcvtXtoX_narrow_sve_single_step)
 %}
 
 // ------------------------------ Replicate ------------------------------------
