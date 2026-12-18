@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2021, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -99,6 +99,9 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
         return new AbstractSet<>() {
             // inherit add(), which throws UOE
             public Iterator<K> iterator() { return descendingKeyIterator(base); }
+            public Spliterator<K> spliterator() {
+                return Spliterators.spliterator(this, Spliterator.DISTINCT | Spliterator.ORDERED);
+            }
             public int size() { return base.size(); }
             public void clear() { base.keySet().clear(); }
             public boolean contains(Object o) { return base.keySet().contains(o); }
@@ -110,6 +113,9 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
         return new AbstractCollection<>() {
             // inherit add(), which throws UOE
             public Iterator<V> iterator() { return descendingValueIterator(base); }
+            public Spliterator<V> spliterator() {
+                return Spliterators.spliterator(this, Spliterator.ORDERED);
+            }
             public int size() { return base.size(); }
             public void clear() { base.values().clear(); }
             public boolean contains(Object o) { return base.values().contains(o); }
@@ -121,6 +127,9 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
         return new AbstractSet<>() {
             // inherit add(), which throws UOE
             public Iterator<Entry<K, V>> iterator() { return descendingEntryIterator(base); }
+            public Spliterator<Entry<K, V>> spliterator() {
+                return Spliterators.spliterator(this, Spliterator.DISTINCT | Spliterator.ORDERED);
+            }
             public int size() { return base.size(); }
             public void clear() { base.entrySet().clear(); }
             public boolean contains(Object o) { return base.entrySet().contains(o); }
