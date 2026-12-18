@@ -1,13 +1,3 @@
-
-import java.net.URI;
-import java.util.List;
-import java.util.function.BiConsumer;
-import java.util.function.Consumer;
-import java.util.function.IntFunction;
-import javax.tools.JavaFileObject;
-import javax.tools.SimpleJavaFileObject;
-import javax.tools.ToolProvider;
-
 /*
  * Copyright (c) 2017, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
@@ -38,6 +28,13 @@ import javax.tools.ToolProvider;
  * @compile BindingsTest1.java
  * @run main BindingsTest1
  */
+
+import java.net.URI;
+import java.util.List;
+import java.util.function.IntFunction;
+import javax.tools.JavaFileObject;
+import javax.tools.SimpleJavaFileObject;
+import javax.tools.ToolProvider;
 
 public class BindingsTest1 {
     public static boolean Ktrue() { return true; }
