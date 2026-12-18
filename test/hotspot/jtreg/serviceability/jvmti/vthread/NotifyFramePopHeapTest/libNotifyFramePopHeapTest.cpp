@@ -72,7 +72,6 @@ Agent_OnLoad(JavaVM* jvm, char* options, void* reserved) {
 
   memset(&caps, 0, sizeof(caps));
   caps.can_suspend = caps.can_generate_frame_pop_events = 1;
-  caps.can_support_virtual_threads = 1;
   err = jvmti->AddCapabilities(&caps);
   if (err != JVMTI_ERROR_NONE) {
     LOG("Agent_OnLoad: error in JVMTI AddCapabilities: %d\n", err);
