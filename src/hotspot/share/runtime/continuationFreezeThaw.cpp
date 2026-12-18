@@ -2136,6 +2136,7 @@ protected:
   bool _preempted_case;
   bool _should_patch_caller_pc;
   bool _process_args_at_top;
+  bool _deopt_on_thaw;
   intptr_t* _top_unextended_sp_before_thaw;
   int _align_size;
   DEBUG_ONLY(intptr_t* _top_stack_address;)
@@ -2607,6 +2608,8 @@ NOINLINE intptr_t* Thaw<ConfigT>::thaw_slow(stackChunkOop chunk, Continuation::t
     heap_frame.print_value_on(&ls);
   }
 
+  _deopt_on_thaw = chunk->deopt_on_thaw();
+
   frame caller; // the thawed caller on the stack
   _should_patch_caller_pc = false;
   recurse_thaw(heap_frame, caller, num_frames, _preempted_case);
@@ -3013,11 +3016,11 @@ void ThawBase::recurse_thaw_compiled_frame(const frame& hf, frame& caller, int n
   if (hf.is_deoptimized_frame()) {
     maybe_set_fastpath(f.sp());
     f.set_deoptimized();
-  } else if (_thread->is_interp_only_mode()
+  } else if (_thread->is_interp_only_mode() || _deopt_on_thaw
               || (stub_caller && f.cb()->as_nmethod()->is_marked_for_deoptimization())) {
     // The caller of the safepoint stub when the continuation is preempted is not at a call instruction, and so
     // cannot rely on nmethod patching for deopt.
-    assert(_thread->is_interp_only_mode() || stub_caller, "expected a stub-caller");
+    assert(_thread->is_interp_only_mode() || _deopt_on_thaw || stub_caller, "expected a stub-caller");
 
     log_develop_trace(continuations)("Deoptimizing thawed frame");
     DEBUG_ONLY(ContinuationHelper::Frame::patch_pc(f, nullptr));
