@@ -125,69 +125,78 @@ class G1PerRegionTypeRemSetCounters {
 private:
   const char* _name;
 
-  size_t _card_set_unused_bytes;
   size_t _rs_mem_size;
-  size_t _card_set_num_cards;
+
+  size_t _card_set_unused_bytes;
+  size_t _num_card_set_cards;
+
   size_t _num_regions;
   size_t _num_tracked_regions;
 
   size_t _code_roots_bytes;
-  size_t _code_roots_length;
+  size_t _num_code_roots;
 
   size_t num_regions() const { return _num_regions; }
   size_t num_tracked_regions() const { return _num_tracked_regions; }
 
 public:
 
-  G1PerRegionTypeRemSetCounters(const char* name) : _name(name), _card_set_unused_bytes(0), _rs_mem_size(0), _card_set_num_cards(0),
-    _num_regions(0), _num_tracked_regions(0), _code_roots_bytes(0), _code_roots_length(0) { }
+  G1PerRegionTypeRemSetCounters(const char* name) :
+    _name(name),
+    _rs_mem_size(0),
+    _card_set_unused_bytes(0),
+    _num_card_set_cards(0),
+    _num_regions(0),
+    _num_tracked_regions(0),
+    _code_roots_bytes(0),
+    _num_code_roots(0) { }
 
-  void add_hrrs_stats(size_t hrrs_bytes, size_t code_roots_bytes, size_t code_roots_length, bool tracked) {
+  void add_hrrs_stats(size_t hrrs_bytes, size_t code_roots_bytes, size_t num_code_roots, bool tracked) {
     _rs_mem_size += hrrs_bytes;
     _code_roots_bytes += code_roots_bytes;
-    _code_roots_length += code_roots_length;
+    _num_code_roots += num_code_roots;
     _num_regions++;
     _num_tracked_regions += tracked ? 1 : 0;
   }
 
-  void add_card_set_stats(size_t card_set_unused_bytes, size_t card_set_bytes, size_t card_set_num_cards) {
+  void add_card_set_stats(size_t card_set_unused_bytes, size_t card_set_bytes, size_t num_card_set_cards) {
     _card_set_unused_bytes += card_set_unused_bytes;
     _rs_mem_size += card_set_bytes;
-    _card_set_num_cards += card_set_num_cards;
+    _num_card_set_cards += num_card_set_cards;
   }
 
   size_t card_set_unused_bytes() const { return _card_set_unused_bytes; }
   size_t rs_mem_size() const { return _rs_mem_size; }
-  size_t card_set_num_cards() const { return _card_set_num_cards; }
+  size_t num_card_set_cards() const { return _num_card_set_cards; }
 
   size_t code_roots_bytes() const { return _code_roots_bytes; }
-  size_t code_roots_length() const { return _code_roots_length; }
+  size_t code_roots_num_roots() const { return _num_code_roots; }
 
   void print_rs_mem_info_on(outputStream * out, size_t total) {
     out->print_cr("    %8zu (%5.1f%%) by %zu "
                   "(%zu) %s regions unused %zu",
-                  rs_mem_size(), percent_of(_rs_mem_size, total),
+                  rs_mem_size(), percent_of(rs_mem_size(), total),
                   num_tracked_regions(), num_regions(),
                   _name, card_set_unused_bytes());
   }
 
-  void print_card_set_cards_occupied_on(outputStream * out, size_t total) {
+  void print_num_card_set_cards_on(outputStream * out, size_t total) {
     out->print_cr("     %8zu (%5.1f%%) entries by %zu "
                   "(%zu) %s regions",
-                  card_set_num_cards(), percent_of(_card_set_num_cards, total),
+                  num_card_set_cards(), percent_of(num_card_set_cards(), total),
                   num_tracked_regions(), num_regions(), _name);
   }
 
-  void print_code_root_mem_info_on(outputStream * out, size_t total) {
+  void print_code_root_bytes_on(outputStream * out, size_t total) {
     out->print_cr("    %8zu%s (%5.1f%%) by %zu %s regions",
-        byte_size_in_proper_unit(code_roots_bytes()),
-        proper_unit_for_byte_size(code_roots_bytes()),
-        percent_of(_code_roots_bytes, total), num_regions(), _name);
+                  byte_size_in_proper_unit(code_roots_bytes()),
+                  proper_unit_for_byte_size(code_roots_bytes()),
+                  percent_of(_code_roots_bytes, total), num_regions(), _name);
   }
 
-  void print_code_roots_length_on(outputStream * out, size_t total) {
+  void print_num_code_roots_on(outputStream * out, size_t total) {
     out->print_cr("     %8zu (%5.1f%%) elements by %zu %s regions",
-        code_roots_length(), percent_of(_code_roots_length, total), num_regions(), _name);
+                  code_roots_num_roots(), percent_of(code_roots_num_roots(), total), num_regions(), _name);
   }
 };
 
@@ -210,7 +219,7 @@ class G1HeapRegionStatsClosure: public G1HeapRegionClosure {
 
   size_t total_card_set_unused_bytes() const        { return _all.card_set_unused_bytes(); }
   size_t total_rs_mem_sz() const                    { return _all.rs_mem_size(); }
-  size_t total_cards_occupied() const               { return _all.card_set_num_cards(); }
+  size_t total_cards_occupied() const               { return _all.num_card_set_cards(); }
 
   size_t max_hrrs_bytes() const                     { return _max_hrrs_bytes; }
   G1HeapRegion* max_hrrs_bytes_region() const       { return _max_hrrs_bytes_region; }
@@ -219,13 +228,14 @@ class G1HeapRegionStatsClosure: public G1HeapRegionClosure {
   G1CardSetGroup* max_card_set_bytes_group() const  { return _max_card_set_bytes_group; }
 
   size_t total_code_roots_bytes() const             { return _all.code_roots_bytes(); }
-  size_t total_code_roots_length() const            { return _all.code_roots_length(); }
+  size_t total_code_roots_length() const            { return _all.code_roots_num_roots(); }
 
   size_t max_code_roots_bytes() const               { return _max_code_roots_bytes; }
   G1HeapRegion* max_code_roots_bytes_region() const { return _max_code_roots_bytes_region; }
 
 public:
-  G1HeapRegionStatsClosure() : _young("Young"), _humongous("Humongous"),
+  G1HeapRegionStatsClosure() :
+    _young("Young"), _humongous("Humongous"),
     _free("Free"), _old("Old"), _all("All"),
     _max_hrrs_bytes(0), _max_hrrs_bytes_region(nullptr),
     _max_code_roots_bytes(0), _max_code_roots_bytes_region(nullptr),
@@ -237,7 +247,7 @@ public:
 
     size_t hrrs_bytes = hrrs->mem_size();
 
-    if (hrrs_bytes > _max_hrrs_bytes) {
+    if (hrrs_bytes > max_hrrs_bytes()) {
       _max_hrrs_bytes = hrrs_bytes;
       _max_hrrs_bytes_region = r;
     }
@@ -317,7 +327,7 @@ public:
     out->print_cr("    %zu occupied cards represented.",
                   total_cards_occupied());
     for (G1PerRegionTypeRemSetCounters** current = &counters[0]; *current != nullptr; current++) {
-      (*current)->print_card_set_cards_occupied_on(out, total_cards_occupied());
+      (*current)->print_num_card_set_cards_on(out, total_cards_occupied());
     }
 
     // Largest sized single region rem set statistics
@@ -353,13 +363,13 @@ public:
                   byte_size_in_proper_unit(max_code_root_rem_set->code_roots_mem_size()),
                   proper_unit_for_byte_size(max_code_root_rem_set->code_roots_mem_size()));
     for (G1PerRegionTypeRemSetCounters** current = &counters[0]; *current != nullptr; current++) {
-      (*current)->print_code_root_mem_info_on(out, total_code_roots_bytes());
+      (*current)->print_code_root_bytes_on(out, total_code_roots_bytes());
     }
 
     out->print_cr("    %zu code roots represented.",
                   total_code_roots_length());
     for (G1PerRegionTypeRemSetCounters** current = &counters[0]; *current != nullptr; current++) {
-      (*current)->print_code_roots_length_on(out, total_code_roots_length());
+      (*current)->print_num_code_roots_on(out, total_code_roots_length());
     }
 
     out->print_cr("    Region with largest amount of code roots = " HR_FORMAT ", "
