@@ -42,6 +42,7 @@ public class ThreadSnapshot {
     private int threadStatus;
     private long cpuTime;
     private Thread carrierThread;
+    private Class<?> classToBeInitialized;
     private StackTraceElement[] stackTrace;
     // owned monitors
     private ThreadLock[] locks;
@@ -104,6 +105,13 @@ public class ThreadSnapshot {
      */
     long cpuTime() {
         return cpuTime;
+    }
+
+    /**
+     * Returns the class that the thread is waiting to be initialized, or null.
+     */
+    Class<?> classToBeInitialized() {
+        return classToBeInitialized;
     }
 
     /**
