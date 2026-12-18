@@ -67,6 +67,9 @@ public class TestAutomaticAlignmentThreshold {
 
     public static void main(String[] args) {
         TestFramework f = new TestFramework();
+        // Under -Xcomp, we spend too much time compiling TestFramework classes.
+        // We can cut down on that by restricting compilation.
+        f.addFlags("-XX:CompileCommand=compileonly,*TestAutomaticAlignmentThreshold::test");
         switch (args[0]) {
             case "batch1" -> f.addScenarios(
                 new Scenario(0),
