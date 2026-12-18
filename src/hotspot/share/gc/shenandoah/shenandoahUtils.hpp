@@ -26,6 +26,7 @@
 #ifndef SHARE_GC_SHENANDOAH_SHENANDOAHUTILS_HPP
 #define SHARE_GC_SHENANDOAH_SHENANDOAHUTILS_HPP
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/shared/gcCause.hpp"
 #include "gc/shared/gcTraceTime.inline.hpp"
 #include "gc/shared/gcVMOperations.hpp"
@@ -304,7 +305,7 @@ struct ShenandoahSignedSize {
       return { v, "B" };
     }
 
-    const double magnitude = fabsd(v);
+    const double magnitude = std::abs(v);
 
     if (magnitude >= 100.0 * G) {
       return { std::copysign(magnitude / G, v), "G" };

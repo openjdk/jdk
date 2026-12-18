@@ -21,6 +21,7 @@
  * questions.
  *
  */
+#include "cppstdlib/cmath.hpp"
 #include "jvm_io.h"
 #include "logging/log.hpp"
 #include "logging/logSelection.hpp"
@@ -263,7 +264,7 @@ class SimilarityComparator {
 
     // Sort by similarity (descending)
     double s = _ref.similarity(b) - _ref.similarity(a);
-    if (fabs(s) > epsilon) {
+    if (std::abs(s) > epsilon) {
       return s < 0 ? -1 : 1;
     }
 
