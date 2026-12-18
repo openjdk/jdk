@@ -85,6 +85,14 @@ public enum TypeClass {
         }
     }
 
+    // groups are classified as HFAs when:
+    // - their 'flattened' layout has in total > 0 and <= MAX_HFA_SCALARS floats or doubles.
+    // - a mix of floats and double is not allowed.
+    // - padding is not allowed.
+    // - top-level zero-byte groups are not allowed, but nested is fine.
+    // - zero-length sequences are not allowed, except when nested in zero-byte groups.
+    // - alignment constraint mismatches between the floats/doubles are not allowed,
+    //   but we reject non-natural alignment in AbstractLinker already.
     public static Optional<HFAScalarLayout> hfaScalarLayout(GroupLayout layout) {
         return hfaScalarLayoutInternal(layout).filter(layouts -> !layouts.isEmpty());
     }
