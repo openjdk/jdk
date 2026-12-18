@@ -321,6 +321,7 @@ public class BMPImageReader extends ImageReader implements BMPConstants {
             long colorsImportant = iis.readUnsignedInt();
 
             metadata.compression = (int)compression;
+            metadata.imageSize = (int)imageSize;
             metadata.xPixelsPerMeter = (int)xPelsPerMeter;
             metadata.yPixelsPerMeter = (int)yPelsPerMeter;
             metadata.colorsUsed = (int)colorsUsed;
