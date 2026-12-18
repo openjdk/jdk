@@ -69,6 +69,36 @@ OPERAND_VMEMORYA_INDIRECT_OFFSET(L)
 // The indOff of vmemA is valid only when the vector element (load to/store from)
 // size equals to memory element (load from/store to) size.
 opclass vmemA(indirect, vmemA_indOffI4, vmemA_indOffL4);
+dnl
+dnl OPERAND_VMEMORYA_NARROW($1,     $2,   $3  )
+dnl OPERAND_VMEMORYA_NARROW(suffix, type, name)
+define(`OPERAND_VMEMORYA_NARROW', `
+// 4 bit signed offset -- for narrowing int to $3 store
+operand vmemA_immLOffset4_Ito$1() %{
+  predicate(Address::offset_ok_for_sve_immed(n->get_long(), 4,
+            type2aelembytes($2) * Matcher::scalable_vector_reg_size(T_INT)));
+  match(ConL);
+  op_cost(0);
+  format %{ %}
+  interface(CONST_INTER);
+%}
+
+operand vmemA_indOffL4_Ito$1(iRegP reg, vmemA_immLOffset4_Ito$1 off) %{
+  constraint(ALLOC_IN_RC(ptr_reg));
+  match(AddP reg off);
+  op_cost(0);
+  format %{ "[$reg, $off]" %}
+  interface(MEMORY_INTER) %{
+    base($reg);
+    `index'(0xffffffff);
+    scale(0x0);
+    disp($off);
+  %}
+%}
+
+opclass vmemA_Ito$1(indirect, vmemA_indOffL4_Ito$1);')dnl
+OPERAND_VMEMORYA_NARROW(B, T_BYTE, byte)
+OPERAND_VMEMORYA_NARROW(S, T_SHORT, short)
 
 source_hpp %{
   // Assert that the given node is not a variable shift.
@@ -673,6 +703,27 @@ instruct storeV_masked(vReg src, vmemA mem, pRegGov pg) %{
   %}
   ins_pipe(pipe_slow);
 %}
+dnl
+dnl STORE_V_NARROW($1,     $2,   $3  )
+dnl STORE_V_NARROW(suffix, type, name)
+define(`STORE_V_NARROW', `
+// Store Vector with narrowing (int to $3)
+
+instruct storeV_narrow_Ito$1(vmemA_Ito$1 mem, vReg src) %{
+  predicate(UseSVE > 0 &&
+            Matcher::vector_element_basic_type(n->in(MemNode::ValueIn)) == $2 &&
+            Matcher::vector_length_in_bytes(n->in(MemNode::ValueIn)->in(1)) == MaxVectorSize);
+  match(Set mem (StoreVector mem (VectorCastI2X src)));
+  format %{ "storeV_narrow_Ito$1 $mem, $src\t# vector (sve)" %}
+  ins_encode %{
+    loadStoreA_predicated(masm, /* is_store */ true, $src$$FloatRegister,
+                          ptrue, $2, T_INT, $mem->opcode(),
+                          as_Register($mem$$base), $mem$$index, $mem$$scale, $mem$$disp);
+  %}
+  ins_pipe(pipe_slow);
+%}')dnl
+STORE_V_NARROW(B, T_BYTE, byte)
+STORE_V_NARROW(S, T_SHORT, short)
 
 // vector load const
 
