@@ -2291,29 +2291,23 @@ Node* VectorNode::degenerate_vector_rotate(Node* src, Node* cnt, bool is_rotate_
     assert(Matcher::supports_vector_variable_shifts(), "");
 
     int subVopc = 0;
-    int addVopc = 0;
     Node* shift_mask_node = nullptr;
-    Node* const_one_node = nullptr;
+    Node* shift_width_node = nullptr;
 
     assert(cnt->bottom_type()->is_vect(), "Unexpected shift");
     if (bt == T_LONG) {
       shift_mask_node = phase->longcon(shift_mask);
-      const_one_node = phase->longcon(1L);
+      shift_width_node = phase->longcon(shift_mask + 1);
       subVopc = VectorNode::opcode(Op_SubL, bt);
-      addVopc = VectorNode::opcode(Op_AddL, bt);
     } else {
       shift_mask_node = phase->intcon(shift_mask);
-      const_one_node = phase->intcon(1);
+      shift_width_node = phase->intcon(shift_mask + 1);
       subVopc = VectorNode::opcode(Op_SubI, bt);
-      addVopc = VectorNode::opcode(Op_AddI, bt);
     }
     Node* vector_mask = phase->transform(VectorNode::scalar2vector(shift_mask_node, vlen, bt));
-    Node* vector_one = phase->transform(VectorNode::scalar2vector(const_one_node, vlen, bt));
-
-    shiftRCnt = cnt;
-    shiftRCnt = phase->transform(VectorNode::make(Op_AndV, shiftRCnt, vector_mask, vt));
-    vector_mask = phase->transform(VectorNode::make(addVopc, vector_one, vector_mask, vt));
-    shiftLCnt = phase->transform(VectorNode::make(subVopc, vector_mask, shiftRCnt, vt));
+    shiftRCnt = phase->transform(VectorNode::make(Op_AndV, cnt, vector_mask, vt));
+    Node* vector_width = phase->transform(VectorNode::scalar2vector(shift_width_node, vlen, bt));
+    shiftLCnt = phase->transform(VectorNode::make(subVopc, vector_width, shiftRCnt, vt));
     is_binary_vector_op = true;
   }
 
