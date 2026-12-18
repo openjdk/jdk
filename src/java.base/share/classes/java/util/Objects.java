@@ -189,12 +189,13 @@ public final class Objects {
 
     /**
      * {@return {@code true} if the input is a non-null reference
-     * to an object with identity, and {@code false} otherwise}
+     * to an {@linkplain Object##value-objects object with identity}, and
+     * {@code false} otherwise}
      *
-     * <p>If the object is an instance of a concrete {@linkplain Class#isValue()
-     * value class}, it does not have identity and the result will be
-     * {@code false}. All other objects, including arrays, are identity objects
-     * and the result will be {@code true}.
+     * <p>If the object is an instance of a concrete value class, it does not
+     * have identity and the result will be {@code false}. All other objects,
+     * including arrays, are identity objects and the result will be
+     * {@code true}.
      *
      * <p>This method returns {@code false} if and only if the parameter is
      * {@code null} or if the parameter represents a value object when preview
@@ -220,7 +221,8 @@ public final class Objects {
     }
 
     /**
-     * Checks that the specified object reference is an identity object.
+     * Checks that the specified object reference is an
+     * {@linkplain Object##value-objects identity object}.
      * <p>
      * This method throws an {@code IdentityException} if and only if the
      * parameter represents a value object when preview features are enabled.
@@ -245,7 +247,8 @@ public final class Objects {
     }
 
     /**
-     * Checks that the specified object reference is an identity object.
+     * Checks that the specified object reference is an
+     * {@linkplain Object##value-objects identity object}.
      * <p>
      * This method throws an {@code IdentityException} if and only if the
      * parameter represents a value object when preview features are enabled.
@@ -272,7 +275,8 @@ public final class Objects {
     }
 
     /**
-     * Checks that the specified object reference is an identity object.
+     * Checks that the specified object reference is an
+     * {@linkplain Object##value-objects identity object}.
      * <p>
      * This method throws an {@code IdentityException} if and only if the
      * parameter represents a value object when preview features are enabled.

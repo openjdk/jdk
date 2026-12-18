@@ -37,7 +37,8 @@ import jdk.internal.vm.annotation.IntrinsicCandidate;
  *      <div class="preview-comment">
  *          The referent must have {@linkplain Objects#hasIdentity(Object) object identity}.
  *          When preview features are enabled, attempts to create a reference
- *          to a {@linkplain Class#isValue value object} result in an {@link IdentityException}.
+ *          to a {@linkplain Object##value-objects value object} result in an
+ *          {@link IdentityException}.
  *      </div>
  * </div>
  *
