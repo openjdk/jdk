@@ -221,7 +221,8 @@ G1HeapRegion* G1CollectedHeap::new_region(size_t word_size,
 void G1CollectedHeap::set_humongous_metadata(G1HeapRegion* first_hr,
                                              uint num_regions,
                                              size_t word_size,
-                                             bool update_remsets) {
+                                             bool update_remsets,
+                                             bool clear_dest_regions) {
   // Calculate the new top of the humongous object.
   HeapWord* obj_top = first_hr->bottom() + word_size;
   // The word size sum of all the regions used
@@ -245,22 +246,30 @@ void G1CollectedHeap::set_humongous_metadata(G1HeapRegion* first_hr,
     words_fillable = 0;
   }
 
-  // We will set up the first region as "starts humongous". This
-  // will also update the BOT covering all the regions to reflect
-  // that there is a single object that starts at the bottom of the
-  // first region.
-  first_hr->hr_clear(false /* clear_space */);
+  const uint first = first_hr->hrm_index();
+  const uint last = first + num_regions - 1;
+
+  // Full GC compaction may reuse regions that still have old metadata.
+  // Clear that metadata while preserving the copied object.
+  if (clear_dest_regions) {
+    for (uint i = first; i <= last; ++i) {
+      region_at(i)->hr_clear(false /* clear_space */);
+    }
+  }
+
+#ifdef ASSERT
+  // Normal allocation already supplies free, empty regions.
+  for (uint i = first; i <= last; ++i) {
+    G1HeapRegion* hr = region_at(i);
+    assert(hr->is_free() && hr->is_empty(),
+           "Humongous destination region %u must be free and empty", i);
+  }
+#endif
+
+  // Set the start region and update the BOT to cover the entire object.
   first_hr->set_starts_humongous(obj_top, words_fillable);
-
-  // Indices of first and last regions in the series.
-  uint first = first_hr->hrm_index();
-  uint last = first + num_regions - 1;
-
-  G1HeapRegion* hr = nullptr;
   for (uint i = first + 1; i <= last; ++i) {
-    hr = region_at(i);
-    hr->hr_clear(false /* clear_space */);
-    hr->set_continues_humongous(first_hr);
+    region_at(i)->set_continues_humongous(first_hr);
   }
 
   if (update_remsets) {
@@ -279,11 +288,11 @@ void G1CollectedHeap::set_humongous_metadata(G1HeapRegion* first_hr,
   // Now, we will update the top fields of the "continues humongous"
   // regions except the last one.
   for (uint i = first; i < last; ++i) {
-    hr = region_at(i);
+    G1HeapRegion* hr = region_at(i);
     hr->set_top(hr->end());
   }
 
-  hr = region_at(last);
+  G1HeapRegion* hr = region_at(last);
   // If we cannot fit a filler object, we must set top to the end
   // of the humongous object, otherwise we cannot iterate the heap
   // and the BOT will not be complete.
