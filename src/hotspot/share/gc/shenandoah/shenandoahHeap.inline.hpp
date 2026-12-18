@@ -65,9 +65,11 @@ inline ShenandoahHeap* ShenandoahHeap::heap() {
 }
 
 inline ShenandoahHeapRegion* ShenandoahRegionIterator::next() {
-  size_t new_index = _index.add_then_fetch((size_t) 1, memory_order_relaxed);
-  // get_region() provides the bounds-check and returns null on OOB.
-  return _heap->get_region(new_index - 1);
+  size_t index = _index.fetch_then_add((size_t) 1, memory_order_relaxed);
+  if (index < _heap->num_regions()) {
+    return _heap->get_region(index);
+  }
+  return nullptr;
 }
 
 inline WorkerThreads* ShenandoahHeap::workers() const {
@@ -562,12 +564,9 @@ inline void ShenandoahHeap::marked_object_oop_iterate(ShenandoahHeapRegion* regi
 }
 
 inline ShenandoahHeapRegion* ShenandoahHeap::get_region(size_t region_idx) const {
-  if (region_idx < _num_regions) {
-    constexpr size_t region_granule = align_up(sizeof(ShenandoahHeapRegion), SHENANDOAH_CACHE_LINE_SIZE);
-    return (ShenandoahHeapRegion*)(_region_storage_base + region_idx * region_granule);
-  } else {
-    return nullptr;
-  }
+  assert(region_idx < _num_regions, "Sanity");
+  constexpr size_t region_granule = align_up(sizeof(ShenandoahHeapRegion), SHENANDOAH_CACHE_LINE_SIZE);
+  return (ShenandoahHeapRegion*)(_region_storage_base + region_idx * region_granule);
 }
 
 inline ShenandoahMarkingContext* ShenandoahHeap::marking_context() const {

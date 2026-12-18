@@ -793,12 +793,10 @@ void ShenandoahReconstructRememberedSetTask::work(uint worker_id) {
           size_t size = ShenandoahForwarding::size(obj);
 
           size_t num_regions = ShenandoahHeapRegion::required_regions(size * HeapWordSize);
-          size_t region_index = r->index();
-          ShenandoahHeapRegion* humongous_region = heap->get_region(region_index);
-          while (num_regions-- != 0) {
+          size_t start_index = r->index();
+          for (size_t i = start_index; i < start_index + num_regions; i++) {
+            ShenandoahHeapRegion* humongous_region = heap->get_region(i);
             scanner->reset_object_range(humongous_region->bottom(), humongous_region->end());
-            region_index++;
-            humongous_region = heap->get_region(region_index);
           }
 
           // Then register the humongous object and DIRTY relevant remembered set cards
