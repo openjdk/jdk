@@ -26,7 +26,7 @@
  * @bug 8376728
  * @summary IR tests for SuperWordAutomaticAlignmentThreshold.
  * @library /test/lib /
- * @run driver ${test.main.class} batch1
+ * @run driver/timeout=300 ${test.main.class} batch1
  */
 
 /**
@@ -34,7 +34,7 @@
  * @bug 8376728
  * @summary IR tests for SuperWordAutomaticAlignmentThreshold.
  * @library /test/lib /
- * @run driver ${test.main.class} batch2
+ * @run driver/timeout=300 ${test.main.class} batch2
  */
 
 /**
@@ -42,7 +42,7 @@
  * @bug 8376728
  * @summary IR tests for SuperWordAutomaticAlignmentThreshold.
  * @library /test/lib /
- * @run driver ${test.main.class} batch3
+ * @run driver/timeout=300 ${test.main.class} batch3
  */
 
 /**
@@ -50,7 +50,7 @@
  * @bug 8376728
  * @summary IR tests for SuperWordAutomaticAlignmentThreshold.
  * @library /test/lib /
- * @run driver ${test.main.class} batch4
+ * @run driver/timeout=300 ${test.main.class} batch4
  */
 
 package compiler.loopopts.superword;
