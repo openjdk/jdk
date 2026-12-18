@@ -2147,12 +2147,6 @@ public class ForkJoinPool extends AbstractExecutorService
             if (ac <= (ac = pc & RC_MASK))
                 return w.phase = phase;       // back out on possible signal
         }
-        if ((qc & RC_MASK) == 0L) {
-            if (quiescent() > 0)
-                return 0;                     // quiescent termination
-            if (((phase = w.phase) & IDLE) == 0)
-                return phase;
-        }
         long checkSum = 0L;
         for (int i = activePhase;;) {         // missed signal check
             WorkQueue[] qs; int n;
@@ -2195,6 +2189,15 @@ public class ForkJoinPool extends AbstractExecutorService
                     sum += b * (qid + 1) + m; // for stability check
                 }
                 if (--polls == 0) {
+                    long e; int qscnt;
+                    if (((e = runState) & STOP) != 0L)
+                        return 0;
+                    if ((e & SHUTDOWN) != 0L && (ctl & RC_MASK) == 0L) {
+                        if ((qscnt = quiescent()) > 0)
+                            return 0;         // quiescent termination
+                        if (qscnt < 0)
+                            break;            // a task may still exist
+                    }
                     if (checkSum != 0L || (int)(ctl) == activePhase) {
                         int spins = SPIN_WAITS | ((r >>> 16) & (SPIN_WAITS - 1));
                         while (((phase = w.phase) & IDLE) != 0 && --spins != 0)
