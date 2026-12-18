@@ -51,6 +51,10 @@ BindingsTest2.java:278:32: compiler.err.cant.resolve.location: kindname.variable
 BindingsTest2.java:287:13: compiler.err.cant.resolve.location: kindname.variable, s, , , (compiler.misc.location: kindname.class, BindingsTest2, null)
 BindingsTest2.java:296:13: compiler.err.cant.resolve.location: kindname.variable, s, , , (compiler.misc.location: kindname.class, BindingsTest2, null)
 BindingsTest2.java:305:13: compiler.err.cant.resolve.location: kindname.variable, s, , , (compiler.misc.location: kindname.class, BindingsTest2, null)
+BindingsTest2.java:403:13: compiler.err.cant.resolve.location: kindname.variable, s, , , (compiler.misc.location: kindname.class, BindingsTest2, null)
+BindingsTest2.java:408:20: compiler.err.cant.resolve.location: kindname.variable, s, , , (compiler.misc.location: kindname.class, BindingsTest2, null)
+BindingsTest2.java:416:25: compiler.err.break.outside.switch.loop
+BindingsTest2.java:420:21: compiler.err.break.outside.switch.loop
 BindingsTest2.java:135:17: compiler.err.unreachable.stmt
 BindingsTest2.java:160:17: compiler.err.unreachable.stmt
 BindingsTest2.java:185:17: compiler.err.unreachable.stmt
@@ -68,4 +72,4 @@ BindingsTest2.java:365:25: compiler.err.cant.ref.non.effectively.final.var: notE
 BindingsTest2.java:374:25: compiler.err.cant.ref.non.effectively.final.var: notEffectivellyFinal, (compiler.misc.lambda)
 BindingsTest2.java:381:29: compiler.err.cant.ref.non.effectively.final.var: notEffectivellyFinal, (compiler.misc.lambda)
 BindingsTest2.java:389:29: compiler.err.cant.ref.non.effectively.final.var: notEffectivellyFinal, (compiler.misc.lambda)
-70 errors
+74 errors

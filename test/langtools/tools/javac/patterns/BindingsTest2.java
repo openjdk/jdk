@@ -2,7 +2,7 @@
  * @test /nodynamiccopyright/
  * @bug 8231827
  * @summary Ensure that scopes arising from conditionalExpressions are handled corrected.
- * @compile/fail/ref=BindingsTest2.out -XDrawDiagnostics -XDshould-stop.at=FLOW BindingsTest2.java
+ * @compile/fail/ref=BindingsTest2.out -XDrawDiagnostics -XDshould-stop.at=FLOW -XDdev BindingsTest2.java
  */
 public class BindingsTest2 {
     public static boolean Ktrue() { return true; }
@@ -395,6 +395,36 @@ public class BindingsTest2 {
                 isFinal = 0;
             }
         }
+        {
+            do {
+                while (true) break;
+                break;
+            } while (!(o instanceof String s));
+            s.length();
+        }
+        {
+            do
+                if (!(o instanceof String s)) continue;
+            while (s.isEmpty());
+        }
+    }
+    void test(Object obj) {
+        run(() -> {
+            while (!(obj instanceof String s)) {
+                new Object() {
+                    public void run() {
+                        break;
+                    }
+                };
+                I i = () -> {
+                    break;
+                };
+            }
+        });
     }
     record R(String s) {}
+    static void run(I i) {}
+    interface I {
+        public void run();
+    }
 }

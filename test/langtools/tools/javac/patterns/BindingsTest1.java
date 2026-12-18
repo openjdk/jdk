@@ -317,6 +317,30 @@ public class BindingsTest1 {
 
         deeplyNestedLoopTestPerformance();
 
+        {
+            do {
+                while (true) break;
+                break;
+            } while (!(o1 instanceof String s1));
+
+            String s1 = ""; //the do-while does not introduce s1 into the scope
+        }
+
+        {
+            Function l = obj -> {
+                if (!(obj instanceof String str)) {
+                    return "not String";
+                }
+                return str;
+            };
+            if (!"not String".equals(l.apply(1))) {
+                throw new AssertionError();
+            }
+            if (!"String".equals(l.apply("String"))) {
+                throw new AssertionError();
+            }
+        }
+
         System.out.println("BindingsTest1 complete");
     }
 
@@ -458,24 +482,47 @@ public class BindingsTest1 {
                                              o = "";
                                              }
                                              """);
+        deeplyNestedLoopTestPerformance("""
+                                        void test() {
+                                            doRun(o -> {
+                                        """,
+                                        idx -> "if (o instanceof String s" + idx + ") do {",
+                                        idx -> "s" + idx + " = null;} while (o != null);",
+                                        """
+                                            });
+                                        }
+                                        <E extends Throwable> void doRun(I<E> i) throws E {}
+                                        interface I<E extends Throwable> {
+                                            public void run(Object o) throws E;
+                                        }
+                                        """);
     }
 
     private static void deeplyNestedLoopTestPerformance(IntFunction<CharSequence> start,
                                                         IntFunction<CharSequence> end) {
+        deeplyNestedLoopTestPerformance("void test(Object o) {\n",
+                                        start,
+                                        end,
+                                        "}");
+    }
+    private static void deeplyNestedLoopTestPerformance(String prefix,
+                                                        IntFunction<CharSequence> start,
+                                                        IntFunction<CharSequence> end,
+                                                        String suffix) {
         final int depth = 50;
         StringBuilder code = new StringBuilder();
         code.append("""
                     class Test {
-                        void test(Object o) {
                     """);
+        code.append(prefix);
         for (int i = 0; i < depth; i++) {
             code.append(start.apply(i));
         }
-        for (int i = 0; i < depth; i++) {
+        for (int i = depth - 1; i >= 0; i--) {
             code.append(end.apply(i));
         }
+        code.append(suffix);
         code.append("""
-                        }
                     }
                     """);
         JavaFileObject sourceFile =
@@ -493,6 +540,9 @@ public class BindingsTest1 {
 
     interface VoidPredicate {
         public boolean get();
+    }
+    interface Function {
+        public Object apply(Object o);
     }
     record R(String s) {}
     static boolean id(boolean b) {

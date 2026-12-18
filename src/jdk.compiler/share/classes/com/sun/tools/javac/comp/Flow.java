@@ -1588,10 +1588,19 @@ public class Flow {
         @Override
         public void visitBreak(JCBreak tree) {
             breaksTo |= breakTo == tree.target && super.alive == Liveness.ALIVE;
+            super.visitBreak(tree);
         }
 
         public boolean breaksTo() {
             return breaksTo;
+        }
+
+        @Override
+        public void visitClassDef(JCClassDecl tree) {
+        }
+
+        @Override
+        public void visitLambda(JCLambda tree) {
         }
     }
 
@@ -1627,6 +1636,7 @@ public class Flow {
         @Override
         protected boolean trackable(VarSymbol sym) {
             return enclosedSymbols.includes(sym) &&
+                   (sym.flags_field & MATCH_BINDING) == 0 &&
                    sym.owner.kind == MTH;
         }
 
