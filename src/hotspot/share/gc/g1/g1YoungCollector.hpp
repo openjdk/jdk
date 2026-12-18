@@ -29,7 +29,6 @@
 #include "gc/g1/g1EvacFailureRegions.hpp"
 #include "gc/g1/g1YoungGCAllocationFailureInjector.hpp"
 #include "gc/shared/gcCause.hpp"
-#include "gc/shared/taskqueue.hpp"
 
 class WorkerTask;
 class G1Allocator;
@@ -47,6 +46,7 @@ class G1NewTracer;
 class G1ParScanThreadStateSet;
 class G1Policy;
 class G1RemSet;
+class G1ScannerTasksQueueSet;
 class G1SurvivorRegions;
 class G1YoungGCAllocationFailureInjector;
 class STWGCTimer;

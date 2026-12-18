@@ -44,14 +44,12 @@
 #include "gc/g1/g1MonotonicArenaFreeMemoryTask.hpp"
 #include "gc/g1/g1MonotonicArenaFreePool.hpp"
 #include "gc/g1/g1NUMA.hpp"
-#include "gc/g1/g1ScannerTaskQueue.hpp"
 #include "gc/g1/g1YoungGCAllocationFailureInjector.hpp"
 #include "gc/g1/g1YoungRegions.hpp"
 #include "gc/shared/barrierSet.hpp"
 #include "gc/shared/collectedHeap.hpp"
 #include "gc/shared/gcHeapSummary.hpp"
 #include "gc/shared/plab.hpp"
-#include "gc/shared/taskqueue.hpp"
 #include "memory/allocation.hpp"
 #include "memory/iterator.hpp"
 #include "memory/memRegion.hpp"
@@ -78,6 +76,8 @@ class G1HeapSizingPolicy;
 class G1NewTracer;
 class G1RemSet;
 class G1ReviseNumYoungRegionsTask;
+class G1ScannerTasksQueue;
+class G1ScannerTasksQueueSet;
 class G1ServiceTask;
 class G1ServiceThread;
 class GCMemoryManager;
@@ -87,7 +87,6 @@ class nmethod;
 class ReferenceProcessor;
 class STWGCTimer;
 class WorkerThreads;
-
 typedef int CardIdx_t;     // needs to hold [ 0..CardsPerRegion )
 
 // The G1 STW is alive closure.

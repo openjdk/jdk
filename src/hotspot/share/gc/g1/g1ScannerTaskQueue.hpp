@@ -27,7 +27,10 @@
 
 #include "gc/shared/taskqueue.hpp"
 
-using G1ScannerTasksQueue = OverflowTaskQueue<ScannerTask, mtGC>;
-using G1ScannerTasksQueueSet = GenericTaskQueueSet<G1ScannerTasksQueue, mtGC>;
+class G1ScannerTasksQueue : public OverflowTaskQueue<ScannerTask, mtGC> { };
+class G1ScannerTasksQueueSet : public GenericTaskQueueSet<G1ScannerTasksQueue, mtGC> {
+public:
+  G1ScannerTasksQueueSet(uint num_queues) : GenericTaskQueueSet<G1ScannerTasksQueue, mtGC>(num_queues) { }
+};
 
 #endif // SHARE_GC_G1_G1SCANNERTASKQUEUE_HPP

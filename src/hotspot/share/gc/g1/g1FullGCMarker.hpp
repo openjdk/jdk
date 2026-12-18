@@ -28,11 +28,9 @@
 #include "gc/g1/g1FullGCOopClosures.hpp"
 #include "gc/g1/g1OopClosures.hpp"
 #include "gc/g1/g1RegionMarkStatsCache.hpp"
-#include "gc/g1/g1ScannerTaskQueue.hpp"
 #include "gc/shared/partialArraySplitter.hpp"
 #include "gc/shared/partialArrayState.hpp"
 #include "gc/shared/stringdedup/stringDedup.hpp"
-#include "gc/shared/taskqueue.hpp"
 #include "memory/iterator.hpp"
 #include "oops/markWord.hpp"
 #include "oops/oop.hpp"
@@ -43,6 +41,9 @@
 
 class G1CMBitMap;
 class G1FullCollector;
+class G1ScannerTasksQueue;
+class G1ScannerTasksQueueSet;
+class ScannerTask;
 class TaskTerminator;
 
 class G1FullGCMarker : public CHeapObj<mtGC> {
