@@ -29,10 +29,12 @@ package jdk.internal.foreign.abi.aarch64;
 import java.lang.foreign.GroupLayout;
 import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
+import java.lang.foreign.PaddingLayout;
 import java.lang.foreign.SequenceLayout;
+import java.lang.foreign.StructLayout;
+import java.lang.foreign.UnionLayout;
 import java.lang.foreign.ValueLayout;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Optional;
 
 public enum TypeClass {
     STRUCT_REGISTER,
@@ -62,59 +64,107 @@ public enum TypeClass {
         return type.byteSize() <= MAX_AGGREGATE_REGS_SIZE * 8;
     }
 
-    static List<MemoryLayout> scalarLayouts(GroupLayout gl) {
-        List<MemoryLayout> out = new ArrayList<>();
-        scalarLayoutsInternal(out, gl);
-        return out;
+    private static final int MAX_HFA_SCALARS = 4;
+
+    public record HFAScalarLayout(ValueLayout layout, long count) {
+        static final HFAScalarLayout EMPTY = new HFAScalarLayout(null, 0);
+
+        public HFAScalarLayout {
+            assert count <= MAX_HFA_SCALARS;
+            assert layout == null || classifyValueType(layout) == FLOAT;
+        }
+
+        boolean compatibleWith(HFAScalarLayout other) {
+            return isEmpty() || other.isEmpty()
+                || (layout.byteSize() == other.layout.byteSize()
+                    && layout.byteAlignment() == other.layout.byteAlignment());
+        }
+
+        boolean isEmpty() {
+            return count == 0;
+        }
     }
 
-    private static void scalarLayoutsInternal(List<MemoryLayout> out, GroupLayout gl) {
-        for (MemoryLayout member : gl.memberLayouts()) {
-            if (member instanceof GroupLayout memberGl) {
-                scalarLayoutsInternal(out, memberGl);
-            } else if (member instanceof SequenceLayout memberSl) {
-                for (long i = 0; i < memberSl.elementCount(); i++) {
-                    out.add(memberSl.elementLayout());
+    public static Optional<HFAScalarLayout> hfaScalarLayout(GroupLayout layout) {
+        return hfaScalarLayoutInternal(layout).filter(layouts -> !layouts.isEmpty());
+    }
+
+    private static Optional<HFAScalarLayout> hfaScalarLayoutInternal(MemoryLayout layout) {
+        return switch (layout) {
+            // empty structs and unions are skipped entirely
+            case GroupLayout gl when gl.byteSize() == 0 -> Optional.of(HFAScalarLayout.EMPTY);
+            case StructLayout sl -> {
+                HFAScalarLayout merged = HFAScalarLayout.EMPTY;
+                for (MemoryLayout member : sl.memberLayouts()) {
+                    Optional<HFAScalarLayout> memberLayoutsOpt = hfaScalarLayoutInternal(member);
+                    if (memberLayoutsOpt.isEmpty()) {
+                        yield Optional.empty();
+                    }
+                    HFAScalarLayout memberLayouts = memberLayoutsOpt.get();
+
+                    // member is HFA compatible, merge
+                    if (!merged.compatibleWith(memberLayouts)) {
+                        yield Optional.empty();
+                    }
+                    long newCount = merged.count() + memberLayouts.count();
+                    if (newCount > MAX_HFA_SCALARS) {
+                        yield Optional.empty();
+                    }
+                    ValueLayout newLayout = merged.layout() == null ? memberLayouts.layout() : merged.layout();
+                    merged = new HFAScalarLayout(newLayout, newCount);
                 }
-            } else {
-                // padding or value layouts
-                out.add(member);
+                yield Optional.of(merged);
             }
-        }
+            case UnionLayout ul -> {
+                HFAScalarLayout merged = HFAScalarLayout.EMPTY;
+                for (MemoryLayout member : ul.memberLayouts()) {
+                    Optional<HFAScalarLayout> memberLayoutsOpt = hfaScalarLayoutInternal(member);
+                    if (memberLayoutsOpt.isEmpty()) {
+                        yield Optional.empty();
+                    }
+                    HFAScalarLayout memberLayouts = memberLayoutsOpt.get();
+
+                    // member is HFA compatible, merge
+                    if (!merged.compatibleWith(memberLayouts)) {
+                        yield Optional.empty();
+                    }
+                    if (memberLayouts.count() > merged.count()) {
+                        merged = memberLayouts;
+                    }
+                }
+                yield Optional.of(merged);
+            }
+            case SequenceLayout sl -> {
+                if (sl.elementCount() == 0) {
+                    // a non-empty aggregate (see first case) may not have a zero-length sequence
+                    yield Optional.empty();
+                }
+                Optional<HFAScalarLayout> elementLayoutsOpt = hfaScalarLayoutInternal(sl.elementLayout());
+                if (elementLayoutsOpt.isEmpty()) {
+                    yield Optional.empty();
+                }
+                HFAScalarLayout elementLayouts = elementLayoutsOpt.get();
+
+                // element is HFA compatible, merge
+                long newCount = elementLayouts.count() * sl.elementCount();
+                if (newCount > MAX_HFA_SCALARS) {
+                    yield Optional.empty();
+                }
+                yield Optional.of(new HFAScalarLayout(elementLayouts.layout(), newCount));
+            }
+            case ValueLayout vl -> {
+                TypeClass argClass = classifyValueType(vl);
+                if (argClass != FLOAT) {
+                    yield Optional.empty();
+                }
+                yield Optional.of(new HFAScalarLayout(vl, 1));
+            }
+            case PaddingLayout _ -> Optional.empty();
+        };
     }
 
-    static boolean isHomogeneousFloatAggregate(MemoryLayout type) {
-        if (!(type instanceof GroupLayout groupLayout))
-            return false;
-
-        List<MemoryLayout> scalarLayouts = scalarLayouts(groupLayout);
-
-        final int numElements = scalarLayouts.size();
-        if (numElements > 4 || numElements == 0)
-            return false;
-
-        MemoryLayout baseType = scalarLayouts.get(0);
-
-        if (!(baseType instanceof ValueLayout))
-            return false;
-
-        TypeClass baseArgClass = classifyValueType((ValueLayout) baseType);
-        if (baseArgClass != FLOAT)
-           return false;
-
-        for (MemoryLayout elem : scalarLayouts) {
-            if (!(elem instanceof ValueLayout))
-                return false;
-
-            TypeClass argClass = classifyValueType((ValueLayout) elem);
-            if (elem.byteSize() != baseType.byteSize() ||
-                    elem.byteAlignment() != baseType.byteAlignment() ||
-                    baseArgClass != argClass) {
-                return false;
-            }
-        }
-
-        return true;
+    private static boolean isHomogeneousFloatAggregate(MemoryLayout type) {
+        return type instanceof GroupLayout gl && hfaScalarLayout(gl).isPresent();
     }
 
     private static TypeClass classifyStructType(MemoryLayout layout) {

@@ -265,12 +265,12 @@ public abstract class CallArranger {
             int numChunks = (int)Utils.alignUp(layout.byteSize(), MAX_COPY_SIZE) / MAX_COPY_SIZE;
 
             int regType = StorageType.INTEGER;
-            List<MemoryLayout> scalarLayouts = null;
+            TypeClass.HFAScalarLayout scalarLayout = null;
             int requiredStorages = numChunks;
             if (forHFA) {
                 regType = StorageType.VECTOR;
-                scalarLayouts = TypeClass.scalarLayouts(layout);
-                requiredStorages = scalarLayouts.size();
+                scalarLayout = TypeClass.hfaScalarLayout(layout).orElseThrow();
+                requiredStorages = Math.toIntExact(scalarLayout.count());
             }
 
             boolean hasEnoughRegisters = hasEnoughRegisters(regType, requiredStorages);
@@ -306,7 +306,7 @@ public abstract class CallArranger {
                 long copySize;
                 if (isFieldWise) {
                     // We should only get here for HFAs, which can't have padding
-                    copyLayout = (ValueLayout) scalarLayouts.get(i);
+                    copyLayout = scalarLayout.layout();
                     copySize = Utils.byteWidthOfPrimitive(copyLayout.carrier());
                 } else {
                     // chunk-wise copy
