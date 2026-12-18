@@ -106,3 +106,23 @@ CardTable::CardValue* ShenandoahCardTable::read_byte_for(const void* p) {
 size_t ShenandoahCardTable::last_valid_index() {
   return CardTable::last_valid_index();
 }
+
+void ShenandoahCardTable::clean_card_range(CardValue* start, size_t count) {
+  memset(start, CardTable::clean_card_val(), count);
+}
+
+void ShenandoahCardTable::do_commit(size_t card_index, size_t count) {
+  CardValue* read_bp = &(_read_byte_map)[card_index];
+  CardValue* write_bp = &(_write_byte_map)[card_index];
+  os::commit_memory_or_exit((char*) read_bp, count, false, "Unable to commit card entry for read table");
+  os::commit_memory_or_exit((char*) write_bp, count, false, "Unable to commit card entry for write table");
+  clean_card_range(read_bp, count);
+  clean_card_range(write_bp, count);
+}
+
+void ShenandoahCardTable::do_uncommit(size_t card_index, size_t count) {
+  CardValue* read_bp = &(_read_byte_map)[card_index];
+  CardValue* write_bp = &(_write_byte_map)[card_index];
+  os::uncommit_memory((char*) read_bp, count);
+  os::uncommit_memory((char*) write_bp, count);
+}

@@ -825,3 +825,23 @@ void ShenandoahReconstructRememberedSetTask::work(uint worker_id) {
     r = _regions->next();
   }
 }
+
+void ShenandoahDirectCardMarkRememberedSet::commit_cards(size_t index, size_t count) {
+  _card_table->do_commit(index, count);
+}
+
+void ShenandoahDirectCardMarkRememberedSet::uncommit_cards(size_t index, size_t count) {
+  _card_table->do_uncommit(index, count);
+}
+
+void ShenandoahScanRemembered::commit_cards_for_region(ShenandoahHeapRegion* region) {
+  size_t card_index = _rs->card_index_for_addr(region->bottom());
+  size_t count = ShenandoahHeapRegion::region_size_bytes() / CardTable::card_size();
+  _rs->commit_cards(card_index, count);
+}
+
+void ShenandoahScanRemembered::uncommit_cards_for_region(ShenandoahHeapRegion* region) {
+  size_t card_index = _rs->card_index_for_addr(region->bottom());
+  size_t count = ShenandoahHeapRegion::region_size_bytes() / CardTable::card_size();
+  _rs->uncommit_cards(card_index, count);
+}

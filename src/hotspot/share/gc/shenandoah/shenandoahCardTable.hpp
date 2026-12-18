@@ -94,8 +94,13 @@ public:
     return _write_byte_map_base;
   }
 
+  void do_commit(size_t card_index, size_t count);
+  void do_uncommit(size_t card_index, size_t count);
+
 private:
   void initialize(const ReservedSpace& card_table);
+
+  void clean_card_range(CardValue* table, size_t count);
 };
 
 #endif // SHARE_GC_SHENANDOAH_SHENANDOAHCARDTABLE_HPP

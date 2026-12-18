@@ -222,6 +222,9 @@ public:
 
   // See comment in ShenandoahScanRemembered
   void swap_card_tables();
+
+  void commit_cards(size_t index, size_t count);
+  void uncommit_cards(size_t index, size_t count);
 };
 
 // A ShenandoahCardCluster represents the minimal unit of work
@@ -875,6 +878,9 @@ public:
 
   // Log stats related to card/RS stats for given phase t
   void log_card_stats(uint nworkers, CardStatLogType t) PRODUCT_RETURN;
+
+  void commit_cards_for_region(ShenandoahHeapRegion* region);
+  void uncommit_cards_for_region(ShenandoahHeapRegion* region);
 private:
   // Log stats for given worker id related into given summary card/RS stats
   void log_worker_card_stats(uint worker_id, HdrSeq* sum_stats) PRODUCT_RETURN;
