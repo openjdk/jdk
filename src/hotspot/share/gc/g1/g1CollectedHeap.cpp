@@ -924,7 +924,26 @@ void G1CollectedHeap::do_full_collection(size_t allocation_word_size,
                                          bool do_maximal_compaction) {
   G1FullGCTracer tracer;
   G1GCMark gc_mark(&tracer, true /* is_full_gc */);
-  GCTraceTime(Info, gc) tm("Pause Full", nullptr, gc_cause(), true);
+
+  const char* pause_title = "Pause Full";
+  GCCause::Cause log_cause = gc_cause();
+
+  if (log_cause == GCCause::_g1_compaction_pause) {
+    const char* compaction_title = do_maximal_compaction
+        ? "Pause Full (G1 Maximal Compaction Pause)"
+        : "Pause Full (G1 Compaction Pause)";
+
+    const bool has_allocation_request = allocation_word_size > 0;
+    pause_title = has_allocation_request
+        ? compaction_title
+        : "Pause Full (G1 Compaction Pause) (No Available Regions)";
+
+    const GCCause::Cause allocation_cause = is_humongous(allocation_word_size)
+        ? GCCause::_g1_humongous_allocation
+        : GCCause::_allocation_failure;
+    log_cause = has_allocation_request ? allocation_cause : GCCause::_no_gc;
+  }
+  GCTraceTime(Info, gc) tm(pause_title, nullptr, log_cause, true);
 
   G1FullCollector collector(this, clear_all_soft_refs, do_maximal_compaction, &tracer);
   collector.prepare_collection();
