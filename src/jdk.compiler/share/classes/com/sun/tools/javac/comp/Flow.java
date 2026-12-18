@@ -1782,10 +1782,12 @@ public class Flow {
 
         /** Do we need to track init/uninit state of this symbol?
          *  I.e. is symbol either a local or a blank final variable?
+         *  init/uninit state is not tracked for binding variables.
          */
         protected boolean trackable(VarSymbol sym) {
             return
                 sym.pos >= startPos &&
+                (sym.flags_field & MATCH_BINDING) == 0 &&
                 ((sym.owner.kind == MTH || sym.owner.kind == VAR ||
                 isBlankFinalOrStrictField(sym)));
         }
@@ -1844,6 +1846,8 @@ public class Flow {
                     }
                 }
                 inits.incl(sym.adr);
+            } else if ((sym.flags_field & MATCH_BINDING) != 0) {
+                sym.flags_field &= ~EFFECTIVELY_FINAL;
             } else if ((sym.flags() & FINAL) != 0) {
                 log.error(pos, Errors.VarMightAlreadyBeAssigned(sym));
             }
@@ -2184,9 +2188,10 @@ public class Flow {
 
         public void visitVarDef(JCVariableDecl tree) {
             boolean track = trackable(tree.sym);
-            if (track && (tree.sym.flags_field & MATCH_BINDING_HOISTED) == 0 &&
-                (tree.sym.owner.kind == MTH || tree.sym.owner.kind == VAR)) {
+            if (track && (tree.sym.owner.kind == MTH || tree.sym.owner.kind == VAR)) {
                 newVar(tree);
+            } else if ((tree.sym.flags_field & MATCH_BINDING) != 0) {
+                tree.sym.flags_field |= Flags.EFFECTIVELY_FINAL;
             }
             if (tree.init != null) {
                 scanExpr(tree.init);
@@ -2206,15 +2211,13 @@ public class Flow {
             ListBuffer<PendingExit> prevPendingExits = pendingExits;
             FlowKind prevFlowKind = flowKind;
             flowKind = FlowKind.NORMAL;
-            int startNextadr = nextadr;
-            hoistBindingVariables(tree.cond);
             final Bits initsSkip = new Bits(true);
             final Bits uninitsSkip = new Bits(true);
             pendingExits = new ListBuffer<>();
             int prevErrors = log.nerrors;
             do {
                 final Bits uninitsEntry = new Bits(uninits);
-                uninitsEntry.excludeFrom(startNextadr);
+                uninitsEntry.excludeFrom(nextadr);
                 scan(tree.body);
                 resolveContinues(tree);
                 scanCond(tree.cond);
@@ -2240,14 +2243,12 @@ public class Flow {
             ListBuffer<PendingExit> prevPendingExits = pendingExits;
             FlowKind prevFlowKind = flowKind;
             flowKind = FlowKind.NORMAL;
-            int startNextadr = nextadr;
-            hoistBindingVariables(tree.cond);
             final Bits initsSkip = new Bits(true);
             final Bits uninitsSkip = new Bits(true);
             pendingExits = new ListBuffer<>();
             int prevErrors = log.nerrors;
             final Bits uninitsEntry = new Bits(uninits);
-            uninitsEntry.excludeFrom(startNextadr);
+            uninitsEntry.excludeFrom(nextadr);
             do {
                 scanCond(tree.cond);
                 if (!flowKind.isFinal()) {
@@ -2278,8 +2279,6 @@ public class Flow {
             ListBuffer<PendingExit> prevPendingExits = pendingExits;
             FlowKind prevFlowKind = flowKind;
             flowKind = FlowKind.NORMAL;
-            int startNextadr = nextadr;
-            hoistBindingVariables(tree.cond);
             int nextadrPrev = nextadr;
             scan(tree.init);
             final Bits initsSkip = new Bits(true);
@@ -2288,9 +2287,6 @@ public class Flow {
             int prevErrors = log.nerrors;
             do {
                 final Bits uninitsEntry = new Bits(uninits);
-                for (int e = startNextadr; e < nextadrPrev; e++) {
-                    uninitsEntry.excl(e);
-                }
                 uninitsEntry.excludeFrom(nextadr);
                 if (tree.cond != null) {
                     scanCond(tree.cond);
@@ -2323,28 +2319,6 @@ public class Flow {
             uninits.assign(uninitsSkip);
             resolveBreaks(tree, prevPendingExits);
             nextadr = nextadrPrev;
-        }
-
-        private void hoistBindingVariables(JCExpression condition) {
-            //variables in loop conditions that are in scope after the loop
-            //are hoisted out of the loop, and hence should have assigned addresses
-            //before the loop:
-            new TreeScanner() {
-                @Override
-                public void visitVarDef(JCVariableDecl tree) {
-                    if ((tree.sym.flags() & MATCH_BINDING_TO_OUTER) != 0) {
-                        newVar(tree);
-                        tree.sym.flags_field |= MATCH_BINDING_HOISTED;
-                    }
-                    super.visitVarDef(tree);
-                }
-                @Override
-                public void visitLambda(JCLambda tree) {
-                }
-                @Override
-                public void visitClassDef(JCClassDecl tree) {
-                }
-            }.scan(condition);
         }
 
         public void visitForeachLoop(JCEnhancedForLoop tree) {
@@ -2839,7 +2813,6 @@ public class Flow {
         @Override
         public void visitBindingPattern(JCBindingPattern tree) {
             scan(tree.var);
-            initParam(tree.var);
         }
 
         void referenced(Symbol sym) {
