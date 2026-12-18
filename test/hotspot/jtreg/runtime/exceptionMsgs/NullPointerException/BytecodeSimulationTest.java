@@ -41,17 +41,19 @@ public class BytecodeSimulationTest {
     }
 
     public static void testLdcBytecodes() {
+        String expectedMsg = "Cannot invoke \"Object.notify()\" because \"BytecodeSimulationHelper.nullField\" is null";
+
         try {
             BytecodeSimulationHelper.testMethodHandleInLdc();
             Asserts.fail();
         } catch (NullPointerException e) {
-            Asserts.assertEquals("Cannot invoke \"Object.notify()\" because \"BytecodeSimulationHelper.nullField\" is null", e.getMessage());
+            Asserts.assertEquals(expectedMsg, e.getMessage());
         }
         try {
             BytecodeSimulationHelper.testMethodTypeInLdc();
             Asserts.fail();
         } catch (NullPointerException e) {
-            Asserts.assertEquals("Cannot invoke \"Object.notify()\" because \"BytecodeSimulationHelper.nullField\" is null", e.getMessage());
+            Asserts.assertEquals(expectedMsg, e.getMessage());
         }
 
         // Prepare the ldc tag to be MethodTypeInError.
@@ -66,7 +68,7 @@ public class BytecodeSimulationTest {
             BytecodeSimulationHelper.testMethodTypeInErrorInLdc(false);
             Asserts.fail();
         } catch (NullPointerException e) {
-            Asserts.assertEquals("Cannot invoke \"Object.notify()\" because \"BytecodeSimulationHelper.nullField\" is null", e.getMessage());
+            Asserts.assertEquals(expectedMsg, e.getMessage());
         }
 
         // Prepare the ldc tag to be MethodHandleInError.
@@ -81,7 +83,7 @@ public class BytecodeSimulationTest {
             BytecodeSimulationHelper.testMethodHandleInErrorInLdc(false);
             Asserts.fail();
         } catch (NullPointerException e) {
-            Asserts.assertEquals("Cannot invoke \"Object.notify()\" because \"BytecodeSimulationHelper.nullField\" is null", e.getMessage());
+            Asserts.assertEquals(expectedMsg, e.getMessage());
         }
 
         // Prepare the ldc tag to be DynamicInError.
@@ -96,23 +98,25 @@ public class BytecodeSimulationTest {
             BytecodeSimulationHelper.testDynamicInErrorInLdc(false);
             Asserts.fail();
         } catch (NullPointerException e) {
-            Asserts.assertEquals("Cannot invoke \"Object.notify()\" because \"BytecodeSimulationHelper.nullField\" is null", e.getMessage());
+            Asserts.assertEquals(expectedMsg, e.getMessage());
         }
     }
 
     public static void testSwitchBytecodes() {
+        String expectedMsg = "Cannot invoke \"Object.notify()\" because \"BytecodeSimulationHelper.nullField\" is null";
+
         try {
             BytecodeSimulationHelper.testTableswitchDoesntFallThrough();
             Asserts.fail();
         } catch (NullPointerException e) {
-            Asserts.assertEquals("Cannot invoke \"Object.notify()\" because \"BytecodeSimulationHelper.nullField\" is null", e.getMessage());
+            Asserts.assertEquals(expectedMsg, e.getMessage());
         }
 
         try {
             BytecodeSimulationHelper.testLookupswitchDoesntFallThrough();
             Asserts.fail();
         } catch (NullPointerException e) {
-            Asserts.assertEquals("Cannot invoke \"Object.notify()\" because \"BytecodeSimulationHelper.nullField\" is null", e.getMessage());
+            Asserts.assertEquals(expectedMsg, e.getMessage());
         }
     }
 }
