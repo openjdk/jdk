@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2013, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,7 +23,7 @@
 
 /**
  * @test
- * @bug 8020156 8020009 8022326 8012913 8024405 8024408 8071477 8336672
+ * @bug 8020156 8020009 8022326 8012913 8024405 8024408 8071477 8336672 8400249
  * @run testng SpliteratorCharacteristics
  */
 
@@ -31,6 +31,7 @@ import org.testng.annotations.Test;
 
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -269,6 +270,34 @@ public class SpliteratorCharacteristics {
         assertSortedMapCharacteristics(new TreeMap<>(Comparator.reverseOrder()),
                                        Spliterator.SIZED | Spliterator.DISTINCT |
                                        Spliterator.SORTED | Spliterator.ORDERED);
+    }
+
+    public void testReverseOrderSortedMap() {
+        SortedMap<String, String> map = new TreeMap<>();
+        initMap(map);
+        map = Collections.unmodifiableSortedMap(map).reversed();
+
+        assertCharacteristics(map.keySet(),
+                              Spliterator.SIZED | Spliterator.DISTINCT |
+                              Spliterator.ORDERED);
+        assertCharacteristics(map.values(),
+                              Spliterator.SIZED | Spliterator.ORDERED);
+        assertHasNotCharacteristics(map.values().spliterator(),
+                                    Spliterator.DISTINCT);
+        assertCharacteristics(map.entrySet(),
+                              Spliterator.SIZED | Spliterator.DISTINCT |
+                              Spliterator.ORDERED);
+
+        assertCharacteristics(map.sequencedKeySet(),
+                              Spliterator.SIZED | Spliterator.DISTINCT |
+                              Spliterator.ORDERED);
+        assertCharacteristics(map.sequencedValues(),
+                              Spliterator.SIZED | Spliterator.ORDERED);
+        assertHasNotCharacteristics(map.sequencedValues().spliterator(),
+                                    Spliterator.DISTINCT);
+        assertCharacteristics(map.sequencedEntrySet(),
+                              Spliterator.SIZED | Spliterator.DISTINCT |
+                              Spliterator.ORDERED);
     }
 
     public void testTreeSet() {
