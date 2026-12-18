@@ -26,6 +26,7 @@
 #define SHARE_GC_SHENANDOAH_SHENANDOAHAGECENSUS_HPP
 
 #include "gc/shenandoah/shenandoahPadding.hpp"
+#include "memory/allocation.hpp"
 #include "memory/reservedSpace.hpp"
 #include "oops/markWord.hpp"
 
