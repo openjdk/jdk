@@ -6927,7 +6927,7 @@ class StubGenerator: public StubCodeGenerator {
                     VectorRegister inputV1, VectorRegister inputV2, VectorRegister inputV3,
                     VectorRegister idxV1, VectorRegister idxV2, VectorRegister idxV3, VectorRegister idxV4,
                     VectorRegister outputV1, VectorRegister outputV2, VectorRegister outputV3, VectorRegister outputV4,
-                    Assembler::LMUL lmul) {
+                    Assembler::LMUL lmul, bool register_table) {
     // set vector register type/len
     __ vsetvli(x0, size, Assembler::e8, lmul);
 
@@ -6941,24 +6941,31 @@ class StubGenerator: public StubCodeGenerator {
     //   1. compute index into lookup table: vr(3) => vr(4)
     __ vsrl_vi(idxV1, inputV1, 2);
 
-    __ vsrl_vi(idxV2, inputV2, 2);
-    __ vsll_vi(inputV1, inputV1, 6);
-    __ vor_vv(idxV2, idxV2, inputV1);
-    __ vsrl_vi(idxV2, idxV2, 2);
+    // t0=16, t1=4, t2=63 are initialized once before the vector loops.
+    // Borrow output groups while they are still dead.
+    __ vand_vi(idxV2, inputV1, 3);
+    __ vsrl_vi(outputV1, inputV2, 4);
+    __ vmadd_vx(idxV2, t0, outputV1);
 
-    __ vsrl_vi(idxV3, inputV3, 4);
-    __ vsll_vi(inputV2, inputV2, 4);
-    __ vor_vv(idxV3, inputV2, idxV3);
-    __ vsrl_vi(idxV3, idxV3, 2);
+    __ vand_vi(idxV3, inputV2, 15);
+    __ vsrl_vi(outputV2, inputV3, 6);
+    __ vmadd_vx(idxV3, t1, outputV2);
 
-    __ vsll_vi(idxV4, inputV3, 2);
-    __ vsrl_vi(idxV4, idxV4, 2);
+    __ vand_vx(idxV4, inputV3, t2);
 
     //   2. indexed load: vr(4) => vr(4)
-    __ vluxei8_v(outputV1, codec, idxV1);
-    __ vluxei8_v(outputV2, codec, idxV2);
-    __ vluxei8_v(outputV3, codec, idxV3);
-    __ vluxei8_v(outputV4, codec, idxV4);
+    if (register_table) {
+      // v24:m2 holds all 64 entries; outputs and indices do not overlap it.
+      __ vrgather_vv(outputV1, v24, idxV1);
+      __ vrgather_vv(outputV2, v24, idxV2);
+      __ vrgather_vv(outputV3, v24, idxV3);
+      __ vrgather_vv(outputV4, v24, idxV4);
+    } else {
+      __ vluxei8_v(outputV1, codec, idxV1);
+      __ vluxei8_v(outputV2, codec, idxV2);
+      __ vluxei8_v(outputV3, codec, idxV3);
+      __ vluxei8_v(outputV4, codec, idxV4);
+    }
 
     // segmented store encoded data in v registers back to dst: vr(4) => mem(dst)
     __ vsseg4e8_v(outputV1, dst);
@@ -7017,19 +7024,33 @@ class StubGenerator: public StubCodeGenerator {
 
     // vector version
     if (UseRVV) {
-      Label ProcessM2, ProcessM1, ProcessScalar;
+      Label ProcessM2, ProcessM2Tail, ProcessM1, ProcessScalar;
 
       Register size      = soff;
       Register stepSrcM1 = send;
       Register stepSrcM2 = doff;
       Register stepDst   = isURL;
 
+      const bool register_table = VM_Version::initial_vector_length() >= 32;
+      __ mv(size, register_table ? 48 : MaxVectorSize * 3);
+      __ blt(length, size, ProcessScalar);
+
+      if (register_table) {
+        __ mv(size, 64);
+        __ vsetvli(zr, size, Assembler::e8, Assembler::m2);
+        __ vle8_v(v24, codec);
+      }
+
+      __ mv(t0, 16);
+      __ mv(t1, 4);
+      __ mv(t2, 63);
+
       __ mv(size, MaxVectorSize * 2);
       __ mv(stepSrcM1, MaxVectorSize * 3);
       __ slli(stepSrcM2, stepSrcM1, 1);
       __ mv(stepDst, MaxVectorSize * 2 * 4);
 
-      __ blt(length, stepSrcM2, ProcessM1);
+      __ blt(length, stepSrcM2, register_table ? ProcessM2Tail : ProcessM1);
 
       __ BIND(ProcessM2);
       base64_vector_encode_round(src, dst, codec,
@@ -7037,23 +7058,36 @@ class StubGenerator: public StubCodeGenerator {
                     v2, v4, v6,         // inputs
                     v8, v10, v12, v14,  // indexes
                     v16, v18, v20, v22, // outputs
-                    Assembler::m2);
+                    Assembler::m2, register_table);
 
       __ sub(length, length, stepSrcM2);
       __ bge(length, stepSrcM2, ProcessM2);
 
-      __ BIND(ProcessM1);
-      __ blt(length, stepSrcM1, ProcessScalar);
+      if (register_table) {
+        __ BIND(ProcessM2Tail);
+        __ mv(stepSrcM1, 3);
+        __ blt(length, stepSrcM1, Exit);
 
-      __ srli(size, size, 1);
-      __ srli(stepDst, stepDst, 1);
-      base64_vector_encode_round(src, dst, codec,
-                    size, stepSrcM1, stepDst,
-                    v1, v2, v3,         // inputs
-                    v4, v5, v6, v7,     // indexes
-                    v8, v9, v10, v11,   // outputs
-                    Assembler::m1);
-      __ sub(length, length, stepSrcM1);
+        // encode0 supplies length = 3*q, q < 2^31, so mulw by 0xAAAAAAAB divides exactly.
+        __ mv(size, -1431655765);
+        __ mulw(size, length, size);
+        __ mv(stepSrcM2, length);
+        __ slli(stepDst, size, 2);
+        __ j(ProcessM2);
+      } else {
+        __ BIND(ProcessM1);
+        __ blt(length, stepSrcM1, ProcessScalar);
+
+        __ srli(size, size, 1);
+        __ srli(stepDst, stepDst, 1);
+        base64_vector_encode_round(src, dst, codec,
+                      size, stepSrcM1, stepDst,
+                      v1, v2, v3,         // inputs
+                      v4, v5, v6, v7,     // indexes
+                      v8, v9, v10, v11,   // outputs
+                      Assembler::m1, false);
+        __ sub(length, length, stepSrcM1);
+      }
 
       __ BIND(ProcessScalar);
     }
