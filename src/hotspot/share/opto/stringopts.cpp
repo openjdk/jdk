@@ -795,7 +795,29 @@ PhaseStringOpts::PhaseStringOpts(PhaseGVN* gvn):
   }
 
   remove_dead_nodes();
+  DEBUG_ONLY(verify_no_replaced_nodes();)
 }
+
+#ifdef ASSERT
+void PhaseStringOpts::verify_no_replaced_nodes() const {
+  Unique_Node_List<Node> wq;
+  wq.push(C->root());
+  for (uint i = 0; i < wq.size(); i++) {
+    Node* n = wq.at(i);
+    assert(!n->is_SafePoint() || !n->as_SafePoint()->has_replaced_nodes(),
+           "replaced nodes recorded during string opts would dangle past its ResourceMark");
+    for (uint j = 0; j < n->len(); j++) {
+      Node* in = n->in(j);
+      if (in != nullptr) {
+        wq.push(in);
+      }
+    }
+    for (DUIterator_Fast kmax, k = n->fast_outs(kmax); k < kmax; k++) {
+      wq.push(n->fast_out(k));
+    }
+  }
+}
+#endif
 
 void PhaseStringOpts::record_dead_node(Node* dead) {
   dead_worklist.push(dead);
@@ -2161,6 +2183,7 @@ void PhaseStringOpts::replace_string_concat(StringConcat* sc) {
   assert(AllocateNode::Ideal_allocation(result) != nullptr, "should be newly allocated");
   kit.insert_mem_bar(UseStoreStoreForCtor ? Op_MemBarStoreStore : Op_MemBarRelease, result);
   // hook up the outgoing control and result
+  assert(!kit.map()->has_replaced_nodes(), "replaced nodes are not applied here and would dangle past the string opts ResourceMark");
   kit.replace_call(sc->end(), result);
 
   // Unhook any hook nodes
