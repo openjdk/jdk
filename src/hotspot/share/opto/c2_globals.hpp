@@ -972,6 +972,10 @@
   develop(bool, StressCountedLoop, false,                                   \
           "Randomly delay conversion to counted loops")                     \
                                                                             \
+  develop(bool, StressLoopLimitSpeculativeNarrowing, false,                 \
+          "Artificially inject speculative loop limit narrowing on int "    \
+          "counted loops and narrow limits to byte")                        \
+                                                                            \
   product(bool, HotCodeHeap, false, EXPERIMENTAL,                           \
           "Enable the code heap for hot C2 nmethods")                       \
                                                                             \
