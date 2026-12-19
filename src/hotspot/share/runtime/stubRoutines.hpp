@@ -346,6 +346,13 @@ public:
     return ((hf2f_stub_t)_hf2f)(x);
   }
 
+  static jshort fma16(jshort a, jshort b, jshort c) {
+    assert(_fma16 != nullptr, "stub is not implemented on this platform");
+    MACOS_AARCH64_ONLY(ThreadWXEnable wx(WXExec, Thread::current());) // About to call into code cache
+    typedef jshort (*fma16_stub_t)(jshort a, jshort b, jshort c);
+    return ((fma16_stub_t)_fma16)(a, b, c);
+  }
+
   static address select_fill_function(BasicType t, bool aligned, const char* &name);
 
   // Default versions of some of the arraycopy functions for platforms
