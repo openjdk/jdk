@@ -48,6 +48,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.random.RandomGenerator;
+import java.util.stream.IntStream;
 
 import static java.lang.foreign.MemoryLayout.PathElement.groupElement;
 import static java.lang.foreign.MemoryLayout.PathElement.sequenceElement;
@@ -218,20 +219,26 @@ public class NativeTestHelper {
         if (layout instanceof StructLayout struct) {
             MemorySegment segment = allocator.allocate(struct);
             List<Consumer<Object>> fieldChecks = new ArrayList<>();
-            for (MemoryLayout fieldLayout : struct.memberLayouts()) {
+            List<MemoryLayout> memberLayouts = struct.memberLayouts();
+            for (int fieldIdx = 0; fieldIdx < memberLayouts.size(); fieldIdx++) {
+                MemoryLayout fieldLayout = memberLayouts.get(fieldIdx);
                 if (fieldLayout instanceof PaddingLayout) continue;
-                MemoryLayout.PathElement fieldPath = groupElement(fieldLayout.name().orElseThrow());
+                MemoryLayout.PathElement fieldPath = groupElement(fieldIdx);
                 fieldChecks.add(initField(random, segment, struct, fieldLayout, fieldPath, allocator));
             }
             return new TestValue(segment, actual -> fieldChecks.forEach(check -> check.accept(actual)));
         } else if (layout instanceof UnionLayout union) {
             MemorySegment segment = allocator.allocate(union);
-            List<MemoryLayout> filteredFields = union.memberLayouts().stream()
-                                                                     .filter(l -> !(l instanceof PaddingLayout))
-                                                                     .toList();
-            int fieldIdx = random.nextInt(filteredFields.size());
-            MemoryLayout fieldLayout = filteredFields.get(fieldIdx);
-            MemoryLayout.PathElement fieldPath = groupElement(fieldLayout.name().orElseThrow());
+
+            // find a field to initialize
+            List<MemoryLayout> members = union.memberLayouts();
+            int[] validIndices = IntStream.range(0, members.size())
+                    .filter(i -> !(members.get(i) instanceof PaddingLayout))
+                    .toArray();
+            int fieldIdx = validIndices[random.nextInt(validIndices.length)];
+            MemoryLayout fieldLayout = members.get(fieldIdx);
+
+            MemoryLayout.PathElement fieldPath = groupElement(fieldIdx);
             Consumer<Object> check = initField(random, segment, union, fieldLayout, fieldPath, allocator);
             return new TestValue(segment, check);
         } else if (layout instanceof SequenceLayout array) {
