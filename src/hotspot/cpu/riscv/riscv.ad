@@ -1643,7 +1643,7 @@ uint MachSpillCopyNode::implementation(C2_MacroAssembler *masm, PhaseRegAlloc *r
 
   assert(src_lo != OptoReg::Bad && dst_lo != OptoReg::Bad, "must move at least 1 register");
 
-  if (src_hi != OptoReg::Bad && !bottom_type()->is_pvectmask()) {
+  if (src_hi != OptoReg::Bad && !top_type()->is_pvectmask()) {
     assert((src_lo & 1) == 0 && src_lo + 1 == src_hi &&
            (dst_lo & 1) == 0 && dst_lo + 1 == dst_hi,
            "expected aligned-adjacent pairs");
@@ -1662,8 +1662,8 @@ uint MachSpillCopyNode::implementation(C2_MacroAssembler *masm, PhaseRegAlloc *r
   // address also needs t0 to materialize an offset outside the 12-bit range.
   if (src_lo_rc == rc_stack && dst_lo_rc == rc_stack) {
     int last_dst_offset = dst_offset;
-    if (bottom_type()->is_vect()) {
-      if (!bottom_type()->is_pvectmask()) {
+    if (top_type()->is_vect()) {
+      if (!top_type()->is_pvectmask()) {
         assert(ideal_reg() == Op_VecA, "Must be Op_VecA");
         int vector_reg_size_in_bytes = Matcher::scalable_vector_reg_size(T_BYTE);
         last_dst_offset += vector_reg_size_in_bytes - 8;
@@ -1683,8 +1683,8 @@ uint MachSpillCopyNode::implementation(C2_MacroAssembler *masm, PhaseRegAlloc *r
     }
   }
 
-  if (bottom_type()->is_vect() && masm != nullptr) {
-    if (!bottom_type()->is_pvectmask()) {
+  if (top_type()->is_vect() && masm != nullptr) {
+    if (!top_type()->is_pvectmask()) {
       assert(ideal_reg() == Op_VecA, "Must be Op_VecA");
       int vector_reg_size_in_bytes = Matcher::scalable_vector_reg_size(T_BYTE);
       if (src_lo_rc == rc_stack && dst_lo_rc == rc_stack) {
@@ -1807,11 +1807,11 @@ uint MachSpillCopyNode::implementation(C2_MacroAssembler *masm, PhaseRegAlloc *r
     } else {
       st->print("%s", Matcher::regName[dst_lo]);
     }
-    if (bottom_type()->is_vect() && !bottom_type()->is_pvectmask()) {
+    if (top_type()->is_vect() && !top_type()->is_pvectmask()) {
       assert(ideal_reg() == Op_VecA, "Must be Op_VecA");
       int vsize = Matcher::scalable_vector_reg_size(T_BYTE) * 8;
       st->print("\t# vector spill size = %d", vsize);
-    } else if (bottom_type()->is_pvectmask()) {
+    } else if (top_type()->is_pvectmask()) {
       assert(ideal_reg() == Op_RegVectMask, "Must be Op_RegVectMask");
       assert(Matcher::supports_scalable_vector(), "bad register type for spill");
       int vsize = Matcher::scalable_predicate_reg_slots() * 32;
@@ -9549,7 +9549,7 @@ instruct round_float_reg(iRegINoSp dst, fRegF src, fRegF ftmp) %{
 
 // Convert oop pointer into compressed form
 instruct encodeHeapOop(iRegNNoSp dst, iRegP src) %{
-  predicate(n->bottom_type()->make_ptr()->ptr() != TypePtr::NotNull);
+  predicate(n->top_type()->make_ptr()->ptr() != TypePtr::NotNull);
   match(Set dst (EncodeP src));
   ins_cost(ALU_COST);
   format %{ "encode_heap_oop  $dst, $src\t#@encodeHeapOop" %}
@@ -9562,7 +9562,7 @@ instruct encodeHeapOop(iRegNNoSp dst, iRegP src) %{
 %}
 
 instruct encodeHeapOop_not_null(iRegNNoSp dst, iRegP src) %{
-  predicate(n->bottom_type()->make_ptr()->ptr() == TypePtr::NotNull);
+  predicate(n->top_type()->make_ptr()->ptr() == TypePtr::NotNull);
   match(Set dst (EncodeP src));
   ins_cost(ALU_COST);
   format %{ "encode_heap_oop_not_null $dst, $src\t#@encodeHeapOop_not_null" %}
@@ -9573,8 +9573,8 @@ instruct encodeHeapOop_not_null(iRegNNoSp dst, iRegP src) %{
 %}
 
 instruct decodeHeapOop(iRegPNoSp dst, iRegN src) %{
-  predicate(n->bottom_type()->as_ptr()->ptr() != TypePtr::NotNull &&
-            n->bottom_type()->as_ptr()->ptr() != TypePtr::Constant);
+  predicate(n->top_type()->as_ptr()->ptr() != TypePtr::NotNull &&
+            n->top_type()->as_ptr()->ptr() != TypePtr::Constant);
   match(Set dst (DecodeN src));
 
   ins_cost(ALU_COST);
@@ -9588,8 +9588,8 @@ instruct decodeHeapOop(iRegPNoSp dst, iRegN src) %{
 %}
 
 instruct decodeHeapOop_not_null(iRegPNoSp dst, iRegN src) %{
-  predicate(n->bottom_type()->as_ptr()->ptr() == TypePtr::NotNull ||
-            n->bottom_type()->as_ptr()->ptr() == TypePtr::Constant);
+  predicate(n->top_type()->as_ptr()->ptr() == TypePtr::NotNull ||
+            n->top_type()->as_ptr()->ptr() == TypePtr::Constant);
   match(Set dst (DecodeN src));
 
   ins_cost(ALU_COST);
@@ -12091,7 +12091,7 @@ instruct safePoint(iRegP poll)
 
 // ============================================================================
 // This name is KNOWN by the ADLC and cannot be changed.
-// The ADLC forces a 'TypeRawPtr::BOTTOM' output type
+// The ADLC forces a 'TypeRawPtr::TOP' output type
 // for this guy.
 instruct tlsLoadP(javaThread_RegP dst)
 %{

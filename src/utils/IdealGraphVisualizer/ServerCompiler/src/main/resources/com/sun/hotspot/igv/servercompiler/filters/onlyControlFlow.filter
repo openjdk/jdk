@@ -1,6 +1,7 @@
-// Remove all nodes except control, mixed, and nodes of 'bottom' type that are
-// successors of control nodes (typically 'Halt', 'Return', etc.).
+// Remove all nodes except control, mixed, and nodes of 'top' type ('bottom'
+// type in older JVM versions) that are successors of control nodes (typically
+// 'Halt', 'Return', etc.).
 remove(not(or([matches("name", "Root"),
                matches("category", "control|mixed"),
-               and([matches("type", "bottom"),
+               and([or([matches("type", "top"), matches("type", "bottom")]),
                     successorOf(matches("type", "control"))])])));
