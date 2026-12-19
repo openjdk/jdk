@@ -277,7 +277,7 @@ public class AMD64Frame extends Frame {
     // therefore _chunk will not be initialized by the following code in c'tor of RegisterMap.
     //
     //   if (walk_cont == WalkContinuation::include && thread != nullptr && thread->last_continuation() != nullptr) {
-    //     _chunk = stackChunkHandle(Thread::current()->handle_area()->allocate_null_handle(), true /* dummy */);
+    //     _chunk = stackChunkHandle::make(Thread::current()->handle_area()->allocate_raw_handle());
     //   }
 
     if (isEntryFrame())       return senderForEntryFrame(map);
