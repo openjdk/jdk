@@ -123,9 +123,11 @@ public abstract sealed class IntegerPolynomial implements IntegerFieldModuloP
         this.modulus = modulus;
         this.bitsPerLimb = bitsPerLimb;
         this.maxAddsMul = maxAddsMul;
-        if (bitsPerLimb>32) {
-            this.maxAddsAdd = 64 - bitsPerLimb;
+        if (bitsPerLimb > 32) {
+            // need 1 bit of room to handle carry propagation 
+            this.maxAddsAdd = 63 - bitsPerLimb;
         } else {
+            // limbs are long, 32 is ok here
             this.maxAddsAdd = 32 - bitsPerLimb;
         }
         posModLimbs = setPosModLimbs();
@@ -541,7 +543,7 @@ public abstract sealed class IntegerPolynomial implements IntegerFieldModuloP
 
         private void setValue(BigInteger v) {
             setLimbsValue(v, limbs);
-            this.numAdds = 0;
+            this.numAdds = 1; // setLimbsValue carry leaves one bit unreduced
         }
 
         @Override
@@ -565,12 +567,12 @@ public abstract sealed class IntegerPolynomial implements IntegerFieldModuloP
             Element b = (Element)genB;
 
             // Reduce if required.
-            if (numAdds > maxAddsAdd) {
+            if (numAdds >= maxAddsAdd) {
                reduce(limbs);
                numAdds = 0;
             }
 
-            if (b.numAdds > maxAddsAdd) {
+            if (b.numAdds >= maxAddsAdd) {
                 reduce(b.limbs);
                 b.numAdds = 0;
             }
@@ -643,12 +645,12 @@ public abstract sealed class IntegerPolynomial implements IntegerFieldModuloP
             Element other = (Element)arg;
 
             // Reduce if required.
-            if (numAdds > maxAddsAdd) {
+            if (numAdds >= maxAddsAdd) {
                 reduce(limbs);
                 numAdds = 0;
             }
 
-            if (other.numAdds > maxAddsAdd) {
+            if (other.numAdds >= maxAddsAdd) {
                 reduce(other.limbs);
                 other.numAdds = 0;
             }
@@ -775,12 +777,12 @@ public abstract sealed class IntegerPolynomial implements IntegerFieldModuloP
             Element b = (Element)genB;
 
             // Reduce if required.
-            if (numAdds > maxAddsAdd) {
+            if (numAdds >= maxAddsAdd) {
                reduce(limbs);
                numAdds = 0;
             }
 
-            if (b.numAdds > maxAddsAdd) {
+            if (b.numAdds >= maxAddsAdd) {
                 reduce(b.limbs);
                 b.numAdds = 0;
             }
@@ -799,12 +801,12 @@ public abstract sealed class IntegerPolynomial implements IntegerFieldModuloP
             Element b = (Element)genB;
 
             // Reduce if required.
-            if (numAdds > maxAddsAdd) {
+            if (numAdds >= maxAddsAdd) {
                reduce(limbs);
                numAdds = 0;
             }
 
-            if (b.numAdds > maxAddsAdd) {
+            if (b.numAdds >= maxAddsAdd) {
                 reduce(b.limbs);
                 b.numAdds = 0;
             }
