@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -56,6 +56,7 @@ public class TrueTypeGlyphMapper extends CharToGlyphMapper {
         }
     }
 
+    @Override
     public int getNumGlyphs() {
         return numGlyphs;
     }
@@ -125,6 +126,7 @@ public class TrueTypeGlyphMapper extends CharToGlyphMapper {
         cmap = CMap.theNullCmap;
     }
 
+    @Override
     public int charToGlyphRaw(int unicode) {
         int glyph = getGlyphFromCMAP(unicode, true);
         return glyph;
@@ -136,11 +138,13 @@ public class TrueTypeGlyphMapper extends CharToGlyphMapper {
         return glyph;
     }
 
+    @Override
     public int charToGlyph(char unicode) {
         int glyph = getGlyphFromCMAP(unicode, false);
         return glyph;
     }
 
+    @Override
     public int charToGlyph(int unicode) {
         int glyph = getGlyphFromCMAP(unicode, false);
         return glyph;
@@ -152,12 +156,14 @@ public class TrueTypeGlyphMapper extends CharToGlyphMapper {
         return glyph;
     }
 
+    @Override
     public void charsToGlyphs(int count, int[] unicodes, int[] glyphs) {
         for (int i=0;i<count;i++) {
             glyphs[i] = getGlyphFromCMAP(unicodes[i], false);
         }
     }
 
+    @Override
     public void charsToGlyphs(int count, char[] unicodes, int[] glyphs) {
 
         for (int i=0; i<count; i++) {
@@ -188,6 +194,7 @@ public class TrueTypeGlyphMapper extends CharToGlyphMapper {
      * to check the return type because it needs to know how to handle
      * the character data for display.
      */
+    @Override
     public boolean charsToGlyphsNS(int count, char[] unicodes, int[] glyphs) {
 
         for (int i=0; i<count; i++) {

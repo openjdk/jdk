@@ -170,6 +170,7 @@ public class Decoration {
             this.imUnderline = imUnderline;
         }
 
+        @Override
         public boolean equals(Object o) {
             if (o == this) {
                 return true;
@@ -183,6 +184,7 @@ public class Decoration {
                 Objects.equals(imUnderline, other.imUnderline);
         }
 
+        @Override
         public int hashCode() {
 
             int hc = 1;
@@ -259,6 +261,7 @@ public class Decoration {
             }
         }
 
+        @Override
         public void drawTextAndDecorations(Label label,
                                     Graphics2D g2d,
                                     float x,
@@ -310,6 +313,7 @@ public class Decoration {
             }
         }
 
+        @Override
         public Rectangle2D getVisualBounds(Label label) {
 
             Rectangle2D visBounds = label.handleGetVisualBounds();
@@ -337,6 +341,7 @@ public class Decoration {
             return visBounds;
         }
 
+        @Override
         Shape getOutline(Label label,
                          float x,
                          float y) {
@@ -397,6 +402,7 @@ public class Decoration {
         }
 
 
+        @Override
         public String toString() {
             StringBuilder sb = new StringBuilder();
             sb.append(super.toString());

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -139,6 +139,7 @@ public class CompositeGlyphMapper extends CharToGlyphMapper {
         return missingGlyph;
     }
 
+    @Override
     public int getNumGlyphs() {
         int numGlyphs = 0;
         /* The number of glyphs in a composite is affected by
@@ -161,11 +162,13 @@ public class CompositeGlyphMapper extends CharToGlyphMapper {
         return numGlyphs;
     }
 
+    @Override
     public int charToGlyphRaw(int unicode) {
         int glyphCode = getGlyph(unicode, true);
         return glyphCode;
     }
 
+    @Override
     public int charToGlyph(int unicode) {
         int glyphCode = getGlyph(unicode, false);
         return glyphCode;
@@ -182,6 +185,7 @@ public class CompositeGlyphMapper extends CharToGlyphMapper {
         return charToGlyph(unicode);
     }
 
+    @Override
     public int charToGlyph(char unicode) {
         int glyphCode = getGlyph(unicode, false);
         return glyphCode;
@@ -192,6 +196,7 @@ public class CompositeGlyphMapper extends CharToGlyphMapper {
      * to check the return type because it needs to know how to handle
      * the character data for display.
      */
+    @Override
     public boolean charsToGlyphsNS(int count, char[] unicodes, int[] glyphs) {
 
         for (int i=0; i<count; i++) {
@@ -230,6 +235,7 @@ public class CompositeGlyphMapper extends CharToGlyphMapper {
     /* The conversion is not very efficient - looping as it does, converting
      * one char at a time. However the cache should fill very rapidly.
      */
+    @Override
     public void charsToGlyphs(int count, char[] unicodes, int[] glyphs) {
         for (int i=0; i<count; i++) {
             int code = unicodes[i]; // char is unsigned.
@@ -254,6 +260,7 @@ public class CompositeGlyphMapper extends CharToGlyphMapper {
         }
     }
 
+    @Override
     public void charsToGlyphs(int count, int[] unicodes, int[] glyphs) {
         for (int i=0; i<count; i++) {
             int code = unicodes[i];

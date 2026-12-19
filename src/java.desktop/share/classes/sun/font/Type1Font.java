@@ -83,6 +83,7 @@ public class Type1Font extends FileFont {
             fileName = name;
         }
 
+        @Override
         public synchronized void dispose() {
             if (fileName != null) {
                 (new java.io.File(fileName)).delete();
@@ -208,6 +209,7 @@ public class Type1Font extends FileFont {
         return bbuf;
     }
 
+    @Override
     protected void close() {
     }
 
@@ -249,6 +251,7 @@ public class Type1Font extends FileFont {
         }
     }
 
+    @Override
     public synchronized ByteBuffer readBlock(int offset, int length) {
         ByteBuffer bbuf = null;
         try {
@@ -597,10 +600,12 @@ public class Type1Font extends FileFont {
     }
 
 
+    @Override
     public String getPostscriptName() {
         return psName;
     }
 
+    @Override
     protected synchronized FontScaler getScaler() {
         if (scaler == null) {
             scaler = FontScaler.getScaler(this, 0, false, fileSize);
@@ -609,6 +614,7 @@ public class Type1Font extends FileFont {
         return scaler;
     }
 
+    @Override
     CharToGlyphMapper getMapper() {
         if (mapper == null) {
             mapper = new Type1GlyphMapper(this);
@@ -616,6 +622,7 @@ public class Type1Font extends FileFont {
         return mapper;
     }
 
+    @Override
     public int getNumGlyphs() {
         try {
             return getScaler().getNumGlyphs();
@@ -625,6 +632,7 @@ public class Type1Font extends FileFont {
         }
     }
 
+    @Override
     public int getMissingGlyphCode() {
         try {
             return getScaler().getMissingGlyphCode();
@@ -643,6 +651,7 @@ public class Type1Font extends FileFont {
         }
     }
 
+    @Override
     public String toString() {
         return "** Type1 Font: Family="+familyName+ " Name="+fullName+
             " style="+style+" fileName="+getPublicFileName();

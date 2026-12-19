@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -58,6 +58,7 @@ public final class Type1GlyphMapper extends CharToGlyphMapper {
         }
     }
 
+    @Override
     public int getNumGlyphs() {
         try {
             return scaler.getNumGlyphs();
@@ -67,10 +68,12 @@ public final class Type1GlyphMapper extends CharToGlyphMapper {
         }
     }
 
+    @Override
     public int getMissingGlyphCode() {
         return missingGlyph;
     }
 
+    @Override
     public boolean canDisplay(char ch) {
         try {
             return scaler.getGlyphCode(ch) != missingGlyph;
@@ -80,6 +83,7 @@ public final class Type1GlyphMapper extends CharToGlyphMapper {
         }
     }
 
+    @Override
     public int charToGlyph(char ch) {
         if (isIgnorableWhitespace(ch) || isDefaultIgnorable(ch)) { // raw = false
             return INVISIBLE_GLYPH_ID;
@@ -92,11 +96,13 @@ public final class Type1GlyphMapper extends CharToGlyphMapper {
         }
     }
 
+    @Override
     public int charToGlyph(int ch) {
         int glyph = charToGlyph(ch, false);
         return glyph;
     }
 
+    @Override
     public int charToGlyphRaw(int ch) {
         int glyph = charToGlyph(ch, true);
         return glyph;
@@ -118,6 +124,7 @@ public final class Type1GlyphMapper extends CharToGlyphMapper {
         }
     }
 
+    @Override
     public void charsToGlyphs(int count, char[] unicodes, int[] glyphs) {
         /* The conversion into surrogates is misleading.
          * The Type1 glyph mapper only accepts 16 bit unsigned shorts.
@@ -144,6 +151,7 @@ public final class Type1GlyphMapper extends CharToGlyphMapper {
         }
     }
 
+    @Override
     public void charsToGlyphs(int count, int[] unicodes, int[] glyphs) {
         /* I believe this code path is never exercised. Its there mainly
          * for surrogates and/or the opentype engine which aren't likely
@@ -160,6 +168,7 @@ public final class Type1GlyphMapper extends CharToGlyphMapper {
      * to check the return type because it needs to know how to handle
      * the character data for display.
      */
+    @Override
     public boolean charsToGlyphsNS(int count, char[] unicodes, int[] glyphs) {
 
         for (int i=0; i<count; i++) {

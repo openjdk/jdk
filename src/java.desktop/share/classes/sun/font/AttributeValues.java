@@ -426,10 +426,12 @@ public final class AttributeValues implements Cloneable {
     }
 
     // boilerplate
+    @Override
     public int hashCode() {
         return defined << 8 ^ nondefault;
     }
 
+    @Override
     public boolean equals(Object o) {
         // test in order of most likely to differ and easiest to compare
         // also assumes we're generally calling this only if family,
@@ -465,6 +467,7 @@ public final class AttributeValues implements Cloneable {
             && Objects.equals(imHighlight, rhs.imHighlight);
     }
 
+    @Override
     public AttributeValues clone() {
         try {
             AttributeValues result = (AttributeValues)super.clone();
@@ -482,6 +485,7 @@ public final class AttributeValues implements Cloneable {
         }
     }
 
+    @Override
     public String toString() {
         StringBuilder b = new StringBuilder();
         b.append('{');

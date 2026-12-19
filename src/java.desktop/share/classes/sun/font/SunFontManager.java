@@ -63,6 +63,7 @@ import sun.util.logging.PlatformLogger;
 public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
 
     private static class TTFilter implements FilenameFilter {
+        @Override
         public boolean accept(File dir,String name) {
             /* all conveniently have the same suffix length */
             int offset = name.length()-4;
@@ -80,6 +81,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
     }
 
     private static class T1Filter implements FilenameFilter {
+        @Override
         public boolean accept(File dir,String name) {
             if (noType1Font) {
                 return false;
@@ -98,6 +100,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
     }
 
      private static class TTorT1Filter implements FilenameFilter {
+        @Override
         public boolean accept(File dir, String name) {
 
             /* all conveniently have the same suffix length */
@@ -434,6 +437,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
         initCompositeFonts(fontConfig, null);
     }
 
+    @Override
     public Font2DHandle getNewComposite(String family, int style,
                                         Font2DHandle handle) {
 
@@ -1825,6 +1829,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
      * exist only in some other style. For non-native fonts the scaler
      * may be able to emulate the required style.
      */
+    @Override
     public Font2D findFont2D(String name, int style, int fallback) {
         if (name == null) return null;
         String lowerCaseName = name.toLowerCase(Locale.ENGLISH);
@@ -2142,6 +2147,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
 
     private int createdFontCount = 0;
 
+    @Override
     public Font2D[] createFont2D(File fontFile, int fontFormat, boolean all,
                                  boolean isCopy)
     throws FontFormatException {
@@ -2203,6 +2209,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
 
                 if (fileCloser == null) {
                     final Runnable fileCloserRunnable = new Runnable() {
+                        @Override
                         public void run() {
                             for (int i = 0;i < CHANNELPOOLSIZE; i++) {
                                 if (fontFileCache[i] != null) {
@@ -2260,6 +2267,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
      * crashing This code assumes a PhysicalFont parameter as it doesn't
      * make sense for a Composite to be "bad".
      */
+    @Override
     public synchronized void deRegisterBadFont(Font2D font2D) {
         // this should always be a physical font, but check just in case
         if (font2D instanceof PhysicalFont pf) {
@@ -2515,6 +2523,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
      * to use Mincho instead of Gothic for dialoginput in JA locales
      * on windows. Not needed on other platforms.
      */
+    @Override
     public synchronized void useAlternateFontforJALocales() {
         if (FontUtilities.isLogging()) {
             FontUtilities.logInfo("Entered useAlternateFontforJALocales().");
@@ -2530,6 +2539,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
         return gAltJAFont;
     }
 
+    @Override
     public synchronized void preferLocaleFonts() {
         if (FontUtilities.isLogging()) {
             FontUtilities.logInfo("Entered preferLocaleFonts().");
@@ -2547,6 +2557,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
         _usingAlternateComposites = true;
     }
 
+    @Override
     public synchronized void preferProportionalFonts() {
         if (FontUtilities.isLogging()) {
             FontUtilities.logInfo("Entered preferProportionalFonts().");
@@ -2591,6 +2602,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
     private Hashtable<String,Font2D>     createdByFullName;
     private boolean fontsAreRegistered = false;
 
+    @Override
     public boolean registerFont(Font font) {
         /* This method should not be called with "null".
          * It is the caller's responsibility to ensure that.
@@ -2681,6 +2693,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
     }
 
     // It may look odd to use TreeMap but its more convenient to the caller.
+    @Override
     public TreeMap<String, String> getCreatedFontFamilyNames() {
 
         Hashtable<String,FontFamily> familyTable;
@@ -2705,6 +2718,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
         }
     }
 
+    @Override
     public Font[] getCreatedFonts() {
 
         Hashtable<String,Font2D> nameTable;
@@ -2838,6 +2852,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
     /**
      * Return the default font configuration.
      */
+    @Override
     public FontConfiguration getFontConfiguration() {
         return fontConfig;
     }
@@ -3206,6 +3221,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
     /**
      * Returns all fonts installed in this environment.
      */
+    @Override
     public Font[] getAllInstalledFonts() {
         if (allFonts == null) {
             loadFonts();
@@ -3256,6 +3272,7 @@ public abstract class SunFontManager implements FontSupport, FontManagerForSGE {
      * @param requestedLocale, if null the default locale is used.
      * @return list of installed fonts in the system.
      */
+    @Override
     public String[] getInstalledFontFamilyNames(Locale requestedLocale) {
         if (requestedLocale == null) {
             requestedLocale = Locale.getDefault();

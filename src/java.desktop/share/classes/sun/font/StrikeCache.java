@@ -397,6 +397,7 @@ public final class StrikeCache {
             rq.lock();
             try {
                 rq.flushAndInvokeNow(new Runnable() {
+                    @Override
                     public void run() {
                         doDispose(disposer);
                         Disposer.pollRemove();
@@ -515,6 +516,7 @@ public final class StrikeCache {
 
         private FontStrikeDisposer disposer;
 
+        @Override
         public FontStrikeDisposer getDisposer() {
             return disposer;
         }
@@ -532,6 +534,7 @@ public final class StrikeCache {
 
         private FontStrikeDisposer disposer;
 
+        @Override
         public FontStrikeDisposer getDisposer() {
             return disposer;
         }

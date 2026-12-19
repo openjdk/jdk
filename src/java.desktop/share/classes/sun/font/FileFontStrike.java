@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -264,6 +264,7 @@ public class FileFontStrike extends PhysicalStrike {
      * context which is a shared resource on a physical font.
      */
 
+    @Override
     public int getNumGlyphs() {
         return fileFont.getNumGlyphs();
     }
@@ -333,6 +334,7 @@ public class FileFontStrike extends PhysicalStrike {
         return fileFont.getGlyphImage(pScalerContext, glyphCode);
     }
 
+    @Override
     long getGlyphImagePtr(int glyphCode) {
         if (glyphCode >= INVISIBLE_GLYPHS) {
             return StrikeCache.invisibleGlyphPtr;
@@ -356,6 +358,7 @@ public class FileFontStrike extends PhysicalStrike {
         }
     }
 
+    @Override
     void getGlyphImagePtrs(int[] glyphCodes, long[] images, int  len) {
 
         for (int i=0; i<len; i++) {
@@ -380,6 +383,7 @@ public class FileFontStrike extends PhysicalStrike {
 
     /* The following method is called from CompositeStrike as a special case.
      */
+    @Override
     int getSlot0GlyphImagePtrs(int[] glyphCodes, long[] images, int len) {
 
         int convertedCnt = 0;
@@ -558,6 +562,7 @@ public class FileFontStrike extends PhysicalStrike {
         glyphCacheFormat = tmpFormat;
     }
 
+    @Override
     float getGlyphAdvance(int glyphCode) {
         return getGlyphAdvance(glyphCode, true);
     }
@@ -676,6 +681,7 @@ public class FileFontStrike extends PhysicalStrike {
         return advance;
     }
 
+    @Override
     float getCodePointAdvance(int cp) {
         return getGlyphAdvance(mapper.charToGlyph(cp));
     }
@@ -683,6 +689,7 @@ public class FileFontStrike extends PhysicalStrike {
     /**
      * Result and pt are both in device space.
      */
+    @Override
     void getGlyphImageBounds(int glyphCode, Point2D.Float pt,
                              Rectangle result) {
 
@@ -766,6 +773,7 @@ public class FileFontStrike extends PhysicalStrike {
     /* These 3 metrics methods below should be implemented to return
      * values in user space.
      */
+    @Override
     StrikeMetrics getFontMetrics() {
         if (strikeMetrics == null) {
             strikeMetrics =
@@ -777,6 +785,7 @@ public class FileFontStrike extends PhysicalStrike {
         return strikeMetrics;
     }
 
+    @Override
     Point2D.Float getGlyphMetrics(int glyphCode) {
         return getGlyphMetrics(glyphCode, true);
     }
@@ -857,6 +866,7 @@ public class FileFontStrike extends PhysicalStrike {
         return metrics;
     }
 
+    @Override
     Point2D.Float getCharMetrics(char ch) {
         return getGlyphMetrics(mapper.charToGlyph(ch));
     }
@@ -878,6 +888,7 @@ public class FileFontStrike extends PhysicalStrike {
      * return device coordinates, the image pointers aren't really used
      * up in Java code either.
      */
+    @Override
     Rectangle2D.Float getGlyphOutlineBounds(int glyphCode) {
 
         if (boundsMap == null) {
@@ -901,6 +912,7 @@ public class FileFontStrike extends PhysicalStrike {
     private
         WeakReference<ConcurrentHashMap<Integer,GeneralPath>> outlineMapRef;
 
+    @Override
     GeneralPath getGlyphOutline(int glyphCode, float x, float y) {
 
         GeneralPath gp = null;
@@ -930,6 +942,7 @@ public class FileFontStrike extends PhysicalStrike {
         return gp;
     }
 
+    @Override
     protected void adjustPoint(Point2D.Float pt) {
         if (invertDevTx != null) {
             invertDevTx.deltaTransform(pt, pt);

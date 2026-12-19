@@ -76,6 +76,7 @@ public class FontStrikeDesc {
     private int hashCode;
     private int valuemask;
 
+    @Override
     public int hashCode() {
         /* Can cache hashcode since a strike(desc) is immutable.*/
         if (hashCode == 0) {
@@ -84,6 +85,7 @@ public class FontStrikeDesc {
         return hashCode;
     }
 
+    @Override
     public boolean equals(Object obj) {
         if (obj == this) {
             return true;
@@ -254,6 +256,7 @@ public class FontStrikeDesc {
     }
 
 
+    @Override
     public String toString() {
         return "FontStrikeDesc: Style="+style+ " AA="+aaHint+ " FM="+fmHint+
             " devTx="+devTx+ " devTx.FontTx.ptSize="+glyphTx;
