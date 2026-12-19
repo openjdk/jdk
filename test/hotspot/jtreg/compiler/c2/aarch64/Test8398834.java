@@ -89,7 +89,7 @@ public class Test8398834 {
 
     public static void main(String[] args) throws Exception {
         final int ITERATIONS = 100_000;
-	newVal = 2;
+        newVal = 2;
         for (int i = 0; i < ITERATIONS; i++) {
             Test8398834 state = new Test8398834();
             state.x = 0;
