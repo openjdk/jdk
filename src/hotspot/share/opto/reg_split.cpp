@@ -32,6 +32,7 @@
 #include "opto/chaitin.hpp"
 #include "opto/loopnode.hpp"
 #include "opto/machnode.hpp"
+#include "opto/noTrap.hpp"
 
 //------------------------------Split--------------------------------------
 // Walk the graph in RPO and for each lrg which spills, propagate reaching
@@ -318,6 +319,12 @@ static Node* clone_node(Node* def, Block *b, Compile* C) {
 Node *PhaseChaitin::split_Rematerialize(Node *def, Block *b, uint insidx, uint &maxlrg,
                                         GrowableArray<uint> splits, int slidx, uint *lrg2reach,
                                         Node **Reachblock, bool walkThru) {
+  // With unsafe accesses, a value recomputed from a losable register could differ from the one a
+  // bounds check tested (see MachNode::rematerialize()). Flags are allowed: the masks a flags
+  // producer reads are never kept in a mask register across a raw access.
+  assert(!C->has_unsafe_access() || !def->is_Mach() || def->ideal_reg() == Op_RegFlags ||
+         !def->as_Mach()->has_losable_input(),
+         "rematerializes a value from a register that a resumed exception can lose");
   // The input live ranges will be stretched to the site of the new
   // instruction.  They might be stretched past a def and will thus
   // have the old and new values of the same live range alive at the
@@ -483,6 +490,76 @@ bool PhaseChaitin::prompt_use( Block *b, uint lidx ) {
   return false;
 }
 
+//------------------------------merges_by_frequency--------------------------
+// Whether Split() uses block frequencies to place live ranges at merges. Only done where
+// NoTrapSites::test_masks_as_integers() adds general purpose register pressure in loops.
+bool PhaseChaitin::merges_by_frequency() const {
+  const NoTrapPlatform* no_trap = Matcher::no_trap();
+  return no_trap != nullptr && no_trap->tests_masks_as_integers() && C->has_unsafe_access();
+}
+
+//------------------------------merges_down----------------------------------
+// Whether live range lidx, which Split() would put in a register at the merge starting b, should
+// stay on the stack there instead. That avoids a store and a reload on every iteration of a loop
+// under high pressure in two cases:
+// - b is a loop head and no block about as frequent as b reads the live range;
+// - the more frequent predecessors of b have the live range on the stack and b does not use it
+//   right away.
+// Either choice is correct, since Split() makes the inputs of the merge agree.
+bool PhaseChaitin::merges_down(Block* b, uint lidx, uint slidx, Node*** Reaches, bool** UP, VectorSet** read_in,
+                               GrowableArray<Block*>** frequent_in) {
+  if (prompt_use(b, lidx)) {
+    return false;
+  }
+  double up = 0;
+  double down = 0;
+  for (uint i = 1; i < b->num_preds(); i++) {
+    Block* pred = _cfg.get_block_for_node(b->pred(i));
+    if (Reaches[pred->_pre_order][slidx] == nullptr) {
+      continue; // not seen yet: the end of a loop
+    }
+    if (UP[pred->_pre_order][slidx]) {
+      up += pred->_freq;
+    } else {
+      down += pred->_freq;
+    }
+  }
+  if (down > up) {
+    return true;
+  }
+  // Only the head of a real loop (the root of the loop tree has no parent)
+  if (down > 0 || !b->head()->is_Loop() || b->_loop == nullptr || b->_loop->parent() == nullptr ||
+      b->_loop->head() != b) {
+    return false;
+  }
+  // Blocks of the loop that run about as often as its head, computed once per loop
+  GrowableArray<Block*>* frequent = frequent_in[b->_pre_order];
+  if (frequent == nullptr) {
+    CFGLoop* loop = b->_loop;
+    frequent = new GrowableArray<Block*>();
+    frequent_in[b->_pre_order] = frequent;
+    for (uint i = 0; i < _cfg.number_of_blocks(); i++) {
+      Block* member = _cfg.get_block(i);
+      CFGLoop* member_loop = member->_loop;
+      while (member_loop != nullptr && member_loop->depth() > loop->depth()) {
+        member_loop = member_loop->parent();
+      }
+      if (member_loop == loop && 2 * member->_freq >= b->_freq) {
+        frequent->append(member);
+      }
+    }
+  }
+  bool high_pressure = false;
+  for (int i = 0; i < frequent->length(); i++) {
+    Block* member = frequent->at(i);
+    if (read_in[member->_pre_order]->test(slidx)) {
+      return false;
+    }
+    high_pressure = high_pressure || is_high_pressure(member, &lrgs(lidx), member->end_idx());
+  }
+  return high_pressure;
+}
+
 //------------------------------Split--------------------------------------
 //----------Split Routine----------
 // ***** NEW SPLITTING HEURISTIC *****
@@ -577,6 +654,43 @@ uint PhaseChaitin::Split(uint maxlrg, ResourceArea* split_arena) {
   // Keep track of DEFS & Phis for later passes
   Node_List<Node> defs(split_arena, 8);
   Node_List<PhiNode> phis(split_arena, 16);
+
+  // For merges_down(): per block, the spilling live ranges that its nodes read.
+  VectorSet** read_in = nullptr;
+  GrowableArray<Block*>** frequent_in = nullptr;
+  if (merges_by_frequency()) {
+    const size_t blocks = _cfg.number_of_blocks() + 1;
+    read_in = (VectorSet**) split_arena->allocate_bytes(blocks * sizeof(VectorSet*));
+    frequent_in = (GrowableArray<Block*>**) split_arena->allocate_bytes(blocks * sizeof(GrowableArray<Block*>*));
+    for (bidx = 0; bidx < blocks; bidx++) {
+      read_in[bidx] = nullptr;
+      frequent_in[bidx] = nullptr;
+    }
+    for (bidx = 0; bidx < _cfg.number_of_blocks(); bidx++) {
+      b = _cfg.get_block(bidx);
+      VectorSet* reads = new (split_arena) VectorSet(split_arena);
+      read_in[b->_pre_order] = reads;
+      for (insidx = 1; insidx < b->number_of_nodes(); insidx++) {
+        Node* n = b->get_node(insidx);
+        if (n->is_Phi()) {
+          continue;
+        }
+        // Debug info can read a live range on the stack
+        JVMState* jvms = n->jvms();
+        const uint debug_start = jvms != nullptr ? jvms->debug_start() : 0;
+        const uint debug_end = jvms != nullptr ? jvms->debug_end() : 0;
+        for (inpidx = 1; inpidx < n->req(); inpidx++) {
+          if (n->in(inpidx) == nullptr || (inpidx >= debug_start && inpidx < debug_end)) {
+            continue;
+          }
+          const uint lidx = _lrg_map.find_id(n->in(inpidx));
+          if (lidx > 0 && lidx < maxlrg && lrgs(lidx).alive() && lrgs(lidx).reg() >= LRG::SPILL_REG) {
+            reads->set(lrg2reach[lidx]);
+          }
+        }
+      }
+    }
+  }
 
   //----------PASS 1----------
   //----------Propagation & Node Insertion Code----------
@@ -720,6 +834,11 @@ uint PhaseChaitin::Split(uint maxlrg, ResourceArea* split_arena) {
         // are down
         if( !needs_split && !u3 )
           UPblock[slidx] = false;
+        // Let block frequencies decide (see merges_down())
+        if (UPblock[slidx] && read_in != nullptr &&
+            merges_down(b, lidx, slidx, Reaches, UP, read_in, frequent_in)) {
+          UPblock[slidx] = false;
+        }
       }  // end if phi is needed
 
       // Do not need a phi, so grab the reaching DEF

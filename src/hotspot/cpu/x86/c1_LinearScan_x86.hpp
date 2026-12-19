@@ -54,7 +54,30 @@ inline bool LinearScan::is_caller_save(int assigned_reg) {
 
 
 inline void LinearScan::pd_add_temps(LIR_Op* op) {
-  // No special case behaviours yet
+  // With AvoidLosableStateAtTraps, C1 implicit exceptions still trap and can lose xmm16-31. The
+  // frame reads its registers again only if the exception is caught in the frame or deoptimizes
+  // it, or if the locals must stay readable for a debugger, so such an operation kills xmm16-31
+  // like a call. Loop polls branch and lose nothing (LIR_Assembler::safepoint_poll()).
+  if (!FrameMap::uses_losable_xmm_regs() || !has_fpu_registers() || op->code() == lir_safepoint) {
+    return;
+  }
+  LIR_OpVisitState visitor;
+  visitor.visit(op);
+  if (visitor.info_count() == 0 || visitor.has_call()) {
+    return; // cannot throw, or destroys every register already
+  }
+  bool resumes = compilation()->env()->should_retain_local_variables();
+  for (int i = 0; i < visitor.info_count() && !resumes; i++) {
+    CodeEmitInfo* info = visitor.info_at(i);
+    XHandlers* handlers = info->exception_handlers();
+    resumes = info->deoptimize_on_exception() || (handlers != nullptr && handlers->length() > 0);
+  }
+  if (!resumes) {
+    return;
+  }
+  for (int reg = pd_first_xmm_reg + 16; reg < pd_first_xmm_reg + XMMRegister::available_xmm_registers(); reg++) {
+    add_temp(reg, op->id(), noUse, T_ILLEGAL);
+  }
 }
 
 
@@ -62,6 +85,10 @@ inline void LinearScan::pd_add_temps(LIR_Op* op) {
 
 inline bool LinearScanWalker::pd_init_regs_for_alloc(Interval* cur) {
   int last_xmm_reg = pd_first_xmm_reg + XMMRegister::available_xmm_registers() - 1;
+  if (AvoidLosableStateAtTraps && !FrameMap::uses_losable_xmm_regs()) {
+    // C1 code with faulting polls uses only xmm0-15, whose low 128 bits are never lost.
+    last_xmm_reg = MIN2(last_xmm_reg, pd_first_xmm_reg + 15);
+  }
   if (allocator()->gen()->is_vreg_flag_set(cur->reg_num(), LIRGenerator::byte_reg)) {
     assert(cur->type() != T_FLOAT && cur->type() != T_DOUBLE, "cpu regs only");
     _first_reg = pd_first_byte_reg;

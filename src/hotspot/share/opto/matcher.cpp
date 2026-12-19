@@ -35,6 +35,7 @@
 #include "opto/matcher.hpp"
 #include "opto/memnode.hpp"
 #include "opto/movenode.hpp"
+#include "opto/noTrap.hpp"
 #include "opto/opcodes.hpp"
 #include "opto/regmask.hpp"
 #include "opto/rootnode.hpp"
@@ -438,6 +439,58 @@ void Matcher::match( ) {
     if (C->failing())  return;
     assert(verify_after_postselect_cleanup(), "");
   }
+
+  kill_masks_at_raw_accesses();
+}
+
+bool Matcher::is_raw_memory_access(const MachNode* n) {
+  if (n->is_MachSafePoint() || n->is_MachReturn() || n->is_MachMemBar() || (uint)MemNode::Memory >= n->req()) {
+    return false;
+  }
+  const Node* mem = n->in(MemNode::Memory);
+  if (mem == nullptr || mem->bottom_type() != Type::MEMORY) {
+    return false; // no memory input
+  }
+  const TypePtr* t = n->in_adr_type();
+  return t == nullptr || t->base() == Type::RawPtr || t->base() == Type::AnyPtr;
+}
+
+// With AvoidLosableStateAtTraps, a raw access in a compilation with unsafe accesses can fault and
+// be resumed with the mask registers zeroed, so a failed index check could pass. Every such access
+// kills NoTrapPlatform::raw_access_kill(), which makes the allocator spill masks live across it.
+// Where masks can be followed to their uses, NoTrapSites::protect_checked_values() kills them only
+// where needed instead.
+void Matcher::kill_masks_at_raw_accesses() {
+  const NoTrapPlatform* no_trap = Matcher::no_trap();
+  if (no_trap == nullptr || !C->has_unsafe_access() || no_trap->raw_access_kill() == nullptr ||
+      NoTrapSites::kill_follows_masks(C, no_trap)) {
+    return;
+  }
+  const RegMask* kill = no_trap->raw_access_kill();
+  // No ResourceMark: push_projection() grows the projection list in the compilation's resource area.
+  Unique_Node_List<Node> nodes;
+  GrowableArray<MachNode*> accesses;
+  nodes.push(C->root());
+  for (uint i = 0; i < nodes.size(); i++) {
+    Node* n = nodes.at(i);
+    for (uint j = 0; j < n->len(); j++) {
+      if (n->in(j) != nullptr) {
+        nodes.push(n->in(j));
+      }
+    }
+    if (n->is_Mach() && is_raw_memory_access(n->as_Mach())) {
+      accesses.append(n->as_Mach());
+    }
+  }
+  for (int i = 0; i < accesses.length(); i++) {
+    MachNode* access = accesses.at(i);
+    MachProjNode* proj = new MachProjNode(access, 20000, RegMask::EMPTY, MachProjNode::fat_proj);
+    proj->_rout.or_with(*kill);
+    proj->_rout.subtract(access->out_RegMask()); // the result is defined after the fault
+    if (!proj->_rout.is_empty()) {
+      push_projection(proj);
+    }
+  }
 }
 
 //------------------------------Fixup_Save_On_Entry----------------------------
@@ -668,6 +721,17 @@ void Matcher::init_first_stack_mask() {
     idealreg2spillmask[Op_RegD]->or_with(*idealreg2regmask[Op_RegL]);
 #endif
 #endif
+    // In a compilation with unsafe accesses, don't spill integers and pointers to registers a
+    // resumed unsafe access fault can lose (see AvoidLosableStateAtTraps): a zeroed value could
+    // steer a later access.
+    const NoTrapPlatform* no_trap = Matcher::no_trap();
+    const RegMask* exclusion = no_trap != nullptr && C->has_unsafe_access() ? no_trap->gpr_spill_exclusion() : nullptr;
+    if (exclusion != nullptr) {
+      idealreg2spillmask[Op_RegI]->subtract_inner(*exclusion);
+      idealreg2spillmask[Op_RegN]->subtract_inner(*exclusion);
+      idealreg2spillmask[Op_RegL]->subtract_inner(*exclusion);
+      idealreg2spillmask[Op_RegP]->subtract_inner(*exclusion);
+    }
   }
 
   // Make up debug masks.  Any spill slot plus callee-save (SOE) registers.

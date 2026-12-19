@@ -2936,6 +2936,16 @@ LONG WINAPI topLevelExceptionFilter(struct _EXCEPTION_POINTERS* exceptionInfo) {
     // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
     if (exception_code == EXCEPTION_IN_PAGE_ERROR) {
+      // An unsafe access fault is resumed past the access with an InternalError pending, which
+      // compiled code throws at its next poll or call. On some kernels (see AvoidLosableStateAtTraps)
+      // the resumed context can have AVX or SVE state zeroed until then. Nothing after the failed
+      // access runs in program order, so this may only change values that are unspecified anyway,
+      // provided no lost register steers a later access. C2 ensures that by keeping oops and indices
+      // out of xmm16-31 (Matcher::init_first_stack_mask()), not rematerializing from losable
+      // registers (MachNode::rematerialize()), excluding the APX registers
+      // (NoTrapPlatform::allocation_exclusion()), and never keeping a mask or vector that a check
+      // reads in a losable register across a raw access (NoTrapSites::protect_checked_values(),
+      // Matcher::kill_masks_at_raw_accesses()).
       nmethod* nm = nullptr;
       if (in_java) {
         CodeBlob* cb = CodeCache::find_blob(pc);

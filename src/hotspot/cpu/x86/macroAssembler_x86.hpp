@@ -781,6 +781,11 @@ public:
 
   void safepoint_poll(Label& slow_path, bool at_return, bool in_nmethod);
 
+  // Loop poll that branches to slow_path instead of faulting (see AvoidLosableStateAtTraps).
+  // The handler resumes past it, so it has a fixed size.
+  void branch_safepoint_poll(Label& slow_path);
+  static int branch_safepoint_poll_size();
+
   void verify_tlab();
 
   static Condition negate_condition(Condition cond);
