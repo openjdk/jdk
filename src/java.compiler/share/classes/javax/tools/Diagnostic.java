@@ -26,6 +26,8 @@
 package javax.tools;
 
 import java.util.Locale;
+import javax.tools.DocumentationTool.DocumentationTask;
+import javax.tools.JavaCompiler.CompilationTask;
 
 /**
  * Interface for diagnostics from tools.  A diagnostic usually reports
@@ -38,6 +40,12 @@ import java.util.Locale;
  *
  * <p>Line and column numbers begin at 1.  Negative values (except
  * {@link #NOPOS}) and 0 are not valid line or column numbers.
+ *
+ * @apiNote
+ * Instances of this interface should only be used while the compiler instance
+ * that created them is not closed. After the compiler is closed, the behavior
+ * of instances of this interface is undefined. Note the invocation of {@link CompilationTask#call}
+ * closes the compiler, as does the invocation of {@link DocumentationTask#call}.
  *
  * @param <S> the type of source object used by this diagnostic
  *
