@@ -146,7 +146,7 @@ public:
 };
 
 // Shenandoah GC is low-pause concurrent GC that uses a load reference barrier
-// for concurent evacuation and a snapshot-at-the-beginning write barrier for
+// for concurrent evacuation and a snapshot-at-the-beginning write barrier for
 // concurrent marking. See ShenandoahControlThread for GC cycle structure.
 //
 class ShenandoahHeap : public CollectedHeap {
