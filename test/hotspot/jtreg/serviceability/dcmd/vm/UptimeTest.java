@@ -35,7 +35,7 @@ import java.text.ParseException;
  * @test
  * @summary Test of diagnostic command VM.uptime
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @run testng UptimeTest
  */
 public class UptimeTest {

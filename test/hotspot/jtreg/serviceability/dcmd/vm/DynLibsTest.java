@@ -34,7 +34,7 @@ import jdk.test.whitebox.WhiteBox;
  * @test
  * @summary Test of VM.dynlib diagnostic command via MBean
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
  * @run testng/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI DynLibsTest

@@ -34,7 +34,7 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @requires (vm.gc != "Z") & (os.family == "linux" | os.family == "windows" | os.family == "mac")
  * @comment ASAN changes the memory map dump slightly, but the test has rather strict requirements
  * @requires !vm.asan
- * @modules java.management
+ * @modules jdk.management
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
  * @run testng/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI -XX:+UsePerfData SystemMapTest
@@ -48,7 +48,7 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @requires vm.gc.Z & (os.family == "linux" | os.family == "windows" | os.family == "mac")
  * @comment ASAN changes the memory map dump slightly, but the test has rather strict requirements
  * @requires !vm.asan
- * @modules java.management
+ * @modules jdk.management
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
  * @run testng/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions -XX:+WhiteBoxAPI -XX:+UsePerfData -XX:+UseZGC SystemMapTest

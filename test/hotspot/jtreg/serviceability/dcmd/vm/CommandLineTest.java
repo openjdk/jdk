@@ -31,7 +31,7 @@ import jdk.test.lib.dcmd.JMXExecutor;
  * @test
  * @summary Test of diagnostic command VM.command_line
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @run testng/othervm -XX:+IgnoreUnrecognizedVMOptions -XX:+ThereShouldNotBeAnyVMOptionNamedLikeThis CommandLineTest
  */
 public class CommandLineTest {
