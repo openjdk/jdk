@@ -540,9 +540,10 @@ bool LibraryCallKit::try_to_inline(int predicate) {
 
   case vmIntrinsics::_allocateUninitializedArray: return inline_unsafe_newArray(true);
   case vmIntrinsics::_newArray:                   return inline_unsafe_newArray(false);
-  case vmIntrinsics::_newNullRestrictedNonAtomicArray: return inline_newArray(/* null_free */ true, /* atomic */ false);
-  case vmIntrinsics::_newNullRestrictedAtomicArray: return inline_newArray(/* null_free */ true, /* atomic */ true);
-  case vmIntrinsics::_newNullableAtomicArray:     return inline_newArray(/* null_free */ false, /* atomic */ true);
+  case vmIntrinsics::_newNullRestrictedNonAtomicArray: return inline_newArray(/* null_free */ true, /* atomic */ false, /* force_reference_layout*/ false);
+  case vmIntrinsics::_newNullRestrictedAtomicArray: return inline_newArray(/* null_free */ true, /* atomic */ true, /* force_reference_layout*/ false);
+  case vmIntrinsics::_newNullableAtomicArray:     return inline_newArray(/* null_free */ false, /* atomic */ true, /* force_reference_layout*/ false);
+  case vmIntrinsics::_newReferenceArray:        return inline_newArray(/* null_free*/ false, /* atomic */ true, /* force_reference_layout */ true);
   case vmIntrinsics::_isFlatArray:              return inline_getArrayProperties(IsFlat);
   case vmIntrinsics::_isNullRestrictedArray:    return inline_getArrayProperties(IsNullRestricted);
   case vmIntrinsics::_isAtomicArray:            return inline_getArrayProperties(IsAtomic);
@@ -4851,7 +4852,7 @@ Node* LibraryCallKit::generate_array_guard_common(Node* kls, RegionNode* region,
 // public static native Object[] ValueClass::newNullRestrictedAtomicArray(Class<?> componentType, int length, Object initVal);
 // public static native Object[] ValueClass::newNullRestrictedNonAtomicArray(Class<?> componentType, int length, Object initVal);
 // public static native Object[] ValueClass::newNullableAtomicArray(Class<?> componentType, int length);
-bool LibraryCallKit::inline_newArray(bool null_free, bool atomic) {
+bool LibraryCallKit::inline_newArray(bool null_free, bool atomic, bool force_reference_layout) {
   assert(null_free || atomic, "nullable implies atomic");
   Node* componentType = argument(0);
   Node* length = argument(1);
@@ -4864,7 +4865,11 @@ bool LibraryCallKit::inline_newArray(bool null_free, bool atomic) {
       ciType* t = tp->java_mirror_type();
       if (t != nullptr && t->is_value_klass()) {
 
-        ciArrayKlass* array_klass = ciArrayKlass::make(t, null_free, atomic, true);
+        ciArrayKlass* array_klass = ciArrayKlass::make(t, null_free, atomic, true, force_reference_layout);
+        if (!array_klass->is_loaded()) {
+          return false;  // class has to be loaded to check if it is null-free or flat
+        }
+
         assert(array_klass->is_elem_null_free() == null_free, "inconsistency");
 
         // TODO 8350865 ZGC needs card marks on initializing oop stores
@@ -4872,38 +4877,36 @@ bool LibraryCallKit::inline_newArray(bool null_free, bool atomic) {
           return false;
         }
 
-        if (array_klass->is_loaded() && array_klass->element_klass()->as_value_klass()->is_initialized()) {
-          const TypeAryKlassPtr* array_klass_type = TypeAryKlassPtr::make(array_klass, Type::trust_interfaces);
-          if (null_free) {
-            if (init_val->is_ValueType()) {
-              if (array_klass_type->is_flat() && init_val->as_ValueType()->is_all_zero(&gvn(), /* flat */ true)) {
-                // Zeroing is enough because the init value is the all-zero value
-                init_val = nullptr;
-              } else {
-                init_val = init_val->as_ValueType()->buffer(this);
-              }
-            }
-            if (init_val != nullptr) {
-#ifdef ASSERT
-              init_val = null_check(init_val);
-              Node* wrong_type_ctl = gen_subtype_check(init_val, makecon(TypeKlassPtr::make(array_klass->element_klass())));
-              {
-                PreserveJVMState pjvms(this);
-                set_control(wrong_type_ctl);
-                halt(control(), frameptr(), "incompatible type for initVal in newArray");
-                stop_and_kill_map();
-              }
-#endif
-              init_val = _gvn.transform(new CheckCastPPNode(control(), init_val, TypeOopPtr::make_from_klass(array_klass->element_klass()), ConstraintCastNode::DependencyType::NonFloatingNarrowing));
+        const TypeAryKlassPtr* array_klass_type = TypeAryKlassPtr::make(array_klass, Type::trust_interfaces);
+        if (null_free) {
+          if (init_val->is_ValueType()) {
+            if (array_klass_type->is_flat() && init_val->as_ValueType()->is_all_zero(&gvn(), /* flat */ true)) {
+              // Zeroing is enough because the init value is the all-zero value
+              init_val = nullptr;
+            } else {
+              init_val = init_val->as_ValueType()->buffer(this);
             }
           }
-          Node* obj = new_array(makecon(array_klass_type), length, 0, nullptr, false, init_val);
-          const TypeAryPtr* arytype = gvn().type(obj)->as_aryptr();
-          assert(arytype->is_null_free() == null_free, "inconsistency");
-          assert(arytype->is_not_null_free() == !null_free, "inconsistency");
-          set_result(obj);
-          return true;
+          if (init_val != nullptr) {
+#ifdef ASSERT
+            init_val = null_check(init_val);
+            Node* wrong_type_ctl = gen_subtype_check(init_val, makecon(TypeKlassPtr::make(array_klass->element_klass())));
+            {
+              PreserveJVMState pjvms(this);
+              set_control(wrong_type_ctl);
+              halt(control(), frameptr(), "incompatible type for initVal in newArray");
+              stop_and_kill_map();
+            }
+#endif
+            init_val = _gvn.transform(new CheckCastPPNode(control(), init_val, TypeOopPtr::make_from_klass(array_klass->element_klass()), ConstraintCastNode::DependencyType::NonFloatingNarrowing));
+          }
         }
+        Node* obj = new_array(makecon(array_klass_type), length, 0, nullptr, false, init_val);
+        const TypeAryPtr* arytype = gvn().type(obj)->as_aryptr();
+        assert(arytype->is_null_free() == null_free, "inconsistency");
+        assert(arytype->is_not_null_free() == !null_free, "inconsistency");
+        set_result(obj);
+        return true;
       }
     }
   }
