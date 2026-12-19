@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -141,6 +141,9 @@ public class TestRedundantLea {
             }
             case "Spill" -> {
                 framework = new TestFramework(SpillTest.class);
+                // The compact uncommon trap sequence does not spill the values live across the
+                // trap. This test relies on those spills to check that the peephole removes them.
+                framework.addFlags("-XX:+UnlockExperimentalVMOptions", "-XX:+PreferCallBasedUncommonTraps");
             }
             default -> {
                 throw new IllegalArgumentException("Unknown test name \"" + testName +"\"");
