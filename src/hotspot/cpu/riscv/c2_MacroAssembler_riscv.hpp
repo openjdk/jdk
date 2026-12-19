@@ -256,11 +256,13 @@
 
   void char_array_compress_v(Register src, Register dst,
                             Register len, Register result,
-                            Register tmp);
+                            Register tmp1, Register tmp2,
+                            Register tmp3);
 
   void encode_iso_array_v(Register src, Register dst,
                           Register len, Register result,
-                          Register tmp, bool ascii);
+                          Register tmp1, Register tmp2,
+                          Register tmp3, bool ascii);
 
   void count_positives_v(Register ary, Register len,
                         Register result, Register tmp);
