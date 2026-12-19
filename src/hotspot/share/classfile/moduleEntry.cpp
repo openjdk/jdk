@@ -445,7 +445,7 @@ void ModuleEntry::remove_unshareable_info() {
     // for checking classes in named modules.
     _aot_class_location_id = AOTClassLocationID::INVALID;
   }
-  JFR_ONLY(set_trace_id(0);) // re-init at runtime
+  JFR_ONLY(init_trace_id(0, 0, 0);) // re-init at runtime
 }
 
 void ModuleEntry::load_from_archive(ClassLoaderData* loader_data) {

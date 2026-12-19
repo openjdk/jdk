@@ -27,18 +27,13 @@
 
 #include "jfr/utilities/jfrSignal.hpp"
 #include "memory/allStatic.hpp"
+#include "oops/oopsHierarchy.hpp"
 
 #define BIT                                  1
-#define METHOD_BIT                           (BIT << 2)
 #define EPOCH_0_SHIFT                        0
 #define EPOCH_1_SHIFT                        1
 #define EPOCH_0_BIT                          (BIT << EPOCH_0_SHIFT)
 #define EPOCH_1_BIT                          (BIT << EPOCH_1_SHIFT)
-#define EPOCH_0_METHOD_BIT                   (METHOD_BIT << EPOCH_0_SHIFT)
-#define EPOCH_1_METHOD_BIT                   (METHOD_BIT << EPOCH_1_SHIFT)
-#define METHOD_AND_CLASS_BITS                (METHOD_BIT | BIT)
-#define EPOCH_0_METHOD_AND_CLASS_BITS        (METHOD_AND_CLASS_BITS << EPOCH_0_SHIFT)
-#define EPOCH_1_METHOD_AND_CLASS_BITS        (METHOD_AND_CLASS_BITS << EPOCH_1_SHIFT)
 
 /*
  * An epoch shift or alternation on each rotation enables concurrent tagging.
@@ -98,22 +93,6 @@ class JfrTraceIdEpoch : AllStatic {
 
   static uint8_t previous_epoch_bit() {
     return _epoch_state ? EPOCH_0_BIT : EPOCH_1_BIT;
-  }
-
-  static uint8_t this_epoch_method_bit() {
-    return _epoch_state ? EPOCH_1_METHOD_BIT : EPOCH_0_METHOD_BIT;
-  }
-
-  static uint8_t previous_epoch_method_bit() {
-    return _epoch_state ? EPOCH_0_METHOD_BIT : EPOCH_1_METHOD_BIT;
-  }
-
-  static uint8_t this_epoch_method_and_class_bits() {
-    return _epoch_state ? EPOCH_1_METHOD_AND_CLASS_BITS : EPOCH_0_METHOD_AND_CLASS_BITS;
-  }
-
-  static uint8_t previous_epoch_method_and_class_bits() {
-    return _epoch_state ? EPOCH_0_METHOD_AND_CLASS_BITS : EPOCH_1_METHOD_AND_CLASS_BITS;
   }
 
   static bool has_changed_tag_state() {

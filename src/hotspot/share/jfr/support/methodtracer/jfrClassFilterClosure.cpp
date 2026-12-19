@@ -109,7 +109,7 @@ void JfrFilterClassClosure::iterate_all_classes(GrowableArray<JfrInstrumentedCla
 
   // First we process the instrumented_klasses list. The fact that a klass is on that list implies
   // it matched _some_ previous filter, but we don't know which one. The nice thing is we don't need to know,
-  // because a klass has the STICKY_BIT set for those methods that matched _some_ previous filter.
+  // because a klass has the STICKY_META_BIT set for those methods that matched _some_ previous filter.
   // We, therefore, put these klasses directly into the classes_to_modify set.
   if (instrumented_klasses->is_nonempty()) {
     for (int i = 0; i < instrumented_klasses->length(); ++i) {

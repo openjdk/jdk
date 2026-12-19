@@ -189,28 +189,8 @@ bool JdkJfrEvent::is_a(const Klass* k) {
   return JfrTraceId::in_jdk_jfr_event_hierarchy(k);
 }
 
-bool JdkJfrEvent::is_a(const jclass jc) {
-  return JfrTraceId::in_jdk_jfr_event_hierarchy(jc);
-}
-
 void JdkJfrEvent::remove(const Klass* k) {
   JfrTraceId::untag_jdk_jfr_event_sub(k);
-}
-
-bool JdkJfrEvent::is_host(const Klass* k) {
-  return JfrTraceId::is_event_host(k);
-}
-
-bool JdkJfrEvent::is_host(const jclass jc) {
-  return JfrTraceId::is_event_host(jc);
-}
-
-void JdkJfrEvent::tag_as_host(const Klass* k) {
-  JfrTraceId::tag_as_event_host(k);
-}
-
-void JdkJfrEvent::tag_as_host(const jclass jc) {
-  JfrTraceId::tag_as_event_host(jc);
 }
 
 bool JdkJfrEvent::is_visible(const Klass* k) {

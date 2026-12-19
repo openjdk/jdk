@@ -137,9 +137,14 @@ public class Klass extends Metadata implements ClassConstants {
     superField   = new MetadataField(type.getAddressField("_super"), 0);
     layoutHelper = new IntField(type.getJIntField("_layout_helper"), 0);
     name         = type.getAddressField("_name");
-    try {
-      traceIDField  = type.getField("_trace_id");
-    } catch(Exception e) {
+    sun.jvm.hotspot.types.Field traceID = type.getField("_trace_id", false, false);
+    if (traceID != null) {
+      Type idType = traceID.getType();
+      traceIDLow = new CIntField(idType.getCIntegerField("_id_low"), traceID.getOffset());
+      traceIDHigh = new CIntField(idType.getCIntegerField("_id_high"), traceID.getOffset());
+    } else {
+      traceIDLow = null;
+      traceIDHigh = null;
     }
     subklass     = new MetadataField(type.getAddressField("_subklass"), 0);
     nextSibling  = new MetadataField(type.getAddressField("_next_sibling"), 0);
@@ -178,7 +183,8 @@ public class Klass extends Metadata implements ClassConstants {
   private static MetadataField  subklass;
   private static MetadataField  nextSibling;
   private static MetadataField  nextLink;
-  private static sun.jvm.hotspot.types.Field traceIDField;
+  private static CIntField traceIDLow;
+  private static CIntField traceIDHigh;
   private static CIntField vtableLen;
   private static AddressField classLoaderData;
 
@@ -206,8 +212,10 @@ public class Klass extends Metadata implements ClassConstants {
   public Oop             getClassLoader()     { return   getClassLoaderData().getClassLoader(); }
 
   public long traceID() {
-    if (traceIDField == null) return 0;
-    return traceIDField.getJLong(addr);
+    if (traceIDLow == null) {
+      return 0;
+    }
+    return (traceIDHigh.getValue(this) << 16) | traceIDLow.getValue(this);
   }
 
   // subclass check

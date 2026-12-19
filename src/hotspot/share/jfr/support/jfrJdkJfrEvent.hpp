@@ -58,14 +58,7 @@ class JdkJfrEvent : AllStatic {
 
   // jdk.jfr.Event hierarchy
   static bool is_a(const Klass* k);
-  static bool is_a(const jclass jc);
   static void remove(const Klass* k);
-
-  // klasses that host a jdk.jfr.Event
-  static bool is_host(const Klass* k);
-  static bool is_host(const jclass jc);
-  static void tag_as_host(const Klass* k);
-  static void tag_as_host(const jclass jc);
 
   // in the set of classes made visible to java
   static bool is_visible(const Klass* k);

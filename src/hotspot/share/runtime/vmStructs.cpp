@@ -231,6 +231,9 @@
   nonstatic_field(InstanceKlass,               _adr_value_klass_members,                      address)                               \
   nonstatic_field(ValueKlass::Members,         _payload_offset,                               int)                                   \
   nonstatic_field(ValueKlass::Members,         _null_marker_offset,                           int)                                   \
+  JFR_ONLY(nonstatic_field(Klass,              _trace_id,                                     JfrArtifactId))                        \
+  JFR_ONLY(nonstatic_field(JfrArtifactId,      _id_low,                                       u2))                                   \
+  JFR_ONLY(nonstatic_field(JfrArtifactId,      _id_high,                                      u4))                                   \
   nonstatic_field(Klass,                       _kind,                                         const Klass::KlassKind)                \
   nonstatic_field(Klass,                       _super_check_offset,                           juint)                                 \
   nonstatic_field(Klass,                       _secondary_super_cache,                        Klass*)                                \
@@ -974,6 +977,7 @@
                                                                           \
   declare_toplevel_type(vtableEntry)                                      \
                                                                           \
+  JFR_ONLY(declare_toplevel_type(JfrArtifactId))                          \
            declare_toplevel_type(Symbol)                                  \
            declare_toplevel_type(Symbol*)                                 \
   declare_toplevel_type(volatile Metadata*)                               \
