@@ -129,7 +129,10 @@ class LogTagSet {
   bool is_level(LogLevelType level) const {
     return _output_list.is_level(level);
   }
-  void log(LogLevelType level, const char* msg);
+  void log(LogLevelType level, const char* msg, size_t msg_len);
+  void log(LogLevelType level, const char* msg) {
+    log(level, msg, strlen(msg));
+  }
   void log(const LogMessageBuffer& msg);
 
   ATTRIBUTE_PRINTF(3, 4)
