@@ -537,7 +537,15 @@ public abstract sealed class DoubleVector extends AbstractVector<Double>
         double[] vecPayload2 = ((DoubleVector)src1).vec();
         double[] vecPayload3 = ((DoubleVector)src2).vec();
         for (int i = 0; i < vlen; i++) {
-            int wrapped_index = VectorIntrinsics.wrapToRange((int)vecPayload1[i], 2 * vlen);
+            // Per the selectFrom(v1, v2) spec, wrapIndex computes
+            // Math.floorMod(convert(E), 2 * VLENGTH), where convert maps the value
+            // to an integral value with the same number of representational bits:
+            // for double that is (long) doubleVal. A direct (int) cast (d2i)
+            // saturates out-of-range values to Integer.MAX_VALUE/MIN_VALUE; the
+            // spec instead requires two conversions, double -> long (d2l) then a
+            // narrowing long -> int (l2i), which preserves the low bits the mask
+            // uses.
+            int wrapped_index = VectorIntrinsics.wrapToRange((int)(long)vecPayload1[i], 2 * vlen);
             res[i] = wrapped_index >= vlen ? vecPayload3[wrapped_index - vlen] : vecPayload2[wrapped_index];
         }
         return ((DoubleVector)src1).vectorFactory(res);
