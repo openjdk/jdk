@@ -26,6 +26,7 @@
 #define OS_POSIX_PARK_POSIX_HPP
 
 #include "memory/allocation.hpp"
+#include "memory/padded.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/globalDefinitions.hpp"
 
@@ -42,6 +43,7 @@ class PlatformEvent : public CHeapObj<mtSynchronizer> {
   volatile int _event;       // Event count/permit: -1, 0 or 1
   volatile int _nParked;     // Indicates if associated thread is blocked: 0 or 1
   pthread_mutex_t _mutex[1]; // Native mutex for locking
+  DEFINE_PAD_MINUS_SIZE(0, DEFAULT_CACHE_LINE_SIZE, 0);
   pthread_cond_t  _cond[1];  // Native condition variable for blocking
   double postPad[2];
 
@@ -80,6 +82,7 @@ class PlatformParker {
   volatile int _counter;
   int _cur_index;  // which cond is in use: -1, 0, 1
   pthread_mutex_t _mutex[1];
+  DEFINE_PAD_MINUS_SIZE(0, DEFAULT_CACHE_LINE_SIZE, 0);
   pthread_cond_t  _cond[2]; // one for relative times and one for absolute
 
  public:
