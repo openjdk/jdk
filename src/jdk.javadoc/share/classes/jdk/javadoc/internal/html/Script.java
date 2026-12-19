@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,7 +26,6 @@
 package jdk.javadoc.internal.html;
 
 import java.io.IOException;
-import java.io.Writer;
 
 /**
  * A builder for HTML script elements.
@@ -194,10 +193,14 @@ public class Script  {
         }
 
         @Override
-        public boolean write(Writer writer, String newline, boolean atNewline) throws IOException {
-            String s = sb.toString();
-            writer.write(s.replace("\n", newline));
-            return s.endsWith("\n");
+        public boolean write(ContentWriter writer, boolean atNewline) throws IOException {
+            return writer.writeRaw(sb.toString());
+        }
+
+        @Override
+        public String toPlainText() {
+            // Exclude script content from plain text
+            return "";
         }
 
         @Override
