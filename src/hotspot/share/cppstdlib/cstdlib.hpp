@@ -34,7 +34,8 @@
 //
 // We assume <cstdlib> provides definitions in the global namespace, in
 // addition to providing them in the std namespace. We prefer to use the names
-// in the global namespace.
+// in the global namespace.  The exception is std::abs, which is preferred
+// over an unqualified abs; see cmath.hpp.
 
 BEGIN_ALLOW_FORBIDDEN_FUNCTIONS
 #include "utilities/vmassert_uninstall.hpp"
