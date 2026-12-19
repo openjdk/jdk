@@ -39,6 +39,7 @@
  * provide a stronger check.
  *
  * @requires os.arch == "aarch64"
+ * @requires vm.compiler2.enabled
  * @run main/othervm/timeout=300 -XX:+UseLSE Test8398834
  */
 
@@ -48,7 +49,7 @@ import java.lang.invoke.VarHandle;
 public class Test8398834 {
 
     static final VarHandle VH_A;
-
+    static int newVal;
     static {
         try {
             VH_A = MethodHandles.lookup().findVarHandle(Test8398834.class, "a", int.class);
@@ -73,7 +74,7 @@ public class Test8398834 {
      */
     boolean readerAdd() {
         int pre = a;                        // plain pre-read of the guard
-        VH_A.getAndAddAcquire(this, 1);     // acquire-mode atomic add, result unused
+        VH_A.getAndAdd(this, newVal);            // acquire-mode atomic add, result unused
         return pre == 1 && x == 0;          // stale data despite observed guard
     }
 
@@ -82,12 +83,13 @@ public class Test8398834 {
      */
     boolean readerXchg() {
         int pre = a;                        // plain pre-read of the guard
-        VH_A.getAndSetAcquire(this, 2);     // acquire-mode atomic exchange, result unused
+        VH_A.getAndSet(this, 2);            // acquire-mode atomic exchange, result unused
         return pre == 1 && x == 0;          // stale data despite observed guard
     }
 
     public static void main(String[] args) throws Exception {
         final int ITERATIONS = 100_000;
+	newVal = 2;
         for (int i = 0; i < ITERATIONS; i++) {
             Test8398834 state = new Test8398834();
             state.x = 0;
