@@ -131,6 +131,7 @@ bool MemTracker::print_containing_region(const void* p, outputStream* out) {
 
 void MemTracker::report(bool summary_only, outputStream* output, size_t scale) {
  assert(output != nullptr, "No output stream");
+  // No RSS reporting to avoid reading /proc/self/smaps during a crash.
   MemBaseline baseline;
   bool success = baseline.baseline(summary_only);
   if (!success) {

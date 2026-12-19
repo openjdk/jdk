@@ -972,6 +972,9 @@ The following commands are available:
     -   `statistics`: (Optional) Prints tracker statistics for tuning purpose.
         (BOOLEAN, false)
 
+    -   `rss`: (Optional) Includes resident set size in the report. Applies
+        to summary and detail. Supported on Linux. (BOOLEAN, false)
+
     -   `scale`: (Optional) Memory usage in which scale, KB, MB or GB (STRING,
         KB)
 
