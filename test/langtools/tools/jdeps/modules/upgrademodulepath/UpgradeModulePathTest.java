@@ -86,9 +86,9 @@ public class UpgradeModulePathTest {
         JdepsRunner jdepsRunner =
             JdepsRunner.run(Stream.of("-m", "java.compiler").toArray(String[]::new));
 
-        assertTrue(jdepsRunner.outputContains("javax.tools"));
-        assertTrue(jdepsRunner.outputContains("javax.lang.model"));
-        assertTrue(jdepsRunner.outputContains("javax.annotation.processing"));
+        assertTrue(jdepsRunner.outContains("javax.tools"));
+        assertTrue(jdepsRunner.outContains("javax.lang.model"));
+        assertTrue(jdepsRunner.outContains("javax.annotation.processing"));
     }
 
     @Test
@@ -97,9 +97,9 @@ public class UpgradeModulePathTest {
             JdepsRunner.run(Stream.of("--upgrade-module-path", "java.compiler.jar",
                                       "-m", "java.compiler").toArray(String[]::new));
 
-        assertTrue(jdepsRunner.outputContains("javax.tools"));
-        assertFalse(jdepsRunner.outputContains("javax.lang.model"));
-        assertFalse(jdepsRunner.outputContains("javax.annotation.processing"));
+        assertTrue(jdepsRunner.outContains("javax.tools"));
+        assertFalse(jdepsRunner.outContains("javax.lang.model"));
+        assertFalse(jdepsRunner.outContains("javax.annotation.processing"));
     }
 
     @Test
@@ -108,8 +108,8 @@ public class UpgradeModulePathTest {
             JdepsRunner.run(Stream.of("--upgrade-module-path", "auto.jar",
                                       "-m", "java.compiler").toArray(String[]::new));
 
-        assertTrue(jdepsRunner.outputContains("javax.tools"));
-        assertFalse(jdepsRunner.outputContains("javax.lang.model"));
-        assertFalse(jdepsRunner.outputContains("javax.annotation.processing"));
+        assertTrue(jdepsRunner.outContains("javax.tools"));
+        assertFalse(jdepsRunner.outContains("javax.lang.model"));
+        assertFalse(jdepsRunner.outContains("javax.annotation.processing"));
     }
 }

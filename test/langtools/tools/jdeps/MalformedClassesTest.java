@@ -31,6 +31,8 @@
  */
 
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.Writer;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassTransform;
 import java.lang.classfile.attribute.SignatureAttribute;
@@ -111,7 +113,8 @@ class MalformedClassesTest {
     @ParameterizedTest
     @MethodSource("invalidArchives")
     public void testMalformedSignature(String kind, Path path, String entryName) throws IOException {
-        try (var jdeps = JdepsUtil.newCommand("jdeps")) {
+        try (var discard = new PrintWriter(Writer.nullWriter());
+             var jdeps = JdepsUtil.newCommand("jdeps", discard, discard)) {
             jdeps.addRoot(path);
             var analyzer = jdeps.getDepsAnalyzer();
             analyzer.run();

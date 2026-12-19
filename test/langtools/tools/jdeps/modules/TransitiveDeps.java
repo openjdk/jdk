@@ -32,7 +32,8 @@
 
 import java.io.File;
 import java.io.IOException;
-
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -125,13 +126,15 @@ public class TransitiveDeps {
 
         String cmd1 = String.format("jdeps --module-path %s --add-modules %s -m %s%n", MODS_DIR,
             roots.stream().collect(Collectors.joining(",")), name);
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd1)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd1, combinedOutput, combinedOutput)) {
             jdeps.verbose("-verbose:class")
                 .appModulePath(MODS_DIR.toString())
                 .addmods(roots)
                 .addmods(Set.of(name));
 
-            runJdeps(jdeps, data);
+            runJdeps(jdeps, data, w);
         }
         // run automatic modules
         roots = Set.of("ALL-MODULE-PATH", "jdk.unsupported");
@@ -139,13 +142,15 @@ public class TransitiveDeps {
         String cmd2 = String.format("jdeps --module-path %s --add-modules %s -m %s%n", LIBS_DIR,
             roots.stream().collect(Collectors.joining(",")), name);
 
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd2)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd2, combinedOutput, combinedOutput)) {
             jdeps.verbose("-verbose:class")
                 .appModulePath(LIBS_DIR.toString())
                 .addmods(roots)
                 .addmods(Set.of(name));
 
-            runJdeps(jdeps, data);
+            runJdeps(jdeps, data, w);
         }
     }
 
@@ -173,12 +178,14 @@ public class TransitiveDeps {
         Path jarfile = LIBS_DIR.resolve(name + ".jar");
 
         String cmd = String.format("jdeps -classpath %s %s%n", cpath, jarfile);
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd, combinedOutput, combinedOutput)) {
             jdeps.verbose("-verbose:class")
                 .addClassPath(cpath)
                 .addRoot(jarfile);
 
-            runJdeps(jdeps, data);
+            runJdeps(jdeps, data, w);
         }
     }
 
@@ -228,12 +235,14 @@ public class TransitiveDeps {
         Path jarfile = LIBS_DIR.resolve(name + ".jar");
 
         String cmd = String.format("jdeps -ct -classpath %s %s%n", cpath, jarfile);
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd, combinedOutput, combinedOutput)) {
             jdeps.verbose("-verbose:class")
                 .addClassPath(cpath)
                 .addRoot(jarfile);
 
-            runJdeps(jdeps, data, true, 0 /* -recursive */);
+            runJdeps(jdeps, data, true, 0 /* -recursive */, w);
         }
     }
 
@@ -278,29 +287,31 @@ public class TransitiveDeps {
         Path jarfile = LIBS_DIR.resolve(name + ".jar");
 
         String cmd = String.format("jdeps -R -classpath %s %s%n", cpath, jarfile);
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd, combinedOutput, combinedOutput)) {
             jdeps.verbose("-verbose:class").filter("-filter:archive")
                 .addClassPath(cpath)
                 .addRoot(jarfile);
 
-            runJdeps(jdeps, data, true, 0 /* -recursive */);
+            runJdeps(jdeps, data, true, 0 /* -recursive */, w);
         }
     }
 
-    private void runJdeps(JdepsUtil.Command jdeps, List<ModuleMetaData> data)
+    private void runJdeps(JdepsUtil.Command jdeps, List<ModuleMetaData> data, StringWriter w)
         throws IOException
     {
-        runJdeps(jdeps, data, false, 1 /* depth */);
+        runJdeps(jdeps, data, false, 1 /* depth */, w);
     }
 
     private void runJdeps(JdepsUtil.Command jdeps, List<ModuleMetaData> data,
-                          boolean compileTimeView, int depth)
+                          boolean compileTimeView, int depth, StringWriter w)
         throws IOException
     {
         // run the analyzer
         DepsAnalyzer analyzer = jdeps.getDepsAnalyzer();
         assertTrue(analyzer.run(compileTimeView, depth));
-        jdeps.dumpOutput(System.err);
+        System.err.println(w);
 
         // analyze result
         Graph<DepsAnalyzer.Node> g1 = analyzer.moduleGraph();

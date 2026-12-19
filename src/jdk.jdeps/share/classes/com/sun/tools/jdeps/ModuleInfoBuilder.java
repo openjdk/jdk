@@ -98,7 +98,7 @@ public class ModuleInfoBuilder {
         }
     }
 
-    public boolean run(boolean ignoreMissingDeps, PrintWriter log, boolean quiet) throws IOException {
+    public boolean run(boolean ignoreMissingDeps, PrintWriter out, PrintWriter err, boolean quiet) throws IOException {
         try {
             // pass 1: find API dependencies
             Map<Archive, Set<Archive>> requiresTransitive = computeRequiresTransitive();
@@ -130,10 +130,10 @@ public class ModuleInfoBuilder {
                     // generate module-info.java
                     if (!quiet) {
                         if (ignoreMissingDeps && analyzer.requires(m).anyMatch(Analyzer::notFound)) {
-                            log.format("Warning: --ignore-missing-deps specified. Missing dependencies from %s are ignored%n",
+                            err.format("Warning: --ignore-missing-deps specified. Missing dependencies from %s are ignored%n",
                                        m.name());
                         }
-                        log.format("writing to %s%n", file);
+                        err.format("writing to %s%n", file);
                     }
                     writeModuleInfo(file,  normalModule.descriptor());
                 } else {

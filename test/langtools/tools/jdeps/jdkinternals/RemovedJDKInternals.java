@@ -32,9 +32,10 @@
  */
 
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -104,13 +105,15 @@ public class RemovedJDKInternals {
     @Test(dataProvider = "deps")
     public void runTest(String name, ModuleMetaData data) throws Exception {
         String cmd = String.format("jdeps -verbose:class %s%n", CLASSES_DIR);
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd, combinedOutput, combinedOutput)) {
             jdeps.verbose("-verbose:class")
                 .addRoot(CLASSES_DIR);
 
             DepsAnalyzer analyzer = jdeps.getDepsAnalyzer();
             assertTrue(analyzer.run());
-            jdeps.dumpOutput(System.err);
+            System.err.println(w);
 
             Graph<DepsAnalyzer.Node> g = analyzer.dependenceGraph();
             // there are two node with p.Main as origin
@@ -135,7 +138,7 @@ public class RemovedJDKInternals {
     public void removedInternalJDKs() throws IOException  {
         // verify the JDK removed internal API
         JdepsRunner summary = JdepsRunner.run("-summary", CLASSES_DIR.toString());
-        Arrays.stream(summary.output()).map(l -> l.split(" -> "))
+        summary.out().lines().map(l -> l.split(" -> "))
               .map(a -> a[1]).filter(n -> n.equals(REMOVED_INTERNAL_API))
               .findFirst().orElseThrow();
 
@@ -192,18 +195,18 @@ public class RemovedJDKInternals {
     @Test
     public void checkReplacement() {
         JdepsRunner jdeps = JdepsRunner.run("-jdkinternals", CLASSES_DIR.toString());
-        String[] output = jdeps.output();
+        String[] err = jdeps.err().lines().toArray(String[]::new);
         int i = 0;
-        while (!output[i].contains("Suggested Replacement")) {
+        while (!err[i].contains("Suggested Replacement")) {
             i++;
         }
 
         // must match the number of JDK internal APIs
-        int count = output.length-i-2;
+        int count = err.length-i-2;
         assertEquals(count, REPLACEMENTS.size());
 
-        for (int j=i+2; j < output.length; j++) {
-            String line = output[j];
+        for (int j=i+2; j < err.length; j++) {
+            String line = err[j];
             int pos = line.indexOf("Use ");
             if (pos < 0)
                 pos = line.indexOf("Removed. ");
