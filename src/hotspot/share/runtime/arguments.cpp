@@ -528,7 +528,6 @@ static SpecialFlag const special_jvm_flags[] = {
   // --- Non-alias flags - sorted by obsolete_in then expired_in:
   { "AllowRedefinitionToAddDeleteMethods", JDK_Version::jdk(13), JDK_Version::undefined(), JDK_Version::undefined() },
   { "FlightRecorder",               JDK_Version::jdk(13), JDK_Version::undefined(), JDK_Version::undefined() },
-  { "CompilationMode",              JDK_Version::jdk(28), JDK_Version::jdk(29), JDK_Version::jdk(30)},
   // --- Deprecated alias flags (see also aliased_jvm_flags) - sorted by obsolete_in then expired_in:
   { "CreateMinidumpOnCrash",        JDK_Version::jdk(9),  JDK_Version::undefined(), JDK_Version::undefined() },
 
@@ -541,6 +540,8 @@ static SpecialFlag const special_jvm_flags[] = {
 #ifdef _LP64
   { "UseCompressedClassPointers",   JDK_Version::jdk(25),  JDK_Version::jdk(27), JDK_Version::undefined() },
 #endif
+  { "G1ConcMarkStepDurationMillis", JDK_Version::undefined(), JDK_Version::jdk(29), JDK_Version::jdk(30) },
+  { "CompilationMode",              JDK_Version::jdk(28), JDK_Version::jdk(29), JDK_Version::jdk(30) },
 
 #ifdef ASSERT
   { "DummyObsoleteTestFlag",        JDK_Version::undefined(), JDK_Version::jdk(18), JDK_Version::undefined() },
@@ -2630,11 +2631,6 @@ jint Arguments::finalize_vm_init_args() {
 
   UNSUPPORTED_OPTION(ProfileInterpreter);
 #endif // !COMPILER2
-
-  // Parse the CompilationMode flag
-  if (!CompilationModeFlag::initialize()) {
-    return JNI_ERR;
-  }
 
   // Called after ClassLoader::lookup_vm_options() but before class loading begins.
   ClassLoader::set_preview_mode(is_valhalla_enabled());

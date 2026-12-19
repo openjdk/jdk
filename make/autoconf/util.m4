@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2011, 2025, Oracle and/or its affiliates. All rights reserved.
+# Copyright (c) 2011, 2026, Oracle and/or its affiliates. All rights reserved.
 # DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
 #
 # This code is free software; you can redistribute it and/or modify it
@@ -113,19 +113,22 @@ AC_DEFUN([AC_PROG_CXX],
 # Argument 2: List of legal named arguments, with a * prefix for required arguments
 # Argument 3: Argument array to treat as named, typically $@
 # Argument 4: The main function body
+m4_define([UTIL_DEFUN_NAMED_NESTING_DEPTH], [0])
 AC_DEFUN([UTIL_DEFUN_NAMED],
 [
   AC_DEFUN($1, [
+    m4_define([UTIL_DEFUN_NAMED_NESTING_DEPTH], m4_incr(UTIL_DEFUN_NAMED_NESTING_DEPTH))
+    m4_pushdef([UTIL_DEFUN_NAMED_DEFINED_ARGS], [UTIL_DEFUN_NAMED_DEFINED_ARGS]UTIL_DEFUN_NAMED_NESTING_DEPTH)
+
     m4_foreach([arg], m4_split(m4_normalize($2)), [
-      m4_if(m4_bregexp(arg, [^\*]), -1,
-        [
-          m4_set_add(legal_named_args, arg)
-        ],
-        [
-          m4_set_add(legal_named_args, m4_substr(arg, 1))
-          m4_set_add(required_named_args, m4_substr(arg, 1))
-        ]
-      )
+      m4_pushdef([declared_arg], m4_bpatsubst(arg, [^\*]))
+      m4_set_add([legal_named_args], declared_arg, [], [
+        m4_fatal([Internal error: Duplicate named argument ']declared_arg[' in declaration of $1.])
+      ])
+      m4_if(m4_bregexp(arg, [^\*]), [0], [
+        m4_set_add(required_named_args, declared_arg)
+      ])
+      m4_popdef([declared_arg])
     ])
 
     # Delicate quoting and unquoting sequence to ensure the actual value is passed along unchanged
@@ -136,19 +139,21 @@ AC_DEFUN([UTIL_DEFUN_NAMED],
     m4_foreach([arg], m4_dquote(m4_dquote_elt($3)), [
       m4_if(m4_index(arg, [: ]), -1, [m4_define([arg], m4_dquote(m4_bpatsubst(m4_dquote(arg), [:], [: ])))])
       m4_define(arg_name, m4_substr(arg, 0, m4_index(arg, [: ])))
-      m4_set_contains(legal_named_args, arg_name, [],[AC_MSG_ERROR([Internal error: m4_if(arg_name, , arg, arg_name) is not a valid named argument to [$1]. Valid arguments are 'm4_set_contents(defined_args, [ ]) m4_set_contents(legal_named_args, [ ])'.])])
+      m4_set_contains(legal_named_args, arg_name, [], [
+        m4_fatal([Internal error: ]m4_if(arg_name, , arg, arg_name)[ is not a valid named argument to $1. Valid arguments are ']m4_translit(m4_normalize([$2]), [*])['.])
+      ])
       m4_set_remove(required_named_args, arg_name)
       m4_set_remove(legal_named_args, arg_name)
       m4_pushdef([ARG_][]arg_name, m4_bpatsubst(m4_bpatsubst(m4_dquote(m4_dquote(arg)), arg_name[: ]), [^\s*]))
-      m4_set_add(defined_args, arg_name)
+      m4_set_add(UTIL_DEFUN_NAMED_DEFINED_ARGS, arg_name)
       m4_undefine([arg_name])
     ])
     m4_set_empty(required_named_args, [], [
-      AC_MSG_ERROR([Internal error: Required named arguments are missing for [$1]. Missing arguments: 'm4_set_contents(required_named_args, [ ])'])
+      m4_fatal([Internal error: Required named arguments are missing for $1. Missing arguments: ']m4_set_contents(required_named_args, [ ])['.])
     ])
     m4_foreach([arg], m4_indir([m4_dquote]m4_set_listc([legal_named_args])), [
       m4_pushdef([ARG_][]arg, [])
-      m4_set_add(defined_args, arg)
+      m4_set_add(UTIL_DEFUN_NAMED_DEFINED_ARGS, arg)
     ])
     m4_set_delete(legal_named_args)
     m4_set_delete(required_named_args)
@@ -156,11 +161,14 @@ AC_DEFUN([UTIL_DEFUN_NAMED],
     # Execute function body
     $4
 
-    m4_foreach([arg], m4_indir([m4_dquote]m4_set_listc([defined_args])), [
+    m4_foreach([arg], m4_indir([m4_dquote]m4_set_listc(UTIL_DEFUN_NAMED_DEFINED_ARGS)), [
       m4_popdef([ARG_][]arg)
     ])
 
-    m4_set_delete(defined_args)
+    m4_set_delete(UTIL_DEFUN_NAMED_DEFINED_ARGS)
+
+    m4_popdef([UTIL_DEFUN_NAMED_DEFINED_ARGS])
+    m4_define([UTIL_DEFUN_NAMED_NESTING_DEPTH], m4_decr(UTIL_DEFUN_NAMED_NESTING_DEPTH))
   ])
 ])
 

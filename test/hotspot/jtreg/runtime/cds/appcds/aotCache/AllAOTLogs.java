@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, Loongson Technology Co. Ltd. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -19,23 +19,37 @@
  * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
  * or visit www.oracle.com if you need additional information or have any
  * questions.
- */
-
-/*
- * @test
- * @bug 8233885
- * @requires (vm.opt.TieredStopAtLevel == null | vm.opt.TieredStopAtLevel == 4)
- * @summary CompLevel_initial_compile should be CompLevel_full_optimization for high-only mode
- * @run main/othervm -XX:+IgnoreUnrecognizedVMOptions -Xcomp -XX:CompilationMode=high-only
- *                   -XX:CompileCommand=compileonly,java.lang.Object::<init>
- *                   compiler.compilercontrol.CompilationModeHighOnlyTest
  *
  */
 
-package compiler.compilercontrol;
 
-public class CompilationModeHighOnlyTest{
+/*
+ * @test
+ * @summary Sanity test for -Xlog:aot*=trace
+ * @bug 8400432
+ * @requires vm.cds.supports.aot.class.linking
+ * @library /test/lib
+ * @build AllAOTLogs
+ * @run driver jdk.test.lib.helpers.ClassFileInstaller -jar app.jar AllAOTLogsApp
+ * @run driver AllAOTLogs AOT
+ * @run driver AllAOTLogs AOT-Iterative1
+ */
+
+import jdk.test.lib.cds.SimpleCDSAppTester;
+import jdk.test.lib.process.OutputAnalyzer;
+
+public class AllAOTLogs {
+    public static void main(String... args) throws Exception {
+        SimpleCDSAppTester.of("AllAOTLogs")
+            .addVmArgs("-Xlog:aot*=trace:file=allaot.log:none:filesize=0")
+            .classpath("app.jar")
+            .appCommandLine("AllAOTLogsApp")
+            .run(args);
+    }
+}
+
+class AllAOTLogsApp {
     public static void main(String[] args) {
-        System.out.println("Passed");
+        System.out.println("HelloWorld");
     }
 }
