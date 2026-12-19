@@ -50,7 +50,6 @@
 #include "gc/shared/collectedHeap.hpp"
 #include "gc/shared/gcHeapSummary.hpp"
 #include "gc/shared/plab.hpp"
-#include "gc/shared/taskqueue.hpp"
 #include "memory/allocation.hpp"
 #include "memory/iterator.hpp"
 #include "memory/memRegion.hpp"
@@ -77,6 +76,8 @@ class G1HeapSizingPolicy;
 class G1NewTracer;
 class G1RemSet;
 class G1ReviseNumYoungRegionsTask;
+class G1ScannerTaskQueue;
+class G1ScannerTaskQueueSet;
 class G1ServiceTask;
 class G1ServiceThread;
 class GCMemoryManager;
@@ -86,10 +87,6 @@ class nmethod;
 class ReferenceProcessor;
 class STWGCTimer;
 class WorkerThreads;
-
-typedef OverflowTaskQueue<ScannerTask, mtGC>           G1ScannerTasksQueue;
-typedef GenericTaskQueueSet<G1ScannerTasksQueue, mtGC> G1ScannerTasksQueueSet;
-
 typedef int CardIdx_t;     // needs to hold [ 0..CardsPerRegion )
 
 // The G1 STW is alive closure.
@@ -758,7 +755,7 @@ public:
   G1ConcurrentRefine* _cr;
 
   // Reusable parallel task queues.
-  G1ScannerTasksQueueSet* _task_queues;
+  G1ScannerTaskQueueSet* _task_queues;
 
   // ("Weak") Reference processing support.
   //
@@ -821,8 +818,8 @@ public:
   G1CMSubjectToDiscoveryClosure _is_subject_to_discovery_cm;
 public:
 
-  G1ScannerTasksQueueSet* task_queues() const;
-  G1ScannerTasksQueue* task_queue(uint i) const;
+  G1ScannerTaskQueueSet* task_queues() const;
+  G1ScannerTaskQueue* task_queue(uint i) const;
 
   // Create a G1CollectedHeap.
   // Must call the initialize method afterwards.

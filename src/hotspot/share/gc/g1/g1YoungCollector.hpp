@@ -29,7 +29,6 @@
 #include "gc/g1/g1EvacFailureRegions.hpp"
 #include "gc/g1/g1YoungGCAllocationFailureInjector.hpp"
 #include "gc/shared/gcCause.hpp"
-#include "gc/shared/taskqueue.hpp"
 
 class WorkerTask;
 class G1Allocator;
@@ -47,6 +46,7 @@ class G1NewTracer;
 class G1ParScanThreadStateSet;
 class G1Policy;
 class G1RemSet;
+class G1ScannerTaskQueueSet;
 class G1SurvivorRegions;
 class G1YoungGCAllocationFailureInjector;
 class STWGCTimer;
@@ -73,7 +73,7 @@ class G1YoungCollector {
   G1GCPhaseTimes* phase_times() const;
   G1Policy* policy() const;
   G1RemSet* rem_set() const;
-  G1ScannerTasksQueueSet* task_queues() const;
+  G1ScannerTaskQueueSet* task_queues() const;
   G1SurvivorRegions* survivor_regions() const;
   ReferenceProcessor* ref_processor_stw() const;
   WorkerThreads* workers() const;
