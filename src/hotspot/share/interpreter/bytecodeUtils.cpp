@@ -1,6 +1,6 @@
 /*
- * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
- * Copyright (c) 2019 SAP SE. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -661,22 +661,8 @@ int ExceptionMessageBuilder::do_instruction(int bci) {
         }
       }
 
-      constantTag tag = cp->constant_tag_at(cp_index);
-      if (tag.is_klass()  || tag.is_unresolved_klass() ||
-          tag.is_method() || tag.is_interface_method() ||
-          tag.is_field()  || tag.is_string()) {
-        stack->push(bci, T_OBJECT);
-      } else if (tag.is_int()) {
-        stack->push(bci, T_INT);
-      } else if (tag.is_long()) {
-        stack->push(bci, T_LONG);
-      } else if (tag.is_float()) {
-        stack->push(bci, T_FLOAT);
-      } else if (tag.is_double()) {
-        stack->push(bci, T_DOUBLE);
-      } else {
-        assert(false, "Unexpected tag");
-      }
+      BasicType bt = cp->basic_type_for_constant_at(cp_index);
+      stack->push(bci, is_subword_type(bt) ? T_INT : bt);
       break;
     }
 
@@ -956,6 +942,7 @@ int ExceptionMessageBuilder::do_instruction(int bci) {
         dests.push(bci + (int32_t) Bytes::get_Java_u4(code_base + pos + 12 + 4 * (i - low)));
       }
 
+      flow_ended = true;
       break;
     }
 
@@ -969,6 +956,7 @@ int ExceptionMessageBuilder::do_instruction(int bci) {
         dests.push(bci + (int32_t) Bytes::get_Java_u4(code_base + pos + 12 + 8 * i));
       }
 
+      flow_ended = true;
       break;
     }
 
