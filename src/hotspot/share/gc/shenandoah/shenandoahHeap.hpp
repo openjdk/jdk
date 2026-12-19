@@ -284,6 +284,14 @@ private:
 
 public:
   uint max_workers();
+
+  // This is NOT the same as workers()->active_workers(). For concurrent worker elasticity,
+  // Shenandoah will start mark, evac and update reference phases with the maximum number of
+  // workers "active" in the pool. However, a subset of these workers will be held in reserve
+  // and will not perform any work until required (by an allocation stall, for instance).
+  // This method returns the number of workers NOT in this reserve, i.e., workers able to work.
+  // This value may increase, but never decrease, during a phase. It may decrease between phases.
+  uint eligible_workers() const;
   void assert_gc_workers(uint nworker) NOT_DEBUG_RETURN;
 
   WorkerThreads* workers() const;
@@ -494,7 +502,7 @@ private:
 
   // GC support
   // Evacuation
-  virtual void evacuate_collection_set(ShenandoahGeneration* generation);
+  virtual void evacuate_collection_set();
 
   // Self forwards objects that were never seen by evacuating threads
   void self_forward_stranded_objects();

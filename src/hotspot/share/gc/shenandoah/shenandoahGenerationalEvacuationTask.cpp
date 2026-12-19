@@ -25,8 +25,6 @@
 
 #include "gc/shenandoah/shenandoahAsserts.hpp"
 #include "gc/shenandoah/shenandoahCollectorPolicy.hpp"
-#include "gc/shenandoah/shenandoahForwarding.inline.hpp"
-#include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahGenerationalEvacuationTask.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahInPlacePromoter.hpp"
@@ -49,30 +47,23 @@ public:
 };
 
 ShenandoahGenerationalEvacuationTask::ShenandoahGenerationalEvacuationTask(ShenandoahGenerationalHeap* heap,
-                                                                           ShenandoahGeneration* generation,
-                                                                           ShenandoahRegionIterator* iterator,
+                                                                           ShenandoahElasticTaskCoordinator* coordinator,
+                                                                           ShenandoahCollectionSet* collection_set,
                                                                            bool only_promote_regions) :
-  WorkerTask("Shenandoah Evacuation"),
+  ShenandoahElasticMonotonicTask(heap, coordinator, "Shenandoah Evacuation"),
   _heap(heap),
-  _generation(generation),
-  _regions(iterator),
-  _collection_set(_heap->collection_set()),
+  _collection_set(collection_set),
   _only_promote_regions(only_promote_regions)
 {
   shenandoah_assert_generational();
 }
 
-void ShenandoahGenerationalEvacuationTask::work(uint worker_id) {
+void ShenandoahGenerationalEvacuationTask::do_work(uint worker_id) {
   ShenandoahPhaseTimings::Phase phase = _only_promote_regions ?
     ShenandoahPhaseTimings::complete_abbreviated_promote_in_place :
     ShenandoahPhaseTimings::conc_evac;
   ShenandoahWorkerTimingsTracker timer(phase, ShenandoahPhaseTimings::Work, worker_id, true);
-  ShenandoahConcurrentWorkerSession worker_session(worker_id);
-  SuspendibleThreadSetJoiner stsj;
-  do_work();
-}
 
-void ShenandoahGenerationalEvacuationTask::do_work() {
   if (_only_promote_regions) {
     assert(_heap->collection_set()->is_empty(), "Should not have a collection set here");
     promote_regions();
@@ -94,7 +85,7 @@ void ShenandoahGenerationalEvacuationTask::promote_regions() {
   LogTarget(Debug, gc) lt;
   ShenandoahInPlacePromoter promoter(_heap);
   ShenandoahHeapRegion* r;
-  while ((r = _regions->next()) != nullptr) {
+  while ((r = _regions.next()) != nullptr) {
     if (lt.is_enabled()) {
       LogStream ls(lt);
       log_region(r, &ls);
