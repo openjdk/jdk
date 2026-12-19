@@ -2100,9 +2100,14 @@ public class TestArrays {
     // Verify that writing an object of a non-flattenable value class to an array marks the array as not flat
     @Test
     @IR(applyIf = {"ValueTypePassFieldsAsArgs", "true"},
-        failOn = {ALLOC_ARRAY, LOAD_UNKNOWN_VALUE, STORE_UNKNOWN_VALUE})
+        failOn = {ALLOC_ARRAY})
     @IR(applyIf = {"ValueTypePassFieldsAsArgs", "false"},
-        failOn = {ALLOC, ALLOC_ARRAY, LOAD_UNKNOWN_VALUE, STORE_UNKNOWN_VALUE})
+        failOn = {ALLOC, ALLOC_ARRAY})
+    // Can only use fast path when we can speculate for non-null. Otherwise, C2 cannot infer the array layout because
+    // it must assume that we could be passing in any array for which we are allowed to store null into it.
+    @IR(applyIfOr = {"UseArrayFlattening", "false",
+                     "UncommonNullCast", "true"},
+        failOn = {LOAD_UNKNOWN_VALUE, STORE_UNKNOWN_VALUE})
     public Object test82(Object[] array, NotFlattenable vt, Object o, int i) {
         array[0] = vt;
         array[1] = array[0];

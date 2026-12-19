@@ -211,14 +211,14 @@ void Parse::array_store(BasicType bt) {
   Node* adr = get_ptr_to_array_element(prep_array, /* index */peek(0+type2size[bt]), bt,
     _gvn.type(prep_array)->as_aryptr()->size(), control());
 
-  Node* stored_value_casted = nullptr;
+  Node* stored_object = nullptr;
   if (bt == T_OBJECT) {
-    stored_value_casted = array_store_check(elemtype);
+    stored_object = array_store_check(elemtype);
     if (stopped()) {
       return;
     }
   }
-  Node* const stored_value = pop_node(bt); // Value to store
+  Node* const stored_value = pop_node(bt); // Object to store
   Node* const array_index = pop();         // Index in the array
   Node* array = pop();                     // The array itself
 
@@ -229,22 +229,30 @@ void Parse::array_store(BasicType bt) {
     bt = T_BOOLEAN;
   } else if (bt == T_OBJECT) {
     elemtype = elemtype->make_oopptr();
-    const Type* stored_value_casted_type = _gvn.type(stored_value_casted);
-    // Based on the value to be stored, try to determine if the array is not null-free and/or not flat.
-    // This is only legal for non-null stores because the array_store_check always passes for null, even
-    // if the array is null-free. Null stores are handled in GraphKit::value_array_null_guard().
-    bool not_value = !stored_value_casted_type->maybe_null() && !stored_value_casted_type->as_oopptr()->can_be_value_type();
-    bool not_null_free = not_value;
-    bool not_flat = not_value || ( stored_value_casted_type->is_valueklassptr() &&
-                                   !stored_value_casted_type->value_klass()->maybe_flat_in_array());
-    if (!array_type->is_not_null_free() && not_null_free) {
+    const Type* stored_object_type = _gvn.type(stored_object);
+    // When we don't know whether an array is not null-free and/or not flat, we can find it out based on the object to
+    // be stored. This is only legal for non-null stores because the class compatibility check in array_store_check()
+    // always passes for null, even if the array is null-free or the object to be stored has a statically known
+    // incompatible value klass. Null is still rejected in array_store_check() if the array is known to be null-free.
+    // It can therefore be beneficial to speculate on the object to be stored to be non-null. This is already done in
+    // gen_checkcast() in array_store_check() when applicable. So, we do not need another non-null speculation here.
+    // When the array is unknown to be null-free or not, we check null stores in GraphKit::value_array_null_guard().
+    const bool is_stored_object_non_null = !stored_object_type->maybe_null();
+    const bool is_stored_non_null_identity_object = is_stored_object_non_null &&
+                                                    !stored_object_type->as_oopptr()->can_be_value_type();
+    const bool is_stored_non_flattenable_value_klass = stored_object_type->is_valueklassptr() &&
+                                                       !stored_object_type->value_klass()->maybe_flat_in_array();
+    if (!array_type->is_not_null_free() && is_stored_non_null_identity_object) {
       // Storing a non-value type, mark array as not null-free.
       array_type = array_type->cast_to_not_null_free();
       Node* cast = _gvn.transform(new CheckCastPPNode(control(), array, array_type));
       replace_in_map(array, cast);
       array = cast;
     }
-    if (!array_type->is_not_flat() && not_flat) {
+
+    const bool is_array_not_flat = is_stored_non_null_identity_object ||
+                                   (is_stored_object_non_null && is_stored_non_flattenable_value_klass);
+    if (!array_type->is_not_flat() && is_array_not_flat) {
       // Storing to a non-flat array, mark array as not flat.
       array_type = array_type->cast_to_not_flat();
       Node* cast = _gvn.transform(new CheckCastPPNode(control(), array, array_type));
@@ -254,13 +262,13 @@ void Parse::array_store(BasicType bt) {
 
     if (array_type->is_null_free() && elemtype->is_valueklassptr() && elemtype->value_klass()->is_empty()) {
       // Array of null-free empty value type, there is only 1 state for the elements
-      assert(!stored_value_casted_type->maybe_null(), "should be guaranteed by array store check");
+      assert(!stored_object_type->maybe_null(), "should be guaranteed by array store check");
       return;
     }
 
     if (!array_type->is_not_flat()) {
       // Array might be a flat array, emit runtime checks (for null, a simple value_array_null_guard is sufficient).
-      assert(UseArrayFlattening && !not_flat && elemtype->as_oopptr()->can_be_value_type() &&
+      assert(UseArrayFlattening && !is_array_not_flat && elemtype->as_oopptr()->can_be_value_type() &&
              (!array_type->klass_is_exact() || array_type->is_flat()), "array can't be a flat array");
       // If by chance (or using layout disabling flags), only the nullable version is flattenable
       // we could avoid this test in the else branch thereunder (the "Flat array" block) and do it
@@ -269,7 +277,7 @@ void Parse::array_store(BasicType bt) {
       // flat layout, 3. there is no null-free flat layout. Without flags, if a nullable
       // array is flattenable, so would be the null-free version. So, this optimization would
       // only apply with extra (experimental) flags which makes the optimization not worth.
-      array = value_array_null_guard(array, stored_value_casted, 3);
+      array = value_array_null_guard(array, stored_object, 3);
       // Reload array type which could have been updated by value_array_null_guard().
       array_type = _gvn.type(array)->as_aryptr();
       IdealKit ideal(this);
@@ -279,57 +287,25 @@ void Parse::array_store(BasicType bt) {
           sync_kit(ideal);
           assert(array_type->is_not_flat() || ideal.ctrl()->in(0)->as_If()->is_flat_array_check(&_gvn), "Should be found");
           inc_sp(3);
-          access_store_at(array, adr, adr_type, stored_value_casted, elemtype, bt, MO_UNORDERED | IN_HEAP | IS_ARRAY, false, nullptr);
+          access_store_at(array, adr, adr_type, stored_object, elemtype, bt, MO_UNORDERED | IN_HEAP | IS_ARRAY, false, nullptr);
           dec_sp(3);
           ideal.sync_kit(this);
         }
       } ideal.else_(); {
         // Flat array
         sync_kit(ideal);
-        if (!array_type->is_not_flat()) {
-          // Try to determine the value klass type of the stored value
-          ciValueKlass* vk = nullptr;
-          if (stored_value_casted_type->is_valueklassptr()) {
-            vk = stored_value_casted_type->value_klass();
-          } else if (elemtype->is_valueklassptr()) {
-            vk = elemtype->value_klass();
-          }
-
-          if (vk != nullptr) {
-            // Element type is known, cast and store to flat array layout.
-            ciObjArrayKlass* array_klass = get_flat_array_klass(vk);
-            Node* flat_array = cast_to_flat_array(array, array_klass, false);
-
-            // It may be the case that array is only known to be not flat when we try to cast it to
-            // a flat array. For example, array is a not-null-free array and vk does not have a
-            // nullable layout.
-            if (!flat_array->is_top()) {
-              // Re-execute flat array store if buffering triggers deoptimization
-              PreserveReexecuteState preexecs(this);
-              jvms()->set_should_reexecute(true);
-              inc_sp(3);
-
-              if (!stored_value_casted->is_ValueType()) {
-                assert(_gvn.type(stored_value_casted) == TypePtr::NULL_PTR, "Unexpected value");
-                stored_value_casted = ValueTypeNode::make_null(_gvn, vk);
-              }
-
-              stored_value_casted->as_ValueType()->store_flat_array(this, flat_array, array_index);
-            }
-          } else {
-            // Element type is unknown, emit a runtime call since the flat array layout is not statically known.
-            store_to_unknown_flat_array(array, array_index, stored_value_casted);
-          }
-        }
+        flat_array_store(array, array_index, elemtype, stored_object);
         ideal.sync_kit(this);
       }
       ideal.end_if();
       sync_kit(ideal);
       return;
-    } else if (!array_type->is_not_null_free()) {
+    }
+
+    if (!array_type->is_not_null_free()) {
       // Array is not flat but may be null free
       assert(elemtype->as_oopptr()->can_be_value_type(), "array can't be null-free");
-      array = value_array_null_guard(array, stored_value_casted, 3);
+      array = value_array_null_guard(array, stored_object, 3);
     }
   }
   inc_sp(3);
@@ -337,14 +313,129 @@ void Parse::array_store(BasicType bt) {
   dec_sp(3);
 }
 
+// In order to store an object directly into a flat array, we need to know the exact layout of the array. If we don't
+// know that, we cannot emit a fast path and need to fall back to the slow path to figure out the layout at runtime by
+// emitting a runtime call.
+//
+// We have the following cases:
+// - Element type of the array is a concrete value klass -> fast path
+// - Stored object of a concrete value klass:
+//   - Known Non-null? We either know directly or speculated that the object to be stored in non-null. We can take the
+//                     layout of the stored object since we already established that the store is compatible with the
+//                     array store check -> fast path
+//   - Maybe null? Null could pass the array store check and the compile time concrete value klass could be incompatible
+//                 with the array's klass. Emit a null check and take the slow path at runtime if null, otherwise we can
+//                 take the fast path.
+void Parse::flat_array_store(Node* array, Node* array_index, const Type* elem_type, Node* stored_object_casted) {
+  const TypeAryPtr* array_type = _gvn.type(array)->as_aryptr();
+  if (array_type->is_not_flat()) {
+    return;
+  }
+
+  const Type* stored_object_casted_type = _gvn.type(stored_object_casted);
+  ciValueKlass* vk = nullptr;
+  bool need_null_check = false;
+  if (elem_type->is_valueklassptr()) {
+    // Known layout inferred from the array itself.
+    vk = elem_type->value_klass();
+  } else if (stored_object_casted_type->is_valueklassptr()) {
+    // Try to determine array layout from object to be stored.
+    vk = stored_object_casted_type->value_klass();
+    if (!vk->maybe_flat_in_array()) {
+      // Impossible case at runtime: We are in the flat array path but store a non-flattenable value object. We can only
+      // be storing null, otherwise, we would have already failed the array store check before. Go to the slow path
+      // because we cannot determine the exact array layout.
+      vk = nullptr;
+      stored_object_casted = null();
+    } else {
+      need_null_check = stored_object_casted_type->maybe_null();
+    }
+  }
+
+  if (vk == nullptr) {
+    // Element type unknown and cannot be inferred? We don't know the exact layout. Go to the slow path by emitting
+    // a runtime call.
+    store_to_unknown_flat_array(array, array_index, stored_object_casted);
+    return;
+  }
+
+  RegionNode* null_check_region = new RegionNode(3); // 1: null-path, 2: non-null-path
+  null_check_region->init_req(1, top());
+  null_check_region->init_req(2, top());
+
+  PhiNode* mem_phi = PhiNode::make(null_check_region, top(), Type::MEMORY, TypePtr::BOTTOM);
+  _gvn.set_type(mem_phi, Type::MEMORY);
+  record_for_igvn(mem_phi);
+
+  PhiNode* io_phi = PhiNode::make(null_check_region, top(), Type::ABIO);
+  _gvn.set_type(io_phi, Type::ABIO);
+  record_for_igvn(io_phi);
+
+  bool is_null_path_dead = true;
+  if (need_null_check) {
+    // When reaching this path, we either cannot speculate or already failed the non-null speculation at runtime.
+    // We therefore need to emit a proper null-path that goes to the slow path instead of trapping.
+    Node* null_ctrl = top();
+    inc_sp(3);
+    stored_object_casted = null_check_oop(stored_object_casted, &null_ctrl);
+    dec_sp(3);
+
+    if (!null_ctrl->is_top()) {
+      PreserveJVMState pjvms(this);
+      is_null_path_dead = false;
+      set_control(null_ctrl);
+      store_to_unknown_flat_array(array, array_index, null());
+      null_check_region->set_req(1, control());
+      io_phi->set_req(1, i_o());
+      mem_phi->set_req(1, reset_memory());
+    }
+  }
+
+  if (!stopped()) {
+    // Element type is known, cast and store to flat array layout.
+    ciObjArrayKlass* array_klass = get_flat_array_klass(vk);
+    Node* flat_array = cast_to_flat_array(array, array_klass, false);
+
+    // It may be the case that the array is only known to be not flat when we try to cast it to
+    // a flat array. For example, the array is a not-null-free array and vk does not have a
+    // nullable layout.
+    if (!flat_array->is_top()) {
+      // Re-execute flat array store if buffering triggers deoptimization
+      PreserveReexecuteState preexecs(this);
+      jvms()->set_should_reexecute(true);
+      inc_sp(3);
+
+      if (!stored_object_casted->is_ValueType()) {
+        assert(_gvn.type(stored_object_casted) == TypePtr::NULL_PTR, "Unexpected value");
+        stored_object_casted = ValueTypeNode::make_null(_gvn, vk);
+      }
+      stored_object_casted->as_ValueType()->store_flat_array(this, flat_array, array_index);
+    }
+  }
+
+  if (!stopped()) {
+    null_check_region->set_req(2, control());
+    io_phi->set_req(2, i_o());
+    mem_phi->set_req(2, reset_memory());
+  } else if (is_null_path_dead) {
+    // Both the null and non-null path are found to be dead. This means that the current flat array path is unreachable.
+    // We could remove this path and fold the flat array check in the future. For now, we just preserve a valid state
+    // for the IdealKit merge in the caller.
+    set_all_memory(reset_memory());
+    return;
+  }
+  set_control(_gvn.transform(null_check_region));
+  set_all_memory(_gvn.transform(mem_phi));
+  set_i_o(_gvn.transform(io_phi));
+}
+
 // Emit a runtime call to store to a flat array whose element type is either unknown (i.e. we do not know the flat
 // array layout) or not exact (could have different flat array layouts at runtime).
-void Parse::store_to_unknown_flat_array(Node* array, Node* const idx, Node* non_null_stored_value) {
+void Parse::store_to_unknown_flat_array(Node* array, Node* const idx, Node* stored_object) {
   // Below membars keep this access to an unknown flat array correctly
   // ordered with other unknown and known flat array accesses.
   insert_mem_bar_volatile(Op_MemBarCPUOrder, C->get_alias_index(TypeAryPtr::INLINES));
-
-  Node* call = nullptr;
+  Node* call;
   {
     // Re-execute flat array store if runtime call triggers deoptimization
     PreserveReexecuteState preexecs(this);
@@ -356,7 +447,7 @@ void Parse::store_to_unknown_flat_array(Node* array, Node* const idx, Node* non_
                       OptoRuntime::store_unknown_value_Type(),
                       OptoRuntime::store_unknown_value_Java(),
                       nullptr, TypeRawPtr::BOTTOM,
-                      non_null_stored_value, array, idx);
+                      stored_object, array, idx);
   }
   make_slow_call_ex(call, env()->Throwable_klass(), false);
 
