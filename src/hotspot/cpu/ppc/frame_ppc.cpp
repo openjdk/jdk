@@ -468,7 +468,7 @@ void frame::describe_pd(FrameValues& values, int frame_no) {
   }
 
   if (is_java_frame() || Continuation::is_continuation_enterSpecial(*this)) {
-    DEBUG_ONLY(nmethod* nm = _cb->as_nmethod_or_null());
+    DEBUG_ONLY(nmethod* nm = (_cb != nullptr) ? _cb->as_nmethod_or_null() : nullptr);
     assert(nm == nullptr || !nm->needs_stack_repair(), "unsupported");
     intptr_t* ret_pc_loc = (intptr_t*)&own_abi()->lr;
     address ret_pc = *(address*)ret_pc_loc;
