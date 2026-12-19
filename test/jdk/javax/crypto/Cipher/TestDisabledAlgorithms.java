@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,7 +23,7 @@
 
 /**
  * @test
- * @bug 8244336
+ * @bug 8244336 8398777
  * @summary Test JCE layer algorithm restriction
  * @library /test/lib
  * @run main/othervm TestDisabledAlgorithms CIPHEr.Rsa/ECB/PKCS1Padding true
@@ -43,8 +43,6 @@ import jdk.test.lib.Utils;
 public class TestDisabledAlgorithms {
 
     private static final String PROP_NAME = "jdk.crypto.disabledAlgorithms";
-
-    private static final String TARGET = "Cipher.RSA/ECB/PKCS1Padding";
 
     private static void test(List<String> algos, Provider p,
             boolean shouldThrow) throws Exception {
@@ -84,7 +82,8 @@ public class TestDisabledAlgorithms {
 
         boolean shouldThrow = Boolean.valueOf(args[1]);
 
-        List<String> algos = List.of("Rsa/ECB/PKCS1Padding", "rSA");
+        List<String> algos = List.of("Rsa/ECB/PKCS1Padding", "rSA",
+                "Rsa / ECB / PKCS1Padding", "\tRSA");
 
         // test w/o provider
         test(algos, null, shouldThrow);
