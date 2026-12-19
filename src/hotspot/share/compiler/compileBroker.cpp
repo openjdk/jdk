@@ -1009,7 +1009,7 @@ void CompileBroker::init_compiler_threads() {
   }
 
   if (UsePerfData && (_c1_count + _c2_count) > 0) {
-    PerfDataManager::create_constant(SUN_CI, "threads", PerfData::U_Bytes, _c1_count + _c2_count, CHECK);
+    PerfDataManager::create_constant(SUN_CI, "threads", PerfData::U_Events, _c1_count + _c2_count, CHECK);
   }
 
 #if defined(ASSERT) && defined(COMPILER2)
