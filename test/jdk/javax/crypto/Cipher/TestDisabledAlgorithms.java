@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,13 +23,14 @@
 
 /**
  * @test
- * @bug 8244336
+ * @bug 8244336 8367753
  * @summary Test JCE layer algorithm restriction
  * @library /test/lib
  * @run main/othervm TestDisabledAlgorithms CIPHEr.Rsa/ECB/PKCS1Padding true
  * @run main/othervm TestDisabledAlgorithms cipheR.rsA true
  * @run main/othervm TestDisabledAlgorithms CIPher.what false
  * @run main/othervm TestDisabledAlgorithms cipHER.RSA/ECB/PKCS1Padding2 false
+ * @run main/othervm TestDisabledAlgorithms true
  */
 import java.util.List;
 import java.security.NoSuchAlgorithmException;
@@ -43,8 +44,6 @@ import jdk.test.lib.Utils;
 public class TestDisabledAlgorithms {
 
     private static final String PROP_NAME = "jdk.crypto.disabledAlgorithms";
-
-    private static final String TARGET = "Cipher.RSA/ECB/PKCS1Padding";
 
     private static void test(List<String> algos, Provider p,
             boolean shouldThrow) throws Exception {
@@ -77,12 +76,17 @@ public class TestDisabledAlgorithms {
     }
 
     public static void main(String[] args) throws Exception {
-        String propValue = args[0];
-        System.out.println("Setting Security Prop " + PROP_NAME + " = " +
-                propValue);
-        Security.setProperty(PROP_NAME, propValue);
-
-        boolean shouldThrow = Boolean.valueOf(args[1]);
+        if (args.length != 1 && args.length != 2) {
+            throw new IllegalArgumentException("Expected one or two arguments");
+        }
+        boolean useDefaultConfiguration = args.length == 1;
+        boolean shouldThrow = Boolean.parseBoolean(args[args.length - 1]);
+        if (!useDefaultConfiguration) {
+            String propValue = args[0];
+            System.out.println("Setting Security Prop " + PROP_NAME + " = " +
+                    propValue);
+            Security.setProperty(PROP_NAME, propValue);
+        }
 
         List<String> algos = List.of("Rsa/ECB/PKCS1Padding", "rSA");
 
@@ -92,7 +96,7 @@ public class TestDisabledAlgorithms {
         // test w/ provider
         Provider[] providers = Security.getProviders();
         for (Provider p : providers) {
-            if (p.getService("Cipher", "RSA/ECB/PKCS1Padding") != null) {
+            if (p.getService("Cipher", "RSA") != null) {
                 test(algos, p, shouldThrow);
             }
         }
@@ -111,6 +115,14 @@ public class TestDisabledAlgorithms {
                 }
             }
         }
+
+        if (useDefaultConfiguration) {
+            List<String> allowedAlgorithms =
+                    List.of("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
+            test(allowedAlgorithms, null, false);
+            test(allowedAlgorithms, Security.getProvider("SunJCE"), false);
+        }
+
         System.out.println("Done");
     }
 }
