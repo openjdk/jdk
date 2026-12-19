@@ -26,10 +26,13 @@
 
 #include "asm/assembler.inline.hpp"
 #include "asm/macroAssembler.hpp"
+#include "code/codeBlob.hpp"
 #include "cppstdlib/limits.hpp"
 #include "memory/resourceArea.hpp"
 #include "metaprogramming/enableIf.hpp"
+#include "runtime/icache.hpp"
 #include "runtime/orderAccess.hpp"
+#include "runtime/sharedRuntime.hpp"
 #include "threadHelper.inline.hpp"
 #include "unittest.hpp"
 
@@ -834,6 +837,100 @@ TEST_VM(RiscV, weak_cmpxchg_int8_concurrent_maybe_zacas_zabha) {
     run_concurrent_weak_cmpxchg_tests<int8_t, Assembler::int8>();
     run_concurrent_alt_weak_cmpxchg_tests<int8_t, Assembler::int8>();
   }
+}
+
+static void check_far_jump(address site, address target, Register tmp) {
+  // JAL is relative to the second instruction of the pair.
+  const int64_t range = 1 << 20;
+  int64_t offset = target - (site + MacroAssembler::instruction_size);
+  bool direct = -range <= offset && offset < range;
+  ASSERT_EQ(MacroAssembler::is_far_jump_direct_at(site), direct);
+  ASSERT_EQ(MacroAssembler::is_far_jump_indirect_at(site), !direct);
+  ASSERT_EQ(MacroAssembler::extract_rd(site), tmp);
+  ASSERT_EQ(MacroAssembler::target_addr_for_insn(site), target);
+}
+
+TEST_VM(RiscV, far_jump_patching) {
+  ResourceMark rm;
+  CodeBuffer code("far_jump patching", M + 4 * K, 0);
+  ASSERT_NE(code.blob(), nullptr);
+  MacroAssembler masm(&code);
+  address far_target = masm.pc();
+  masm.mv(c_rarg0, 333);
+  masm.ret();
+  code.set_insts_end(far_target + M + 64); // Leave a gap beyond JAL range.
+  address near_target = masm.pc();
+  masm.mv(c_rarg0, 444);
+  masm.ret();
+  masm.invalidate_icache();
+
+  address site = masm.pc();
+  const int size = MacroAssembler::far_branch_size();
+  auto execute = [&](address target, int64_t expected) {
+    ASSERT_NO_FATAL_FAILURE(check_far_jump(site, target, t2));
+    ICache::invalidate_range(site, size);
+    using Jump = int64_t (*)();
+    ASSERT_EQ(reinterpret_cast<Jump>(site)(), expected);
+  };
+  masm.far_jump(RuntimeAddress(far_target), t2);
+  ASSERT_EQ(masm.pc() - site, size);
+  execute(far_target, 333);
+  ASSERT_EQ(MacroAssembler::pd_patch_instruction_size(site, near_target), size);
+  execute(near_target, 444);
+  ASSERT_EQ(MacroAssembler::pd_patch_instruction_size(site, far_target), size);
+  execute(far_target, 333);
+
+  // Only decode synthetic targets at the JAL limits and the low 12-bit carry.
+  const int64_t range = 1 << 20;
+  const int64_t offsets[] = {
+    -4, 0, 4, -range, range - 2, -range - 2, range, 64 * range + 0x124, -64 * range - 0x348,
+    range + 0x7fe - MacroAssembler::instruction_size, range + 0x800 - MacroAssembler::instruction_size
+  };
+  for (int64_t offset : offsets) {
+    SCOPED_TRACE(offset);
+    address target = site + MacroAssembler::instruction_size + offset;
+    ASSERT_EQ(MacroAssembler::pd_patch_instruction_size(site, target), size);
+    check_far_jump(site, target, t2);
+  }
+}
+
+TEST_VM(RiscV, far_jump_relocation) {
+  ResourceMark rm;
+  CodeBuffer code("far_jump relocation", 128, 128);
+  ASSERT_NE(code.blob(), nullptr);
+  MacroAssembler masm(&code);
+  if (UseRVC) {
+    masm.c_nop(); // Exercise a halfword-aligned jump.
+  }
+  int offset = masm.offset();
+  address target = SharedRuntime::get_ic_miss_stub();
+  masm.far_jump(RuntimeAddress(target), t2);
+  masm.far_jump(ExternalAddress(target), t3);
+  masm.far_jump(RuntimeAddress(masm.pc()), t4);
+  masm.far_call(RuntimeAddress(target), t1);
+
+  auto verify = [&](address start, const char* stage) {
+    SCOPED_TRACE(stage);
+    const int size = MacroAssembler::far_branch_size();
+    address site = start + offset;
+    check_far_jump(site, target, t2);
+    check_far_jump(site + size, target, t3);
+    address self = site + 2 * size;
+    check_far_jump(self, self, t4);
+    address call = site + 3 * size;
+    ASSERT_EQ(MacroAssembler::extract_rd(call + MacroAssembler::instruction_size), ra);
+    ASSERT_EQ(MacroAssembler::target_addr_for_insn(call), target);
+  };
+  address original = code.insts_begin();
+  verify(original, "emitted");
+  ASSERT_TRUE(code.insts()->maybe_expand_to_ensure_remaining(code.insts_capacity()));
+  ASSERT_NE(code.blob(), nullptr);
+  ASSERT_NE(code.insts_begin(), original);
+  verify(code.insts_begin(), "expanded");
+  BufferBlob* installed = BufferBlob::create("far_jump installed", &code);
+  ASSERT_NE(installed, nullptr);
+  verify(installed->code_begin(), "installed");
+  BufferBlob::free(installed);
 }
 
 #endif  // RISCV
