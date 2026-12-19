@@ -1610,6 +1610,11 @@ public class IRNode {
         machOnlyNameRegex(AARCH64_VMASK_ALL_IMM_L, "vmaskAll_immL");
     }
 
+    public static final String AARCH64_VROTATECONSTANT = PREFIX + "AARCH64_VROTATECONSTANT" + POSTFIX;
+    static {
+        machOnlyNameRegex(AARCH64_VROTATECONSTANT, "vrotateconstant");
+    }
+
     public static final String VECTOR_LONG_TO_MASK = PREFIX + "VECTOR_LONG_TO_MASK" + POSTFIX;
     static {
         beforeMatchingNameRegex(VECTOR_LONG_TO_MASK, "VectorLongToMask");
