@@ -26,13 +26,20 @@
  * @bug 8398834
  * @summary [AArch64] Acquire ordering is lost when an atomic-add result is unused
  *
- * On AArch64 with LSE, an acquire-mode atomic add/exchange whose result is
- * discarded can be compiled into the no-result form (e.g. STADDAL), which
- * provides no acquire semantics. This test exercises the acquire-mode atomic
- * add and exchange with unused results and checks that the acquire ordering
- * is still honored: once the guard store is observed by a plain pre-read,
- * the subsequent acquire-mode RMW reads-from that store and must therefore
- * order the plain data read after the preceding data write.
+ * On AArch64 with LSE, a volatile atomic add/exchange
+ * (VarHandle.getAndAdd/getAndSet) is lowered to an acq_rel LSE RMW
+ * (LDADDAL/SWPAL). When the result is discarded, the old value is dead and
+ * the destination register can be zr, degrading the instruction to the
+ * no-result form (e.g. STADDAL) that drops the acquire side. This test
+ * exercises these volatile RMWs with unused results and checks that the
+ * acquire ordering is still honored. The acquire-mode variants
+ * (getAndAddAcquire/getAndSetAcquire) are deliberately not used: C2 lowers
+ * them to a ldar/casl sequence, which does not go through the affected LSE
+ * RMW path.
+ *
+ * The check: once the guard store is observed by a plain pre-read, the
+ * subsequent volatile RMW reads-from that store and must therefore order
+ * the plain data read after the preceding data write.
  *
  * This test is best-effort: the forbidden reordering may not always manifest
  * on a given machine. The jcstress tests in the openjdk/jcstress repository
