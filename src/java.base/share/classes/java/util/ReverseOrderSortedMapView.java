@@ -96,12 +96,9 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
     }
 
     public Set<K> keySet() {
-        return new AbstractSet<>() {
+        return new AbstractOrderedSet<>() {
             // inherit add(), which throws UOE
             public Iterator<K> iterator() { return descendingKeyIterator(base); }
-            public Spliterator<K> spliterator() {
-                return Spliterators.spliterator(this, Spliterator.DISTINCT | Spliterator.ORDERED);
-            }
             public int size() { return base.size(); }
             public void clear() { base.keySet().clear(); }
             public boolean contains(Object o) { return base.keySet().contains(o); }
@@ -110,12 +107,9 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
     }
 
     public Collection<V> values() {
-        return new AbstractCollection<>() {
+        return new AbstractOrderedCollection<>() {
             // inherit add(), which throws UOE
             public Iterator<V> iterator() { return descendingValueIterator(base); }
-            public Spliterator<V> spliterator() {
-                return Spliterators.spliterator(this, Spliterator.ORDERED);
-            }
             public int size() { return base.size(); }
             public void clear() { base.values().clear(); }
             public boolean contains(Object o) { return base.values().contains(o); }
@@ -124,12 +118,9 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
     }
 
     public Set<Entry<K, V>> entrySet() {
-        return new AbstractSet<>() {
+        return new AbstractOrderedSet<>() {
             // inherit add(), which throws UOE
             public Iterator<Entry<K, V>> iterator() { return descendingEntryIterator(base); }
-            public Spliterator<Entry<K, V>> spliterator() {
-                return Spliterators.spliterator(this, Spliterator.DISTINCT | Spliterator.ORDERED);
-            }
             public int size() { return base.size(); }
             public void clear() { base.entrySet().clear(); }
             public boolean contains(Object o) { return base.entrySet().contains(o); }
@@ -315,6 +306,18 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
         }
     }
 
+    private abstract static class AbstractOrderedSet<E> extends AbstractSet<E> {
+        public Spliterator<E> spliterator() {
+            return Spliterators.spliterator(this, Spliterator.DISTINCT | Spliterator.ORDERED);
+        }
+    }
+
+    private abstract static class AbstractOrderedCollection<E> extends AbstractCollection<E> {
+        public Spliterator<E> spliterator() {
+            return Spliterators.spliterator(this, Spliterator.ORDERED);
+        }
+    }
+
     /**
      * Used for various submap views. We can't use the base SortedMap's subMap,
      * because of the asymmetry between from-inclusive and to-exclusive.
@@ -336,6 +339,42 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
         // returns whether e is below the tail, exclusive
         boolean belowTail(K k) {
             return tail == null || cmp.compare(k, tail) < 0;
+        }
+
+        @Override
+        public Set<K> keySet() {
+            Set<K> ks = keySet;
+            if (ks == null) {
+                ks = new AbstractOrderedSet<>() {
+                    public Iterator<K> iterator() {
+                        return new KeyIterator();
+                    }
+
+                    public int size() {
+                        return Submap.this.size();
+                    }
+                };
+                keySet = ks;
+            }
+            return ks;
+        }
+
+        @Override
+        public Collection<V> values() {
+            Collection<V> vs = values;
+            if (vs == null) {
+                vs = new AbstractOrderedCollection<>() {
+                    public Iterator<V> iterator() {
+                        return new ValueIterator();
+                    }
+
+                    public int size() {
+                        return Submap.this.size();
+                    }
+                };
+                values = vs;
+            }
+            return vs;
         }
 
         Iterator<Entry<K, V>> entryIterator() {
@@ -400,7 +439,7 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
         }
 
         public Set<Entry<K, V>> entrySet() {
-            return new AbstractSet<>() {
+            return new AbstractOrderedSet<>() {
                 public Iterator<Entry<K, V>> iterator() {
                     return entryIterator();
                 }
