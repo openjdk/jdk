@@ -244,9 +244,13 @@ void DowncallLinker::StubGenerator::generate() {
   arg_shuffle.generate(_masm, shuffle_reg, 0, _abi._shadow_space_bytes);
   __ block_comment("} argument shuffle");
 
+  Register target = as_Register(locs.get(StubLocations::TARGET_ADDRESS));
   if (_captured_state_mask != 0) {
     assert(in_spill_offset != -1, "must be");
     __ block_comment("{ load initial thread local");
+    // The spiller may clobber the target address register.
+    __ mov(as_Register(shuffle_reg), target);
+    target = as_Register(shuffle_reg);
     in_reg_spiller.generate_spill(_masm, in_spill_offset);
 
     // Copy the contents of the capture state buffer into thread local
@@ -258,7 +262,7 @@ void DowncallLinker::StubGenerator::generate() {
     __ block_comment("} load initial thread local");
   }
 
-  __ blr(as_Register(locs.get(StubLocations::TARGET_ADDRESS)));
+  __ blr(target);
   // this call is assumed not to have killed rthread
 
   if (_needs_return_buffer) {
