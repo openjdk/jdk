@@ -74,7 +74,7 @@ public class Test8398834 {
      */
     boolean readerAdd() {
         int pre = a;                        // plain pre-read of the guard
-        VH_A.getAndAdd(this, newVal);            // acquire-mode atomic add, result unused
+        VH_A.getAndAdd(this, newVal);       // Volatile atomic add (acquire on read); result discarded.
         return pre == 1 && x == 0;          // stale data despite observed guard
     }
 
@@ -83,7 +83,7 @@ public class Test8398834 {
      */
     boolean readerXchg() {
         int pre = a;                        // plain pre-read of the guard
-        VH_A.getAndSet(this, 2);            // acquire-mode atomic exchange, result unused
+        VH_A.getAndSet(this, 2);            // Volatile atomic exchange (acquire on read); result discarded.
         return pre == 1 && x == 0;          // stale data despite observed guard
     }
 
