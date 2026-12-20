@@ -130,8 +130,8 @@ void DowncallLinker::StubGenerator::generate() {
   };
 
   // we can't use rscratch1 because it is r8, and used by the ABI
-  Register tmp1 = r9;
-  Register tmp2 = r10;
+  Register tmp = r10;
+  Register target = r11;
 
   GrowableArray<VMStorage> java_regs;
   ForeignGlobals::java_calling_convention(_signature, _num_args, java_regs);
@@ -159,7 +159,7 @@ void DowncallLinker::StubGenerator::generate() {
   }
 
   StubLocations locs;
-  locs.set(StubLocations::TARGET_ADDRESS, _abi._scratch1);
+  locs.set(StubLocations::TARGET_ADDRESS, as_VMStorage(target));
   if (_needs_return_buffer) {
     locs.set_frame_data(StubLocations::RETURN_BUFFER, allocated_frame_size);
     allocated_frame_size += BytesPerWord; // for address spill
@@ -226,37 +226,33 @@ void DowncallLinker::StubGenerator::generate() {
 
   if (_needs_transition) {
     address the_pc = __ pc();
-    __ set_last_Java_frame(sp, rfp, the_pc, tmp1);
+    __ set_last_Java_frame(sp, rfp, the_pc, rscratch2);
     OopMap* map = new OopMap(_frame_size_slots, 0);
     _oop_maps->add_gc_map(the_pc - start, map);
 
     // State transition
-    __ mov(tmp1, _thread_in_native);
-    __ lea(tmp2, Address(rthread, JavaThread::thread_state_offset()));
-    __ stlrw(tmp1, tmp2);
+    __ mov(rscratch2, _thread_in_native);
+    __ lea(tmp, Address(rthread, JavaThread::thread_state_offset()));
+    __ stlrw(rscratch2, tmp);
   }
 
   if (has_objects) {
-    add_offsets_to_oops(java_regs, as_VMStorage(tmp1), as_VMStorage(tmp2));
+    add_offsets_to_oops(java_regs, as_VMStorage(rscratch2), as_VMStorage(tmp));
   }
 
   __ block_comment("{ argument shuffle");
   arg_shuffle.generate(_masm, shuffle_reg, 0, _abi._shadow_space_bytes);
   __ block_comment("} argument shuffle");
 
-  Register target = as_Register(locs.get(StubLocations::TARGET_ADDRESS));
   if (_captured_state_mask != 0) {
     assert(in_spill_offset != -1, "must be");
     __ block_comment("{ load initial thread local");
-    // The spiller may clobber the target address register.
-    __ mov(as_Register(shuffle_reg), target);
-    target = as_Register(shuffle_reg);
     in_reg_spiller.generate_spill(_masm, in_spill_offset);
 
     // Copy the contents of the capture state buffer into thread local
     __ ldr(c_rarg0, Address(sp, locs.data_offset(StubLocations::CAPTURED_STATE_BUFFER)));
     __ movw(c_rarg1, _captured_state_mask);
-    __ rt_call(CAST_FROM_FN_PTR(address, DowncallLinker::capture_state_pre), tmp1);
+    __ rt_call(CAST_FROM_FN_PTR(address, DowncallLinker::capture_state_pre), rscratch2);
 
     in_reg_spiller.generate_fill(_masm, in_spill_offset);
     __ block_comment("} load initial thread local");
@@ -266,15 +262,15 @@ void DowncallLinker::StubGenerator::generate() {
   // this call is assumed not to have killed rthread
 
   if (_needs_return_buffer) {
-    __ ldr(tmp1, Address(sp, locs.data_offset(StubLocations::RETURN_BUFFER)));
+    __ ldr(rscratch2, Address(sp, locs.data_offset(StubLocations::RETURN_BUFFER)));
     int offset = 0;
     for (int i = 0; i < _output_registers.length(); i++) {
       VMStorage reg = _output_registers.at(i);
       if (reg.type() == StorageType::INTEGER) {
-        __ str(as_Register(reg), Address(tmp1, offset));
+        __ str(as_Register(reg), Address(rscratch2, offset));
         offset += 8;
       } else if (reg.type() == StorageType::VECTOR) {
-        __ strd(as_FloatRegister(reg), Address(tmp1, offset));
+        __ strd(as_FloatRegister(reg), Address(rscratch2, offset));
         offset += 16;
       } else {
         ShouldNotReachHere();
@@ -293,7 +289,7 @@ void DowncallLinker::StubGenerator::generate() {
 
     __ ldr(c_rarg0, Address(sp, locs.data_offset(StubLocations::CAPTURED_STATE_BUFFER)));
     __ movw(c_rarg1, _captured_state_mask);
-    __ rt_call(CAST_FROM_FN_PTR(address, DowncallLinker::capture_state_post), tmp1);
+    __ rt_call(CAST_FROM_FN_PTR(address, DowncallLinker::capture_state_post), rscratch2);
 
     if (should_save_return_value) {
       out_reg_spiller.generate_fill(_masm, out_spill_offset);
@@ -310,12 +306,12 @@ void DowncallLinker::StubGenerator::generate() {
   Label L_after_reguard;
   if (_needs_transition) {
     // Restore cpu control state after JNI call
-    __ restore_cpu_control_state_after_jni(rscratch1, tmp1);
+    __ restore_cpu_control_state_after_jni(rscratch1, rscratch2);
 
     // change thread state
-    __ mov(tmp1, _thread_in_Java);
-    __ lea(tmp2, Address(rthread, JavaThread::thread_state_offset()));
-    __ stlrw(tmp1, tmp2);
+    __ mov(rscratch2, _thread_in_Java);
+    __ lea(tmp, Address(rthread, JavaThread::thread_state_offset()));
+    __ stlrw(rscratch2, tmp);
 
     // Force this write out before the read below
     if (!UseSystemMemoryBarrier) {
@@ -323,18 +319,18 @@ void DowncallLinker::StubGenerator::generate() {
                 Assembler::StoreLoad | Assembler::StoreStore);
     }
 
-    __ verify_sve_vector_length(tmp1);
+    __ verify_sve_vector_length(rscratch2);
 
-    __ safepoint_poll(L_safepoint_poll_slow_path, true /* at_return */, false /* in_nmethod */, tmp1);
+    __ safepoint_poll(L_safepoint_poll_slow_path, true /* at_return */, false /* in_nmethod */, rscratch2);
 
-    __ ldrw(tmp1, Address(rthread, JavaThread::suspend_flags_offset()));
-    __ cbnzw(tmp1, L_safepoint_poll_slow_path);
+    __ ldrw(rscratch2, Address(rthread, JavaThread::suspend_flags_offset()));
+    __ cbnzw(rscratch2, L_safepoint_poll_slow_path);
 
     __ bind(L_after_safepoint_poll);
 
     __ block_comment("reguard stack check");
-    __ ldrb(tmp1, Address(rthread, JavaThread::stack_guard_state_offset()));
-    __ cmpw(tmp1, StackOverflow::stack_guard_yellow_reserved_disabled);
+    __ ldrb(rscratch2, Address(rthread, JavaThread::stack_guard_state_offset()));
+    __ cmpw(rscratch2, StackOverflow::stack_guard_yellow_reserved_disabled);
     __ br(Assembler::EQ, L_reguard);
     __ bind(L_after_reguard);
 
@@ -357,8 +353,8 @@ void DowncallLinker::StubGenerator::generate() {
 
     __ mov(c_rarg0, rthread);
     assert(frame::arg_reg_save_area_bytes == 0, "not expecting frame reg save area");
-    __ lea(tmp1, RuntimeAddress(CAST_FROM_FN_PTR(address, SharedRuntime::check_special_condition_for_native_trans)));
-    __ blr(tmp1);
+    __ lea(rscratch2, RuntimeAddress(CAST_FROM_FN_PTR(address, SharedRuntime::check_special_condition_for_native_trans)));
+    __ blr(rscratch2);
 
     if (should_save_return_value) {
       out_reg_spiller.generate_fill(_masm, out_spill_offset);
@@ -376,7 +372,7 @@ void DowncallLinker::StubGenerator::generate() {
       out_reg_spiller.generate_spill(_masm, out_spill_offset);
     }
 
-    __ rt_call(CAST_FROM_FN_PTR(address, SharedRuntime::reguard_yellow_pages), tmp1);
+    __ rt_call(CAST_FROM_FN_PTR(address, SharedRuntime::reguard_yellow_pages), rscratch2);
 
     if (should_save_return_value) {
       out_reg_spiller.generate_fill(_masm, out_spill_offset);
