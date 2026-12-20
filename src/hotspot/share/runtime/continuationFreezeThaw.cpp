@@ -1117,14 +1117,19 @@ freeze_result FreezeBase::finalize_freeze(const frame& callee, frame& caller, in
     // Do this now so should_process_args_at_top() is set before calling finish_freeze
     // in case we might need to apply GC barriers to frames in this stackChunk.
     if (_thread->at_preemptable_init()) {
-      assert(top_frame.is_interpreted_frame(), "only InterpreterRuntime::_new/resolve_from_cache allowed");
       chunk->set_at_klass_init(true);
-      methodHandle m(_thread, top_frame.interpreter_frame_method());
-      Bytecode_invoke call = Bytecode_invoke_check(m, top_frame.interpreter_frame_bci());
-      assert(!call.is_valid() || call.is_invokestatic(), "only invokestatic allowed");
-      if (call.is_invokestatic() && call.size_of_parameters() > 0) {
-        assert(top_frame.interpreter_frame_expression_stack_size() > 0, "should have parameters in exp stack");
-        chunk->set_has_args_at_top(true);
+      // An interpreted invokestatic, e.g. C.m(obj), can wait for class initialization
+      // with obj still on the operand stack. An interpreted new has no invocation
+      // arguments. For Class.tryInitClass(), the top frame is a native wrapper
+      // with no Java bytecode to inspect.
+      if (top_frame.is_interpreted_frame() && !top_frame.interpreter_frame_method()->is_native()) {
+        methodHandle m(_thread, top_frame.interpreter_frame_method());
+        Bytecode_invoke call = Bytecode_invoke_check(m, top_frame.interpreter_frame_bci());
+        assert(!call.is_valid() || call.is_invokestatic(), "only invokestatic allowed");
+        if (call.is_invokestatic() && call.size_of_parameters() > 0) {
+          assert(top_frame.interpreter_frame_expression_stack_size() > 0, "should have parameters in exp stack");
+          chunk->set_has_args_at_top(true);
+        }
       }
     }
   }
@@ -1367,7 +1372,7 @@ NOINLINE freeze_result FreezeBase::recurse_freeze_stub_frame(frame& f, frame& ca
 }
 
 NOINLINE freeze_result FreezeBase::recurse_freeze_native_frame(frame& f, frame& caller) {
-  if (!f.cb()->as_nmethod()->method()->is_object_wait0()) {
+  if (!f.cb()->as_nmethod()->method()->is_preemptable_native()) {
     assert(f.cb()->as_nmethod()->method()->is_synchronized(), "");
     // Synchronized native method case. Unlike the interpreter native wrapper, the compiled
     // native wrapper tries to acquire the monitor after marshalling the arguments from the
@@ -1856,6 +1861,13 @@ static void verify_frame_kind(frame& top, Continuation::preempt_kind preempt_kin
     assert(m->is_object_wait0(), "");
     bci = 0;
     code_name = "";
+  } else if (preempt_kind == Continuation::object_locker &&
+             (top.is_native_frame() || (top.is_interpreted_frame() && top.interpreter_frame_method()->is_native()))) {
+    assert(top.is_interpreted_frame() || top.is_native_frame(), "");
+    m  = top.is_interpreted_frame() ? top.interpreter_frame_method() : top.cb()->as_nmethod()->method();
+    assert(m->is_try_init_class(), "unexpected native method");
+    bci = 0;
+    code_name = "";
   } else {
     assert(preempt_kind == Continuation::object_locker, "invalid preempt kind");
     assert(top.is_interpreted_frame(), "");
@@ -1897,7 +1909,7 @@ static void log_preempt_after_freeze(const ContinuationWrapper& cont) {
   ResourceMark rm(current);
   if (bci < 0) {
     log_trace(continuations, preempt)("Preempted " INT64_FORMAT " while synchronizing on %smethod %s", tid, m->is_native() ? "native " : "", m->external_name());
-  } else if (m->is_object_wait0()) {
+  } else if (m->is_preemptable_native()) {
     log_trace(continuations, preempt)("Preempted " INT64_FORMAT " at native method %s", tid, m->external_name());
   } else {
     Klass* k = current->preempt_init_klass();
@@ -1984,7 +1996,9 @@ static inline freeze_result freeze_internal(JavaThread* current, intptr_t* const
   Freeze<ConfigT> freeze(current, cont, sp, preempt);
 
   assert(!current->cont_fastpath() || freeze.check_valid_fast_path(), "");
-  bool fast = UseContinuationFastPath && current->cont_fastpath();
+  // Do not use the fast path when preempting a thread during class initialization.
+  // The slow path marks the stack chunk so thaw can handle the initialization monitor.
+  bool fast = UseContinuationFastPath && current->cont_fastpath() && (!preempt || !current->at_preemptable_init());
   if (fast && freeze.size_if_fast_freeze_available() > 0) {
     freeze.freeze_fast_existing_chunk();
     CONT_JFR_ONLY(freeze.jfr_info().post_jfr_event(&event, oopCont, current);)
@@ -2824,7 +2838,12 @@ intptr_t* ThawBase::handle_preempted_continuation(intptr_t* sp, Continuation::pr
     // case where it was already released).
     assert(preempt_kind == Continuation::object_locker, "");
     if (_init_lock != nullptr) _init_lock->exit(_thread);
-    sp = redo_vmcall(_thread, top);
+    // Replay the VM call for class initialization triggered by interpreted
+    // bytecode. For Class.tryInitClass(), return through the native wrapper so
+    // implForName() can recheck the class state and retry if needed.
+    if (top.is_interpreted_frame() && !top.interpreter_frame_method()->is_native()) {
+      sp = redo_vmcall(_thread, top);
+    }
   }
   return sp;
 }
@@ -3099,7 +3118,7 @@ void ThawBase::recurse_thaw_stub_frame(const frame& hf, frame& caller, int num_f
 
 void ThawBase::recurse_thaw_native_frame(const frame& hf, frame& caller, int num_frames) {
   assert(hf.is_native_frame(), "");
-  assert(_preempted_case && hf.cb()->as_nmethod()->method()->is_object_wait0(), "");
+  assert(_preempted_case && hf.cb()->as_nmethod()->method()->is_preemptable_native(), "");
 
   if (UNLIKELY(seen_by_gc())) { // recurse_thaw_stub_frame already invoked our barriers with a full regmap
     _cont.tail()->do_barriers<stackChunkOopDesc::BarrierType::Store>(_stream, SmallRegisterMap::instance_no_args());

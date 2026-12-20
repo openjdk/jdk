@@ -606,6 +606,12 @@ public:
   // returns true if the method name is wait0
   bool is_object_wait0() const;
 
+  // returns true if the method name is tryInitClass
+  bool is_try_init_class() const;
+
+  // returns true if the method is a preemptable native method
+  bool is_preemptable_native() const;
+
   // compiled code support
   // NOTE: code() is inherently racy as deopt can be clearing code
   // simultaneously. Use with caution.

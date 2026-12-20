@@ -463,6 +463,16 @@ JVM_DefineClassWithSource(JNIEnv *env, const char *name, jobject loader,
                           const jbyte *buf, jsize len, jobject pd,
                           const char *source);
 
+/* Return true if the current thread should call JVM_TryInitClass to initialize a class .*/
+JNIEXPORT jboolean JNICALL
+JVM_ShouldTryInitClass(JNIEnv *env, jclass cls);
+
+/* Try to initialize a class. If a virtual thread is preempted while waiting for another
+ * thread to initialize the class then it return from this function when the the class
+ * initialization monitor is notified. */
+JNIEXPORT void JNICALL
+JVM_TryInitClass(JNIEnv *env, jclass cls);
+
 /*
  * Define a class with the specified lookup class.
  *  lookup:  Lookup class
