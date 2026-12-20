@@ -277,6 +277,13 @@ public class SpliteratorCharacteristics {
         initMap(map);
         map = Collections.unmodifiableSortedMap(map).reversed();
 
+        assertReverseOrderSortedMapCharacteristics(map);
+        assertReverseOrderSortedMapCharacteristics(map.subMap("D", "B"));
+        assertReverseOrderSortedMapCharacteristics(map.headMap("C"));
+        assertReverseOrderSortedMapCharacteristics(map.tailMap("B"));
+    }
+
+    private void assertReverseOrderSortedMapCharacteristics(SortedMap<String, String> map) {
         assertCharacteristics(map.keySet(),
                               Spliterator.SIZED | Spliterator.DISTINCT |
                               Spliterator.ORDERED);
