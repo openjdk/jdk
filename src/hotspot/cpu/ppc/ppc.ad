@@ -1319,7 +1319,7 @@ class CallStubImpl {
 
 source %{
 
-// Factory for creating loadConL* nodes for large/small constant pool.
+// Factory for creating loadConL* nodes for large TOC offsets.
 
 static inline jlong replicate_immF(float con) {
   // Replicate float con 2 times and pack into vector.
@@ -2465,27 +2465,6 @@ encode %{
     __ lfd($dst$$FloatRegister, Idisp, $mem$$base$$Register);
   %}
 
-  enc_class enc_load_long_constL(iRegLdst dst, immL src, iRegLdst toc) %{
-    int toc_offset = 0;
-
-    address const_toc_addr;
-    // Create a non-oop constant, no relocation needed.
-    // If it is an IC, it has a virtual_call_Relocation.
-    const_toc_addr = __ long_constant((jlong)$src$$constant);
-    if (const_toc_addr == nullptr) {
-      ciEnv::current()->record_out_of_memory_failure();
-      return;
-    }
-
-    // Get the constant's TOC offset.
-    toc_offset = __ offset_to_method_toc(const_toc_addr);
-
-    // Keep the current instruction offset in mind.
-    ((loadConL_smallNode*)this)->_cbuf_insts_offset = __ offset();
-
-    __ ld($dst$$Register, toc_offset, $toc$$Register);
-  %}
-
   enc_class enc_load_long_constL_hi(iRegLdst dst, iRegLdst toc, immL src) %{
     if (!ra_->C->output()->in_scratch_emit_size()) {
       address const_toc_addr;
@@ -2516,73 +2495,45 @@ source %{
 typedef struct {
   loadConL_hiNode    *_large_hi;
   loadConL_loNode    *_large_lo;
-  loadConL_smallNode *_small;
-  MachNode          *_last;
+  MachNode           *_last;
 } loadConLNodesTuple;
 
 loadConLNodesTuple loadConLNodesTuple_create(PhaseRegAlloc *ra_, Node *toc, immLOper *immSrc,
                                              OptoReg::Name reg_second, OptoReg::Name reg_first) {
   loadConLNodesTuple nodes;
 
-  const bool large_constant_pool = true; // TODO: PPC port C->cfg()->_consts_size > 4000;
-  if (large_constant_pool) {
-    // Create new nodes.
-    loadConL_hiNode *m1 = new loadConL_hiNode();
-    loadConL_loNode *m2 = new loadConL_loNode();
+  // Create new nodes.
+  loadConL_hiNode *m1 = new loadConL_hiNode();
+  loadConL_loNode *m2 = new loadConL_loNode();
 
-    // inputs for new nodes
-    m1->add_req(nullptr, toc);
-    m2->add_req(nullptr, m1);
+  // inputs for new nodes
+  m1->add_req(nullptr, toc);
+  m2->add_req(nullptr, m1);
 
-    // operands for new nodes
-    m1->_opnds[0] = new iRegLdstOper(); // dst
-    m1->_opnds[1] = immSrc;             // src
-    m1->_opnds[2] = new iRegLdstOper(); // toc
-    m2->_opnds[0] = new iRegLdstOper(); // dst
-    m2->_opnds[1] = immSrc;             // src
-    m2->_opnds[2] = new iRegLdstOper(); // base
+  // operands for new nodes
+  m1->_opnds[0] = new iRegLdstOper(); // dst
+  m1->_opnds[1] = immSrc;             // src
+  m1->_opnds[2] = new iRegLdstOper(); // toc
+  m2->_opnds[0] = new iRegLdstOper(); // dst
+  m2->_opnds[1] = immSrc;             // src
+  m2->_opnds[2] = new iRegLdstOper(); // base
 
-    // Initialize ins_attrib TOC fields.
-    m1->_const_toc_offset = -1;
-    m2->_const_toc_offset_hi_node = m1;
+  // Initialize ins_attrib TOC fields.
+  m1->_const_toc_offset = -1;
+  m2->_const_toc_offset_hi_node = m1;
 
-    // Initialize ins_attrib instruction offset.
-    m1->_cbuf_insts_offset = -1;
+  // Initialize ins_attrib instruction offset.
+  m1->_cbuf_insts_offset = -1;
 
-    // register allocation for new nodes
-    ra_->set_pair(m1->_idx, reg_second, reg_first);
-    ra_->set_pair(m2->_idx, reg_second, reg_first);
+  // register allocation for new nodes
+  ra_->set_pair(m1->_idx, reg_second, reg_first);
+  ra_->set_pair(m2->_idx, reg_second, reg_first);
 
-    // Create result.
-    nodes._large_hi = m1;
-    nodes._large_lo = m2;
-    nodes._small = nullptr;
-    nodes._last = nodes._large_lo;
-    assert(m2->bottom_type()->is_long(), "must be long");
-  } else {
-    loadConL_smallNode *m2 = new loadConL_smallNode();
-
-    // inputs for new nodes
-    m2->add_req(nullptr, toc);
-
-    // operands for new nodes
-    m2->_opnds[0] = new iRegLdstOper(); // dst
-    m2->_opnds[1] = immSrc;             // src
-    m2->_opnds[2] = new iRegLdstOper(); // toc
-
-    // Initialize ins_attrib instruction offset.
-    m2->_cbuf_insts_offset = -1;
-
-    // register allocation for new nodes
-    ra_->set_pair(m2->_idx, reg_second, reg_first);
-
-    // Create result.
-    nodes._large_hi = nullptr;
-    nodes._large_lo = nullptr;
-    nodes._small = m2;
-    nodes._last = nodes._small;
-    assert(m2->bottom_type()->is_long(), "must be long");
-  }
+  // Create result.
+  nodes._large_hi = m1;
+  nodes._large_lo = m2;
+  nodes._last = nodes._large_lo;
+  assert(m2->bottom_type()->is_long(), "must be long");
 
   return nodes;
 }
@@ -2592,8 +2543,7 @@ typedef struct {
   loadConL_loNode    *_large_lo;
   mtvsrdNode         *_moved;
   xxspltdNode        *_replicated;
-  loadConL_smallNode *_small;
-  MachNode          *_last;
+  MachNode           *_last;
 } loadConLReplicatedNodesTuple;
 
 loadConLReplicatedNodesTuple loadConLReplicatedNodesTuple_create(Compile *C, PhaseRegAlloc *ra_, Node *toc, immLOper *immSrc,
@@ -2602,96 +2552,55 @@ loadConLReplicatedNodesTuple loadConLReplicatedNodesTuple_create(Compile *C, Pha
                                                  OptoReg::Name reg_vec_second, OptoReg::Name reg_vec_first) {
   loadConLReplicatedNodesTuple nodes;
 
-  const bool large_constant_pool = true; // TODO: PPC port C->cfg()->_consts_size > 4000;
-  if (large_constant_pool) {
-    // Create new nodes.
-    loadConL_hiNode *m1 = new  loadConL_hiNode();
-    loadConL_loNode *m2 = new  loadConL_loNode();
-    mtvsrdNode *m3 = new  mtvsrdNode();
-    xxspltdNode *m4 = new  xxspltdNode();
+  // Create new nodes.
+  loadConL_hiNode *m1 = new  loadConL_hiNode();
+  loadConL_loNode *m2 = new  loadConL_loNode();
+  mtvsrdNode *m3 = new  mtvsrdNode();
+  xxspltdNode *m4 = new  xxspltdNode();
 
-    // inputs for new nodes
-    m1->add_req(nullptr, toc);
-    m2->add_req(nullptr, m1);
-    m3->add_req(nullptr, m2);
-    m4->add_req(nullptr, m3);
+  // inputs for new nodes
+  m1->add_req(nullptr, toc);
+  m2->add_req(nullptr, m1);
+  m3->add_req(nullptr, m2);
+  m4->add_req(nullptr, m3);
 
-    // operands for new nodes
-    m1->_opnds[0] = new  iRegLdstOper(); // dst
-    m1->_opnds[1] = immSrc;              // src
-    m1->_opnds[2] = new  iRegLdstOper(); // toc
+  // operands for new nodes
+  m1->_opnds[0] = new  iRegLdstOper(); // dst
+  m1->_opnds[1] = immSrc;              // src
+  m1->_opnds[2] = new  iRegLdstOper(); // toc
 
-    m2->_opnds[0] = new  iRegLdstOper(); // dst
-    m2->_opnds[1] = immSrc;              // src
-    m2->_opnds[2] = new  iRegLdstOper(); // base
+  m2->_opnds[0] = new  iRegLdstOper(); // dst
+  m2->_opnds[1] = immSrc;              // src
+  m2->_opnds[2] = new  iRegLdstOper(); // base
 
-    m3->_opnds[0] = new  vecXOper();     // dst
-    m3->_opnds[1] = new  iRegLdstOper(); // src
+  m3->_opnds[0] = new  vecXOper();     // dst
+  m3->_opnds[1] = new  iRegLdstOper(); // src
 
-    m4->_opnds[0] = new  vecXOper();     // dst
-    m4->_opnds[1] = new  vecXOper();     // src
-    m4->_opnds[2] = zero;
+  m4->_opnds[0] = new  vecXOper();     // dst
+  m4->_opnds[1] = new  vecXOper();     // src
+  m4->_opnds[2] = zero;
 
-    // Initialize ins_attrib TOC fields.
-    m1->_const_toc_offset = -1;
-    m2->_const_toc_offset_hi_node = m1;
+  // Initialize ins_attrib TOC fields.
+  m1->_const_toc_offset = -1;
+  m2->_const_toc_offset_hi_node = m1;
 
-    // Initialize ins_attrib instruction offset.
-    m1->_cbuf_insts_offset = -1;
+  // Initialize ins_attrib instruction offset.
+  m1->_cbuf_insts_offset = -1;
 
-    // register allocation for new nodes
-    ra_->set_pair(m1->_idx, reg_second, reg_first);
-    ra_->set_pair(m2->_idx, reg_second, reg_first);
-    ra_->set1(m3->_idx, reg_second);
-    ra_->set2(m3->_idx, reg_vec_first);
-    ra_->set_pair(m4->_idx, reg_vec_second, reg_vec_first);
+  // register allocation for new nodes
+  ra_->set_pair(m1->_idx, reg_second, reg_first);
+  ra_->set_pair(m2->_idx, reg_second, reg_first);
+  ra_->set1(m3->_idx, reg_second);
+  ra_->set2(m3->_idx, reg_vec_first);
+  ra_->set_pair(m4->_idx, reg_vec_second, reg_vec_first);
 
-    // Create result.
-    nodes._large_hi = m1;
-    nodes._large_lo = m2;
-    nodes._moved = m3;
-    nodes._replicated = m4;
-    nodes._small = nullptr;
-    nodes._last = nodes._replicated;
-    assert(m2->bottom_type()->is_long(), "must be long");
-  } else {
-    loadConL_smallNode *m2 = new  loadConL_smallNode();
-    mtvsrdNode *m3 = new  mtvsrdNode();
-    xxspltdNode *m4 = new  xxspltdNode();
-
-    // inputs for new nodes
-    m2->add_req(nullptr, toc);
-
-    // operands for new nodes
-    m2->_opnds[0] = new  iRegLdstOper(); // dst
-    m2->_opnds[1] = immSrc;              // src
-    m2->_opnds[2] = new  iRegLdstOper(); // toc
-
-    m3->_opnds[0] = new  vecXOper();     // dst
-    m3->_opnds[1] = new  iRegLdstOper(); // src
-
-    m4->_opnds[0] = new  vecXOper();     // dst
-    m4->_opnds[1] = new  vecXOper();     // src
-    m4->_opnds[2] = zero;
-
-    // Initialize ins_attrib instruction offset.
-    m2->_cbuf_insts_offset = -1;
-    ra_->set1(m3->_idx, reg_second);
-    ra_->set2(m3->_idx, reg_vec_first);
-    ra_->set_pair(m4->_idx, reg_vec_second, reg_vec_first);
-
-    // register allocation for new nodes
-    ra_->set_pair(m2->_idx, reg_second, reg_first);
-
-    // Create result.
-    nodes._large_hi = nullptr;
-    nodes._large_lo = nullptr;
-    nodes._small = m2;
-    nodes._moved = m3;
-    nodes._replicated = m4;
-    nodes._last = nodes._replicated;
-    assert(m2->bottom_type()->is_long(), "must be long");
-  }
+  // Create result.
+  nodes._large_hi = m1;
+  nodes._large_lo = m2;
+  nodes._moved = m3;
+  nodes._replicated = m4;
+  nodes._last = nodes._replicated;
+  assert(m2->bottom_type()->is_long(), "must be long");
 
   return nodes;
 }
@@ -3015,7 +2924,6 @@ encode %{
     } else {
       loadConLNodes_Env._large_hi = nullptr;
       loadConLNodes_Env._large_lo = nullptr;
-      loadConLNodes_Env._small    = nullptr;
       loadConLNodes_Env._last = new loadConL16Node();
       loadConLNodes_Env._last->_opnds[0] = new iRegLdstOper();
       loadConLNodes_Env._last->_opnds[1] = new immL16Oper(0);
@@ -5241,22 +5149,6 @@ instruct loadConLhighest16_Ex(iRegLdst dst, immLhighest16 src) %{
     loadConL32hi16(tmpL, srcHi);
     lshiftL_regL_immI(dst, tmpL, shift32);
   %}
-%}
-
-// Expand node for constant pool load: small offset.
-instruct loadConL_small(iRegLdst dst, immL src, iRegLdst toc) %{
-  effect(DEF dst, USE src, USE toc);
-  ins_cost(MEMORY_REF_COST);
-
-  ins_num_consts(1);
-  // Needed so that CallDynamicJavaDirect can compute the address of this
-  // instruction for relocation.
-  ins_field_cbuf_insts_offset(int);
-
-  format %{ "LD      $dst, offset, $toc \t// load long $src from TOC" %}
-  size(4);
-  ins_encode( enc_load_long_constL(dst, src, toc) );
-  ins_pipe(pipe_class_memory);
 %}
 
 // Expand node for constant pool load: large offset.
