@@ -138,6 +138,12 @@ void PhaseCFG::implicit_null_check(Block* block, Node *proj, Node *val, int allo
     not_null_block = block->_succs[0];
     null_block     = block->_succs[1];
   }
+
+  // Every path to the non-null successor must execute the hoisted memory operation.
+  if (not_null_block->_idom != block) {
+    return;
+  }
+
   while (null_block->is_Empty() == Block::empty_with_goto) {
     null_block     = null_block->_succs[0];
   }
@@ -172,14 +178,11 @@ void PhaseCFG::implicit_null_check(Block* block, Node *proj, Node *val, int allo
     }
   }
 
-  // A narrow oop can address memory directly or through an unpinned DecodeN.
-  // Since a direct use of the tested value always wins, it is searched first
-  // and the separately decoded pointers are only discovered on a miss.
+  // Search direct uses of val first. If none is eligible and val is a
+  // narrow oop, search the uses of each DecodeN of val in turn.
   MachNode *best = nullptr;        // Best found so far
-  Node *decode_to_hoist = nullptr; // Decode that must be hoisted with best, if any
   DUIterator decode_i = val->outs();
   Node* root = val;
-  bool root_is_decode = false;     // A DecodeN root can be hoisted with the access
   while (true) {
     // Search the successor block for a load or store whose base value is root.
     // There may be several.
@@ -346,19 +349,15 @@ void PhaseCFG::implicit_null_check(Block* block, Node *proj, Node *val, int allo
         }
       }
 
-      if (not_null_block->_idom != block) {
-        continue;
-      }
-
       // Found a memory user; see if it can be hoisted to check-block
       uint vidx = 0;              // Capture index of value into memop
       uint j;
       for( j = mach->req()-1; j > 0; j-- ) {
         if( mach->in(j) == root ) {
           vidx = j;
-          // A decode that did not fold into the address can be hoisted to
-          // where it is needed, no need to check its availability here.
-          if( root_is_decode ) continue;
+          // When root differs from val, it is a DecodeN that can be hoisted
+          // with the memory operation, so skip its availability check.
+          if (root != val) continue;
         }
         if (mach->in(j)->is_MachTemp()) {
           assert(mach->in(j)->outcnt() == 1, "MachTemp nodes should not be shared");
@@ -419,7 +418,6 @@ void PhaseCFG::implicit_null_check(Block* block, Node *proj, Node *val, int allo
       if (best == nullptr || get_block_for_node(mach)->_dom_depth < get_block_for_node(best)->_dom_depth) {
         best = mach;
         bidx = vidx;
-        decode_to_hoist = root_is_decode ? root : nullptr;
       }
     }
 
@@ -428,6 +426,8 @@ void PhaseCFG::implicit_null_check(Block* block, Node *proj, Node *val, int allo
     if (best != nullptr || !val->bottom_type()->is_narrowoop()) {
       break;
     }
+
+    // Find the next DecodeN of val.
     Node* next = nullptr;
     while (val->has_out(decode_i)) {
       Node* decode = val->out(decode_i);
@@ -443,7 +443,6 @@ void PhaseCFG::implicit_null_check(Block* block, Node *proj, Node *val, int allo
       break;
     }
     root = next;
-    root_is_decode = true;
   }
 
   // No candidate!
@@ -457,7 +456,8 @@ void PhaseCFG::implicit_null_check(Block* block, Node *proj, Node *val, int allo
   implicit_null_checks++;
 #endif
 
-  if( decode_to_hoist != nullptr ) {
+  Node* decode_to_hoist = root != val ? root : nullptr;
+  if (decode_to_hoist != nullptr) {
     // Check if we need to hoist the DecodeN first.
     Block *valb = get_block_for_node(decode_to_hoist);
     if( block != valb && block->_dom_depth < valb->_dom_depth ) {
