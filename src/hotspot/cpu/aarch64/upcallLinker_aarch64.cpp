@@ -161,6 +161,7 @@ address UpcallLinker::make_upcall_stub(jobject receiver, Symbol* signature,
     frame_bottom_offset += ret_buf_size;
     // use a free register for shuffling code to pick up return
     // buffer address from
+    assert(!call_regs._arg_regs.contains(as_VMStorage(r10)), "return buffer register conflicts with an argument register");
     locs.set(StubLocations::RETURN_BUFFER, as_VMStorage(r10));
   }
 

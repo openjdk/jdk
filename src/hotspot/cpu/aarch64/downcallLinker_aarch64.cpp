@@ -159,6 +159,7 @@ void DowncallLinker::StubGenerator::generate() {
   }
 
   StubLocations locs;
+  assert(!_input_registers.contains(as_VMStorage(target)), "target address register conflicts with an argument register");
   locs.set(StubLocations::TARGET_ADDRESS, as_VMStorage(target));
   if (_needs_return_buffer) {
     locs.set_frame_data(StubLocations::RETURN_BUFFER, allocated_frame_size);
