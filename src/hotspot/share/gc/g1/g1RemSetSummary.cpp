@@ -170,7 +170,7 @@ public:
   size_t num_card_set_cards() const { return _num_card_set_cards; }
 
   size_t code_roots_bytes() const { return _code_roots_bytes; }
-  size_t code_roots_num_roots() const { return _num_code_roots; }
+  size_t num_code_roots() const { return _num_code_roots; }
 
   void print_rs_mem_info_on(outputStream * out, size_t total) {
     out->print_cr("    %8zu (%5.1f%%) by %zu "
@@ -191,12 +191,12 @@ public:
     out->print_cr("    %8zu%s (%5.1f%%) by %zu %s regions",
                   byte_size_in_proper_unit(code_roots_bytes()),
                   proper_unit_for_byte_size(code_roots_bytes()),
-                  percent_of(_code_roots_bytes, total), num_regions(), _name);
+                  percent_of(code_roots_bytes(), total), num_regions(), _name);
   }
 
   void print_num_code_roots_on(outputStream * out, size_t total) {
     out->print_cr("     %8zu (%5.1f%%) elements by %zu %s regions",
-                  code_roots_num_roots(), percent_of(code_roots_num_roots(), total), num_regions(), _name);
+                  num_code_roots(), percent_of(num_code_roots(), total), num_regions(), _name);
   }
 };
 
@@ -228,7 +228,7 @@ class G1HeapRegionStatsClosure: public G1HeapRegionClosure {
   G1CardSetGroup* max_card_set_bytes_group() const  { return _max_card_set_bytes_group; }
 
   size_t total_code_roots_bytes() const             { return _all.code_roots_bytes(); }
-  size_t total_code_roots_length() const            { return _all.code_roots_num_roots(); }
+  size_t total_code_roots_length() const            { return _all.num_code_roots(); }
 
   size_t max_code_roots_bytes() const               { return _max_code_roots_bytes; }
   G1HeapRegion* max_code_roots_bytes_region() const { return _max_code_roots_bytes_region; }
