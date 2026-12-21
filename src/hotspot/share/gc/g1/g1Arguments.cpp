@@ -169,9 +169,7 @@ void G1Arguments::initialize_card_set_configuration() {
   }
 }
 
-void G1Arguments::initialize() {
-  GCArguments::initialize();
-  assert(UseG1GC, "Error");
+void G1Arguments::initialize_worker_threads() {
   FLAG_SET_DEFAULT(ParallelGCThreads, WorkerPolicy::parallel_worker_threads());
   if (ParallelGCThreads == 0) {
     assert(!FLAG_IS_DEFAULT(ParallelGCThreads), "The default value for ParallelGCThreads should not be 0.");
@@ -208,7 +206,9 @@ void G1Arguments::initialize() {
                                           "verify the values of -XX:ParallelGCThreads and -XX:ConcGCThreads",
                                           ConcGCThreads, ParallelGCThreads));
   }
+}
 
+void G1Arguments::initialize_heap_sizing() {
   if (FLAG_IS_DEFAULT(GCTimeRatio) || GCTimeRatio == 0) {
     // In G1, we want the default GC overhead goal to be higher than
     // it is for PS, or the heap might be expanded too aggressively.
@@ -226,7 +226,9 @@ void G1Arguments::initialize() {
   if (FLAG_IS_DEFAULT(MaxHeapFreeRatio)) {
     FLAG_SET_DEFAULT(MaxHeapFreeRatio, 100);
   }
+}
 
+void G1Arguments::initialize_pause_time_target() {
   // Below, we might need to calculate the pause time interval based on
   // the pause target. When we do so we are going to give G1 maximum
   // flexibility and allow it to do pauses when it needs to. So, we'll
@@ -248,7 +250,9 @@ void G1Arguments::initialize() {
   if (FLAG_IS_DEFAULT(GCPauseIntervalMillis)) {
     FLAG_SET_DEFAULT(GCPauseIntervalMillis, MaxGCPauseMillis + 1);
   }
+}
 
+void G1Arguments::initialize_loop_strip_mining() {
 #ifdef COMPILER2
   // Enable loop strip mining to offer better pause time guarantees
   if (FLAG_IS_DEFAULT(UseCountedLoopSafepoints)) {
@@ -258,17 +262,28 @@ void G1Arguments::initialize() {
     }
   }
 #endif
+}
 
-  initialize_mark_stack_size();
-  initialize_verification_types();
-
+void G1Arguments::verify_remembered_set_parallelism() {
   // Verify that the maximum parallelism isn't too high to eventually overflow
   // the refcount in G1CardSetContainer.
   uint const divisor = 3;  // Safe divisor; we increment by 2 for each claim, but there is a small initial value.
   if (G1ConcRefinementThreads > UINT_MAX / divisor) {
     vm_exit_during_initialization("Too large parallelism for remembered sets.");
   }
+}
 
+void G1Arguments::initialize() {
+  GCArguments::initialize();
+  assert(UseG1GC, "Error");
+
+  initialize_worker_threads();
+  initialize_heap_sizing();
+  initialize_pause_time_target();
+  initialize_loop_strip_mining();
+  initialize_mark_stack_size();
+  initialize_verification_types();
+  verify_remembered_set_parallelism();
   FullGCForwarding::initialize_flags(heap_reserved_size_bytes());
 }
 
