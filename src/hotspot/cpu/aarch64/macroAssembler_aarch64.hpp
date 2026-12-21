@@ -1960,6 +1960,18 @@ public:
   SVE_DESTRUCTIVE_TERNARY_UNPRED_INS(sve_eor3);
 
 #undef SVE_DESTRUCTIVE_TERNARY_UNPRED_INS
+
+#define SVE_DESTRUCTIVE_UNPRED_REG_IMM_INS(NAME)                               \
+  void NAME(FloatRegister Zd, FloatRegister Zm, int imm) {                     \
+    if (Zd != Zm) {                                                            \
+      try_to_replace_prev_vector_copy_with_movprfx(Zd);                        \
+    }                                                                          \
+    Assembler::NAME(Zd, Zm, imm);                                              \
+  }
+
+  SVE_DESTRUCTIVE_UNPRED_REG_IMM_INS(sve_ext);
+
+#undef SVE_DESTRUCTIVE_UNPRED_REG_IMM_INS
 };
 
 #ifdef ASSERT

@@ -8161,22 +8161,28 @@ instruct vselect_from_two_vectors_23_24(vReg dst, vReg_V23 src1, vReg_V24 src2,
 
 // -------------------------------- VectorSlice --------------------------------
 
-instruct vslice(vReg dst, vReg src1, vReg src2, immI origin) %{
+instruct vslice_const_neon(vReg dst, vReg src1, vReg src2, immI origin) %{
+  predicate(VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n)));
   match(Set dst (VectorSlice (Binary src1 src2) origin));
-  effect(TEMP_DEF dst);
   format %{ "vslice $dst, $src1, $src2, $origin" %}
   ins_encode %{
     uint length_in_bytes = Matcher::vector_length_in_bytes(this);
-    if (VM_Version::use_neon_for_vector(length_in_bytes)) {
-      assert(length_in_bytes == 8 || length_in_bytes == 16, "must be");
-      __ ext($dst$$FloatRegister, length_in_bytes == 16 ? __ T16B : __ T8B,
-             $src1$$FloatRegister, $src2$$FloatRegister, $origin$$constant);
-    } else {
-      assert(UseSVE > 0, "must be sve");
-      assert(length_in_bytes == MaxVectorSize, "invalid vector length");
-      __ sve_movprfx($dst$$FloatRegister, $src1$$FloatRegister);
-      __ sve_ext($dst$$FloatRegister, $src2$$FloatRegister, $origin$$constant);
-    }
+    assert(length_in_bytes == 8 || length_in_bytes == 16, "must be");
+    __ ext($dst$$FloatRegister, length_in_bytes == 16 ? __ T16B : __ T8B,
+           $src1$$FloatRegister, $src2$$FloatRegister, $origin$$constant);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct vslice_const_sve(vReg dst_src1, vReg src2, immI origin) %{
+  predicate(!VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n)));
+  match(Set dst_src1 (VectorSlice (Binary dst_src1 src2) origin));
+  format %{ "vslice $dst_src1, $src2, $origin" %}
+  ins_encode %{
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this);
+    assert(UseSVE > 0, "must be sve");
+    assert(length_in_bytes == MaxVectorSize, "invalid vector length");
+    __ sve_ext($dst_src1$$FloatRegister, $src2$$FloatRegister, $origin$$constant);
   %}
   ins_pipe(pipe_slow);
 %}
