@@ -3826,9 +3826,9 @@ JvmtiEnv::GetSystemProperties(jint* count_ptr, char*** property_ptr) {
       } else {
         // clean up previously allocated memory.
         for (int j = 0; j < readable_count; j++) {
-          Deallocate((unsigned char*)*property_ptr+j);
+          Deallocate((unsigned char*)(*property_ptr)[j]);
         }
-        Deallocate((unsigned char*)property_ptr);
+        Deallocate((unsigned char*)*property_ptr);
         break;
       }
     }
