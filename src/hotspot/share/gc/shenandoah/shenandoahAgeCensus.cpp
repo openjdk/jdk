@@ -108,7 +108,7 @@ void ShenandoahAgeCensus::add(uint obj_age, uint region_age, size_t size, uint w
 void ShenandoahAgeCensus::prepare_for_census_update() {
   assert(_epoch < MAX_SNAPSHOTS, "Out of bounds");
   if (++_epoch >= MAX_SNAPSHOTS) {
-    _epoch=0;
+    _epoch = 0;
   }
   global_age_table(_epoch)->clear();
 }
@@ -140,17 +140,6 @@ size_t ShenandoahAgeCensus::get_tenurable_bytes(const uint tenuring_threshold) c
     total += global_age_table(_epoch)->_ages[i];
   }
   return total * HeapWordSize;
-}
-
-// Reset the epoch for the global age tables,
-// clearing all history.
-void ShenandoahAgeCensus::reset_global() {
-  assert(_epoch < MAX_SNAPSHOTS, "Out of bounds");
-  for (uint i = 0; i < MAX_SNAPSHOTS; i++) {
-    global_age_table(i)->clear();
-  }
-  _epoch = MAX_SNAPSHOTS;
-  assert(_epoch < MAX_SNAPSHOTS, "Error");
 }
 
 // Reset the local age tables, clearing any partial census.
@@ -214,7 +203,7 @@ uint ShenandoahAgeCensus::compute_tenuring_threshold() {
 
   // Current and previous epoch in ring
   const uint cur_epoch = _epoch;
-  const uint prev_epoch = cur_epoch > 0  ? cur_epoch - 1 : markWord::max_age;
+  const uint prev_epoch = cur_epoch > 0 ? cur_epoch - 1 : MAX_SNAPSHOTS - 1;
 
   // Current and previous population vectors in ring
   const ShenandoahAgeTable* cur_pv = global_age_table(cur_epoch);
@@ -291,7 +280,7 @@ void ShenandoahAgeCensus::print() {
   // for the previous epoch, as well as the computed mortality
   // ratio for each extant cohort.
   const uint cur_epoch = _epoch;
-  const uint prev_epoch = cur_epoch > 0 ? cur_epoch - 1: markWord::max_age;
+  const uint prev_epoch = cur_epoch > 0 ? cur_epoch - 1 : MAX_SNAPSHOTS - 1;
 
   const ShenandoahAgeTable* cur_pv = global_age_table(cur_epoch);
   const ShenandoahAgeTable* prev_pv = global_age_table(prev_epoch);

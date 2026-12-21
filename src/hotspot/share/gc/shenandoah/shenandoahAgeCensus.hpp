@@ -64,18 +64,13 @@ public:
 // across N=MAX_SNAPSHOTS recent epochs. Since there are at most C age cohorts in
 // the population, we need only track at most N=C epochal snapshots to track a
 // maximal longitudinal demographics of every object's longitudinal cohort in
-// the young generation. The global_age_table is thus, currently, a C x N (row-major)
-// matrix, with C=16, and, for now N=C=16, currently.
-// In theory, we might decide to track even longer (N=MAX_SNAPSHOTS) demographic
-// histories, but that isn't the case today. In particular, the current tenuring
-// threshold algorithm uses only 2 most recent snapshots, with the remaining
-// MAX_SNAPSHOTS-2=14 reserved for research purposes.
+// the young generation. We currently only track a few snapshots, but this might be
+// extended in the future.
 //
 // In addition, this class also maintains per worker population vectors into which
-// census for the current minor GC is accumulated (during marking or, optionally, during
-// evacuation). These are cleared after each marking (respectively, evacuation) cycle,
+// census for the current minor GC is accumulated. These are cleared after each cycle,
 // once the per-worker data is consolidated into the appropriate population vector
-// per minor collection. The local_age_table is thus C x N, for N GC workers.
+// per minor collection.
 class ShenandoahAgeCensus: public CHeapObj<mtGC> {
   friend class ShenandoahTenuringOverride;
 
@@ -124,7 +119,7 @@ class ShenandoahAgeCensus: public CHeapObj<mtGC> {
 
  public:
   constexpr static size_t MAX_COHORTS = markWord::max_age + 1;
-  constexpr static size_t MAX_SNAPSHOTS = MAX_COHORTS; // May change in the future
+  constexpr static size_t MAX_SNAPSHOTS = 2;
   constexpr static size_t BYTES_PER_TABLE = align_up(sizeof(ShenandoahAgeTable), SHENANDOAH_CACHE_LINE_SIZE);
 
   ShenandoahAgeCensus();
@@ -176,11 +171,6 @@ class ShenandoahAgeCensus: public CHeapObj<mtGC> {
 
   // As above, but use the current tenuring threshold
   size_t get_tenurable_bytes() const { return get_tenurable_bytes(tenuring_threshold()); }
-
-  // Reset the epoch, clearing accumulated census history
-  // Note: this isn't currently used, but reserved for planned
-  // future usage.
-  void reset_global();
 
   // Reset any (potentially partial) census information in worker-local age tables
   void reset_local();
