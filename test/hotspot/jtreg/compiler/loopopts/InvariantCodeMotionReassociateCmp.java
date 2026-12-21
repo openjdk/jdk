@@ -68,6 +68,7 @@ public class InvariantCodeMotionReassociateCmp {
                 + ", inv2=" + inv2 + ", size=" + size);
     }
 
+    @DontCompile
     public void checkEq(int returnValue) {
         int invDiff = inv2 - inv1;
         if ((invDiff < size && returnValue != invDiff) || (invDiff >= size && returnValue != size)) {
@@ -75,6 +76,7 @@ public class InvariantCodeMotionReassociateCmp {
         }
     }
 
+    @DontCompile
     public void checkNe(int returnValue) {
         int invDiff = inv2 - inv1;
         if ((invDiff != 0 && returnValue != 0) || (invDiff == 0 && returnValue != 1)) {

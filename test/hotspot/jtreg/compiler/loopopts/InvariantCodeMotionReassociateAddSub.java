@@ -70,28 +70,34 @@ public class InvariantCodeMotionReassociateAddSub {
                 + ", inv2=" + inv2 + ", size=" + size);
     }
 
+    @DontCompile
     public void check(int returnValue, int expected) {
         if (returnValue != expected) {
             fail(returnValue);
         }
     }
 
+    @DontCompile
     public void checkAdd(int returnValue) {
         check(returnValue, inv1 + inv2 + size - 1);
     }
 
+    @DontCompile
     public void checkSubAdd(int returnValue) {
         check(returnValue, inv1 - inv2 + size - 1);
     }
 
+    @DontCompile
     public void checkNegSubAdd(int returnValue) {
         check(returnValue, -inv1 - inv2 + size - 1);
     }
 
+    @DontCompile
     public void checkAddSub(int returnValue) {
         check(returnValue, inv1 + inv2 - (size - 1));
     }
 
+    @DontCompile
     public void checkSubSub(int returnValue) {
         check(returnValue, inv1 - inv2 - (size - 1));
     }

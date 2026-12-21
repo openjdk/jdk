@@ -1,5 +1,6 @@
 /*
- * Copyright (c) 2019, Loongson Technology Co. Ltd. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, NTT DATA
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -21,21 +22,14 @@
  * questions.
  */
 
-/*
- * @test
- * @bug 8233885
- * @requires (vm.opt.TieredStopAtLevel == null | vm.opt.TieredStopAtLevel == 4)
- * @summary CompLevel_initial_compile should be CompLevel_full_optimization for high-only mode
- * @run main/othervm -XX:+IgnoreUnrecognizedVMOptions -Xcomp -XX:CompilationMode=high-only
- *                   -XX:CompileCommand=compileonly,java.lang.Object::<init>
- *                   compiler.compilercontrol.CompilationModeHighOnlyTest
- *
- */
+#include <jni.h>
+#include <unistd.h>
 
-package compiler.compilercontrol;
+static void sleep_internal() {
+  sleep(3600); // Sleep 1h
+}
 
-public class CompilationModeHighOnlyTest{
-    public static void main(String[] args) {
-        System.out.println("Passed");
-    }
+JNIEXPORT void JNICALL
+Java_LingeredAppForDebuginfoTest_callSleep(JNIEnv *env, jclass cls) {
+  sleep_internal();
 }

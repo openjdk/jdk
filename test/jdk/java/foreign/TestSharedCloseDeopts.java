@@ -25,6 +25,7 @@
  * @test
  * @requires vm.compiler2.enabled
  * @requires vm.debug
+ * @requires vm.opt.DeoptimizeALot != true
  * @modules java.base/jdk.internal.vm.annotation java.base/jdk.internal.misc
  * @library /test/lib
  *
