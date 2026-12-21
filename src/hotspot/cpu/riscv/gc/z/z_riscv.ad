@@ -144,7 +144,7 @@ instruct zStoreP(memory mem, iRegP src, iRegPNoSp tmp1, iRegPNoSp tmp2, rFlagsRe
   effect(TEMP tmp1, TEMP tmp2, KILL cr);
 
   ins_cost(STORE_COST + DEFAULT_COST); // Ensure more expensive than zStorePNull
-  format %{ "sd    $mem, $src\t# ptr" %}
+  format %{ "sd    $src, $mem\t# ptr, #@zStoreP" %}
   ins_encode %{
     const Address ref_addr(as_Register($mem$$base), $mem$$disp);
     z_store_barrier(masm, this, ref_addr, $src$$Register, $tmp1$$Register, $tmp2$$Register, false /* is_atomic */);
@@ -161,7 +161,8 @@ instruct zStorePNull(memory mem, immP_0 zero, iRegPNoSp tmp1, iRegPNoSp tmp2, rF
   effect(TEMP tmp1, TEMP tmp2, KILL cr);
 
   ins_cost(STORE_COST);
-  format %{ "sd    $tmp1, $mem\t# ptr, #@zStorePNull" %}
+  format %{ "mv    $tmp1, 0\n\t"
+            "sd    $tmp1, $mem\t# ptr, #@zStorePNull" %}
   ins_encode %{
     const Address ref_addr(as_Register($mem$$base), $mem$$disp);
     z_store_barrier(masm, this, ref_addr, noreg, $tmp1$$Register, $tmp2$$Register, false /* is_atomic */);
@@ -177,7 +178,7 @@ instruct zStorePVolatile(indirect mem, iRegP src, iRegPNoSp tmp1, iRegPNoSp tmp2
   effect(TEMP tmp1, TEMP tmp2, KILL cr);
 
   ins_cost(VOLATILE_REF_COST + DEFAULT_COST); // Ensure more expensive than zStorePVolatileNull
-  format %{ "sd.rl  $mem, $src\t# ptr, #@zStorePVolatile" %}
+  format %{ "sd.rl  $src, $mem\t# ptr, #@zStorePVolatile" %}
   ins_encode %{
     guarantee($mem$$disp == 0, "impossible encoding");
     z_store_barrier(masm, this, Address($mem$$Register), $src$$Register, $tmp1$$Register, $tmp2$$Register, false /* is_atomic */);
@@ -193,7 +194,8 @@ instruct zStorePVolatileNull(indirect mem, immP_0 zero, iRegPNoSp tmp1, iRegPNoS
   effect(TEMP tmp1, TEMP tmp2, KILL cr);
 
   ins_cost(VOLATILE_REF_COST);
-  format %{ "sd.rl  $tmp1, $mem\t# ptr, #@zStorePVolatileNull" %}
+  format %{ "mv    $tmp1, 0\n\t"
+            "sd.rl  $tmp1, $mem\t# ptr, #@zStorePVolatileNull" %}
   ins_encode %{
     guarantee($mem$$disp == 0, "impossible encoding");
     z_store_barrier(masm, this, Address($mem$$Register), noreg, $tmp1$$Register, $tmp2$$Register, false /* is_atomic */);
