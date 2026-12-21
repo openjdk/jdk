@@ -248,6 +248,50 @@ bool SerialHeap::is_young_gc_safe() const {
   return _old_gen->promotion_attempt_is_safe(_young_gen->used());
 }
 
+void SerialHeap::gc_prologue() {
+  // Fill TLAB's and such
+  ensure_parsability(true);   // retire TLABs
+};
+
+void SerialHeap::gc_epilogue(bool full) {
+#ifdef COMPILER2
+  assert(DerivedPointerTable::is_empty(), "derived pointer present");
+#endif // COMPILER2
+
+  resize_all_tlabs();
+
+  _young_gen->gc_epilogue();
+  _old_gen->gc_epilogue();
+
+  if (_is_heap_almost_full) {
+    // Reset the emergency state if eden is empty after a young/full gc
+    if (_young_gen->eden()->is_empty()) {
+      _is_heap_almost_full = false;
+    }
+  } else {
+    if (full && !_young_gen->eden()->is_empty()) {
+      // Usually eden should be empty after a full GC, so heap is probably too
+      // full now; entering emergency state.
+      _is_heap_almost_full = true;
+    }
+  }
+
+  MetaspaceCounters::update_performance_counters();
+};
+
+void SerialHeap::print_tracing_info() const {
+ // Does nothing
+}
+
+#ifdef ASSERT
+void SerialHeap::verify_not_in_native_if_java_thread() {
+  if (Thread::current()->is_Java_thread()) {
+    JavaThread* thread = JavaThread::current();
+    assert(thread->thread_state() != _thread_in_native, "precondition");
+  }
+}
+#endif
+
 SerialHeap* SerialHeap::heap() {
   return named_heap<SerialHeap>(CollectedHeap::Serial);
 }
@@ -771,10 +815,6 @@ bool SerialHeap::print_location(outputStream* st, void* addr) const {
   return BlockLocationPrinter<SerialHeap>::print_location(st, addr);
 }
 
-void SerialHeap::print_tracing_info() const {
- // Does nothing
-}
-
 void SerialHeap::print_heap_change(const PreGenGCValues& pre_gc_values) const {
   const DefNewGeneration* const def_new_gen = (DefNewGeneration*) young_gen();
 
@@ -804,43 +844,3 @@ void SerialHeap::print_heap_change(const PreGenGCValues& pre_gc_values) const {
                                              old_gen()->capacity()));
   MetaspaceUtils::print_metaspace_change(pre_gc_values.metaspace_sizes());
 }
-
-void SerialHeap::gc_prologue() {
-  // Fill TLAB's and such
-  ensure_parsability(true);   // retire TLABs
-};
-
-void SerialHeap::gc_epilogue(bool full) {
-#ifdef COMPILER2
-  assert(DerivedPointerTable::is_empty(), "derived pointer present");
-#endif // COMPILER2
-
-  resize_all_tlabs();
-
-  _young_gen->gc_epilogue();
-  _old_gen->gc_epilogue();
-
-  if (_is_heap_almost_full) {
-    // Reset the emergency state if eden is empty after a young/full gc
-    if (_young_gen->eden()->is_empty()) {
-      _is_heap_almost_full = false;
-    }
-  } else {
-    if (full && !_young_gen->eden()->is_empty()) {
-      // Usually eden should be empty after a full GC, so heap is probably too
-      // full now; entering emergency state.
-      _is_heap_almost_full = true;
-    }
-  }
-
-  MetaspaceCounters::update_performance_counters();
-};
-
-#ifdef ASSERT
-void SerialHeap::verify_not_in_native_if_java_thread() {
-  if (Thread::current()->is_Java_thread()) {
-    JavaThread* thread = JavaThread::current();
-    assert(thread->thread_state() != _thread_in_native, "precondition");
-  }
-}
-#endif
