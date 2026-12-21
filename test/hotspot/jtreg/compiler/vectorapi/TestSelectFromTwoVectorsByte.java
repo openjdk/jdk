@@ -21,36 +21,38 @@
  * questions.
  */
 
+/**
+ * @test
+ * @bug 8399538
+ * @summary Test two-vector byte selection
+ * @requires vm.compiler2.enabled
+ * @modules jdk.incubator.vector
+ * @library /test/lib
+ * @run main/othervm -Xbatch -XX:-TieredCompilation
+ *      -XX:CompileCommand=compileonly,${test.main.class}::test
+ *      ${test.main.class}
+ */
+
 package compiler.vectorapi;
 
 import jdk.incubator.vector.ByteVector;
 import jdk.incubator.vector.VectorSpecies;
+import jdk.test.lib.Asserts;
 
-/**
- * @test
- * @bug 8399538
- * @summary Test two-vector byte selection on 128B SVE
- * @requires vm.compiler2.enabled
- * @modules jdk.incubator.vector
- * @requires vm.cpu.features ~= ".*sve.*" & os.arch == "aarch64"
- * @library /test/lib /
- * @run main/othervm -Xbatch -XX:CompileThreshold=100 -XX:-TieredCompilation
- *      -XX:UseSVE=1 -XX:MaxVectorSize=128
- *      -XX:CompileCommand=compileonly,compiler.vectorapi.Test8399538::test
- *      compiler.vectorapi.Test8399538
- */
-
-public class Test8399538 {
+public class TestSelectFromTwoVectorsByte {
     static final VectorSpecies<Byte> S = ByteVector.SPECIES_MAX;
 
     private static byte test(byte first, byte second) {
-        return ByteVector.broadcast(S, -1).selectFrom(ByteVector.broadcast(S, first), ByteVector.broadcast(S, second)).lane(0);
+        return ByteVector.broadcast(S, -1)
+                .selectFrom(ByteVector.broadcast(S, first),
+                            ByteVector.broadcast(S, second))
+                .lane(0);
     }
 
     public static void main(String[] args) {
         for (int i = 0; i < 50_000; i++) {
             byte actual = test((byte) 11, (byte) 22);
-            if (actual != 22) throw new AssertionError(actual + " != 22");
+            Asserts.assertEQ(actual, (byte) 22);
         }
     }
 }
