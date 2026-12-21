@@ -81,6 +81,173 @@
 #include "utilities/stack.inline.hpp"
 #include "utilities/vmError.hpp"
 
+bool SerialHeap::do_young_collection(bool clear_soft_refs) {
+  if (!is_young_gc_safe()) {
+    return false;
+  }
+  IsSTWGCActiveMark gc_active_mark;
+  SvcGCMarker sgcm(SvcGCMarker::MINOR);
+  GCIdMark gc_id_mark;
+  GCTraceCPUTime tcpu(_young_gen->gc_tracer());
+  GCTraceTime(Info, gc) t("Pause Young", nullptr, gc_cause(), true);
+  TraceCollectorStats tcs(_young_gen->counters());
+  TraceMemoryManagerStats tmms(_young_gen->gc_manager(), gc_cause(), "end of minor GC");
+  print_before_gc();
+  const PreGenGCValues pre_gc_values = get_pre_gc_values();
+
+  increment_total_collections(false);
+  const bool should_verify = total_collections() >= VerifyGCStartAt;
+  if (should_verify && VerifyBeforeGC) {
+    prepare_for_verify();
+    Universe::verify("Before GC");
+  }
+  gc_prologue();
+  COMPILER2_PRESENT(DerivedPointerTable::clear());
+
+  save_marks();
+
+  bool result = _young_gen->collect(clear_soft_refs);
+
+  COMPILER2_PRESENT(DerivedPointerTable::update_pointers());
+
+  // Only update stats for successful young-gc
+  if (result) {
+    _old_gen->update_promote_stats(pre_gc_values.old_gen_used());
+    _young_gen->resize_after_young_gc();
+  }
+
+  if (should_verify && VerifyAfterGC) {
+    Universe::verify("After GC");
+  }
+
+  print_heap_change(pre_gc_values);
+
+  // Track memory usage and detect low memory after GC finishes
+  MemoryService::track_memory_usage();
+
+  gc_epilogue(false);
+
+  print_after_gc();
+
+  return result;
+}
+
+ReservedHeapSpace SerialHeap::allocate(size_t alignment) {
+  // Now figure out the total size.
+  const size_t pageSize = UseLargePages ? os::large_page_size() : os::vm_page_size();
+  assert(alignment % pageSize == 0, "Must be");
+
+  // Check for overflow.
+  size_t total_reserved = MaxNewSize + MaxOldSize;
+  if (total_reserved < MaxNewSize) {
+    vm_exit_during_initialization("The size of the object heap + VM data exceeds "
+                                  "the maximum representable size");
+  }
+  assert(total_reserved % alignment == 0,
+         "Gen size; total_reserved=%zu, alignment=%zu", total_reserved, alignment);
+
+  ReservedHeapSpace heap_rs = Universe::reserve_heap(total_reserved, alignment);
+  size_t used_page_size = heap_rs.page_size();
+
+  os::trace_page_sizes("Heap",
+                       MinHeapSize,
+                       total_reserved,
+                       heap_rs.base(),
+                       heap_rs.size(),
+                       used_page_size);
+
+  return heap_rs;
+}
+
+PreGenGCValues SerialHeap::get_pre_gc_values() const {
+  const DefNewGeneration* const def_new_gen = (DefNewGeneration*) young_gen();
+
+  return PreGenGCValues(def_new_gen->used(),
+                        def_new_gen->capacity(),
+                        def_new_gen->eden()->used(),
+                        def_new_gen->eden()->capacity(),
+                        def_new_gen->from()->used(),
+                        def_new_gen->from()->capacity(),
+                        old_gen()->used(),
+                        old_gen()->capacity());
+}
+
+void SerialHeap::do_full_collection(bool clear_all_soft_refs) {
+  do_full_collection_internal(clear_all_soft_refs, _old_gen->capacity());
+}
+
+void SerialHeap::do_full_collection_internal(bool clear_all_soft_refs, size_t old_capacity_at_collection_start) {
+  IsSTWGCActiveMark gc_active_mark;
+  SvcGCMarker sgcm(SvcGCMarker::FULL);
+  GCIdMark gc_id_mark;
+  GCTraceCPUTime tcpu(SerialFullGC::gc_tracer());
+  GCTraceTime(Info, gc) t("Pause Full", nullptr, gc_cause(), true);
+  TraceCollectorStats tcs(_old_gen->counters());
+  TraceMemoryManagerStats tmms(_old_gen->gc_manager(), gc_cause(), "end of major GC");
+  const PreGenGCValues pre_gc_values = get_pre_gc_values();
+  print_before_gc();
+
+  increment_total_collections(true);
+  const bool should_verify = total_collections() >= VerifyGCStartAt;
+  if (should_verify && VerifyBeforeGC) {
+    prepare_for_verify();
+    Universe::verify("Before GC");
+  }
+
+  gc_prologue();
+  COMPILER2_PRESENT(DerivedPointerTable::clear());
+  CodeCache::on_gc_marking_cycle_start();
+
+  STWGCTimer* gc_timer = SerialFullGC::gc_timer();
+  gc_timer->register_gc_start();
+
+  SerialOldTracer* gc_tracer = SerialFullGC::gc_tracer();
+  gc_tracer->report_gc_start(gc_cause(), gc_timer->gc_start());
+
+  pre_full_gc_dump(gc_timer);
+
+  SerialFullGC::invoke_at_safepoint(clear_all_soft_refs);
+
+  post_full_gc_dump(gc_timer);
+
+  gc_timer->register_gc_end();
+
+  gc_tracer->report_gc_end(gc_timer->gc_end(), gc_timer->time_partitions());
+  CodeCache::arm_all_nmethods();
+  COMPILER2_PRESENT(DerivedPointerTable::update_pointers());
+
+  // Adjust generation sizes.
+  _old_gen->compute_new_size(old_capacity_at_collection_start);
+  _young_gen->resize_after_full_gc();
+
+  _old_gen->update_promote_stats(pre_gc_values.old_gen_used());
+
+  // Resize the metaspace capacity after full collections
+  MetaspaceGC::compute_new_size();
+
+  print_heap_change(pre_gc_values);
+
+  // Track memory usage and detect low memory after GC finishes
+  MemoryService::track_memory_usage();
+
+  // Need to tell the epilogue code we are done with Full GC, regardless what was
+  // the initial value for "complete" flag.
+  gc_epilogue(true);
+
+  print_after_gc();
+
+  if (should_verify && VerifyAfterGC) {
+    Universe::verify("After GC");
+  }
+}
+
+bool SerialHeap::is_young_gc_safe() const {
+  if (!_young_gen->to()->is_empty()) {
+    return false;
+  }
+  return _old_gen->promotion_attempt_is_safe(_young_gen->used());
+}
+
 SerialHeap* SerialHeap::heap() {
   return named_heap<SerialHeap>(CollectedHeap::Serial);
 }
@@ -196,33 +363,6 @@ jint SerialHeap::initialize() {
   return JNI_OK;
 }
 
-ReservedHeapSpace SerialHeap::allocate(size_t alignment) {
-  // Now figure out the total size.
-  const size_t pageSize = UseLargePages ? os::large_page_size() : os::vm_page_size();
-  assert(alignment % pageSize == 0, "Must be");
-
-  // Check for overflow.
-  size_t total_reserved = MaxNewSize + MaxOldSize;
-  if (total_reserved < MaxNewSize) {
-    vm_exit_during_initialization("The size of the object heap + VM data exceeds "
-                                  "the maximum representable size");
-  }
-  assert(total_reserved % alignment == 0,
-         "Gen size; total_reserved=%zu, alignment=%zu", total_reserved, alignment);
-
-  ReservedHeapSpace heap_rs = Universe::reserve_heap(total_reserved, alignment);
-  size_t used_page_size = heap_rs.page_size();
-
-  os::trace_page_sizes("Heap",
-                       MinHeapSize,
-                       total_reserved,
-                       heap_rs.base(),
-                       heap_rs.size(),
-                       used_page_size);
-
-  return heap_rs;
-}
-
 class GenIsScavengable : public BoolObjectClosure {
 public:
   bool do_object_b(oop obj) {
@@ -242,19 +382,6 @@ void SerialHeap::post_initialize() {
   SerialFullGC::initialize();
 
   ScavengableNMethods::initialize(&_is_scavengable);
-}
-
-PreGenGCValues SerialHeap::get_pre_gc_values() const {
-  const DefNewGeneration* const def_new_gen = (DefNewGeneration*) young_gen();
-
-  return PreGenGCValues(def_new_gen->used(),
-                        def_new_gen->capacity(),
-                        def_new_gen->eden()->used(),
-                        def_new_gen->eden()->capacity(),
-                        def_new_gen->from()->used(),
-                        def_new_gen->from()->capacity(),
-                        old_gen()->used(),
-                        old_gen()->capacity());
 }
 
 size_t SerialHeap::capacity() const {
@@ -362,64 +489,6 @@ HeapWord* SerialHeap::mem_allocate_work(size_t size, bool is_tlab) {
 HeapWord* SerialHeap::mem_allocate(size_t size) {
   return mem_allocate_work(size,
                            false /* is_tlab */);
-}
-
-bool SerialHeap::is_young_gc_safe() const {
-  if (!_young_gen->to()->is_empty()) {
-    return false;
-  }
-  return _old_gen->promotion_attempt_is_safe(_young_gen->used());
-}
-
-bool SerialHeap::do_young_collection(bool clear_soft_refs) {
-  if (!is_young_gc_safe()) {
-    return false;
-  }
-  IsSTWGCActiveMark gc_active_mark;
-  SvcGCMarker sgcm(SvcGCMarker::MINOR);
-  GCIdMark gc_id_mark;
-  GCTraceCPUTime tcpu(_young_gen->gc_tracer());
-  GCTraceTime(Info, gc) t("Pause Young", nullptr, gc_cause(), true);
-  TraceCollectorStats tcs(_young_gen->counters());
-  TraceMemoryManagerStats tmms(_young_gen->gc_manager(), gc_cause(), "end of minor GC");
-  print_before_gc();
-  const PreGenGCValues pre_gc_values = get_pre_gc_values();
-
-  increment_total_collections(false);
-  const bool should_verify = total_collections() >= VerifyGCStartAt;
-  if (should_verify && VerifyBeforeGC) {
-    prepare_for_verify();
-    Universe::verify("Before GC");
-  }
-  gc_prologue();
-  COMPILER2_PRESENT(DerivedPointerTable::clear());
-
-  save_marks();
-
-  bool result = _young_gen->collect(clear_soft_refs);
-
-  COMPILER2_PRESENT(DerivedPointerTable::update_pointers());
-
-  // Only update stats for successful young-gc
-  if (result) {
-    _old_gen->update_promote_stats(pre_gc_values.old_gen_used());
-    _young_gen->resize_after_young_gc();
-  }
-
-  if (should_verify && VerifyAfterGC) {
-    Universe::verify("After GC");
-  }
-
-  print_heap_change(pre_gc_values);
-
-  // Track memory usage and detect low memory after GC finishes
-  MemoryService::track_memory_usage();
-
-  gc_epilogue(false);
-
-  print_after_gc();
-
-  return result;
 }
 
 void SerialHeap::register_nmethod(nmethod* nm) {
@@ -578,75 +647,6 @@ void SerialHeap::collect(GCCause::Cause cause) {
                         full_gc_count_before,
                         cause);
   VMThread::execute(&op);
-}
-
-void SerialHeap::do_full_collection(bool clear_all_soft_refs) {
-  do_full_collection_internal(clear_all_soft_refs, _old_gen->capacity());
-}
-
-void SerialHeap::do_full_collection_internal(bool clear_all_soft_refs, size_t old_capacity_at_collection_start) {
-  IsSTWGCActiveMark gc_active_mark;
-  SvcGCMarker sgcm(SvcGCMarker::FULL);
-  GCIdMark gc_id_mark;
-  GCTraceCPUTime tcpu(SerialFullGC::gc_tracer());
-  GCTraceTime(Info, gc) t("Pause Full", nullptr, gc_cause(), true);
-  TraceCollectorStats tcs(_old_gen->counters());
-  TraceMemoryManagerStats tmms(_old_gen->gc_manager(), gc_cause(), "end of major GC");
-  const PreGenGCValues pre_gc_values = get_pre_gc_values();
-  print_before_gc();
-
-  increment_total_collections(true);
-  const bool should_verify = total_collections() >= VerifyGCStartAt;
-  if (should_verify && VerifyBeforeGC) {
-    prepare_for_verify();
-    Universe::verify("Before GC");
-  }
-
-  gc_prologue();
-  COMPILER2_PRESENT(DerivedPointerTable::clear());
-  CodeCache::on_gc_marking_cycle_start();
-
-  STWGCTimer* gc_timer = SerialFullGC::gc_timer();
-  gc_timer->register_gc_start();
-
-  SerialOldTracer* gc_tracer = SerialFullGC::gc_tracer();
-  gc_tracer->report_gc_start(gc_cause(), gc_timer->gc_start());
-
-  pre_full_gc_dump(gc_timer);
-
-  SerialFullGC::invoke_at_safepoint(clear_all_soft_refs);
-
-  post_full_gc_dump(gc_timer);
-
-  gc_timer->register_gc_end();
-
-  gc_tracer->report_gc_end(gc_timer->gc_end(), gc_timer->time_partitions());
-  CodeCache::arm_all_nmethods();
-  COMPILER2_PRESENT(DerivedPointerTable::update_pointers());
-
-  // Adjust generation sizes.
-  _old_gen->compute_new_size(old_capacity_at_collection_start);
-  _young_gen->resize_after_full_gc();
-
-  _old_gen->update_promote_stats(pre_gc_values.old_gen_used());
-
-  // Resize the metaspace capacity after full collections
-  MetaspaceGC::compute_new_size();
-
-  print_heap_change(pre_gc_values);
-
-  // Track memory usage and detect low memory after GC finishes
-  MemoryService::track_memory_usage();
-
-  // Need to tell the epilogue code we are done with Full GC, regardless what was
-  // the initial value for "complete" flag.
-  gc_epilogue(true);
-
-  print_after_gc();
-
-  if (should_verify && VerifyAfterGC) {
-    Universe::verify("After GC");
-  }
 }
 
 bool SerialHeap::is_in_young(const void* p) const {
