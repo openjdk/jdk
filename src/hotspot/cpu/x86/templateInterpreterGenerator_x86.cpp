@@ -931,8 +931,8 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
 
    // It is enough that the pc() points into the right code
    // segment. It does not have to be the correct return pc.
-   // For convenience we use the pc we want to resume to in
-   // case of preemption on Object.wait.
+   // Use the resume PC for a preempted native call
+   // (Object.wait0() or Class.tryInitClass()).
    Label native_return;
    __ set_last_Java_frame(rsp, rbp, native_return, rscratch1);
 
@@ -1011,7 +1011,7 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
     __ bind(Continue);
   }
 
-  // Check preemption for Object.wait()
+  // Check whether the native call was preempted (Object.wait0() or Class.tryInitClass()).
   Label not_preempted;
   __ movptr(rscratch1, Address(r15_thread, JavaThread::preempt_alternate_return_offset()));
   __ cmpptr(rscratch1, NULL_WORD);

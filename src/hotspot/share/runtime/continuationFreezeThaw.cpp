@@ -1996,8 +1996,9 @@ static inline freeze_result freeze_internal(JavaThread* current, intptr_t* const
   Freeze<ConfigT> freeze(current, cont, sp, preempt);
 
   assert(!current->cont_fastpath() || freeze.check_valid_fast_path(), "");
-  // Do not use the fast path when preempting a thread during class initialization.
-  // The slow path marks the stack chunk so thaw can handle the initialization monitor.
+  // When preempting in initialize_preemptable(), use slow freeze to record
+  // at_klass_init in the stack chunk. Thaw uses the flag to release the
+  // initialization monitor if it was reacquired.
   bool fast = UseContinuationFastPath && current->cont_fastpath() && (!preempt || !current->at_preemptable_init());
   if (fast && freeze.size_if_fast_freeze_available() > 0) {
     freeze.freeze_fast_existing_chunk();
