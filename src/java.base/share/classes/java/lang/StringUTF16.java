@@ -1942,6 +1942,7 @@ final class StringUTF16 {
         putChar(value, i + 4, c5);
     }
 
+    @ForceInline
     static char charAt(byte[] value, int index) {
         checkIndex(index, value);
         return getChar(value, index);
@@ -2035,6 +2036,7 @@ final class StringUTF16 {
 
     private static final int MAX_LENGTH = Integer.MAX_VALUE >> 1;
 
+    @ForceInline
     private static void checkIndex(int off, byte[] val) {
         String.checkIndex(off, length(val));
     }

@@ -94,7 +94,7 @@ void ClassFileParser::classfile_icce_error(const char* msg,
 void ClassFileParser::classfile_icce_error(const char* msg,
                                            TRAPS) const {
   ResourceMark rm(THREAD);
-  Exceptions::fthrow(THREAD_AND_LOCATION, vmSymbols::java_lang_IncompatibleClassChangeError(), msg);
+  Exceptions::fthrow(THREAD_AND_LOCATION, vmSymbols::java_lang_IncompatibleClassChangeError(), "%s", msg);
 }
 
 void ClassFileParser::classfile_ucve_error(const char* msg,

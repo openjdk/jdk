@@ -16,7 +16,7 @@ WiX variables referenced from default main.wxs that can be altered in custom ove
 Value of `Language` attribute of `Product` WiX element. Default value is 1033.
 
 - JpInstallerVersion
-Value of `InstallerVersion` attribute of `Package` WiX element. Default value is 200.
+Value of `InstallerVersion` attribute of `Package` WiX element. Default value is 500 for arm64 packages and 200 otherwise.
 
 - JpAllowDowngrades
 Should be defined to enable downgrades and undefined to disable downgrades.
