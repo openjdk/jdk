@@ -6178,15 +6178,6 @@ void MacroAssembler::adc(Register dst, Register src1, Register src2, Register ca
   add(dst, dst, carry);
 }
 
-// add two unsigned input with carry and output carry
-void MacroAssembler::cadc(Register dst, Register src1, Register src2, Register carry, Register tmp) {
-  assert(tmp != noreg, "need a temporary to retain the first carry");
-  assert_different_registers(tmp, carry);
-  cad(dst, src1, src2, tmp);
-  cad(dst, dst, carry, carry);
-  orr(carry, carry, tmp);
-}
-
 void MacroAssembler::add2_with_carry(Register final_dest_hi, Register dest_hi, Register dest_lo,
                                      Register src1, Register src2, Register carry) {
   cad(dest_lo, dest_lo, src1, carry);

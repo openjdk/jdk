@@ -7895,7 +7895,9 @@ static const int64_t right_3_bits = right_n_bits(3);
 
       __ cad(S_0, S_0, U_0, t1); // Add U_0 to S_0 with carry output to t1
       // Add U_1 with carry to S_1 with carry output to t1
-      __ cadc(S_1, S_1, U_1, t1, S_2);
+      __ cad(S_1, S_1, U_1, S_2);
+      __ cad(S_1, S_1, t1, t1);
+      __ orr(t1, t1, S_2);
       __ add(S_2, U_2, t1);
 
       __ addi(S_2, S_2, 1);
