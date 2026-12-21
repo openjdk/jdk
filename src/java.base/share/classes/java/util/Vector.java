@@ -1388,6 +1388,32 @@ public class Vector<E>
         modCount++;
     }
 
+    @Override
+    public E getFirst() {
+        return firstElement();
+    }
+
+    @Override
+    public E getLast() {
+        return lastElement();
+    }
+
+    @Override
+    public synchronized E removeFirst() {
+            if (elementCount == 0) {
+                throw new NoSuchElementException();
+            }
+            return remove(0);
+    }
+
+    @Override
+    public synchronized E removeLast() {
+            if (elementCount == 0) {
+                throw new NoSuchElementException();
+            }
+            return remove(elementCount - 1);
+    }
+
     /**
      * Creates a <em><a href="Spliterator.html#binding">late-binding</a></em>
      * and <em>fail-fast</em> {@link Spliterator} over the elements in this
