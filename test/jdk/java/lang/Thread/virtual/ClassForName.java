@@ -63,7 +63,24 @@
  *     --enable-native-access=ALL-UNNAMED ${test.main.class}
  */
 
+/*
+ * @test id=gc
+ * @requires vm.debug == true & vm.continuations
+ * @modules jdk.management
+ * @library /test/lib
+ * @run junit/othervm/native/timeout=480
+ *     -XX:+UnlockDiagnosticVMOptions -XX:+FullGCALot -XX:FullGCALotInterval=1000
+ *     --enable-native-access=ALL-UNNAMED ${test.main.class}
+ */
+
+import java.io.InputStream;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.MethodModel;
+import java.lang.constant.ClassDesc;
+import java.lang.invoke.MethodHandles;
 import java.util.ArrayList;
+import java.util.concurrent.Phaser;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -83,43 +100,45 @@ class ClassForName {
     }
 
     /**
-     * Test lots of virtual threads waiting in Class.forName for the class initializer
-     * to finish. This will hang if the virtual threads do not unmount when waiting.
+     * Test lots of virtual threads waiting in Class.forName for another thread to
+     * initialize a class. This will hang if the virtual threads do not unmount when
+     * waiting.
      */
     @Nested
-    class ManyThreadsWaiting {
-        static final Semaphore clInitStarted = new Semaphore(0);
-        static final Semaphore clInitFinish = new Semaphore(0);
+    class ManyWaitersOneClass {
+        static final int THREAD_COUNT = 100;
+        static final Semaphore CLINIT_STARTED = new Semaphore(0);
+        static final Semaphore CLINIT_FINISH = new Semaphore(0);
+        static volatile boolean CLINIT_FINISHED;
 
         class TestClass {
             static {
-                clInitStarted.release();
-                clInitFinish.acquireUninterruptibly();
+                CLINIT_STARTED.release();
+                CLINIT_FINISH.acquireUninterruptibly();
+                CLINIT_FINISHED = true;
             }
         }
 
         @Test
         void test() throws Exception {
+            Thread initThread = Thread.ofPlatform().start(TestClass::new);
+
             var ex = new AtomicReference<Throwable>();
-
-            Thread initThread = Thread.ofPlatform()
-                    .uncaughtExceptionHandler((_, e) -> ex.compareAndSet(null, e))
-                    .start(TestClass::new);
-
             var vthreads = new ArrayList<Thread>();
             try {
                 // wait for class initializer to start executing
-                clInitStarted.acquire();
+                CLINIT_STARTED.acquire();
 
                 // start virtual threads that wait in Class.forName
                 String cn = TestClass.class.getName();
-                for (int i = 0; i < 1000; i++) {
+                for (int i = 0; i < THREAD_COUNT; i++) {
                     var started = new Semaphore(0);
                     Thread vthread = Thread.ofVirtual().start(() -> {
                         started.release();
                         try {
                             Class<?> cl = Class.forName(cn);
                             assertSame(cl, TestClass.class);
+                            assertTrue(CLINIT_FINISHED, "<clinit> finished??");
                         } catch (Throwable e) {
                             ex.compareAndSet(null, e);
                         }
@@ -128,15 +147,109 @@ class ClassForName {
                     vthreads.add(vthread);
                 }
             } finally {
-                clInitFinish.release();
+                CLINIT_FINISH.release();
                 initThread.join();
                 for (Thread vthread : vthreads) {
                     vthread.join();
                 }
             }
+            assertNull(ex.get(), "Virtual thread failed");
+        }
+    }
 
-            // no exception should have happened
-            assertNull(ex.get());
+    /**
+     * Test lots of virtual threads waiting in Class.forName for others thread to
+     * initialize classes. This will hang if the virtual threads do not unmount
+     * when waiting.
+     */
+    @Nested
+    class ManyWaitersManyClasses {
+        static final int CLASS_COUNT = 100;
+        static final Phaser BARRIER = new Phaser(CLASS_COUNT + 1);
+
+        class TestClass {
+            static {
+                // phase 0: wait for all initializer threads and main thread to arrive
+                BARRIER.arriveAndAwaitAdvance();
+                // phase 1: wait in clinit until released by main thread
+                BARRIER.arriveAndAwaitAdvance();
+            }
+        }
+
+        @Test
+        void test() throws Exception {
+            // copy TestClass to create TestClass__0, TestClass__1, ..
+            String rn = TestClass.class.getName().replace('.', '/') + ".class";
+            InputStream in = TestClass.class.getResourceAsStream(rn);
+            assertNotNull(in);
+            ClassModel model;
+            try (in) {
+                model = ClassFile.of().parse(in.readAllBytes());
+            }
+            var classes = new ArrayList<Class<?>>();
+            for (int i = 0; i < CLASS_COUNT; i++) {
+                String cn = TestClass.class.getName() + "__" + +i;
+                byte[] classBytes = ClassFile.of().transformClass(
+                        model,
+                        ClassDesc.of(cn),
+                        (builder, element) -> {
+                            if (element instanceof MethodModel method
+                                    && method.methodName().equalsString("<clinit>")) {
+                                builder.with(method);
+                            }
+                        });
+                Class<?> cl = MethodHandles.lookup().defineClass(classBytes);
+                classes.add(cl);
+            }
+
+            var ex = new AtomicReference<Throwable>();
+            var threads = new ArrayList<Thread>();
+            try {
+                // start threads to initialize the classes
+                for (Class<?> cl : classes) {
+                    Thread initThread = Thread.ofPlatform()
+                            .start(() -> {
+                                try {
+                                    MethodHandles.lookup().ensureInitialized(cl);
+                                } catch (Throwable e) {
+                                    ex.compareAndSet(null, e);
+                                }
+                            });
+                    threads.add(initThread);
+                }
+
+                // wait for all to park in class initializer
+                BARRIER.arriveAndAwaitAdvance();
+
+                // start virtual threads that invoke Class.forName and wait
+                for (Class<?> cl : classes) {
+                    var started = new Semaphore(0);
+                    Thread vthread = Thread.ofVirtual()
+                            .start(() -> {
+                                try {
+                                    started.release();
+                                    Class<?> clazz = Class.forName(cl.getName());
+                                    assertSame(cl, clazz);
+                                    assertEquals(2, BARRIER.getPhase(), "Class.forName returned too early");
+                                } catch (Throwable e) {
+                                    ex.compareAndSet(null, e);
+                                }
+                            });
+                    threads.add(vthread);
+                    started.acquire();
+                }
+
+                BARRIER.arriveAndDeregister();  // release initializer threads
+
+            } catch (Throwable e) {
+                BARRIER.forceTermination();
+                ex.compareAndSet(null, e);
+            } finally {
+                for (Thread t : threads) {
+                    t.join();
+                }
+            }
+            assertNull(ex.get(), "Virtual thread failed");
         }
     }
 
@@ -152,28 +265,25 @@ class ClassForName {
         }
         VThreadRunner.run(() -> {
             String cn = TestClass.class.getName();
-
             var err = assertThrows(ExceptionInInitializerError.class, () -> Class.forName(cn));
             assertInstanceOf(ArithmeticException.class, err.getCause());
-
-
             assertThrows(NoClassDefFoundError.class,() -> Class.forName(cn));
-
         });
     }
 
     /**
-     * Test a virtual thread waiting in Class.forName when the class initializer throws.
+     * Test a virtual thread waiting in Class.forName for another thread to
+     * execute the class initializer and the class initializer throws.
      */
     @Nested
     class InitializerThrowsWhileWaiting {
-        static final Semaphore clInitStarted = new Semaphore(0);
-        static final Semaphore readyToThrow = new Semaphore(0);
+        static final Semaphore CLINIT_STARTED = new Semaphore(0);
+        static final Semaphore READY_TO_THROWN = new Semaphore(0);
 
         class TestClass {
             static {
-                clInitStarted.release();
-                readyToThrow.acquireUninterruptibly();
+                CLINIT_STARTED.release();
+                READY_TO_THROWN.acquireUninterruptibly();
                 if (true) throw new ArithmeticException();
             }
         }
@@ -184,12 +294,16 @@ class ClassForName {
             var ex2 = new AtomicReference<Throwable>();
 
             Thread initThread = Thread.ofPlatform()
-                    .uncaughtExceptionHandler((_, e) -> ex1.set(e))
-                    .unstarted(TestClass::new);
+                    .unstarted(() -> {
+                        try {
+                            var _ = new TestClass();
+                        } catch (Throwable e) {
+                            ex1.set(e);
+                        }
+                    });
 
             var vthreadStarted = new Semaphore(0);
             Thread vthread = Thread.ofVirtual()
-                    .uncaughtExceptionHandler((_, e) -> ex2.set(e))
                     .unstarted(() -> {
                         vthreadStarted.release();
                         try {
@@ -202,12 +316,12 @@ class ClassForName {
 
             initThread.start();
             try {
-                clInitStarted.acquire();
+                CLINIT_STARTED.acquire();
                 vthread.start();
                 vthreadStarted.acquire();
                 Thread.sleep(1000); // give time for virtual thread to unmount
             } finally {
-                readyToThrow.release();
+                READY_TO_THROWN.release();
                 initThread.join();
                 vthread.join();
             }
@@ -226,73 +340,15 @@ class ClassForName {
      */
     @Nested
     class InterruptWhileWaiting {
-        static final Semaphore clInitStarted = new Semaphore(0);
-        static final Semaphore clInitFinish = new Semaphore(0);
+        static final Semaphore CLINIT_STARTED = new Semaphore(0);
+        static final Semaphore CLINIT_FINISH = new Semaphore(0);
+        static volatile boolean CLINIT_FINISHED;
 
         class TestClass {
             static {
-                clInitStarted.release();
-                clInitFinish.acquireUninterruptibly();
-            }
-        }
-
-        @Test
-        void test() throws Exception {
-            var ex = new AtomicReference<Throwable>();
-
-            Thread initThread = Thread.ofPlatform()
-                    .uncaughtExceptionHandler((_, e) -> ex.compareAndSet(null, e))
-                    .unstarted(TestClass::new);
-
-            var vthreadStarted = new Semaphore(0);
-            Thread vthread = Thread.ofVirtual()
-                    .uncaughtExceptionHandler((_, e) -> ex.compareAndSet(null, e))
-                    .unstarted(() -> {
-                        vthreadStarted.release();
-                        try {
-                            Class<?> cl = Class.forName(TestClass.class.getName());
-                            assertSame(cl, TestClass.class);
-                            assertTrue(Thread.currentThread().isInterrupted());
-                        } catch (Throwable e) {
-                            ex.set(e);
-                        }
-                    });
-
-            initThread.start();
-            try {
-                clInitStarted.acquire();
-                vthread.start();
-                vthreadStarted.acquire();
-
-                // interrupt virtual thread while it waits
-                for (int i = 0; i < 3; i++) {
-                    vthread.interrupt();
-                    Thread.sleep(100);
-                }
-
-            } finally {
-                clInitFinish.release();
-                initThread.join();
-                vthread.join();
-            }
-
-            // no exception should have happened
-            assertNull(ex.get());
-        }
-    }
-
-    /**
-     * Test a virtual thread waiting in Class.forName when pinned.
-     */
-    @Nested
-    class WaitingWhilePinned {
-        static final Semaphore clInitStarted = new Semaphore(0);
-        static final Semaphore clInitFinish = new Semaphore(0);
-
-        class TestClass {
-            static {
-                clInitStarted.release();
-                clInitFinish.acquireUninterruptibly();
+                CLINIT_STARTED.release();
+                CLINIT_FINISH.acquireUninterruptibly();
+                CLINIT_FINISHED = true;
             }
         }
 
@@ -304,13 +360,72 @@ class ClassForName {
 
             var vthreadStarted = new Semaphore(0);
             Thread vthread = Thread.ofVirtual()
-                    .uncaughtExceptionHandler((_, e) -> ex.set(e))
+                    .unstarted(() -> {
+                        vthreadStarted.release();
+                        try {
+                            Class<?> cl = Class.forName(TestClass.class.getName());
+                            assertSame(cl, TestClass.class);
+                            assertTrue(CLINIT_FINISHED, "<clinit> finished??");
+                            assertTrue(Thread.currentThread().isInterrupted());
+                        } catch (Throwable e) {
+                            ex.set(e);
+                        }
+                    });
+
+            initThread.start();
+            try {
+                CLINIT_STARTED.acquire();
+                vthread.start();
+                vthreadStarted.acquire();
+
+                // interrupt virtual thread while it waits
+                for (int i = 0; i < 3; i++) {
+                    vthread.interrupt();
+                    Thread.sleep(100);
+                }
+
+            } finally {
+                CLINIT_FINISH.release();
+                initThread.join();
+                vthread.join();
+            }
+
+            assertNull(ex.get(), "Thread executing or waiting for <clinit> failed");
+        }
+    }
+
+    /**
+     * Test a virtual thread waiting in Class.forName when pinned.
+     */
+    @Nested
+    class WaitingWhilePinned {
+        static final Semaphore CLINIT_STARTED = new Semaphore(0);
+        static final Semaphore CLINIT_FINISH = new Semaphore(0);
+        static volatile boolean CLINIT_FINISHED;
+
+        class TestClass {
+            static {
+                CLINIT_STARTED.release();
+                CLINIT_FINISH.acquireUninterruptibly();
+                CLINIT_FINISHED = true;
+            }
+        }
+
+        @Test
+        void test() throws Exception {
+            var ex = new AtomicReference<Throwable>();
+
+            Thread initThread = Thread.ofPlatform().unstarted(TestClass::new);
+
+            var vthreadStarted = new Semaphore(0);
+            Thread vthread = Thread.ofVirtual()
                     .unstarted(() -> {
                         vthreadStarted.release();
                         VThreadPinner.runPinned(() -> {
                             try {
                                 Class<?> cl = Class.forName(TestClass.class.getName());
                                 assertSame(cl, TestClass.class);
+                                assertTrue(CLINIT_FINISHED, "<clinit> finished??");
                             } catch (Throwable e) {
                                 ex.set(e);
                             }
@@ -319,24 +434,22 @@ class ClassForName {
 
             initThread.start();
             try {
-                clInitStarted.acquire();
+                CLINIT_STARTED.acquire();
                 vthread.start();
                 vthreadStarted.acquire();
                 Thread.sleep(1000); // give time for virtual thread to start waiting
             } finally {
-                clInitFinish.release();
+                CLINIT_FINISH.release();
                 initThread.join();
                 vthread.join();
             }
 
-            // no exception should have happened
-            assertNull(ex.get());
+            assertNull(ex.get(), "Thread waiting for <clinit> failed");
         }
     }
 
     /**
-     * Tests a virtual thread calling the 3-arg Class.forName a initialize
-     * parameter of false or true.
+     * Test a virtual thread calling the 3-arg Class.forName method.
      */
     @Nested
     class InitializeParam {
@@ -371,18 +484,20 @@ class ClassForName {
     }
 
     /**
-     * Tests a virtual thread calling the 3-arg Class.forName with initialize == false
+     * Test a virtual thread calling the 3-arg Class.forName with initialize==false
      * while another thread is initializing the class.
      */
     @Nested
     class InitializeFalseDoesNotWait {
-        static final Semaphore clInitStarted = new Semaphore(0);
-        static final Semaphore clInitFinish = new Semaphore(0);
+        static final Semaphore CLINIT_STARTED = new Semaphore(0);
+        static final Semaphore CLINIT_FINISH = new Semaphore(0);
+        static volatile boolean CLINIT_FINISHED;
 
         class TestClass {
             static {
-                clInitStarted.release();
-                clInitFinish.acquireUninterruptibly();
+                CLINIT_STARTED.release();
+                CLINIT_FINISH.acquireUninterruptibly();
+                CLINIT_FINISHED = true;
             }
         }
 
@@ -391,18 +506,20 @@ class ClassForName {
             Thread initThread = Thread.ofPlatform().start(TestClass::new);
             try {
                 VThreadRunner.run(() -> {
-                    clInitStarted.acquire();
+                    CLINIT_STARTED.acquire();
 
                     // should not wait
                     ClassLoader loader = TestClass.class.getClassLoader();
                     assertSame(TestClass.class, Class.forName(TestClass.class.getName(), false, loader));
                     assertSame(TestClass[].class, Class.forName(TestClass[].class.getName(), false, loader));
                     assertSame(TestClass[].class, Class.forName(TestClass[].class.getName(), true, loader));
+                    assertFalse(CLINIT_FINISHED, "<clinit> finished??");
                 });
             } finally {
-                clInitFinish.release();
+                CLINIT_FINISH.release();
                 initThread.join();
             }
+            assertTrue(CLINIT_FINISHED, "<clinit> did not finish");
         }
     }
 

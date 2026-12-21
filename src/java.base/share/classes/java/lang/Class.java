@@ -602,8 +602,9 @@ public final class Class<T> implements java.io.Serializable,
      * Try to initialize this class. The method may run the class initializer,
      * wait for another thread to initialize the class, or throw. If a virtual
      * thread is preempted while waiting then it will return when the thread
-     * continues execution after being notified. The caller must re-check the
-     * initialization state.
+     * continues execution after being notified. The caller must invoke
+     * {@link #shouldTryInitClass()} to check if the method needs to be
+     * invoked again.
      */
     private native void tryInitClass();
 
