@@ -169,7 +169,7 @@ jint init_globals() {
   accessFlags_init();
   InterfaceSupport_init();
   SharedRuntime::generate_stubs();
-  SharedRuntime::init_adapter_library(); // do this after AOTCodeCache::init_shared_blobs_table
+  SharedRuntime::init_adapter_library(); // do this after stubs are generated
   return JNI_OK;
 }
 

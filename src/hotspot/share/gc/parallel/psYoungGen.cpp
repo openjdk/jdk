@@ -33,6 +33,7 @@
 #include "gc/shared/spaceDecorator.hpp"
 #include "logging/log.hpp"
 #include "oops/oop.inline.hpp"
+#include "runtime/init.hpp"
 #include "runtime/java.hpp"
 #include "utilities/align.hpp"
 
@@ -296,11 +297,15 @@ bool PSYoungGen::try_expand_to_hold(size_t word_size) {
   assert(new_eden_end > eden_space()->end(), "inv");
   MemRegion edenMR = MemRegion(eden_space()->bottom(), new_eden_end);
 
+  WorkerThreads* workers = is_init_completed()
+                         ? &ParallelScavengeHeap::heap()->workers()
+                         : nullptr;
+
   eden_space()->initialize(edenMR,
                            eden_space()->is_empty(),
                            SpaceDecorator::DontMangle,
                            MutableSpace::SetupPages,
-                           &ParallelScavengeHeap::heap()->workers());
+                           workers);
 
   if (ZapUnusedHeapArea) {
     eden_space()->mangle_unused_area();

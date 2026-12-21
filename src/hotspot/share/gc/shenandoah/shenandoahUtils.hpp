@@ -71,6 +71,7 @@ class ShenandoahGeneration;
 class ShenandoahGCSession : public StackObj {
 private:
   ShenandoahHeap* const _heap;
+  GCCause::Cause const _cause;
   ShenandoahGeneration* const _generation;
   GCTimer*  const _timer;
   GCTracer* const _tracer;
@@ -255,20 +256,6 @@ private:
 public:
   ShenandoahParallelWorkerSession(uint worker_id) : ShenandoahWorkerSession(worker_id) { }
   ~ShenandoahParallelWorkerSession();
-};
-
-// Regions cannot be uncommitted when concurrent reset is zeroing out the bitmaps.
-// This CADR class enforces this by forbidding region uncommits while it is in scope.
-class ShenandoahNoUncommitMark : public StackObj {
-  ShenandoahHeap* const _heap;
-public:
-  explicit ShenandoahNoUncommitMark(ShenandoahHeap* heap) : _heap(heap) {
-    _heap->forbid_uncommit();
-  }
-
-  ~ShenandoahNoUncommitMark() {
-    _heap->allow_uncommit();
-  }
 };
 
 // Emit log messages for the beginning and end of an allocation stall.

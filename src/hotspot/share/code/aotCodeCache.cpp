@@ -26,6 +26,7 @@
 #include "asm/macroAssembler.hpp"
 #include "cds/aotCacheAccess.hpp"
 #include "cds/aotCompressedPointers.hpp"
+#include "cds/aotLogging.hpp"
 #include "cds/aotMetaspace.hpp"
 #include "cds/cds_globals.hpp"
 #include "cds/cdsConfig.hpp"
@@ -195,8 +196,8 @@ static void report_store_failure() {
 // and does final AOT state and flags settings.
 //
 // 5. AOTCodeCache::init2() is called after universe_init()
-// when all GC settings are finalized. AOT code cache is
-// verified and AOTCodeAddressTable is populated by
+// when all GC settings are finalized. Cached C strings are
+// loaded and AOTCodeAddressTable is populated by
 // external addresses.
 //
 // 6. AOTCodeCache::init3() is called just before
@@ -364,13 +365,6 @@ void AOTCodeCache::init2() {
   if (opened_cache == nullptr) {
     return;
   }
-  // After Universe initialized
-  if (!opened_cache->verify_config_on_use()) { // Check on AOT code loading
-    delete opened_cache;
-    opened_cache = nullptr;
-    report_load_failure();
-    return;
-  }
 
   // Report contents of AOT code cache after verification passed
   Header* header = opened_cache->_load_header;
@@ -463,58 +457,17 @@ void AOTCodeCache::init3() {
   }
 }
 
+static bool _dump_finished    = false;
 static uint _dump_jvmti_state = 0;
 
-bool AOTCodeCache::dump() {
+bool AOTCodeCache::dump(void* aot_code_header) {
   if (is_on_for_dump()) { // It will also return false if there was failure
+    precond(aot_code_header != nullptr);
     _dump_jvmti_state = get_jvmti_state(); // call before Compile_lock
     MutexLocker ml(Compile_lock);
-    return _cache->finish_write();
+    return _cache->finish_write((Header*)aot_code_header);
   }
   return false;
-}
-
-class CachedCodeDirectory {
-public:
-  uint _aot_code_size;
-  char* _aot_code_data;
-
-  void set_aot_code_data(uint size, char* aot_data) {
-    _aot_code_size = size;
-    AOTCacheAccess::set_pointer(&_aot_code_data, aot_data);
-  }
-
-  static CachedCodeDirectory* create();
-};
-
-// Storing AOT code in the AOT code region (ac) of AOT Cache:
-//
-// [1] Use CachedCodeDirectory to keep track of all of data related to AOT code.
-//     E.g., you can build a hash table to record what methods have been archived.
-//
-// [2] Memory for all data for AOT code, including CachedCodeDirectory, should be
-//     allocated using AOTCacheAccess::allocate_aot_code_region().
-//
-// [3] CachedCodeDirectory must be the very first allocation.
-//
-// [4] Two kinds of pointer can be stored:
-//     - A pointer p that points to metadata. AOTCacheAccess::can_generate_aot_code(p) must return true.
-//     - A pointer to a buffer returned by AOTCacheAccess::allocate_aot_code_region().
-//       (It's OK to point to an interior location within this buffer).
-//     Such pointers must be stored using AOTCacheAccess::set_pointer()
-//
-// The buffers allocated by AOTCacheAccess::allocate_aot_code_region() are in a contiguous region. At runtime, this
-// region is mapped to the process address space. All the pointers in this buffer are relocated as necessary
-// (e.g., to account for the runtime location of the CodeCache).
-//
-// This is always at the very beginning of the mmapped CDS "ac" (AOT code) region
-static CachedCodeDirectory* _aot_code_directory = nullptr;
-
-CachedCodeDirectory* CachedCodeDirectory::create() {
-  assert(AOTCacheAccess::is_aot_code_region_empty(), "must be");
-  CachedCodeDirectory* dir = (CachedCodeDirectory*)AOTCacheAccess::allocate_aot_code_region(sizeof(CachedCodeDirectory));
-  dir->set_aot_code_data(0, nullptr);
-  return dir;
 }
 
 #define DATA_ALIGNMENT HeapWordSize
@@ -548,11 +501,33 @@ AOTCodeCache::AOTCodeCache(bool is_dumping, bool is_using) :
   _compile_id(0),
   _comp_level(0)
 {
-  // Read header at the begining of cache
   if (_for_use) {
-    // Read cache
+    // Read header from the header of the enclosing AOT cache
+    Header* header = (Header*)AOTCacheAccess::aot_code_header();
+    if (header == nullptr) {
+      log_warning(aot, codecache, init)("Failed to obtain AOT code cache header");
+      set_failed();
+      return;
+    }
+    // Verify header before loading AOT code cache
+    if (!header->verify()) {
+      set_failed();
+      return;
+    }
+    // Verify CPU features
+    if (!verify_cpu_features()) {
+      set_failed();
+      return;
+    }
+    // Verify recorded VM configuration
+    if (!header->verify_config()) {
+      set_failed();
+      return;
+    }
+
     size_t load_size = AOTCacheAccess::get_aot_code_region_size();
-    size_t header_size = sizeof(CachedCodeDirectory) + sizeof(Header);
+    // The first word in AOT code cache is its size.
+    size_t header_size = align_up(sizeof(uint), DATA_ALIGNMENT);
     assert(load_size >= header_size, "aot code region is too small: %zu < %zu", load_size, header_size);
     ReservedSpace rs = MemoryReserver::reserve(load_size, mtCode);
     if (!rs.is_reserved()) {
@@ -566,40 +541,38 @@ AOTCodeCache::AOTCodeCache(bool is_dumping, bool is_using) :
       set_failed();
       return;
     }
-    _aot_code_directory = (CachedCodeDirectory*)rs.base();
+    char* ac_base = (char*)rs.base();
 
     // Do several checks to make sure cache is valid.
 
-    _load_size = _aot_code_directory->_aot_code_size;
-    if (_load_size < (uint)sizeof(Header)) {
-      load_failure_log().print_cr("AOT Code Cache disabled: _aot_code_size is small %u", _load_size);
+    if (!is_aligned(ac_base, DATA_ALIGNMENT)) {
+      load_failure_log().print_cr("AOT Code Cache disabled: AOT code data is not aligned");
+      set_failed();
+      return;
+    }
+    _load_buffer = ac_base;
+
+    _load_size = *(uint*)addr(0);
+    if (_load_size < (uint)header_size) {
+      load_failure_log().print_cr("AOT Code Cache disabled: AOT code size is small %u", _load_size);
+      set_failed();
+      return;
+    }
+    if (_load_size > (uint)load_size) {
+      load_failure_log().print_cr("AOT Code Cache disabled: AOT code size is big %u", _load_size);
       set_failed();
       return;
     }
 
-    _load_buffer = _aot_code_directory->_aot_code_data;
-    if (!is_aligned(_load_buffer, DATA_ALIGNMENT)) {
-      load_failure_log().print_cr("AOT Code Cache disabled: _aot_code_data is not aligned");
-      set_failed();
-      return;
-    }
-    if (p2u(_load_buffer) < p2u(rs.base())) {
-      load_failure_log().print_cr("AOT Code Cache disabled: _aot_code_data " INTPTR_FORMAT " points outside reserved space " INTPTR_FORMAT, p2i(_load_buffer), p2i(rs.base()));
-      set_failed();
-      return;
-    }
-    uintptr_t offset = p2u(_load_buffer) - p2u(rs.base());
-    if (offset < sizeof(CachedCodeDirectory) || offset > load_size || _load_size > load_size - offset) {
-      load_failure_log().print_cr("AOT Code Cache disabled: damaged CachedCodeDirectory data");
+    if (_load_size != header->cache_size()) {
+      load_failure_log().print_cr("AOT Code Cache disabled: AOT Code Cache size %u != %u recorded in AOT Code header",
+                                  _load_size, header->cache_size());
       set_failed();
       return;
     }
 
-    _load_header = (Header*)addr(0);
-    if (!_load_header->verify(_load_size)) {
-      set_failed();
-      return;
-    }
+    _load_header = header;
+
     load_info_log().print_cr("Mapped %u bytes at address " INTPTR_FORMAT " from AOT Code Cache", _load_size, p2i(_load_buffer));
   }
   if (_for_dump) {
@@ -732,6 +705,8 @@ void AOTCodeCache::Config::record() {
   _compressedOopBase     = CompressedOops::base();
   _compressedOopShift    = CompressedOops::shift();
   _compressedKlassBase   = CompressedKlassPointers::base();
+  assert(_compressedKlassBase != nullptr, "enforced by AOTMetaspace::map_archives()");
+  _compressedKlassShift  = CompressedKlassPointers::shift();
   _codeCacheSize         = pointer_delta(CodeCache::high_bound(), CodeCache::low_bound(), 1);
 
 #if defined(X86) && !defined(ZERO)
@@ -816,7 +791,35 @@ bool AOTCodeCache::Header::verify_c2_state() const {
 }
 #endif // COMPILER2
 
-bool AOTCodeCache::Header::verify_cpu_features(AOTCodeCache* cache) const {
+void AOTCodeCache::print_cpu_features(outputStream* st, bool actual_jvm_setting) {
+  ResourceMark rm;
+  stringStream ss;
+  int archived_cpu_features_size;
+  int cpu_features_size_jvm = VM_Version::cpu_features_size();
+  void* archived_cpu_features = AOTCacheAccess::archived_cpu_features(archived_cpu_features_size);
+  st->print_cr("- cpu features size:                         %d", actual_jvm_setting ? cpu_features_size_jvm : archived_cpu_features_size);
+  if (archived_cpu_features != nullptr) {
+    VM_Version::get_cpu_features_name(archived_cpu_features, ss);
+    stringStream ss_jvm;
+    void* cpu_features_jvm = NEW_RESOURCE_ARRAY(char, VM_Version::cpu_features_size());
+    VM_Version::cpu_features_for_aot_cache(cpu_features_jvm);
+    VM_Version::get_cpu_features_name(cpu_features_jvm, ss_jvm);
+    st->print_cr("- cpu features:                             %s", actual_jvm_setting ? ss_jvm.as_string() : ss.as_string());
+  }
+}
+
+void AOTCodeCache::log_cpu_features() {
+  if (log_is_enabled(Info, aot, setting, required)) {
+    LogStreamHandle(Info, aot, setting, required) aot_settings_log;
+    print_cpu_features(&aot_settings_log, /* actual_jvm_setting */ false);
+  }
+  if (log_is_enabled(Info, aot, setting, selected)) {
+    LogStreamHandle(Info, aot, setting, selected) jvm_settings_log;
+    print_cpu_features(&jvm_settings_log, /* actual_jvm_setting */ true);
+  }
+}
+
+bool AOTCodeCache::verify_cpu_features() {
   LogStreamHandle(Debug, aot, codecache, init) log;
   int cpu_features_size;
   void* cached_cpu_features_buffer = AOTCacheAccess::archived_cpu_features(cpu_features_size);
@@ -848,7 +851,7 @@ bool AOTCodeCache::Header::verify_cpu_features(AOTCodeCache* cache) const {
       ResourceMark rm; // required for stringStream::as_string()
       load_failure_log().print_cr("AOT Code Cache disabled: cpu features are incompatible");
       char* runtime_cpu_features = NEW_RESOURCE_ARRAY(char, VM_Version::cpu_features_size());
-      VM_Version::store_cpu_features(runtime_cpu_features);
+      VM_Version::cpu_features_for_aot_cache(runtime_cpu_features);
 
       stringStream missing_features;
       VM_Version::get_missing_features_name(cached_cpu_features_buffer, runtime_cpu_features, missing_features);
@@ -909,10 +912,102 @@ bool check_config(T saved, T current, const char* name) {
   }
 }
 
+// Helpers to output aot cache config and actual jvm config to make an easy diff between them.
+inline void print_config_prefix(outputStream* st, const char* name) {
+  st->print("- %s:%*s", name, MAX2(1, 41 - (int)strlen(name)), "");
+}
+
+inline void print_config_value(outputStream* st, const char* name, CollectedHeap::Name value) {
+  print_config_prefix(st, name);
+  st->print_cr("%s", GCConfig::hs_err_name(value));
+}
+
+inline void print_config_value(outputStream* st, const char* name, bool value) {
+  print_config_prefix(st, name);
+  st->print_cr("%s", value ? "true" : "false");
+}
+
+inline void print_config_value(outputStream* st, const char* name, int value) {
+  print_config_prefix(st, name);
+  st->print_cr("%d", value);
+}
+
+inline void print_config_value(outputStream* st, const char* name, uint value) {
+  print_config_prefix(st, name);
+  st->print_cr("%u", value);
+}
+
+inline void print_config_value(outputStream* st, const char* name, address value) {
+  print_config_prefix(st, name);
+  st->print_cr("%p", value);
+}
+
+#ifdef _LP64
+inline void print_config_value(outputStream* st, const char* name, intx value) {
+  print_config_prefix(st, name);
+  st->print_cr("%zd", value);
+}
+
+inline void print_config_value(outputStream* st, const char* name, uintx value) {
+  print_config_prefix(st, name);
+  st->print_cr("%zu", value);
+}
+#endif
+
+void AOTCodeCache::Config::print_on(outputStream* st, bool actual_jvm_setting) const {
+#define AOTCODECACHE_LOG_VAR(type, name) \
+  print_config_value(st, #name, actual_jvm_setting ? name : _saved_ ## name);
+#define AOTCODECACHE_LOG_FUN(type, name, fun) \
+  print_config_value(st, #name, actual_jvm_setting ? fun : _saved_ ## name);
+
+  AOTCODECACHE_CONFIGS_DO(AOTCODECACHE_LOG_VAR, AOTCODECACHE_LOG_FUN);
+
+#undef AOTCODECACHE_LOG_VAR
+#undef AOTCODECACHE_LOG_FUN
+
+  // Special configs that cannot be checked with macros.
+  // Conditions for logging them should match with Config::verify().
+  // CompressedKlassPointers::base() and shift() are exception,
+  // they are not set when this logging is called and the enclosing
+  // AOT cache logging have them already.
+
+  // Different COOP base's values are allowed when both are not nullptr
+  // because assembler encoding will be the same.
+  // Log base's values only if they are nullptr, they should match in such case.
+  if (_compressedOopBase == nullptr || CompressedOops::base() == nullptr) {
+    print_config_value(st, "CompressedOops::base()", actual_jvm_setting ? CompressedOops::base() : _compressedOopBase);
+  }
+  print_config_value(st, "CompressedOops::shift()", actual_jvm_setting ? CompressedOops::shift() : _compressedOopShift);
+
+#if defined(X86) && !defined(ZERO)
+  print_config_value(st, "UseUnalignedLoadStores", actual_jvm_setting ? UseUnalignedLoadStores : _useUnalignedLoadStores);
+#endif
+
+#if (defined(AARCH64) || defined(RISCV64)) && !defined(ZERO)
+  print_config_value(st, "AvoidUnalignedAccesses", actual_jvm_setting ? AvoidUnalignedAccesses : _avoidUnalignedAccesses);
+#endif
+
+#if defined(RISCV64) && defined(COMPILER2)
+  print_config_value(st, "AlignVector", actual_jvm_setting ? AlignVector : _alignVector);
+#endif
+
+  print_config_value(st, "JVMTI state", actual_jvm_setting ? AOTCodeCache::get_jvmti_state() : _jvmti_state);
+}
+
+void AOTCodeCache::Config::log_settings() const {
+  if (log_is_enabled(Info, aot, setting, required)) {
+    LogStreamHandle(Info, aot, setting, required) aot_config_log;
+    print_on(&aot_config_log, false);
+  }
+  if (log_is_enabled(Info, aot, setting, selected)) {
+    LogStreamHandle(Info, aot, setting, selected) jvm_config_log;
+    print_on(&jvm_config_log, true);
+  }
+}
+
 bool AOTCodeCache::Config::verify() const {
-  // Tests for config options which might affect validity of adapters,
-  // stubs or nmethods. Currently we take a pessemistic stand and
-  // drop the whole cache if any of these are changed.
+  // Check configuration options that may affect the validity of adapters,
+  // stubs, or nmethods. For now, any mismatch invalidates the entire cache.
 
 #define AOTCODECACHE_CHECK_VAR(type, name) \
   if (!check_config(_saved_ ## name, name, #name)) { return false; }
@@ -924,6 +1019,8 @@ bool AOTCodeCache::Config::verify() const {
   // Special configs that cannot be checked with macros
 #define COMPRESSED_OOPS_HINT "Consider adding -XX:+AOTCompatibleOopCompression when creating the AOT cache"
 
+  // Different base's values are allowed when both are not nullptr
+  // because assembler encoding will be the same.
   if ((_compressedOopBase == nullptr || CompressedOops::base() == nullptr) && (_compressedOopBase != CompressedOops::base())) {
     load_failure_log().print_cr("AOT Code Cache disabled: incompatible CompressedOops::base(): %p vs current %p",
                                 _compressedOopBase, CompressedOops::base());
@@ -935,10 +1032,14 @@ bool AOTCodeCache::Config::verify() const {
     load_failure_log().print_cr(COMPRESSED_OOPS_HINT);
     return false;
   }
-  if ((_compressedKlassBase == nullptr || CompressedKlassPointers::base() == nullptr) && (_compressedKlassBase != CompressedKlassPointers::base())) {
-    load_failure_log().print_cr("AOT Code Cache disabled: incompatible CompressedKlassPointers::base(): %p vs current %p", _compressedKlassBase, CompressedKlassPointers::base());
-    return false;
-  }
+
+  // AOTMetaspace::map_archives() guarantees that CompressedKlassPointers::base()
+  // is not nullptr and shift() are the same in assembly phase and production run.
+  // Different base's values are allowed when both are not nullptr
+  // because assembler encoding will be the same.
+  assert(CompressedKlassPointers::base() != nullptr, "enforced by AOTMetaspace::map_archives() in production run");
+  assert(_compressedKlassBase != nullptr, "enforced by AOTMetaspace::map_archives() when AOT archive was created");
+  assert(CompressedKlassPointers::shift() == _compressedKlassShift, "enforced by AOTMetaspace::map_archives()");
 
 #if defined(X86) && !defined(ZERO)
   // switching off UseUnalignedLoadStores can affect validity of fill
@@ -977,7 +1078,7 @@ bool AOTCodeCache::Config::verify() const {
 
 // Layout of AOT code cache
 //
-// Header
+// (uint) Total size of AOT code cache. It is duplicate of Header::_cache_size.
 // AOT preload code entries 'AOTCodeEntry preload_entries[preload_entries_count]' array
 // AOT preload code
 // 'uint preload_table[preload_entries_count]' array
@@ -1022,13 +1123,9 @@ size_t AOTCodeCache::Header::verify_section(uint offset,
   return end_offset;
 }
 
-bool AOTCodeCache::Header::verify(uint load_size) const {
+bool AOTCodeCache::Header::verify() const {
   if (_version != AOT_CODE_VERSION) {
     load_failure_log().print_cr("AOT Code Cache disabled: different AOT Code version %d vs %d recorded in AOT Code header", AOT_CODE_VERSION, _version);
-    return false;
-  }
-  if (load_size != _cache_size) {
-    load_failure_log().print_cr("AOT Code Cache disabled: AOT Code Cache size %u != %u recorded in AOT Code header", load_size, _cache_size);
     return false;
   }
 
@@ -1036,8 +1133,8 @@ bool AOTCodeCache::Header::verify(uint load_size) const {
   uint preload_offset = preload_entries_offset();
   uint preload_count  = preload_entries_count();
   size_t entry_size   = sizeof(AOTCodeEntry);
-  size_t head_end = align_up(sizeof(Header), DATA_ALIGNMENT);
-  size_t preload_end  = verify_section(preload_offset, preload_count, entry_size, head_end, "preload entries");
+  size_t start = align_up(sizeof(uint), DATA_ALIGNMENT);
+  size_t preload_end  = verify_section(preload_offset, preload_count, entry_size, start, "preload entries");
   if (preload_end == 0) {
     return false;
   }
@@ -1786,7 +1883,7 @@ static int preload_cmp(const void *i, const void *j) {
   return a > b ? 1 : a < b ? -1 : 0;
 }
 
-bool AOTCodeCache::finish_write() {
+bool AOTCodeCache::finish_write(Header* header) {
   if (!align_write()) {
     return false;
   }
@@ -1808,10 +1905,8 @@ bool AOTCodeCache::finish_write() {
     return false; // Nothing to write
   }
   {
-    _aot_code_directory = CachedCodeDirectory::create();
-    assert(_aot_code_directory != nullptr, "Sanity check");
-
-    uint header_size = (uint)align_up(sizeof(AOTCodeCache::Header), DATA_ALIGNMENT);
+    // Reserve space for cache size
+    uint header_size = (uint)align_up(sizeof(uint), DATA_ALIGNMENT);
     uint search_count = code_count * 2;
     uint search_size = search_count * sizeof(uint);
     uint preload_table_size = code_count * sizeof(uint);
@@ -1825,7 +1920,7 @@ bool AOTCodeCache::finish_write() {
     char* buffer = (char *)AOTCacheAccess::allocate_aot_code_region(total_size + DATA_ALIGNMENT);
     assert(buffer != nullptr, "CDS should already throw OOM error");
     char* start = align_up(buffer, DATA_ALIGNMENT);
-    char* current = start + header_size; // Skip header
+    char* current = start + header_size;
 
     // Create ordered search table for entries [id, index];
     uint* search = NEW_C_HEAP_ARRAY(uint, search_count, mtCode);
@@ -1964,7 +2059,6 @@ bool AOTCodeCache::finish_write() {
            _table->final_extrs_length(), extrs_len);
 
     // Finalize header
-    AOTCodeCache::Header* header = (AOTCodeCache::Header*)start;
     header->init(size,
                  preload_entries_cnt, preload_entries_offset, preload_table_offset,
                  entries_count, new_entries_offset, search_table_offset,
@@ -1974,13 +2068,14 @@ bool AOTCodeCache::finish_write() {
                  stats.entry_count(AOTCodeEntry::C2Blob),
                  extrs2_len, extrs_len);
 
-    _aot_code_directory->set_aot_code_data(size, start);
+    // Record cache size;
+    *reinterpret_cast<uint*>(start) = size;
 
     log_stats_on_exit(stats);
     LogStreamHandle(Info, aot, codecache, exit) log;
     if (log.is_enabled()) {
       log.print_cr("  AOT code cache size: %u bytes", size);
-      log.print_cr("    header size:        %u", header_size);
+      log.print_cr("    cache size word:    %u", header_size);
       log.print_cr("    total code size:    %u (max code's size: %u)", code_size, max_size);
       log.print_cr("    entries size:       %u", entries_size);
       log.print_cr("    entry search table: %u", search_size);
@@ -1988,6 +2083,7 @@ bool AOTCodeCache::finish_write() {
       log.print_cr("Wrote %d AOT code entries to AOT Code Cache", total_entries_cnt);
     }
   }
+  _dump_finished = true;
   return true;
 }
 
@@ -2009,7 +2105,7 @@ bool AOTCodeCache::store_code_blob(CodeBlob& blob, AOTCodeEntry::Kind entry_kind
   // we need to take a lock to prevent race between compiler threads generating AOT code
   // and the main thread generating adapter
   MutexLocker ml(Compile_lock);
-  if (!is_on() || (is_on_for_dump() && _aot_code_directory != nullptr)) {
+  if (!is_on() || (is_on_for_dump() && _dump_finished)) {
     return false; // AOT code cache was already dumped or failed.
   }
 
@@ -2428,6 +2524,10 @@ CodeBlob* AOTCodeReader::compile_code_blob(const char* name, AOTCodeEntry::Kind 
     if (!read_int(&_cached_stub_data_count)) {
       return nullptr;
     }
+    if (!is_valid_count(_cached_stub_data_count)) {
+      set_lookup_failed("Damaged AOT blob: invalid stub data count");
+      return nullptr;
+    }
     uint stub_data_size = (uint)_cached_stub_data_count * sizeof(uint);
     if (!get_set_read_position((address*)&_cached_stub_data, stub_data_size)) {
       return nullptr;
@@ -2436,6 +2536,10 @@ CodeBlob* AOTCodeReader::compile_code_blob(const char* name, AOTCodeEntry::Kind 
 
   if (load_relocations) {
     if (!read_int(&_id_for_reloc_count)) {
+      return nullptr;
+    }
+    if (!is_valid_count(_id_for_reloc_count)) {
+      set_lookup_failed("Damaged AOT blob: invalid reloc count");
       return nullptr;
     }
     uint id_for_reloc_size = (uint)_id_for_reloc_count * sizeof(uint);
@@ -3128,6 +3232,11 @@ bool AOTCodeReader::compile_nmethod(ciEnv* env, ciMethod* target, AbstractCompil
   if (!read_int(&_id_for_reloc_count)) {
     return false;
   }
+  if (!is_valid_count(_id_for_reloc_count)) {
+    set_lookup_failed("Damaged AOT nmethod: invalid reloc count");
+    return false;
+  }
+
   uint id_for_reloc_size = (uint)_id_for_reloc_count * sizeof(uint);
   if (!get_set_read_position((address*)&_id_for_reloc, id_for_reloc_size)) {
     return false;
@@ -3320,9 +3429,6 @@ void AOTCodeCache::preload_aot_code(TRAPS) {
 // relocInfo.cpp.  Perhaps relocInfo.cpp should "know more about" the external
 // address IDs and oop indexes?  Perhaps we want a protocol for relocs
 // named [un]pack_aot_data?
-// [[PR 30778 COMMENT: to fit the writer/reader pattern better, here is a proposed
-// rename write_id_for_relocations/restore_relocations -> [write/read]_relocations.
-// It is a pure name change, but we can save for after the PR if desired.]]
 bool AOTCodeCache::write_relocations(CodeBlob& code_blob, RelocIterator& iter,
                                      bool assert_for_unknown_external_address,
                                      GrowableArray<Handle>* oop_list,
@@ -3840,21 +3946,24 @@ Method* AOTCodeReader::read_method() {
     return nullptr;
   }
   Klass* k = m->method_holder();
+  if (!AOTMetaspace::in_aot_cache((address)k) || !Klass::is_valid_aot_klass(k)) {
+    set_lookup_failed("Method holder is not AOT klass");
+    log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for '%s': holder " INTPTR_FORMAT " is not AOT klass",
+              compile_id(), comp_level(), m->name_and_sig_as_C_string(), p2i((address)k));
+    return nullptr;
+  }
   if (!k->is_instance_klass()) {
     set_lookup_failed("Method holder is not instance klass");
     log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for '%s': holder %s is not instance klass",
               compile_id(), comp_level(), m->name_and_sig_as_C_string(), k->external_name());
     return nullptr;
-  } else if (!AOTMetaspace::in_aot_cache((address)k)) {
-    set_lookup_failed("Method holder is not in AOT cache");
-    log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for '%s': holder %s is not in AOT cache",
-              compile_id(), comp_level(), m->name_and_sig_as_C_string(), k->external_name());
-    return nullptr;
-  } else if (!InstanceKlass::cast(k)->is_loaded() || !InstanceKlass::cast(k)->is_linked()) {
+  }
+  InstanceKlass* ik = InstanceKlass::cast(k);
+  if (!ik->is_loaded() || !ik->is_linked()) {
     set_lookup_failed("Method holder is not loaded or not linked");
     log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for '%s': holder %s is not %s",
               compile_id(), comp_level(), m->name_and_sig_as_C_string(), k->external_name(),
-              (!InstanceKlass::cast(k)->is_loaded() ? "loaded" : "linked"));
+              (!ik->is_loaded() ? "loaded" : "linked"));
     return nullptr;
   }
   log_debug(aot, codecache, metadata)("%d (A%d): Found method '%s' in AOT cache",
@@ -3879,15 +3988,13 @@ bool AOTCodeCache::write_klass(Klass* klass) {
     }
     log_debug(aot, codecache, metadata)("%d (A%d): Registered klass: %s%s @ 0x%08x",
               compile_id(), comp_level(), klass->external_name(),
-              (!klass->is_instance_klass() ? "" : (InstanceKlass::cast(klass)->is_initialized() ?
-                                                  " (initialized)" : " (not-initialized)")),
+              (ik->is_initialized() ? " (initialized)" : " (not-initialized)"),
               cast_to_u4(klass_narrow_ptr));
     return true;
   }
   log_debug(aot, codecache, metadata)("%d (A%d): Klass is not registered: %s%s",
             compile_id(), comp_level(), klass->external_name(),
-            (!klass->is_instance_klass() ? "" : (InstanceKlass::cast(klass)->is_initialized() ?
-                                                " (initialized)" : " (not-initialized)")));
+            (ik->is_initialized() ? " (initialized)" : " (not-initialized)"));
   set_lookup_failed();
   return false;
 }
@@ -3906,7 +4013,13 @@ Klass* AOTCodeReader::read_klass() {
     return nullptr;
   }
   ResourceMark rm;
-  if (!k->is_instance_klass() || !InstanceKlass::cast(k)->is_loaded()) {
+  if (!k->is_instance_klass()) {
+    set_lookup_failed("Klass is not instance klass");
+    log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for klass %s: not instance klass",
+              compile_id(), comp_level(), k->external_name());
+    return nullptr;
+  }
+  if (!InstanceKlass::cast(k)->is_loaded()) {
     set_lookup_failed("Klass is not loaded");
     log_debug(aot, codecache, metadata)("%d (A%d): Lookup failed for klass %s: not loaded",
               compile_id(), comp_level(), k->external_name());
@@ -3958,18 +4071,17 @@ bool AOTCodeCache::write_array_klass(ArrayKlass* klass) {
     if (!write_int((int)checked_cast<u4>(klass_narrow_ptr))) {
       return false;
     }
-    log_debug(aot, codecache, metadata)("%d (A%d): Registered klass: %s%s%s @ 0x%08x",
+    log_debug(aot, codecache, metadata)("%d (A%d): Registered klass: %s%s (array) @ 0x%08x",
               compile_id(), comp_level(), klass->external_name(),
               (!bottom->is_instance_klass() ? "" : (InstanceKlass::cast(bottom)->is_initialized() ?
                                                     " (initialized)" : " (not-initialized)")),
-              (array_dim > 0 ? " (array)" : ""), cast_to_u4(klass_narrow_ptr));
+              cast_to_u4(klass_narrow_ptr));
     return true;
   }
-  log_debug(aot, codecache, metadata)("%d (A%d): Klass is not registered: %s%s%s",
+  log_debug(aot, codecache, metadata)("%d (A%d): Klass is not registered: %s%s (array)",
             compile_id(), comp_level(), klass->external_name(),
             (!bottom->is_instance_klass() ? "" : (InstanceKlass::cast(bottom)->is_initialized() ?
-                                                  " (initialized)" : " (not-initialized)")),
-            (array_dim > 0 ? " (array)" : ""));
+                                                  " (initialized)" : " (not-initialized)")));
   set_lookup_failed();
   return false;
 }
@@ -4167,6 +4279,10 @@ oop AOTCodeReader::read_oop(JavaThread* thread) {
   } else if (kind == DataKind::Primitive) {
     BasicType bt;
     if (!read_int((int*)&bt)) {
+      return nullptr;
+    }
+    if (!is_java_primitive(bt) && bt != T_VOID) {
+      set_lookup_failed("Lookup failed for primitive type: invalid BasicType");
       return nullptr;
     }
     obj = java_lang_Class::primitive_mirror(bt);
@@ -4606,7 +4722,7 @@ void AOTCodeReader::restore_dbg_strings(DbgStrings& dbg_strings) {
   {                                                              \
     hash_address((address) addr, _extrs_base + _extrs_length);   \
     _extrs_addr[_extrs_length++] = (address) (addr);             \
-    assert(_extrs_length <= _extrs_max, "increase size");        \
+    assert(_extrs_length < _extrs_max, "increase size");        \
   }
 
 // insert into to the address hash table the index of an external
@@ -4798,8 +4914,6 @@ void AOTCodeAddressTable::init_extrs() {
     ADD_EXTERNAL_ADDRESS(Runtime1::load_flat_array);
     ADD_EXTERNAL_ADDRESS(Runtime1::store_flat_array);
     ADD_EXTERNAL_ADDRESS(Runtime1::substitutability_check);
-    ADD_EXTERNAL_ADDRESS(Runtime1::buffer_value_args);
-    ADD_EXTERNAL_ADDRESS(Runtime1::buffer_value_args_no_receiver);
     ADD_EXTERNAL_ADDRESS(Runtime1::throw_identity_exception);
     ADD_EXTERNAL_ADDRESS(Runtime1::throw_illegal_monitor_state_exception);
 

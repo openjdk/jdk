@@ -22,6 +22,7 @@
  */
 
 #include "asm/macroAssembler.inline.hpp"
+#include "assembler_aarch64.hpp"
 #include "code/aotCodeCache.hpp"
 #include "code/codeBlob.hpp"
 #include "code/vmreg.inline.hpp"
@@ -202,7 +203,10 @@ void ZBarrierSetAssembler::store_barrier_fast(MacroAssembler* masm,
     assert_different_registers(rnew_zaddress, rnew_zpointer);
     __ relocate(barrier_Relocation::spec(), ZBarrierRelocationFormatStoreGoodBeforeMov);
     __ movzw(rnew_zpointer, barrier_Relocation::unpatched);
-    __ orr(rnew_zpointer, rnew_zpointer, rnew_zaddress, Assembler::LSL, ZPointerLoadShift);
+
+    if (rnew_zaddress != noreg) {
+      __ orr(rnew_zpointer, rnew_zpointer, rnew_zaddress, Assembler::LSL, ZPointerLoadShift);
+    }
   } else {
     assert(!is_atomic, "atomics outside of nmethods not supported");
     __ lea(rtmp, ref_addr);
@@ -845,19 +849,19 @@ void ZBarrierSetAssembler::try_resolve_jobject_in_native(MacroAssembler* masm,
   BLOCK_COMMENT("} ZBarrierSetAssembler::try_resolve_jobject_in_native");
 }
 
-static uint16_t patch_barrier_relocation_value(int format) {
+static uint64_t patch_barrier_relocation_value(int format) {
   switch (format) {
   case ZBarrierRelocationFormatLoadGoodBeforeTbX:
-    return (uint16_t)exact_log2(ZPointerRemapped);
+    return exact_log2(ZPointerRemapped);
 
   case ZBarrierRelocationFormatMarkBadBeforeMov:
-    return (uint16_t)ZPointerMarkBadMask;
+    return ZPointerMarkBadMask;
 
   case ZBarrierRelocationFormatStoreGoodBeforeMov:
-    return (uint16_t)ZPointerStoreGoodMask;
+    return ZPointerStoreGoodMask;
 
   case ZBarrierRelocationFormatStoreBadBeforeMov:
-    return (uint16_t)ZPointerStoreBadMask;
+    return ZPointerStoreBadMask;
 
   default:
     ShouldNotReachHere();
@@ -865,31 +869,24 @@ static uint16_t patch_barrier_relocation_value(int format) {
   }
 }
 
-static void change_immediate(uint32_t& instr, uint32_t imm, uint32_t start, uint32_t end) {
-  uint32_t imm_mask = ((1u << start) - 1u) ^ ((1u << (end + 1)) - 1u);
-  instr &= ~imm_mask;
-  instr |= imm << start;
-}
-
 void ZBarrierSetAssembler::patch_barrier_relocation(address addr, int format) {
-  const uint16_t value = patch_barrier_relocation_value(format);
-  uint32_t* const patch_addr = (uint32_t*)addr;
+  const uint64_t value = patch_barrier_relocation_value(format);
 
   switch (format) {
   case ZBarrierRelocationFormatLoadGoodBeforeTbX:
-    change_immediate(*patch_addr, value, 19, 23);
+    Instruction_aarch64::patch(addr, 23, 19, value);
     break;
   case ZBarrierRelocationFormatStoreGoodBeforeMov:
   case ZBarrierRelocationFormatMarkBadBeforeMov:
   case ZBarrierRelocationFormatStoreBadBeforeMov:
-    change_immediate(*patch_addr, value, 5, 20);
+    Instruction_aarch64::patch(addr, 20, 5, value);
     break;
   default:
     ShouldNotReachHere();
   }
 
   if (!UseSingleICacheInvalidation) {
-    ICache::invalidate_word((address)patch_addr);
+    ICache::invalidate_word(addr);
   }
 }
 
@@ -1366,7 +1363,7 @@ void ZBarrierSetAssembler::try_peek_weak_handle_in_nmethod(MacroAssembler* masm,
 
 void ZBarrierSetAssembler::check_oop(MacroAssembler* masm, Register obj, Register tmp1, Register tmp2, Label& error) {
   assert_different_registers(obj, tmp1, tmp2);
-  // C1 calls verfy_oop in the middle of barriers, before they have been uncolored
+  // C1 calls verify_oop in the middle of barriers, before they have been uncolored
   // and after being colored. Therefore, we must deal with colored oops as well.
   Label done;
   Label check_oop;

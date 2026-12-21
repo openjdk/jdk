@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,7 +26,6 @@
  * @bug 8215398
  * @summary Ensure proper parsing of unquoted full output names for -Xlog arguments.
  * @requires vm.flagless
- * @modules java.base/jdk.internal.misc
  * @library /test/lib
  * @run driver TestFullNames
  */

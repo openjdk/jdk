@@ -52,6 +52,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.net.ssl.SSLContext;
 
+import jdk.test.lib.Utils;
 import jdk.test.lib.net.SimpleSSLContext;
 import jdk.httpclient.test.lib.common.HttpServerAdapters;
 
@@ -241,7 +242,7 @@ public class BasicHTTP2Test implements HttpServerAdapters {
     @AfterAll
     public static void teardown() throws Exception {
         Thread.sleep(100);
-        AssertionError fail = TRACKER.check(500);
+        AssertionError fail = TRACKER.check(Utils.adjustTimeout(500));
         try {
             if (udp != null) udp.close();
             https2TestServer.stop();
