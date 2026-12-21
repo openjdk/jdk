@@ -25,8 +25,10 @@
 /*
  * @test id=c1
  * @bug 8398448
+
  * @summary Test that we can invoke clone() on an array regardless of
  *          the interface type specified for the clone() method descriptor.
+ * @requires vm.compiler1.enabled
  * @compile CanClone.java CloneCaller.jasm
  * @run main/othervm -Xcomp -XX:TieredStopAtLevel=1 TestArrayReceiverTypeChecks
  *
@@ -34,6 +36,7 @@
 
 /*
  * @test id=c2
+ * @requires vm.compiler2.enabled
  * @compile CanClone.java CloneCaller.jasm
  * @run main/othervm -Xcomp -XX:-TieredCompilation -XX:+UnlockDiagnosticVMOptions -XX:DisableIntrinsic=_clone TestArrayReceiverTypeChecks
  *
