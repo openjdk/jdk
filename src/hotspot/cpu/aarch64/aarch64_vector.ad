@@ -3794,6 +3794,34 @@ instruct reduce_addI_sve(iRegINoSp dst, iRegIorL2I isrc, vReg vsrc, vRegD tmp) %
   ins_pipe(pipe_slow);
 %}
 
+instruct reduce_addI_identity_neon(iRegINoSp dst, immI0 zero, vReg vsrc, vReg tmp) %{
+  predicate(VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(2))));
+  match(Set dst (AddReductionVI zero vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_addI_identity_neon $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_add_integral_lanes($dst$$Register, bt, $vsrc$$FloatRegister,
+                                      length_in_bytes, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_addI_identity_sve(iRegINoSp dst, immI0 zero, vReg vsrc, vRegD tmp) %{
+  predicate(!VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(2))));
+  match(Set dst (AddReductionVI zero vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_addI_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_add_integral_lanes($dst$$Register, bt, $vsrc$$FloatRegister,
+                                     ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
 // reduction addL
 
 instruct reduce_addL_neon(iRegLNoSp dst, iRegL isrc, vReg vsrc, vReg tmp) %{
@@ -3824,6 +3852,34 @@ instruct reduce_addL_sve(iRegLNoSp dst, iRegL isrc, vReg vsrc, vRegD tmp) %{
     __ sve_reduce_integral(this->ideal_Opcode(), $dst$$Register, bt,
                            $isrc$$Register, $vsrc$$FloatRegister,
                            ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_addL_identity_neon(iRegLNoSp dst, immL0 zero, vReg vsrc, vReg tmp) %{
+  predicate(VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(2))));
+  match(Set dst (AddReductionVL zero vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_addL_identity_neon $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_add_integral_lanes($dst$$Register, bt, $vsrc$$FloatRegister,
+                                      length_in_bytes, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_addL_identity_sve(iRegLNoSp dst, immL0 zero, vReg vsrc, vRegD tmp) %{
+  predicate(!VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(2))));
+  match(Set dst (AddReductionVL zero vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_addL_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_add_integral_lanes($dst$$Register, bt, $vsrc$$FloatRegister,
+                                     ptrue, $tmp$$FloatRegister);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -4042,6 +4098,33 @@ instruct reduce_mulL(iRegLNoSp dst, iRegL isrc, vReg vsrc) %{
   ins_pipe(pipe_slow);
 %}
 
+instruct reduce_mulI_identity_neon(iRegINoSp dst, immI_1 one, vReg vsrc,
+                                   vReg tmp1, vReg tmp2) %{
+  predicate(Matcher::vector_length_in_bytes(n->in(2)) == 8 ||
+            Matcher::vector_length_in_bytes(n->in(2)) == 16);
+  match(Set dst (MulReductionVI one vsrc));
+  effect(TEMP tmp1, TEMP tmp2);
+  format %{ "reduce_mulI_identity_neon $dst, $vsrc\t# KILL $tmp1, $tmp2" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_mul_integral_lanes($dst$$Register, bt, $vsrc$$FloatRegister,
+                                      length_in_bytes, $tmp1$$FloatRegister, $tmp2$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_mulL_identity_neon(iRegLNoSp dst, immL one, vReg vsrc) %{
+  predicate(Matcher::vector_length_in_bytes(n->in(2)) == 16 &&
+            n->in(1)->Opcode() == Op_ConL && n->in(1)->get_long() == 1);
+  match(Set dst (MulReductionVL one vsrc));
+  format %{ "reduce_mulL_identity_neon $dst, $vsrc\t# 2L" %}
+  ins_encode %{
+    __ neon_reduce_mul_integral_lanes($dst$$Register, T_LONG, $vsrc$$FloatRegister, 16, fnoreg, fnoreg);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
 
 instruct reduce_mulFHF(vRegF dst, vRegF fsrc, vReg vsrc, vReg tmp) %{
   predicate(Matcher::vector_length_in_bytes(n->in(2)) <= 16);
@@ -4104,6 +4187,33 @@ instruct reduce_andI_sve(iRegINoSp dst, iRegIorL2I isrc, vReg vsrc, vRegD tmp) %
   ins_pipe(pipe_slow);
 %}
 
+instruct reduce_andI_identity_neon(iRegINoSp dst, immI_M1 identity, vReg vsrc) %{
+  predicate(UseSVE == 0 && Matcher::vector_element_basic_type(n->in(2)) != T_LONG);
+  match(Set dst (AndReductionV identity vsrc));
+  format %{ "reduce_andI_identity_neon $dst, $vsrc" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_logical_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                 $vsrc$$FloatRegister, length_in_bytes);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_andI_identity_sve(iRegINoSp dst, immI_M1 identity, vReg vsrc, vRegD tmp) %{
+  predicate(UseSVE > 0 && Matcher::vector_element_basic_type(n->in(2)) != T_LONG);
+  match(Set dst (AndReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_andI_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_logical_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
 // reduction andL
 
 instruct reduce_andL_neon(iRegLNoSp dst, iRegL isrc, vReg vsrc) %{
@@ -4132,6 +4242,33 @@ instruct reduce_andL_sve(iRegLNoSp dst, iRegL isrc, vReg vsrc, vRegD tmp) %{
     __ sve_reduce_integral(this->ideal_Opcode(), $dst$$Register, bt,
                            $isrc$$Register, $vsrc$$FloatRegister,
                            ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_andL_identity_neon(iRegLNoSp dst, immL_M1 identity, vReg vsrc) %{
+  predicate(UseSVE == 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
+  match(Set dst (AndReductionV identity vsrc));
+  format %{ "reduce_andL_identity_neon $dst, $vsrc" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_logical_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                 $vsrc$$FloatRegister, length_in_bytes);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_andL_identity_sve(iRegLNoSp dst, immL_M1 identity, vReg vsrc, vRegD tmp) %{
+  predicate(UseSVE > 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
+  match(Set dst (AndReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_andL_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_logical_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -4200,6 +4337,33 @@ instruct reduce_orI_sve(iRegINoSp dst, iRegIorL2I isrc, vReg vsrc, vRegD tmp) %{
   ins_pipe(pipe_slow);
 %}
 
+instruct reduce_orI_identity_neon(iRegINoSp dst, immI0 identity, vReg vsrc) %{
+  predicate(UseSVE == 0 && Matcher::vector_element_basic_type(n->in(2)) != T_LONG);
+  match(Set dst (OrReductionV identity vsrc));
+  format %{ "reduce_orI_identity_neon $dst, $vsrc" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_logical_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                 $vsrc$$FloatRegister, length_in_bytes);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_orI_identity_sve(iRegINoSp dst, immI0 identity, vReg vsrc, vRegD tmp) %{
+  predicate(UseSVE > 0 && Matcher::vector_element_basic_type(n->in(2)) != T_LONG);
+  match(Set dst (OrReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_orI_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_logical_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
 // reduction orL
 
 instruct reduce_orL_neon(iRegLNoSp dst, iRegL isrc, vReg vsrc) %{
@@ -4228,6 +4392,33 @@ instruct reduce_orL_sve(iRegLNoSp dst, iRegL isrc, vReg vsrc, vRegD tmp) %{
     __ sve_reduce_integral(this->ideal_Opcode(), $dst$$Register, bt,
                            $isrc$$Register, $vsrc$$FloatRegister,
                            ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_orL_identity_neon(iRegLNoSp dst, immL0 identity, vReg vsrc) %{
+  predicate(UseSVE == 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
+  match(Set dst (OrReductionV identity vsrc));
+  format %{ "reduce_orL_identity_neon $dst, $vsrc" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_logical_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                 $vsrc$$FloatRegister, length_in_bytes);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_orL_identity_sve(iRegLNoSp dst, immL0 identity, vReg vsrc, vRegD tmp) %{
+  predicate(UseSVE > 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
+  match(Set dst (OrReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_orL_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_logical_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -4296,6 +4487,33 @@ instruct reduce_xorI_sve(iRegINoSp dst, iRegIorL2I isrc, vReg vsrc, vRegD tmp) %
   ins_pipe(pipe_slow);
 %}
 
+instruct reduce_xorI_identity_neon(iRegINoSp dst, immI0 identity, vReg vsrc) %{
+  predicate(UseSVE == 0 && Matcher::vector_element_basic_type(n->in(2)) != T_LONG);
+  match(Set dst (XorReductionV identity vsrc));
+  format %{ "reduce_xorI_identity_neon $dst, $vsrc" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_logical_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                 $vsrc$$FloatRegister, length_in_bytes);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_xorI_identity_sve(iRegINoSp dst, immI0 identity, vReg vsrc, vRegD tmp) %{
+  predicate(UseSVE > 0 && Matcher::vector_element_basic_type(n->in(2)) != T_LONG);
+  match(Set dst (XorReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_xorI_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_logical_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
 // reduction xorL
 
 instruct reduce_xorL_neon(iRegLNoSp dst, iRegL isrc, vReg vsrc) %{
@@ -4324,6 +4542,33 @@ instruct reduce_xorL_sve(iRegLNoSp dst, iRegL isrc, vReg vsrc, vRegD tmp) %{
     __ sve_reduce_integral(this->ideal_Opcode(), $dst$$Register, bt,
                            $isrc$$Register, $vsrc$$FloatRegister,
                            ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_xorL_identity_neon(iRegLNoSp dst, immL0 identity, vReg vsrc) %{
+  predicate(UseSVE == 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
+  match(Set dst (XorReductionV identity vsrc));
+  format %{ "reduce_xorL_identity_neon $dst, $vsrc" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_logical_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                 $vsrc$$FloatRegister, length_in_bytes);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_xorL_identity_sve(iRegLNoSp dst, immL0 identity, vReg vsrc, vRegD tmp) %{
+  predicate(UseSVE > 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
+  match(Set dst (XorReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_xorL_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_logical_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -4402,6 +4647,45 @@ instruct reduce_maxI_sve(iRegINoSp dst, iRegIorL2I isrc, vReg vsrc,
   ins_pipe(pipe_slow);
 %}
 
+instruct reduce_maxI_identity_neon(iRegINoSp dst, immI identity, vReg vsrc, vReg tmp) %{
+  predicate(VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(2))) &&
+            (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_INT) &&
+            n->in(1)->is_ConI() && n->in(1)->get_int() == (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ? min_jbyte :
+                          Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ? min_jshort : min_jint));
+  match(Set dst (MaxReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_maxI_identity_neon $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                         $vsrc$$FloatRegister, length_in_bytes,
+                                         $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_maxI_identity_sve(iRegINoSp dst, immI identity, vReg vsrc, vRegD tmp) %{
+  predicate(!VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(2))) &&
+            (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_INT) &&
+            n->in(1)->is_ConI() && n->in(1)->get_int() == (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ? min_jbyte :
+                          Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ? min_jshort : min_jint));
+  match(Set dst (MaxReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_maxI_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                        $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
 // reduction maxL
 
 instruct reduce_maxL_neon(iRegLNoSp dst, iRegL isrc, vReg vsrc, rFlagsReg cr) %{
@@ -4429,6 +4713,34 @@ instruct reduce_maxL_sve(iRegLNoSp dst, iRegL isrc, vReg vsrc,
     __ sve_reduce_integral(this->ideal_Opcode(), $dst$$Register, T_LONG,
                            $isrc$$Register, $vsrc$$FloatRegister,
                            ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_maxL_identity_neon(iRegLNoSp dst, immL identity, vReg vsrc, rFlagsReg cr) %{
+  predicate(UseSVE == 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG &&
+            Matcher::vector_length_in_bytes(n->in(2)) == 16 &&
+            n->in(1)->Opcode() == Op_ConL && n->in(1)->get_long() == min_jlong);
+  match(Set dst (MaxReductionV identity vsrc));
+  effect(KILL cr);
+  format %{ "reduce_maxL_identity_neon $dst, $vsrc\t# 2L. KILL cr" %}
+  ins_encode %{
+    __ neon_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, T_LONG,
+                                         $vsrc$$FloatRegister, /* vector_length_in_bytes */ 16, fnoreg);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_maxL_identity_sve(iRegLNoSp dst, immL identity, vReg vsrc, vRegD tmp) %{
+  predicate(UseSVE > 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG &&
+            n->in(1)->Opcode() == Op_ConL && n->in(1)->get_long() == min_jlong);
+  match(Set dst (MaxReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_maxL_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, T_LONG,
+                                        $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -4582,6 +4894,45 @@ instruct reduce_minI_sve(iRegINoSp dst, iRegIorL2I isrc, vReg vsrc,
   ins_pipe(pipe_slow);
 %}
 
+instruct reduce_minI_identity_neon(iRegINoSp dst, immI identity, vReg vsrc, vReg tmp) %{
+  predicate(VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(2))) &&
+            (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_INT) &&
+            n->in(1)->is_ConI() && n->in(1)->get_int() == (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ? max_jbyte :
+                          Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ? max_jshort : max_jint));
+  match(Set dst (MinReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_minI_identity_neon $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                         $vsrc$$FloatRegister, length_in_bytes,
+                                         $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_minI_identity_sve(iRegINoSp dst, immI identity, vReg vsrc, vRegD tmp) %{
+  predicate(!VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(2))) &&
+            (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_INT) &&
+            n->in(1)->is_ConI() && n->in(1)->get_int() == (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ? max_jbyte :
+                          Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ? max_jshort : max_jint));
+  match(Set dst (MinReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_minI_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                        $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
 // reduction minL
 
 instruct reduce_minL_neon(iRegLNoSp dst, iRegL isrc, vReg vsrc, rFlagsReg cr) %{
@@ -4609,6 +4960,34 @@ instruct reduce_minL_sve(iRegLNoSp dst, iRegL isrc, vReg vsrc,
     __ sve_reduce_integral(this->ideal_Opcode(), $dst$$Register, T_LONG,
                            $isrc$$Register, $vsrc$$FloatRegister,
                            ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_minL_identity_neon(iRegLNoSp dst, immL identity, vReg vsrc, rFlagsReg cr) %{
+  predicate(UseSVE == 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG &&
+            Matcher::vector_length_in_bytes(n->in(2)) == 16 &&
+            n->in(1)->Opcode() == Op_ConL && n->in(1)->get_long() == max_jlong);
+  match(Set dst (MinReductionV identity vsrc));
+  effect(KILL cr);
+  format %{ "reduce_minL_identity_neon $dst, $vsrc\t# 2L. KILL cr" %}
+  ins_encode %{
+    __ neon_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, T_LONG,
+                                         $vsrc$$FloatRegister, /* vector_length_in_bytes */ 16, fnoreg);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_minL_identity_sve(iRegLNoSp dst, immL identity, vReg vsrc, vRegD tmp) %{
+  predicate(UseSVE > 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG &&
+            n->in(1)->Opcode() == Op_ConL && n->in(1)->get_long() == max_jlong);
+  match(Set dst (MinReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_minL_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, T_LONG,
+                                        $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -4762,6 +5141,45 @@ instruct reduce_uminI_sve(iRegINoSp dst, iRegIorL2I isrc, vReg vsrc,
   ins_pipe(pipe_slow);
 %}
 
+instruct reduce_uminI_identity_neon(iRegINoSp dst, immI identity, vReg vsrc, vReg tmp) %{
+  predicate(VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(2))) &&
+            (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_INT) &&
+            n->in(1)->is_ConI() && n->in(1)->get_int() == (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ? max_jubyte :
+                          Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ? max_jushort : -1));
+  match(Set dst (UMinReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_uminI_identity_neon $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                         $vsrc$$FloatRegister, length_in_bytes,
+                                         $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_uminI_identity_sve(iRegINoSp dst, immI identity, vReg vsrc, vRegD tmp) %{
+  predicate(!VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(2))) &&
+            (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_INT) &&
+            n->in(1)->is_ConI() && n->in(1)->get_int() == (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ? max_jubyte :
+                          Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ? max_jushort : -1));
+  match(Set dst (UMinReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_uminI_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                        $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
 // reduction uminL
 
 instruct reduce_uminL_neon(iRegLNoSp dst, iRegL isrc, vReg vsrc, rFlagsReg cr) %{
@@ -4789,6 +5207,32 @@ instruct reduce_uminL_sve(iRegLNoSp dst, iRegL isrc, vReg vsrc,
     __ sve_reduce_integral(this->ideal_Opcode(), $dst$$Register, T_LONG,
                            $isrc$$Register, $vsrc$$FloatRegister,
                            ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_uminL_identity_neon(iRegLNoSp dst, immL_M1 identity, vReg vsrc, rFlagsReg cr) %{
+  predicate(UseSVE == 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG &&
+            Matcher::vector_length_in_bytes(n->in(2)) == 16);
+  match(Set dst (UMinReductionV identity vsrc));
+  effect(KILL cr);
+  format %{ "reduce_uminL_identity_neon $dst, $vsrc\t# 2L. KILL cr" %}
+  ins_encode %{
+    __ neon_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, T_LONG,
+                                         $vsrc$$FloatRegister, /* vector_length_in_bytes */ 16, fnoreg);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_uminL_identity_sve(iRegLNoSp dst, immL_M1 identity, vReg vsrc, vRegD tmp) %{
+  predicate(UseSVE > 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
+  match(Set dst (UMinReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_uminL_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, T_LONG,
+                                        $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -4870,6 +5314,41 @@ instruct reduce_umaxI_sve(iRegINoSp dst, iRegIorL2I isrc, vReg vsrc,
   ins_pipe(pipe_slow);
 %}
 
+instruct reduce_umaxI_identity_neon(iRegINoSp dst, immI0 identity, vReg vsrc, vReg tmp) %{
+  predicate(VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(2))) &&
+            (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_INT));
+  match(Set dst (UMaxReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_umaxI_identity_neon $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    uint length_in_bytes = Matcher::vector_length_in_bytes(this, $vsrc);
+    __ neon_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                         $vsrc$$FloatRegister, length_in_bytes,
+                                         $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_umaxI_identity_sve(iRegINoSp dst, immI0 identity, vReg vsrc, vRegD tmp) %{
+  predicate(!VM_Version::use_neon_for_vector(Matcher::vector_length_in_bytes(n->in(2))) &&
+            (Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
+             Matcher::vector_element_basic_type(n->in(2)) == T_INT));
+  match(Set dst (UMaxReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_umaxI_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $vsrc);
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, bt,
+                                        $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
 // reduction umaxL
 
 instruct reduce_umaxL_neon(iRegLNoSp dst, iRegL isrc, vReg vsrc, rFlagsReg cr) %{
@@ -4897,6 +5376,32 @@ instruct reduce_umaxL_sve(iRegLNoSp dst, iRegL isrc, vReg vsrc,
     __ sve_reduce_integral(this->ideal_Opcode(), $dst$$Register, T_LONG,
                            $isrc$$Register, $vsrc$$FloatRegister,
                            ptrue, $tmp$$FloatRegister);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_umaxL_identity_neon(iRegLNoSp dst, immL0 identity, vReg vsrc, rFlagsReg cr) %{
+  predicate(UseSVE == 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG &&
+            Matcher::vector_length_in_bytes(n->in(2)) == 16);
+  match(Set dst (UMaxReductionV identity vsrc));
+  effect(KILL cr);
+  format %{ "reduce_umaxL_identity_neon $dst, $vsrc\t# 2L. KILL cr" %}
+  ins_encode %{
+    __ neon_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, T_LONG,
+                                         $vsrc$$FloatRegister, /* vector_length_in_bytes */ 16, fnoreg);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_umaxL_identity_sve(iRegLNoSp dst, immL0 identity, vReg vsrc, vRegD tmp) %{
+  predicate(UseSVE > 0 && Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
+  match(Set dst (UMaxReductionV identity vsrc));
+  effect(TEMP tmp);
+  format %{ "reduce_umaxL_identity_sve $dst, $vsrc\t# KILL $tmp" %}
+  ins_encode %{
+    assert(Matcher::vector_length_in_bytes(this, $vsrc) == MaxVectorSize, "invalid vector length");
+    __ sve_reduce_minmax_integral_lanes(this->ideal_Opcode(), $dst$$Register, T_LONG,
+                                        $vsrc$$FloatRegister, ptrue, $tmp$$FloatRegister);
   %}
   ins_pipe(pipe_slow);
 %}
