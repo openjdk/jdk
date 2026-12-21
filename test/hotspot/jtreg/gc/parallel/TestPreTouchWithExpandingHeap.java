@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, Loongson Technology Co. Ltd. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -21,21 +21,24 @@
  * questions.
  */
 
+package gc.parallel;
+
 /*
- * @test
- * @bug 8233885
- * @requires (vm.opt.TieredStopAtLevel == null | vm.opt.TieredStopAtLevel == 4)
- * @summary CompLevel_initial_compile should be CompLevel_full_optimization for high-only mode
- * @run main/othervm -XX:+IgnoreUnrecognizedVMOptions -Xcomp -XX:CompilationMode=high-only
- *                   -XX:CompileCommand=compileonly,java.lang.Object::<init>
- *                   compiler.compilercontrol.CompilationModeHighOnlyTest
- *
+ * @test TestPreTouchWithExpandingHeap
+ * @bug 8394833
+ * @summary Lock ordering check such that java main thread doesn't wait by spawning workers. That would trigger an assertion.
+ * @requires vm.gc.Parallel
+ * @requires vm.flagless
+ * @run main/othervm
+ *   -XX:+UseParallelGC -XX:+AlwaysPreTouch -XX:PreTouchParallelChunkSize=16m
+ *   -Xmx256m -Xms16m
+ *   -XX:ParallelGCThreads=2
+ *   -Djava.lang.Integer.IntegerCache.high=8000000
+ *   gc.parallel.TestPreTouchWithExpandingHeap
  */
 
-package compiler.compilercontrol;
-
-public class CompilationModeHighOnlyTest{
-    public static void main(String[] args) {
-        System.out.println("Passed");
-    }
+public class TestPreTouchWithExpandingHeap {
+  public static void main(String[] args) {
+    // Regression is triggered during VM startup. Reaching main is sufficient.
+  }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2019, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -30,8 +30,6 @@ import java.nio.CharBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CoderResult;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.MalformedInputException;
 
 
 abstract class UnicodeDecoder extends CharsetDecoder {
@@ -98,7 +96,7 @@ abstract class UnicodeDecoder extends CharsetDecoder {
                             return CoderResult.UNDERFLOW;
                         char c2 = decode(src.get() & 0xff, src.get() & 0xff);
                         if (!Character.isLowSurrogate(c2))
-                            return CoderResult.malformedForLength(4);
+                            return CoderResult.malformedForLength(2);
                         if (dst.remaining() < 2)
                             return CoderResult.OVERFLOW;
                         mark += 4;

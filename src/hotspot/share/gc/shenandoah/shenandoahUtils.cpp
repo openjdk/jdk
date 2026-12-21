@@ -53,6 +53,7 @@ const char* ShenandoahGCSession::cycle_end_message(ShenandoahGenerationType type
 
 ShenandoahGCSession::ShenandoahGCSession(GCCause::Cause cause, ShenandoahGeneration* generation) :
   _heap(ShenandoahHeap::heap()),
+  _cause(cause),
   _generation(generation),
   _timer(_heap->gc_timer()),
   _tracer(_heap->tracer()) {
@@ -76,7 +77,7 @@ ShenandoahGCSession::ShenandoahGCSession(GCCause::Cause cause, ShenandoahGenerat
 }
 
 ShenandoahGCSession::~ShenandoahGCSession() {
-  _heap->on_cycle_end(_generation);
+  _heap->on_cycle_end(_cause, _generation);
   _timer->register_gc_end();
   _heap->trace_heap_after_gc(_tracer);
   _tracer->report_gc_reference_stats(_generation->ref_processor()->reference_process_stats());

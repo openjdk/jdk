@@ -144,18 +144,10 @@ void AOTCacheAccess::unmap_aot_code_region() {
   return static_mapinfo->unmap_aot_code_region();
 }
 
-bool AOTCacheAccess::is_aot_code_region_empty() {
-  assert(CDSConfig::is_dumping_aot_cache(), "must be");
-  return ArchiveBuilder::current()->ac_region()->is_empty();
-}
-
-void AOTCacheAccess::set_pointer(address* ptr, address value) {
-  ArchiveBuilder* builder = ArchiveBuilder::current();
-  if (value != nullptr && !builder->is_in_buffer_space(value)) {
-    value = builder->get_buffered_addr(value);
-  }
-  *ptr = value;
-  ArchivePtrMarker::mark_pointer(ptr);
+void* AOTCacheAccess::aot_code_header() {
+  FileMapInfo* static_mapinfo = FileMapInfo::static_input_archive();
+  assert(UseSharedSpaces && static_mapinfo != nullptr, "must be");
+  return static_mapinfo->aot_code_header();
 }
 
 void* AOTCacheAccess::archived_cpu_features(int& cpu_features_size) {

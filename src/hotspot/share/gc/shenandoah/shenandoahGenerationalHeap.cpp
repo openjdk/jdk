@@ -46,6 +46,7 @@
 #include "gc/shenandoah/shenandoahWorkerPolicy.hpp"
 #include "gc/shenandoah/shenandoahYoungGeneration.hpp"
 #include "logging/log.hpp"
+#include "runtime/atomicAccess.hpp"
 #include "utilities/events.hpp"
 
 
@@ -339,8 +340,12 @@ oop ShenandoahGenerationalHeap::try_evacuate_object(oop p, Thread* thread, Shena
     evac_tracker()->begin_evacuation(thread, size * HeapWordSize, FROM_GENERATION, TO_GENERATION);
   }
 
-  // Copy the object:
-  Copy::aligned_disjoint_words(cast_from_oop<HeapWord*>(p), copy, size);
+  // Copy the object. The first word is critical for correctness, as we are checking
+  // the forwarding pointer that can be concurrently updated. Copy it directly and atomically.
+  // Then copy the rest non-atomically.
+  assert(size > 0, "Should be at least one word");
+  AtomicAccess::store(copy, AtomicAccess::load(cast_from_oop<HeapWord*>(p)));
+  Copy::disjoint_words(cast_from_oop<HeapWord*>(p) + 1, copy + 1, size - 1);
   oop copy_val = cast_to_oop(copy);
 
   if (!ShenandoahForwarding::is_forwarded(copy_val)) {
