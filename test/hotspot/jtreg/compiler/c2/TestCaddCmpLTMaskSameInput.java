@@ -25,12 +25,15 @@
  * @test
  * @bug 8398753
  * @summary C2: Wrong result with conditional-add
+ * @library /test/lib
  * @run main/othervm -Xbatch -XX:-TieredCompilation
- *                           -XX:CompileCommand=compileonly,${test.main.class}::test
- *                           ${test.main.class}
+ *                   -XX:CompileCommand=compileonly,${test.main.class}::test
+ *                   ${test.main.class}
  */
 
 package compiler.c2;
+
+import jdk.test.lib.Asserts;
 
 public class TestCaddCmpLTMaskSameInput {
     static int field;
@@ -47,13 +50,9 @@ public class TestCaddCmpLTMaskSameInput {
     public static void main(String[] args) {
         for (int i = 0; i < 100_000; i++) {
             field = 1;
-            if (test(2) != 0) {
-                throw new RuntimeException("Wrong result");
-            }
+            Asserts.assertEQ(test(2), 0);
             field = 3;
-            if (test(2) != 1) {
-                throw new RuntimeException("Wrong result");
-            }
+            Asserts.assertEQ(test(2), 1);
         }
     }
 }
