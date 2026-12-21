@@ -117,17 +117,19 @@ void ShenandoahAgeCensus::prepare_for_census_update() {
 // and compute the new tenuring threshold.
 void ShenandoahAgeCensus::update_census(size_t age0_pop) {
   prepare_for_census_update();
-  assert(global_age_table(_epoch)->is_clear(), "Dirty decks");
+  ShenandoahAgeTable* global_table = global_age_table(_epoch);
+  assert(global_table->is_clear(), "Dirty decks");
 
   // Seed cohort 0 with population that may have been missed during
   // regular census.
-  global_age_table(_epoch)->add(0u, age0_pop);
+  global_table->add(0u, age0_pop);
 
   // Merge data from local age tables into the global age table for the epoch,
   // clearing the local tables.
   for (uint i = 0; i < _max_workers; i++) {
-    global_age_table(_epoch)->merge(local_age_table(i));
-    local_age_table(i)->clear();   // clear for next census
+    ShenandoahAgeTable* table = local_age_table(i);
+    global_table->merge(table);
+    table->clear();   // clear for next census
   }
 
   update_tenuring_threshold();
@@ -135,9 +137,10 @@ void ShenandoahAgeCensus::update_census(size_t age0_pop) {
 
 size_t ShenandoahAgeCensus::get_tenurable_bytes(const uint tenuring_threshold) const {
   assert(_epoch < MAX_SNAPSHOTS, "Out of bounds");
+  ShenandoahAgeTable* global_table = global_age_table(_epoch);
   size_t total = 0;
   for (uint i = tenuring_threshold; i < MAX_COHORTS; i++) {
-    total += global_age_table(_epoch)->_ages[i];
+    total += global_table->_ages[i];
   }
   return total * HeapWordSize;
 }
