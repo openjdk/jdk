@@ -7244,7 +7244,14 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
           if (is_dbl_word) {
             str(from->as_Register(), to_addr);
           } else {
+#ifdef ASSERT
+            movk(from->as_Register(), 0x1234, 48);
+            movk(from->as_Register(), 0x5678, 32);
+            str(from->as_Register(), to_addr);
+            movw(from->as_Register(), from->as_Register());
+#else
             strw(from->as_Register(), to_addr);
+#endif
           }
         }
       }
@@ -7271,8 +7278,15 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
           ldr(rscratch1, from_addr);
           str(rscratch1, Address(sp, st_off));
         } else {
+#ifdef ASSERT
+          ldrw(rscratch1, from_addr);
+          movk(rscratch1, 0x1234, 48);
+          movk(rscratch1, 0x5678, 32);
+          str(rscratch1, Address(sp, st_off));
+#else
           ldrw(rscratch1, from_addr);
           strw(rscratch1, Address(sp, st_off));
+#endif
         }
       }
     }
