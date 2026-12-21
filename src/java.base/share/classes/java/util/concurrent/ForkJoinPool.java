@@ -2149,20 +2149,33 @@ public class ForkJoinPool extends AbstractExecutorService
         }
         long checkSum = 0L;
         for (int i = activePhase;;) {         // missed signal check
-            WorkQueue[] qs; int n;
-            if ((runState & STOP) != 0L || (qs = queues) == null ||
+            WorkQueue[] qs; int n; long e, sum;
+            if (((e = runState) & STOP) != 0L || (qs = queues) == null ||
                 (n = qs.length) <= 0)
                 return 0;
             r ^= r << 6; r ^= r >>> 21; r ^= r << 7;
-            long sum = 0L;
+            boolean canShutDown = false;
+            if (((sum = e) & SHUTDOWN) != 0L) {
+                long c = ctl;
+                DelayScheduler ds = delayScheduler;
+                if ((c & RC_MASK) == 0L && (int)c == activePhase) {
+                    if (ds == null)
+                        canShutDown = true;
+                    else if (ds.canShutDown()) {
+                        canShutDown = true;
+                        sum += activePhase;
+                    }
+                }
+            }
             for (int stride = r | 1, polls = n;;) {
-                WorkQueue q; ForkJoinTask<?>[] a; int qid, m; long b, bp;
+                WorkQueue q; ForkJoinTask<?>[] a; int qid, qp, m; long b, bp;
                 if ((polls & 0x7) == 0 && ((phase = w.phase) & IDLE) == 0)
                     return phase;             // poll while scanning
                 if ((q = qs[qid = (i += stride) & (n - 1)]) != null){
                     if ((b = q.base) < 0 ||   // revisit if busy
                         (a = q.array) == null || (m = a.length - 1) < 0)
                         break;
+                    sum += b * (qid + 1) + m; // for stability check
                     if (U.getReferenceVolatile(a, bp = slotOffset(m & b)) != null) {
                         int sp; long c; WorkQueue v;
                         if ((sp = (int)(c = ctl)) == 0 ||
@@ -2186,27 +2199,36 @@ public class ForkJoinPool extends AbstractExecutorService
                     }
                     if (U.getReferenceVolatile(a, slotOffset(m & (b + 1))) != null)
                         break;
-                    sum += b * (qid + 1) + m; // for stability check
+                    if (canShutDown) {
+                        sum += qp = q.phase;
+                        if ((qp & IDLE) == 0)
+                            break;
+                    }
                 }
                 if (--polls == 0) {
-                    long e; int qscnt;
-                    if (((e = runState) & STOP) != 0L)
-                        return 0;
-                    if ((e & SHUTDOWN) != 0L && (ctl & RC_MASK) == 0L) {
-                        if ((qscnt = quiescent()) > 0)
-                            return 0;         // quiescent termination
-                        if (qscnt < 0)
-                            break;            // a task may still exist
-                    }
-                    if (checkSum != 0L || (int)(ctl) == activePhase) {
-                        int spins = SPIN_WAITS | ((r >>> 16) & (SPIN_WAITS - 1));
-                        while (((phase = w.phase) & IDLE) != 0 && --spins != 0)
-                            Thread.onSpinWait(); // reduce unproductive rescanning
-                        if ((phase & IDLE) == 0)
-                            return phase;
+                    long c, rs; DelayScheduler ds;
+                    if (!canShutDown && (int)(ctl) == activePhase) {
+                        for (int spins = n | (r >>> 28);;) {
+                            if (((phase = w.phase) & IDLE) == 0)
+                                return phase;
+                            if (--spins == 0)
+                                break;        // reduce unproductive rescanning
+                            Thread.onSpinWait();
+                        }
                     }
                     if (checkSum != (checkSum = sum))
                         break;                // unstable
+                    if (((rs = runState) & SHUTDOWN) != 0L &&
+                        ((c = ctl) & RC_MASK) == 0L &&
+                        (int)c == activePhase &&
+                        ((ds = delayScheduler) == null ||
+                         ds.canShutDown())) {
+                        if (canShutDown &&    // validate
+                            compareAndSetCtl(c, c) &&
+                            casRunState(rs, rs | STOP))
+                            return 0;         // quiescent termination
+                        break;                // retry
+                    }
                     return awaitWork(w, phase);
                 }
             }
@@ -2246,19 +2268,14 @@ public class ForkJoinPool extends AbstractExecutorService
                 }
                 trimmable = true;
             }
-            if (parked == 0) {
-                if (((phase = w.phase) & IDLE) == 0)
-                    break;
-                if (ac > 1L) {        // yield before park if others could signal
-                    Thread.yield();
-                    if (((phase = w.phase) & IDLE) == 0)
-                        break;
-                }
-                LockSupport.setCurrentBlocker(this);
-                w.parking = parked = 1;
-            }
             if (((phase = w.phase) & IDLE) == 0)
                 break;
+            if (parked == 0) {
+                LockSupport.setCurrentBlocker(this);
+                w.parking = parked = 1;
+                if (((phase = w.phase) & IDLE) == 0)
+                    break;
+            }
             if ((runState & STOP) != 0L) {
                 phase = 0;
                 break;
@@ -2843,10 +2860,12 @@ public class ForkJoinPool extends AbstractExecutorService
             internal = false;
             q = externalSubmissionQueue(true);
         }
-        if (q == null)
-            throw new RejectedExecutionException();
-        q.push(task, signalIfEmpty ? this : null, internal);
-        return task;
+        if (q != null) {
+            q.push(task, signalIfEmpty ? this : null, internal);
+            return task;
+        }
+        tryTerminate(false, false);
+        throw new RejectedExecutionException();
     }
 
     /**
@@ -3729,12 +3748,21 @@ public class ForkJoinPool extends AbstractExecutorService
      */
     final void executeEnabledScheduledTask(ScheduledForkJoinTask<?> task) {
         if (task != null) {
-            WorkQueue q;
-            if ((runState & STOP) != 0L ||
-                (q = externalSubmissionQueue(false)) == null)
+            boolean cancel = false; WorkQueue q;
+            if ((runState & STOP) != 0L)
+                cancel = true;
+            else {
+                try {
+                    if ((q = externalSubmissionQueue(false)) != null)
+                        q.push(task, this, false);
+                } catch (RuntimeException ex) {
+                    cancel = true;
+                }
+            }
+            if (cancel || (runState & STOP) != 0L) {
                 task.trySetCancelled();
-            else
-                q.push(task, this, false);
+                tryTerminate(false, false);
+            }
         }
     }
 
@@ -4135,7 +4163,7 @@ public class ForkJoinPool extends AbstractExecutorService
      * the pool. This method may be useful for tuning task
      * granularities.The returned count does not include scheduled
      * tasks that are not yet ready to execute, which are reported
-     * separately by method {@link getDelayedTaskCount}.
+     * separately by method {@link #getDelayedTaskCount}.
      *
      * @return the number of queued tasks
      * @see ForkJoinWorkerThread#getQueuedTaskCount()
