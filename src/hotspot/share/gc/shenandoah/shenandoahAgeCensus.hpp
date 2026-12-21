@@ -29,6 +29,7 @@
 #include "memory/allocation.hpp"
 #include "memory/reservedSpace.hpp"
 #include "oops/markWord.hpp"
+#include "utilities/align.hpp"
 
 class ShenandoahAgeTable {
   friend class ShenandoahAgeCensus;
@@ -129,6 +130,7 @@ class ShenandoahAgeCensus: public CHeapObj<mtGC> {
   ShenandoahAgeCensus();
   ShenandoahAgeCensus(uint max_workers);
   ~ShenandoahAgeCensus();
+  NONCOPYABLE(ShenandoahAgeCensus);
 
   ShenandoahAgeTable* global_age_table(uint i) const {
     assert(i < MAX_SNAPSHOTS, "Invalid index: %u", i);

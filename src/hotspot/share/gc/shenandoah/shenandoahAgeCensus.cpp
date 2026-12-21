@@ -27,6 +27,7 @@
 #include "gc/shenandoah/shenandoahAgeCensus.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "memory/memoryReserver.hpp"
+#include "runtime/os.hpp"
 
 ShenandoahAgeTable::ShenandoahAgeTable() {
   clear();
