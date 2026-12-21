@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
- * Copyright (c) 2012, 2025 SAP SE. All rights reserved.
+ * Copyright (c) 2012, 2026 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -381,6 +381,139 @@ struct AtomicAccess::PlatformOrderedLoad<byte_size, X_ACQUIRE>
     // Use twi-isync for load_acquire (faster than lwsync).
     __asm__ __volatile__ ("twi 0,%0,0\n isync\n" : : "r" (t) : "memory");
     return t;
+  }
+};
+
+template<>
+class AtomicAccess::PlatformBitops<1, true> {
+public:
+  template<typename T>
+  T fetch_then_and(T volatile* dest, T bits, atomic_memory_order order) const {
+    static_assert(1 == sizeof(T));
+    unsigned int old_value, result;
+
+    pre_membar(order);
+
+    __asm__ __volatile__ (
+      "1: lbarx   %[old_value], 0, %[dest]            \n"
+      "   and     %[result], %[old_value], %[bits]    \n"
+      "   stbcx.  %[result], 0, %[dest]               \n"
+      "   bne-    1b                                  \n"
+      : [old_value]  "=&r"  (old_value),
+        [result]     "=&r"  (result)
+      : [dest]       "b"    (dest),
+        [bits]       "r"    (bits)
+      : "cc", "memory" );
+
+    post_membar(order);
+    return PrimitiveConversions::cast<T>((unsigned char)old_value);
+  }
+
+  template<typename T>
+  T fetch_then_or(T volatile* dest, T bits, atomic_memory_order order) const {
+    static_assert(1 == sizeof(T));
+    unsigned int old_value, result;
+
+    pre_membar(order);
+
+    __asm__ __volatile__ (
+      "1: lbarx   %[old_value], 0, %[dest]            \n"
+      "   or      %[result], %[old_value], %[bits]    \n"
+      "   stbcx.  %[result], 0, %[dest]               \n"
+      "   bne-    1b                                  \n"
+      : [old_value]  "=&r"  (old_value),
+        [result]     "=&r"  (result)
+      : [dest]       "b"    (dest),
+        [bits]       "r"    (bits)
+      : "cc", "memory" );
+
+    post_membar(order);
+    return PrimitiveConversions::cast<T>((unsigned char)old_value);
+  }
+
+  template<typename T>
+  T fetch_then_xor(T volatile* dest, T bits, atomic_memory_order order) const {
+    static_assert(1 == sizeof(T));
+    unsigned int old_value, result;
+
+    pre_membar(order);
+
+    __asm__ __volatile__ (
+      "1: lbarx   %[old_value], 0, %[dest]            \n"
+      "   xor     %[result], %[old_value], %[bits]    \n"
+      "   stbcx.  %[result], 0, %[dest]               \n"
+      "   bne-    1b                                  \n"
+      : [old_value]  "=&r"  (old_value),
+        [result]     "=&r"  (result)
+      : [dest]       "b"    (dest),
+        [bits]       "r"    (bits)
+      : "cc", "memory" );
+
+    post_membar(order);
+    return PrimitiveConversions::cast<T>((unsigned char)old_value);
+  }
+
+  template<typename T>
+  T and_then_fetch(T volatile* dest, T bits, atomic_memory_order order) const {
+    static_assert(1 == sizeof(T));
+    unsigned int result;
+
+    pre_membar(order);
+
+    __asm__ __volatile__ (
+      "1: lbarx   %[result], 0, %[dest]            \n"
+      "   and     %[result], %[result], %[bits]    \n"
+      "   stbcx.  %[result], 0, %[dest]            \n"
+      "   bne-    1b                               \n"
+      : [result]  "=&r"  (result)
+      : [dest]    "b"    (dest),
+        [bits]    "r"    (bits)
+      : "cc", "memory" );
+
+    post_membar(order);
+    return PrimitiveConversions::cast<T>((unsigned char)result);
+  }
+
+  template<typename T>
+  T or_then_fetch(T volatile* dest, T bits, atomic_memory_order order) const {
+    static_assert(1 == sizeof(T));
+    unsigned int result;
+
+    pre_membar(order);
+
+    __asm__ __volatile__ (
+      "1: lbarx   %[result], 0, %[dest]            \n"
+      "   or      %[result], %[result], %[bits]    \n"
+      "   stbcx.  %[result], 0, %[dest]            \n"
+      "   bne-    1b                               \n"
+      : [result]  "=&r"  (result)
+      : [dest]    "b"    (dest),
+        [bits]    "r"    (bits)
+      : "cc", "memory" );
+
+    post_membar(order);
+    return PrimitiveConversions::cast<T>((unsigned char)result);
+  }
+
+  template<typename T>
+  T xor_then_fetch(T volatile* dest, T bits, atomic_memory_order order) const {
+    static_assert(1 == sizeof(T));
+    unsigned int result;
+
+    pre_membar(order);
+
+    __asm__ __volatile__ (
+      "1: lbarx   %[result], 0, %[dest]            \n"
+      "   xor     %[result], %[result], %[bits]    \n"
+      "   stbcx.  %[result], 0, %[dest]            \n"
+      "   bne-    1b                               \n"
+      : [result]  "=&r"  (result)
+      : [dest]    "b"    (dest),
+        [bits]    "r"    (bits)
+      : "cc", "memory" );
+
+    post_membar(order);
+    return PrimitiveConversions::cast<T>((unsigned char)result);
   }
 };
 
