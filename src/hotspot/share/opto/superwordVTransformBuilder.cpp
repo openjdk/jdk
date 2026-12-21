@@ -291,10 +291,7 @@ VTransformNode* SuperWordVTransformBuilder::get_or_make_vtnode_vector_input_at_i
     // PopulateIndex: [iv+0, iv+1, iv+2, ...]
     VTransformNode* iv_vtn = get_vtnode_or_wrap_as_outer(_vloop.iv());
     BasicType p0_bt = _vloop_analyzer.types().velt_basic_type(p0);
-    // If we have subword type, take that type directly. If p0 is some ConvI2L/F/D,
-    // then the p0_bt can also be L/F/D but we need to produce ints for the input of
-    // the ConvI2L/F/D.
-    BasicType element_bt = is_subword_type(p0_bt) ? p0_bt : T_INT;
+    BasicType element_bt = _vloop_analyzer.types().populate_index_element_basic_type(p0, index);
     VTransformNode* populate_index = new (_vtransform.arena()) VTransformPopulateIndexNode(_vtransform, pack->size(), element_bt);
     populate_index->init_req(1, iv_vtn);
     return populate_index;

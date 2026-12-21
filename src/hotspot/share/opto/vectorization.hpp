@@ -576,6 +576,8 @@ public:
     return t;
   }
 
+  BasicType populate_index_element_basic_type(Node* use, int use_idx) const;
+
   BasicType velt_basic_type(const Node* n) const {
     return velt_type(n)->array_element_basic_type();
   }
