@@ -292,27 +292,94 @@ void SerialHeap::verify_not_in_native_if_java_thread() {
 }
 #endif
 
-SerialHeap* SerialHeap::heap() {
-  return named_heap<SerialHeap>(CollectedHeap::Serial);
+HeapWord* SerialHeap::expand_heap_and_allocate(size_t size, bool is_tlab) {
+  assert(Heap_lock->is_locked(), "precondition");
+
+  HeapWord* result = _young_gen->expand_and_allocate(size);
+
+  if (result == nullptr && !is_tlab) {
+    result = _old_gen->expand_and_allocate(size);
+  }
+
+  assert(result == nullptr || is_in_reserved(result), "result not in heap");
+  return result;
 }
 
-SerialHeap::SerialHeap() :
-    CollectedHeap(),
-    _young_gen(nullptr),
-    _old_gen(nullptr),
-    _young_gen_saved_top(nullptr),
-    _old_gen_saved_top(nullptr),
-    _rem_set(nullptr),
-    _gc_policy_counters(new GCPolicyCounters("Copy:MSC", 2, 2)),
-    _young_manager(nullptr),
-    _old_manager(nullptr),
-    _eden_pool(nullptr),
-    _survivor_pool(nullptr),
-    _old_pool(nullptr),
-    _is_heap_almost_full(false) {
-  _young_manager = new GCMemoryManager("Copy");
-  _old_manager = new GCMemoryManager("MarkSweepCompact");
-  GCLocker::initialize();
+HeapWord* SerialHeap::mem_allocate_cas_noexpand(size_t size, bool is_tlab) {
+  HeapWord* result = _young_gen->par_allocate(size);
+  if (result != nullptr) {
+    return result;
+  }
+  // Try old-gen allocation for non-TLAB.
+  if (!is_tlab) {
+    // If it's too large for young-gen or heap is too full.
+    if (size > heap_word_size(_young_gen->capacity_before_gc()) || _is_heap_almost_full) {
+      result = _old_gen->par_allocate(size);
+      if (result != nullptr) {
+        return result;
+      }
+    }
+  }
+
+  return nullptr;
+}
+
+HeapWord* SerialHeap::mem_allocate_work(size_t size, bool is_tlab) {
+  HeapWord* result = nullptr;
+
+  for (uint try_count = 1; /* break */; try_count++) {
+    {
+      // This lock is needed to sync with the VM-init expansion below.
+      ConditionalMutexLocker locker(Heap_lock, !is_init_completed());
+      result = mem_allocate_cas_noexpand(size, is_tlab);
+      if (result != nullptr) {
+        break;
+      }
+
+      // Ensure that is_init_completed() does not transition while expanding the heap.
+      ConditionalMutexLocker ml_init(InitCompleted_lock, !is_init_completed(), Mutex::_no_safepoint_check_flag);
+      if (!is_init_completed()) {
+        // Rechecked !is_init_completed() implies we have mutual exclusion via
+        // `Heap_lock` and `InitCompleted_lock`
+        result = expand_heap_and_allocate(size, is_tlab);
+        // Return the result if it's tlab-allocation. If the result is null,
+        // callers will retry non-tlab allocation.
+        if (result != nullptr || is_tlab) {
+          return result;
+        }
+      }
+    }
+    uint gc_count_before;  // Read inside the Heap_lock locked region.
+    {
+      MutexLocker ml(Heap_lock);
+
+      // Re-try after acquiring the lock, because a GC might have occurred
+      // while waiting for this lock.
+      result = mem_allocate_cas_noexpand(size, is_tlab);
+      if (result != nullptr) {
+        break;
+      }
+
+      gc_count_before = total_collections();
+    }
+
+    VM_SerialCollectForAllocation op(size, is_tlab, gc_count_before);
+    VMThread::execute(&op);
+    if (op.gc_succeeded()) {
+      result = op.result();
+      break;
+    }
+
+    // Give a warning if we seem to be looping forever.
+    if ((QueuedAllocationWarningCount > 0) &&
+        (try_count % QueuedAllocationWarningCount == 0)) {
+      log_warning(gc, ergo)("SerialHeap::mem_allocate_work retries %d times,"
+                            " size=%zu %s", try_count, size, is_tlab ? "(TLAB)" : "");
+    }
+  }
+
+  assert(result == nullptr || is_in_reserved(result), "postcondition");
+  return result;
 }
 
 void SerialHeap::initialize_serviceability() {
@@ -339,6 +406,66 @@ void SerialHeap::initialize_serviceability() {
   _old_manager->add_pool(_survivor_pool);
   _old_manager->add_pool(_old_pool);
   old->set_gc_manager(_old_manager);
+}
+
+void SerialHeap::save_marks() {
+  _young_gen_saved_top = _young_gen->to()->top();
+  _old_gen_saved_top = _old_gen->space()->top();
+}
+
+bool SerialHeap::should_upgrade_to_full_collection(size_t old_capacity_at_collection_start) const {
+  if (old_capacity_at_collection_start < _old_gen->capacity()) {
+    log_trace(gc)("Upgrade to full collection: old gen capacity at collection start: %zu < old gen capacity: %zu",
+                  old_capacity_at_collection_start, _old_gen->capacity());
+    return true;
+  }
+
+  // If we don't have very much free space, also upgrade. The 10000 is a random value, and should probably
+  // be a percentage of the capacity.
+  const size_t min_free_bytes = 10000;
+  if (_old_gen->free() < min_free_bytes) {
+    log_trace(gc)("Upgrade to full collection: free %zu < %zu", _old_gen->free(), min_free_bytes);
+    return true;
+  }
+
+  return false;
+}
+
+bool SerialHeap::collect_at_safepoint(bool full, size_t old_capacity_at_collection_start) {
+  assert(!GCLocker::is_active(), "precondition");
+  bool clear_soft_refs = GCCause::should_clear_all_soft_refs(_gc_cause);
+
+  if (!full) {
+    bool success = do_young_collection(clear_soft_refs);
+    if (success) {
+      return false;
+    }
+  }
+  do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start);
+  return true;
+}
+
+SerialHeap* SerialHeap::heap() {
+  return named_heap<SerialHeap>(CollectedHeap::Serial);
+}
+
+SerialHeap::SerialHeap() :
+    CollectedHeap(),
+    _young_gen(nullptr),
+    _old_gen(nullptr),
+    _young_gen_saved_top(nullptr),
+    _old_gen_saved_top(nullptr),
+    _rem_set(nullptr),
+    _gc_policy_counters(new GCPolicyCounters("Copy:MSC", 2, 2)),
+    _young_manager(nullptr),
+    _old_manager(nullptr),
+    _eden_pool(nullptr),
+    _survivor_pool(nullptr),
+    _old_pool(nullptr),
+    _is_heap_almost_full(false) {
+  _young_manager = new GCMemoryManager("Copy");
+  _old_manager = new GCMemoryManager("MarkSweepCompact");
+  GCLocker::initialize();
 }
 
 GrowableArray<GCMemoryManager*> SerialHeap::memory_managers() {
@@ -438,96 +565,6 @@ size_t SerialHeap::used() const {
 
 size_t SerialHeap::max_capacity() const {
   return _young_gen->max_capacity() + _old_gen->max_capacity();
-}
-
-HeapWord* SerialHeap::expand_heap_and_allocate(size_t size, bool is_tlab) {
-  assert(Heap_lock->is_locked(), "precondition");
-
-  HeapWord* result = _young_gen->expand_and_allocate(size);
-
-  if (result == nullptr && !is_tlab) {
-    result = _old_gen->expand_and_allocate(size);
-  }
-
-  assert(result == nullptr || is_in_reserved(result), "result not in heap");
-  return result;
-}
-
-HeapWord* SerialHeap::mem_allocate_cas_noexpand(size_t size, bool is_tlab) {
-  HeapWord* result = _young_gen->par_allocate(size);
-  if (result != nullptr) {
-    return result;
-  }
-  // Try old-gen allocation for non-TLAB.
-  if (!is_tlab) {
-    // If it's too large for young-gen or heap is too full.
-    if (size > heap_word_size(_young_gen->capacity_before_gc()) || _is_heap_almost_full) {
-      result = _old_gen->par_allocate(size);
-      if (result != nullptr) {
-        return result;
-      }
-    }
-  }
-
-  return nullptr;
-}
-
-HeapWord* SerialHeap::mem_allocate_work(size_t size, bool is_tlab) {
-  HeapWord* result = nullptr;
-
-  for (uint try_count = 1; /* break */; try_count++) {
-    {
-      // This lock is needed to sync with the VM-init expansion below.
-      ConditionalMutexLocker locker(Heap_lock, !is_init_completed());
-      result = mem_allocate_cas_noexpand(size, is_tlab);
-      if (result != nullptr) {
-        break;
-      }
-
-      // Ensure that is_init_completed() does not transition while expanding the heap.
-      ConditionalMutexLocker ml_init(InitCompleted_lock, !is_init_completed(), Mutex::_no_safepoint_check_flag);
-      if (!is_init_completed()) {
-        // Rechecked !is_init_completed() implies we have mutual exclusion via
-        // `Heap_lock` and `InitCompleted_lock`
-        result = expand_heap_and_allocate(size, is_tlab);
-        // Return the result if it's tlab-allocation. If the result is null,
-        // callers will retry non-tlab allocation.
-        if (result != nullptr || is_tlab) {
-          return result;
-        }
-      }
-    }
-    uint gc_count_before;  // Read inside the Heap_lock locked region.
-    {
-      MutexLocker ml(Heap_lock);
-
-      // Re-try after acquiring the lock, because a GC might have occurred
-      // while waiting for this lock.
-      result = mem_allocate_cas_noexpand(size, is_tlab);
-      if (result != nullptr) {
-        break;
-      }
-
-      gc_count_before = total_collections();
-    }
-
-    VM_SerialCollectForAllocation op(size, is_tlab, gc_count_before);
-    VMThread::execute(&op);
-    if (op.gc_succeeded()) {
-      result = op.result();
-      break;
-    }
-
-    // Give a warning if we seem to be looping forever.
-    if ((QueuedAllocationWarningCount > 0) &&
-        (try_count % QueuedAllocationWarningCount == 0)) {
-      log_warning(gc, ergo)("SerialHeap::mem_allocate_work retries %d times,"
-                            " size=%zu %s", try_count, size, is_tlab ? "(TLAB)" : "");
-    }
-  }
-
-  assert(result == nullptr || is_in_reserved(result), "postcondition");
-  return result;
 }
 
 HeapWord* SerialHeap::mem_allocate(size_t size) {
@@ -632,40 +669,8 @@ void SerialHeap::scan_evacuated_objs(YoungGenScanClosure* young_cl,
   guarantee(young_gen()->promo_failure_scan_is_complete(), "Failed to finish scan");
 }
 
-bool SerialHeap::should_upgrade_to_full_collection(size_t old_capacity_at_collection_start) const {
-  if (old_capacity_at_collection_start < _old_gen->capacity()) {
-    log_trace(gc)("Upgrade to full collection: old gen capacity at collection start: %zu < old gen capacity: %zu",
-                  old_capacity_at_collection_start, _old_gen->capacity());
-    return true;
-  }
-
-  // If we don't have very much free space, also upgrade. The 10000 is a random value, and should probably
-  // be a percentage of the capacity.
-  const size_t min_free_bytes = 10000;
-  if (_old_gen->free() < min_free_bytes) {
-    log_trace(gc)("Upgrade to full collection: free %zu < %zu", _old_gen->free(), min_free_bytes);
-    return true;
-  }
-
-  return false;
-}
-
 void SerialHeap::collect_at_safepoint(bool full) {
   collect_at_safepoint(full, _old_gen->capacity());
-}
-
-bool SerialHeap::collect_at_safepoint(bool full, size_t old_capacity_at_collection_start) {
-  assert(!GCLocker::is_active(), "precondition");
-  bool clear_soft_refs = GCCause::should_clear_all_soft_refs(_gc_cause);
-
-  if (!full) {
-    bool success = do_young_collection(clear_soft_refs);
-    if (success) {
-      return false;
-    }
-  }
-  do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start);
-  return true;
 }
 
 // public collection interfaces
@@ -775,11 +780,6 @@ HeapWord* SerialHeap::allocate_new_tlab(size_t min_size,
 
 void SerialHeap::prepare_for_verify() {
   ensure_parsability(false);        // no need to retire TLABs
-}
-
-void SerialHeap::save_marks() {
-  _young_gen_saved_top = _young_gen->to()->top();
-  _old_gen_saved_top = _old_gen->space()->top();
 }
 
 void SerialHeap::verify(VerifyOption option /* ignored */) {
