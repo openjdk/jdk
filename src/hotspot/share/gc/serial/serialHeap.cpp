@@ -445,10 +445,6 @@ bool SerialHeap::collect_at_safepoint(bool full, size_t old_capacity_at_collecti
   return true;
 }
 
-SerialHeap* SerialHeap::heap() {
-  return named_heap<SerialHeap>(CollectedHeap::Serial);
-}
-
 SerialHeap::SerialHeap() :
     CollectedHeap(),
     _young_gen(nullptr),
@@ -466,6 +462,10 @@ SerialHeap::SerialHeap() :
   _young_manager = new GCMemoryManager("Copy");
   _old_manager = new GCMemoryManager("MarkSweepCompact");
   GCLocker::initialize();
+}
+
+SerialHeap* SerialHeap::heap() {
+  return named_heap<SerialHeap>(CollectedHeap::Serial);
 }
 
 GrowableArray<GCMemoryManager*> SerialHeap::memory_managers() {
@@ -572,28 +572,6 @@ HeapWord* SerialHeap::mem_allocate(size_t size) {
                            false /* is_tlab */);
 }
 
-void SerialHeap::register_nmethod(nmethod* nm) {
-  ScavengableNMethods::register_nmethod(nm);
-  BarrierSetNMethod* bs_nm = BarrierSet::barrier_set()->barrier_set_nmethod();
-  bs_nm->disarm(nm);
-}
-
-void SerialHeap::unregister_nmethod(nmethod* nm) {
-  ScavengableNMethods::unregister_nmethod(nm);
-}
-
-void SerialHeap::verify_nmethod(nmethod* nm) {
-  ScavengableNMethods::verify_nmethod(nm);
-}
-
-void SerialHeap::prune_scavengable_nmethods() {
-  ScavengableNMethods::prune_nmethods_not_into_young();
-}
-
-void SerialHeap::prune_unlinked_nmethods() {
-  ScavengableNMethods::prune_unlinked_nmethods();
-}
-
 HeapWord* SerialHeap::satisfy_failed_allocation(size_t size, bool is_tlab) {
   assert(size != 0, "precondition");
 
@@ -698,17 +676,6 @@ void SerialHeap::collect(GCCause::Cause cause) {
   VMThread::execute(&op);
 }
 
-bool SerialHeap::is_in_young(const void* p) const {
-  bool result = p < _old_gen->reserved().start();
-  assert(result == _young_gen->is_in_reserved(p),
-         "incorrect test - result=%d, p=" PTR_FORMAT, result, p2i(p));
-  return result;
-}
-
-bool SerialHeap::requires_barriers(stackChunkOop obj) const {
-  return !is_in_young(obj);
-}
-
 // Returns "TRUE" iff "p" points into the committed areas of the heap.
 bool SerialHeap::is_in(const void* p) const {
   // precondition
@@ -720,6 +687,39 @@ bool SerialHeap::is_in(const void* p) const {
   }
 
   return _young_gen->is_in(p) || _old_gen->is_in(p);
+}
+
+bool SerialHeap::is_in_young(const void* p) const {
+  bool result = p < _old_gen->reserved().start();
+  assert(result == _young_gen->is_in_reserved(p),
+         "incorrect test - result=%d, p=" PTR_FORMAT, result, p2i(p));
+  return result;
+}
+
+bool SerialHeap::requires_barriers(stackChunkOop obj) const {
+  return !is_in_young(obj);
+}
+
+void SerialHeap::register_nmethod(nmethod* nm) {
+  ScavengableNMethods::register_nmethod(nm);
+  BarrierSetNMethod* bs_nm = BarrierSet::barrier_set()->barrier_set_nmethod();
+  bs_nm->disarm(nm);
+}
+
+void SerialHeap::unregister_nmethod(nmethod* nm) {
+  ScavengableNMethods::unregister_nmethod(nm);
+}
+
+void SerialHeap::verify_nmethod(nmethod* nm) {
+  ScavengableNMethods::verify_nmethod(nm);
+}
+
+void SerialHeap::prune_scavengable_nmethods() {
+  ScavengableNMethods::prune_nmethods_not_into_young();
+}
+
+void SerialHeap::prune_unlinked_nmethods() {
+  ScavengableNMethods::prune_unlinked_nmethods();
 }
 
 void SerialHeap::object_iterate(ObjectClosure* cl) {
