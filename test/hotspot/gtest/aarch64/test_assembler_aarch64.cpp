@@ -798,4 +798,20 @@ TEST_VM(AssemblerAArch64, literal_register_load) {
   BufferBlob::free(b);
 }
 
+TEST_VM(AssemblerAArch64, rt_call_far_call_tmp) {
+  BufferBlob* b = BufferBlob::create("aarch64Test", 400);
+  CodeBuffer code(b);
+  MacroAssembler _masm(&code);
+
+  address dest = b->content_begin();
+  if (MacroAssembler::target_needs_far_branch(dest)) {
+    __ rt_call(dest, r10);
+    asm_dump(code.insts()->start(), code.insts()->end());
+    const unsigned int insn = *(const unsigned int *)code.insts()->start();
+    EXPECT_EQ(insn & 0x9f000000, 0x90000000u) << "expected adrp";
+    EXPECT_EQ(insn & 0x1f, (unsigned int)r10->encoding()) << "far call must use the given tmp register";
+  }
+  BufferBlob::free(b);
+}
+
 #endif  // AARCH64

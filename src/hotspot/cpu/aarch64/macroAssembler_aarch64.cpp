@@ -549,7 +549,7 @@ void MacroAssembler::safepoint_poll(Label& slow_path, bool at_return, bool in_nm
 void MacroAssembler::rt_call(address dest, Register tmp) {
   CodeBlob *cb = CodeCache::find_blob(dest);
   if (cb) {
-    far_call(RuntimeAddress(dest));
+    far_call(RuntimeAddress(dest), tmp);
   } else {
     lea(tmp, RuntimeAddress(dest));
     blr(tmp);
