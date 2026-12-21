@@ -23,6 +23,7 @@
 
 /*
  * @test id=default
+ * @bug 8400673
  * @requires vm.continuations
  * @modules jdk.management
  * @library /test/lib
@@ -109,13 +110,13 @@ class ClassForName {
         static final int THREAD_COUNT = 100;
         static final Semaphore CLINIT_STARTED = new Semaphore(0);
         static final Semaphore CLINIT_FINISH = new Semaphore(0);
-        static volatile boolean CLINIT_FINISHED;
+        static volatile boolean clinitFinished;
 
         class TestClass {
             static {
                 CLINIT_STARTED.release();
                 CLINIT_FINISH.acquireUninterruptibly();
-                CLINIT_FINISHED = true;
+                clinitFinished = true;
             }
         }
 
@@ -138,7 +139,7 @@ class ClassForName {
                         try {
                             Class<?> cl = Class.forName(cn);
                             assertSame(cl, TestClass.class);
-                            assertTrue(CLINIT_FINISHED, "<clinit> finished??");
+                            assertTrue(clinitFinished, "<clinit> finished??");
                         } catch (Throwable e) {
                             ex.compareAndSet(null, e);
                         }
@@ -342,13 +343,13 @@ class ClassForName {
     class InterruptWhileWaiting {
         static final Semaphore CLINIT_STARTED = new Semaphore(0);
         static final Semaphore CLINIT_FINISH = new Semaphore(0);
-        static volatile boolean CLINIT_FINISHED;
+        static volatile boolean clinitFinished;
 
         class TestClass {
             static {
                 CLINIT_STARTED.release();
                 CLINIT_FINISH.acquireUninterruptibly();
-                CLINIT_FINISHED = true;
+                clinitFinished = true;
             }
         }
 
@@ -365,7 +366,7 @@ class ClassForName {
                         try {
                             Class<?> cl = Class.forName(TestClass.class.getName());
                             assertSame(cl, TestClass.class);
-                            assertTrue(CLINIT_FINISHED, "<clinit> finished??");
+                            assertTrue(clinitFinished, "<clinit> finished??");
                             assertTrue(Thread.currentThread().isInterrupted());
                         } catch (Throwable e) {
                             ex.set(e);
@@ -401,13 +402,13 @@ class ClassForName {
     class WaitingWhilePinned {
         static final Semaphore CLINIT_STARTED = new Semaphore(0);
         static final Semaphore CLINIT_FINISH = new Semaphore(0);
-        static volatile boolean CLINIT_FINISHED;
+        static volatile boolean clinitFinished;
 
         class TestClass {
             static {
                 CLINIT_STARTED.release();
                 CLINIT_FINISH.acquireUninterruptibly();
-                CLINIT_FINISHED = true;
+                clinitFinished = true;
             }
         }
 
@@ -425,7 +426,7 @@ class ClassForName {
                             try {
                                 Class<?> cl = Class.forName(TestClass.class.getName());
                                 assertSame(cl, TestClass.class);
-                                assertTrue(CLINIT_FINISHED, "<clinit> finished??");
+                                assertTrue(clinitFinished, "<clinit> finished??");
                             } catch (Throwable e) {
                                 ex.set(e);
                             }
@@ -491,13 +492,13 @@ class ClassForName {
     class InitializeFalseDoesNotWait {
         static final Semaphore CLINIT_STARTED = new Semaphore(0);
         static final Semaphore CLINIT_FINISH = new Semaphore(0);
-        static volatile boolean CLINIT_FINISHED;
+        static volatile boolean clinitFinished;
 
         class TestClass {
             static {
                 CLINIT_STARTED.release();
                 CLINIT_FINISH.acquireUninterruptibly();
-                CLINIT_FINISHED = true;
+                clinitFinished = true;
             }
         }
 
@@ -513,13 +514,13 @@ class ClassForName {
                     assertSame(TestClass.class, Class.forName(TestClass.class.getName(), false, loader));
                     assertSame(TestClass[].class, Class.forName(TestClass[].class.getName(), false, loader));
                     assertSame(TestClass[].class, Class.forName(TestClass[].class.getName(), true, loader));
-                    assertFalse(CLINIT_FINISHED, "<clinit> finished??");
+                    assertFalse(clinitFinished, "<clinit> finished??");
                 });
             } finally {
                 CLINIT_FINISH.release();
                 initThread.join();
             }
-            assertTrue(CLINIT_FINISHED, "<clinit> did not finish");
+            assertTrue(clinitFinished, "<clinit> did not finish");
         }
     }
 
