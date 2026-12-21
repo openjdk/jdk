@@ -468,40 +468,6 @@ SerialHeap* SerialHeap::heap() {
   return named_heap<SerialHeap>(CollectedHeap::Serial);
 }
 
-GrowableArray<GCMemoryManager*> SerialHeap::memory_managers() {
-  GrowableArray<GCMemoryManager*> memory_managers(2);
-  memory_managers.append(_young_manager);
-  memory_managers.append(_old_manager);
-  return memory_managers;
-}
-
-GrowableArray<MemoryPool*> SerialHeap::memory_pools() {
-  GrowableArray<MemoryPool*> memory_pools(3);
-  memory_pools.append(_eden_pool);
-  memory_pools.append(_survivor_pool);
-  memory_pools.append(_old_pool);
-  return memory_pools;
-}
-
-HeapWord* SerialHeap::allocate_loaded_archive_space(size_t word_size) {
-  MutexLocker ml(Heap_lock);
-  HeapWord* const addr = old_gen()->allocate(word_size);
-  return addr != nullptr ? addr : old_gen()->expand_and_allocate(word_size);
-}
-
-void SerialHeap::complete_loaded_archive_space(MemRegion archive_space) {
-  assert(old_gen()->used_region().contains(archive_space), "Archive space not contained in old gen");
-  old_gen()->complete_loaded_archive_space(archive_space);
-}
-
-void SerialHeap::pin_object(JavaThread* thread, oop obj) {
-  GCLocker::enter(thread);
-}
-
-void SerialHeap::unpin_object(JavaThread* thread, oop obj) {
-  GCLocker::exit(thread);
-}
-
 jint SerialHeap::initialize() {
   // Allocate space for the heap.
 
@@ -615,36 +581,6 @@ HeapWord* SerialHeap::satisfy_failed_allocation(size_t size, bool is_tlab) {
   // complete compaction phase than we've tried so far might be
   // appropriate.
   return nullptr;
-}
-
-template <typename OopClosureType>
-static void oop_iterate_from(OopClosureType* blk, ContiguousSpace* space, HeapWord** from) {
-  assert(*from != nullptr, "precondition");
-  HeapWord* t;
-  HeapWord* p = *from;
-
-  const intx interval = PrefetchScanIntervalInBytes;
-  do {
-    t = space->top();
-    while (p < t) {
-      Prefetch::write(p, interval);
-      p += cast_to_oop(p)->oop_iterate_size(blk);
-    }
-  } while (t < space->top());
-
-  *from = space->top();
-}
-
-void SerialHeap::scan_evacuated_objs(YoungGenScanClosure* young_cl,
-                                     OldGenScanClosure* old_cl) {
-  ContiguousSpace* to_space = young_gen()->to();
-  do {
-    oop_iterate_from(young_cl, to_space, &_young_gen_saved_top);
-    oop_iterate_from(old_cl, old_gen()->space(), &_old_gen_saved_top);
-    // Recheck to-space only, because postcondition of oop_iterate_from is no
-    // unscanned objs
-  } while (_young_gen_saved_top != to_space->top());
-  guarantee(young_gen()->promo_failure_scan_is_complete(), "Failed to finish scan");
 }
 
 void SerialHeap::collect_at_safepoint(bool full) {
@@ -843,4 +779,68 @@ void SerialHeap::print_heap_change(const PreGenGCValues& pre_gc_values) const {
                                              old_gen()->used(),
                                              old_gen()->capacity()));
   MetaspaceUtils::print_metaspace_change(pre_gc_values.metaspace_sizes());
+}
+
+GrowableArray<GCMemoryManager*> SerialHeap::memory_managers() {
+  GrowableArray<GCMemoryManager*> memory_managers(2);
+  memory_managers.append(_young_manager);
+  memory_managers.append(_old_manager);
+  return memory_managers;
+}
+
+GrowableArray<MemoryPool*> SerialHeap::memory_pools() {
+  GrowableArray<MemoryPool*> memory_pools(3);
+  memory_pools.append(_eden_pool);
+  memory_pools.append(_survivor_pool);
+  memory_pools.append(_old_pool);
+  return memory_pools;
+}
+
+template <typename OopClosureType>
+static void oop_iterate_from(OopClosureType* blk, ContiguousSpace* space, HeapWord** from) {
+  assert(*from != nullptr, "precondition");
+  HeapWord* t;
+  HeapWord* p = *from;
+
+  const intx interval = PrefetchScanIntervalInBytes;
+  do {
+    t = space->top();
+    while (p < t) {
+      Prefetch::write(p, interval);
+      p += cast_to_oop(p)->oop_iterate_size(blk);
+    }
+  } while (t < space->top());
+
+  *from = space->top();
+}
+
+void SerialHeap::scan_evacuated_objs(YoungGenScanClosure* young_cl,
+                                     OldGenScanClosure* old_cl) {
+  ContiguousSpace* to_space = young_gen()->to();
+  do {
+    oop_iterate_from(young_cl, to_space, &_young_gen_saved_top);
+    oop_iterate_from(old_cl, old_gen()->space(), &_old_gen_saved_top);
+    // Recheck to-space only, because postcondition of oop_iterate_from is no
+    // unscanned objs
+  } while (_young_gen_saved_top != to_space->top());
+  guarantee(young_gen()->promo_failure_scan_is_complete(), "Failed to finish scan");
+}
+
+HeapWord* SerialHeap::allocate_loaded_archive_space(size_t word_size) {
+  MutexLocker ml(Heap_lock);
+  HeapWord* const addr = old_gen()->allocate(word_size);
+  return addr != nullptr ? addr : old_gen()->expand_and_allocate(word_size);
+}
+
+void SerialHeap::complete_loaded_archive_space(MemRegion archive_space) {
+  assert(old_gen()->used_region().contains(archive_space), "Archive space not contained in old gen");
+  old_gen()->complete_loaded_archive_space(archive_space);
+}
+
+void SerialHeap::pin_object(JavaThread* thread, oop obj) {
+  GCLocker::enter(thread);
+}
+
+void SerialHeap::unpin_object(JavaThread* thread, oop obj) {
+  GCLocker::exit(thread);
 }
