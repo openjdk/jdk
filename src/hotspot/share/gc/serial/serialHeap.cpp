@@ -147,8 +147,7 @@ GrowableArray<MemoryPool*> SerialHeap::memory_pools() {
 
 HeapWord* SerialHeap::allocate_loaded_archive_space(size_t word_size) {
   MutexLocker ml(Heap_lock);
-  HeapWord* const addr = old_gen()->allocate(word_size);
-  return addr != nullptr ? addr : old_gen()->allocate_with_expansion(word_size);
+  return old_gen()->allocate_with_expansion(word_size);
 }
 
 void SerialHeap::complete_loaded_archive_space(MemRegion archive_space) {

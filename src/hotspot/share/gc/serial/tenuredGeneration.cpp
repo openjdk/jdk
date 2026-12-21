@@ -160,8 +160,11 @@ void TenuredGeneration::compute_new_size_inner(size_t old_capacity_at_collection
   const size_t used_after_gc = used();
   const size_t capacity_after_gc = capacity();
 
+  // Assume the space for the allocation already spent for the resizing for considering
+  // Min/MaxHeapFreeRatio.
+  const double used_after_allocation = (double)used_after_gc + allocation_size;
   // Need to reserve space for the allocation too.
-  const double min_tmp = (used_after_gc / maximum_used_percentage) + allocation_size;
+  const double min_tmp = (used_after_allocation / maximum_used_percentage);
   size_t minimum_desired_capacity = (size_t)MIN2(min_tmp, double(max_uintx));
   // Don't shrink less than the initial generation size
   minimum_desired_capacity = MAX2(minimum_desired_capacity, OldSize);
@@ -201,7 +204,7 @@ void TenuredGeneration::compute_new_size_inner(size_t old_capacity_at_collection
   if (MaxHeapFreeRatio < 100) {
     const double maximum_free_percentage = MaxHeapFreeRatio / 100.0;
     const double minimum_used_percentage = 1.0 - maximum_free_percentage;
-    const double max_tmp = (used_after_gc / minimum_used_percentage) + allocation_size;
+    const double max_tmp = (used_after_allocation / minimum_used_percentage);
     size_t maximum_desired_capacity = (size_t)MIN2(max_tmp, double(max_uintx));
     maximum_desired_capacity = MAX2(maximum_desired_capacity, OldSize);
     log_trace(gc, heap)("    maximum_free_percentage: %6.2f  minimum_used_percentage: %6.2f",
@@ -388,12 +391,7 @@ oop TenuredGeneration::allocate_for_promotion(oop obj, size_t obj_size) {
 #endif  // #ifndef PRODUCT
 
   // Allocate new object.
-  HeapWord* result = allocate(obj_size);
-  if (result == nullptr) {
-    // Promotion of obj into gen failed.  Try to expand and allocate.
-    result = allocate_with_expansion(obj_size);
-  }
-
+  HeapWord* result = allocate_with_expansion(obj_size);
   return cast_to_oop<HeapWord*>(result);
 }
 
