@@ -27,7 +27,6 @@
 #include "asm/macroAssembler.hpp"
 #include "asm/macroAssembler.inline.hpp"
 #include "compiler/oopMap.hpp"
-#include "cppstdlib/cstdlib.hpp"
 #include "gc/shared/barrierSet.hpp"
 #include "gc/shared/barrierSetAssembler.hpp"
 #include "interpreter/interpreter.hpp"
@@ -1039,7 +1038,7 @@ class StubGenerator: public StubCodeGenerator {
   void copy_memory_v(Register s, Register d, Register count, int step) {
     assert(step != 0, "step must not be zero");
     const bool is_forward = step > 0;
-    int granularity = std::abs(step);
+    int granularity = g_uabs(step);
 
     const Register src = x30, dst = x31, vl = x14, cnt = x15;
     assert_different_registers(s, d, count, src, dst, cnt, vl);
@@ -1100,7 +1099,7 @@ class StubGenerator: public StubCodeGenerator {
     }
 
     bool is_backwards = step < 0;
-    int granularity = std::abs(step);
+    int granularity = g_uabs(step);
 
     const Register src = x30, dst = x31, cnt = x15, tmp3 = x16, tmp4 = x17, tmp5 = x14, tmp6 = x13;
     const Register gct1 = x28, gct2 = x29, gct3 = t2;
