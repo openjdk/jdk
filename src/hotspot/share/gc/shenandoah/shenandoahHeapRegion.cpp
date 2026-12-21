@@ -56,6 +56,7 @@ size_t ShenandoahHeapRegion::RegionSizeBytesMask = 0;
 size_t ShenandoahHeapRegion::RegionSizeWordsMask = 0;
 size_t ShenandoahHeapRegion::MaxTLABSizeBytes = 0;
 size_t ShenandoahHeapRegion::MaxTLABSizeWords = 0;
+uint32_t ShenandoahHeapRegion::UndefinedRegionIndex = 0;
 
 ShenandoahHeapRegion::ShenandoahHeapRegion(HeapWord* start, size_t index, bool committed) :
   _bottom(start),
@@ -786,6 +787,9 @@ size_t ShenandoahHeapRegion::setup_sizes(size_t max_heap_size) {
   guarantee(MaxTLABSizeBytes == 0, "we should only set it once");
   MaxTLABSizeBytes = MaxTLABSizeWords * HeapWordSize;
   assert (MaxTLABSizeBytes > MinTLABSize, "should be larger");
+
+  guarantee(UndefinedRegionIndex == 0, "we should only set it once");
+  UndefinedRegionIndex = RegionCount;
 
   return max_heap_size;
 }

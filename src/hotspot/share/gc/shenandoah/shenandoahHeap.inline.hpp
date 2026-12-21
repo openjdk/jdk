@@ -564,7 +564,7 @@ inline void ShenandoahHeap::marked_object_oop_iterate(ShenandoahHeapRegion* regi
 }
 
 inline ShenandoahHeapRegion* ShenandoahHeap::get_region(size_t region_idx) const {
-  assert(region_idx < _num_regions, "Sanity");
+  assert(region_idx < _num_regions, "Region index in bounds: %zu < %zu", region_idx, _num_regions);
   constexpr size_t region_granule = align_up(sizeof(ShenandoahHeapRegion), SHENANDOAH_CACHE_LINE_SIZE);
   return (ShenandoahHeapRegion*)(_region_storage_base + region_idx * region_granule);
 }
