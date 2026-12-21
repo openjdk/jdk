@@ -789,7 +789,7 @@ size_t ShenandoahHeapRegion::setup_sizes(size_t max_heap_size) {
   assert (MaxTLABSizeBytes > MinTLABSize, "should be larger");
 
   guarantee(UndefinedRegionIndex == 0, "we should only set it once");
-  UndefinedRegionIndex = RegionCount;
+  UndefinedRegionIndex = checked_cast<uint32_t>(RegionCount + 1);
 
   return max_heap_size;
 }
