@@ -115,13 +115,7 @@ public class KrbApRep {
         } catch (Asn1Exception e) {
             rep = null;
             KRBError err = new KRBError(encoding);
-            String errStr = err.getErrorString();
-            String eText;
-            if (errStr != null && !errStr.isEmpty()
-                    && errStr.charAt(errStr.length() - 1) == 0)
-                eText = errStr.substring(0, errStr.length() - 1);
-            else
-                eText = errStr;
+            String eText = KrbException.errorText(err);
             KrbException ke = new KrbException(err.getErrorCode(), eText);
             ke.initCause(e);
             throw ke;
