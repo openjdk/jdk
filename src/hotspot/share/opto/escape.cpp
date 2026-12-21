@@ -1831,6 +1831,7 @@ void ConnectionGraph::add_node_to_connection_graph(Node* n, Unique_Node_List<Nod
     case Op_LoadFlat:
       // Treat LoadFlat similar to an unknown call that receives nothing and produces its results
       map_ideal_node(n, phantom_obj);
+      delayed_worklist->push(n);
       break;
     case Op_StoreFlat:
       // Treat StoreFlat similar to a call that escapes the stored flattened fields
@@ -2000,6 +2001,24 @@ void ConnectionGraph::add_final_edges(Node *n) {
         PointsToNode* ptn = ptnode_adr(in->_idx);
         assert(ptn != nullptr, "node should be registered");
         add_edge(n_ptn, ptn);
+      }
+      break;
+    }
+    case Op_LoadFlat: {
+      // Escape analysis treats LoadFlat similar to an unknown call. We must
+      // make sure flat fields loaded from base are marked GlobalEscape, in case
+      // there is no corresponding StoreFlat (e.g., if the flat field is
+      // null-restricted and comes from an initializer value)
+      for (DUIterator_Fast imax, i = n->fast_outs(imax); i < imax; i++) {
+        Node* use = n->fast_out(i);
+        if (use->is_Proj() && use->as_Proj()->_con >= TypeFunc::Parms &&
+            use->bottom_type()->is_oopptr()) {
+          Node* base = n->as_LoadFlat()->base();
+          PointsToNode* base_ptn = ptnode_adr(base->_idx);
+          assert(base_ptn != nullptr, "base should be registered");
+          set_fields_escape_state(base_ptn, PointsToNode::GlobalEscape NOT_PRODUCT(COMMA "load from flat field"));
+          break;
+        }
       }
       break;
     }

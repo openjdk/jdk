@@ -280,7 +280,7 @@ public class Socket implements java.io.Closeable {
     {
         this(host != null ? new InetSocketAddress(host, port) :
              new InetSocketAddress(InetAddress.getByName(null), port),
-             (SocketAddress) null, true);
+             (SocketAddress) null);
     }
 
     /**
@@ -304,7 +304,7 @@ public class Socket implements java.io.Closeable {
     @SuppressWarnings("this-escape")
     public Socket(InetAddress address, int port) throws IOException {
         this(address != null ? new InetSocketAddress(address, port) : null,
-             (SocketAddress) null, true);
+             (SocketAddress) null);
     }
 
     /**
@@ -338,7 +338,7 @@ public class Socket implements java.io.Closeable {
                   int localPort) throws IOException {
         this(host != null ? new InetSocketAddress(host, port) :
                new InetSocketAddress(InetAddress.getByName(null), port),
-             new InetSocketAddress(localAddr, localPort), true);
+             new InetSocketAddress(localAddr, localPort));
     }
 
     /**
@@ -370,71 +370,7 @@ public class Socket implements java.io.Closeable {
     public Socket(InetAddress address, int port, InetAddress localAddr,
                   int localPort) throws IOException {
         this(address != null ? new InetSocketAddress(address, port) : null,
-             new InetSocketAddress(localAddr, localPort), true);
-    }
-
-    /**
-     * Creates a stream socket and connects it to the specified port
-     * number on the named host.
-     * <p>
-     * If the specified host is {@code null} it is the equivalent of
-     * specifying the address as
-     * {@link java.net.InetAddress#getByName InetAddress.getByName}{@code (null)}.
-     * In other words, it is equivalent to specifying an address of the
-     * loopback interface. </p>
-     * <p>
-     * If the application has specified a {@linkplain SocketImplFactory client
-     * socket implementation factory}, that factory's
-     * {@linkplain SocketImplFactory#createSocketImpl() createSocketImpl}
-     * method is called to create the actual socket implementation. Otherwise
-     * a system-default socket implementation is created.
-     *
-     * @param      host     the host name, or {@code null} for the loopback address.
-     * @param      port     the port number.
-     * @param      stream   must be true, false is not allowed.
-     * @throws     IOException  if an I/O error occurs when creating the socket.
-     * @throws     IllegalArgumentException if the stream parameter is {@code false}
-     *             or if the port parameter is outside the specified range of valid
-     *             port values, which is between 0 and 65535, inclusive.
-     * @deprecated The {@code stream} parameter provided a way in early JDK releases
-     *             to create a {@code Socket} that used a datagram socket. This feature
-     *             no longer exists. Instead use {@link DatagramSocket} for datagram sockets.
-     */
-    @Deprecated(forRemoval = true, since = "1.1")
-    @SuppressWarnings("this-escape")
-    public Socket(String host, int port, boolean stream) throws IOException {
-        this(host != null ? new InetSocketAddress(host, port) :
-               new InetSocketAddress(InetAddress.getByName(null), port),
-             (SocketAddress) null, stream);
-    }
-
-    /**
-     * Creates a socket and connects it to the specified port number at
-     * the specified IP address.
-     * <p>
-     * If the application has specified a {@linkplain SocketImplFactory client
-     * socket implementation factory}, that factory's
-     * {@linkplain SocketImplFactory#createSocketImpl() createSocketImpl}
-     * method is called to create the actual socket implementation. Otherwise
-     * a system-default socket implementation is created.
-     *
-     * @param      host     the IP address.
-     * @param      port      the port number.
-     * @param      stream    must be true, false is not allowed.
-     * @throws     IOException  if an I/O error occurs when creating the socket.
-     * @throws     IllegalArgumentException if the stream parameter is {@code false}
-     *             or if the port parameter is outside the specified range of valid
-     *             port values, which is between 0 and 65535, inclusive.
-     * @throws     NullPointerException if {@code host} is null.
-     * @deprecated The {@code stream} parameter provided a way in early JDK releases
-     *             to create a {@code Socket} that used a datagram socket. This feature
-     *             no longer exists. Instead use {@link DatagramSocket} for datagram sockets.
-     */
-    @Deprecated(forRemoval = true, since = "1.1")
-    @SuppressWarnings("this-escape")
-    public Socket(InetAddress host, int port, boolean stream) throws IOException {
-        this(host != null ? new InetSocketAddress(host, port) : null,
-             new InetSocketAddress(0), stream);
+             new InetSocketAddress(localAddr, localPort));
     }
 
     /**
@@ -443,21 +379,16 @@ public class Socket implements java.io.Closeable {
      *
      * @param address the remote address to connect to
      * @param localAddr the local address to bind to, can be null
-     * @param stream true for a stream socket, false for a datagram socket
      */
-    private Socket(SocketAddress address, SocketAddress localAddr, boolean stream)
+    private Socket(SocketAddress address, SocketAddress localAddr)
         throws IOException
     {
         Objects.requireNonNull(address);
-        if (!stream) {
-            throw new IllegalArgumentException(
-                    "Socket constructor does not support creation of datagram sockets");
-        }
         assert address instanceof InetSocketAddress;
 
         // create the SocketImpl and the underlying socket
         SocketImpl impl = createImpl();
-        impl.create(stream);
+        impl.create(true);
 
         this.impl = impl;
         this.state = SOCKET_CREATED;

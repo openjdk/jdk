@@ -27,16 +27,17 @@
 #define SHARE_NMT_THREADSTACKTRACKER_HPP
 
 #include "memory/allStatic.hpp"
+#include "runtime/atomic.hpp"
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/nativeCallStack.hpp"
 
 class ThreadStackTracker : AllStatic {
 private:
-  static volatile size_t _thread_count;
+  static Atomic<size_t> _thread_count;
 public:
   static void new_thread_stack(void* base, size_t size, const NativeCallStack& stack);
   static void delete_thread_stack(void* base, size_t size);
-  static size_t thread_count() { return _thread_count; }
+  static size_t thread_count() { return _thread_count.load_relaxed(); }
 };
 
 #endif // SHARE_NMT_THREADSTACKTRACKER_HPP

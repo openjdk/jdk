@@ -57,24 +57,6 @@ ifeq ($(call isTargetOs, linux), true)
       $(OPT_SPEED_SRC) \
       #
 
-  ifeq ($(call isTargetCpu, x86), true)
-    # Performance measurements show that by compiling GC related code, we could
-    # significantly reduce the GC pause time on 32 bit Linux/Unix platforms by
-    # compiling without the PIC flag (-fPIC on linux).
-    # See 6454213 for more details.
-    ALL_SRC := $(call FindFiles, $(TOPDIR)/src/hotspot/share, *.cpp)
-    NONPIC_FILTER := $(addsuffix %, $(addprefix $(TOPDIR)/src/hotspot/share/, \
-        memory oops gc))
-    # Due to what looks like a bug in the old build implementation of this, add a
-    # couple of more files that were accidentally matched as substrings of GC related
-    # files.
-    NONPIC_SRC := $(filter $(NONPIC_FILTER), $(ALL_SRC)) globals.cpp location.cpp
-    # Declare variables for each source file that needs the pic flag like this:
-    # BUILD_JVM_<srcfile>_CXXFLAGS := -fno-PIC
-    # This will get implicitly picked up by SetupJdkLibrary below.
-    $(foreach s, $(NONPIC_SRC), $(eval BUILD_LIBJVM_$(notdir $s)_CXXFLAGS := -fno-PIC))
-  endif
-
 else ifeq ($(call isTargetOs, macosx), true)
   # The copied fdlibm routines in these files must not be optimized
   BUILD_LIBJVM_sharedRuntimeTrig.cpp_CXXFLAGS := $(FDLIBM_CFLAGS) $(LIBJVM_FDLIBM_COPY_OPT_FLAG)

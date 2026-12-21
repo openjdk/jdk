@@ -2043,19 +2043,6 @@ void C2_MacroAssembler::enc_cmpUEqNeLeGt_imm0_branch(int cmpFlag, Register op1, 
   }
 }
 
-void C2_MacroAssembler::enc_cmpEqNe_imm0_branch(int cmpFlag, Register op1, Label& L, bool is_far) {
-  switch (cmpFlag) {
-    case BoolTest::eq:
-      beqz(op1, L, is_far);
-      break;
-    case BoolTest::ne:
-      bnez(op1, L, is_far);
-      break;
-    default:
-      ShouldNotReachHere();
-  }
-}
-
 void C2_MacroAssembler::enc_cmove(int cmpFlag, Register op1, Register op2, Register dst, Register src) {
   if (dst != src) {
     bool is_unsigned = (cmpFlag & unsigned_branch_mask) == unsigned_branch_mask;
