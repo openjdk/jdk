@@ -102,15 +102,11 @@ public class TestRotateWithPopulateIndex {
     }
 
     @Test
-    @IR(applyIfCPUFeatureOr = {"asimd", "true", "avx2", "true"},
-        counts = {IRNode.STORE_VECTOR, ">0"})
+    @IR(applyIfCPUFeatureOr = {"sve", "true", "avx2", "true"},
+        counts = {IRNode.STORE_VECTOR, ">0"},
+        counts = {IRNode.POPULATE_INDEX, ">0"})
     @IR(applyIfCPUFeature = {"avx512f", "true"},
         counts = {IRNode.ROTATE_RIGHT_V, ">0"})
-    @IR(applyIfCPUFeature = {"asimd", "true"},
-        applyIf = {"MaxVectorSize", "<= 16"},
-        counts = {IRNode.ROTATE_RIGHT_V, ">0"})
-    @IR(applyIfCPUFeatureOr = {"sve", "true", "avx2", "true"},
-        counts = {IRNode.POPULATE_INDEX, ">0"})
     public static int[] intRotateRightWithPopulateIndex() {
         int[] out = new int[SIZE];
         for (int i = 0; i < out.length; i++) {
@@ -120,15 +116,11 @@ public class TestRotateWithPopulateIndex {
     }
 
     @Test
-    @IR(applyIfCPUFeatureOr = {"asimd", "true", "avx2", "true"},
-        counts = {IRNode.STORE_VECTOR, ">0"})
+    @IR(applyIfCPUFeatureOr = {"sve", "true", "avx2", "true"},
+        counts = {IRNode.STORE_VECTOR, ">0"},
+        counts = {IRNode.POPULATE_INDEX, ">0"})
     @IR(applyIfCPUFeature = {"avx512f", "true"},
         counts = {IRNode.ROTATE_LEFT_V, ">0"})
-    @IR(applyIfCPUFeature = {"asimd", "true"},
-        applyIf = {"MaxVectorSize", "<= 16"},
-        counts = {IRNode.ROTATE_LEFT_V, ">0"})
-    @IR(applyIfCPUFeatureOr = {"sve", "true", "avx2", "true"},
-        counts = {IRNode.POPULATE_INDEX, ">0"})
     public static int[] intRotateLeftWithPopulateIndex() {
         int[] out = new int[SIZE];
         for (int i = 0; i < out.length; i++) {
@@ -138,12 +130,11 @@ public class TestRotateWithPopulateIndex {
     }
 
     @Test
-    @IR(applyIfCPUFeatureOr = {"asimd", "true", "avx2", "true"},
-        counts = {IRNode.STORE_VECTOR, ">0"})
+    @IR(applyIfCPUFeatureOr = {"sve", "true", "avx2", "true"},
+        counts = {IRNode.STORE_VECTOR, ">0"},
+        counts = {IRNode.POPULATE_INDEX, ">0"})
     @IR(applyIfCPUFeature = {"avx512f", "true"},
         counts = {IRNode.ROTATE_RIGHT_V, ">0"})
-    @IR(applyIfCPUFeatureOr = {"sve", "true", "avx2", "true"},
-        counts = {IRNode.POPULATE_INDEX, ">0"})
     public static long[] longRotateRightWithPopulateIndex() {
         long[] out = new long[SIZE];
         for (int i = 0; i < out.length; i++) {
@@ -153,12 +144,11 @@ public class TestRotateWithPopulateIndex {
     }
 
     @Test
-    @IR(applyIfCPUFeatureOr = {"asimd", "true", "avx2", "true"},
-        counts = {IRNode.STORE_VECTOR, ">0"})
+    @IR(applyIfCPUFeatureOr = {"sve", "true", "avx2", "true"},
+        counts = {IRNode.STORE_VECTOR, ">0"},
+        counts = {IRNode.POPULATE_INDEX, ">0"})
     @IR(applyIfCPUFeature = {"avx512f", "true"},
         counts = {IRNode.ROTATE_LEFT_V, ">0"})
-    @IR(applyIfCPUFeatureOr = {"sve", "true", "avx2", "true"},
-        counts = {IRNode.POPULATE_INDEX, ">0"})
     public static long[] longRotateLeftWithPopulateIndex() {
         long[] out = new long[SIZE];
         for (int i = 0; i < out.length; i++) {
