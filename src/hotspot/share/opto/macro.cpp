@@ -1584,6 +1584,17 @@ bool PhaseMacroExpand::eliminate_boxing_node(CallStaticJavaNode* call) {
 
   _callprojs = call->extract_projections(false /*separate_io_proj*/, false /*do_asserts*/);
 
+  // Avoid replacing a projection with itself.
+  if ((_callprojs->fallthrough_catchproj == call->in(0)) ||
+      (_callprojs->catchall_catchproj    == call->in(0)) ||
+      (_callprojs->fallthrough_memproj   == call->in(TypeFunc::Memory)) ||
+      (_callprojs->catchall_memproj      == call->in(TypeFunc::Memory)) ||
+      (_callprojs->fallthrough_ioproj    == call->in(TypeFunc::I_O)) ||
+      (_callprojs->catchall_ioproj       == call->in(TypeFunc::I_O)) ||
+      (_callprojs->exobj != nullptr && call->find_edge(_callprojs->exobj) != -1)) {
+    return false;
+  }
+
   process_users_of_allocation(call);
 
   CompileLog* log = C->log();
