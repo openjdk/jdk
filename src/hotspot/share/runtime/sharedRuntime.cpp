@@ -1327,7 +1327,14 @@ Handle SharedRuntime::find_callee_info_helper(vframeStream& vfst, Bytecodes::Cod
       rk = constants->klass_ref_at(bytecode_index, bc, CHECK_NH);
     }
     Klass* static_receiver_klass = rk;
-    assert(receiver_klass->is_subtype_of(static_receiver_klass),
+    // The actual receiver must be a subtype of the static receiver klass unless
+    // we are dealing with an array of interface type. In that case the verifier
+    // treats the interface as Object.
+    bool treat_as_object = (bc == Bytecodes::_invokevirtual &&
+                            receiver_klass->is_objArray_klass() &&
+                            static_receiver_klass->is_objArray_klass() &&
+                            ObjArrayKlass::cast(static_receiver_klass)->bottom_klass()->is_interface());
+    assert(treat_as_object || receiver_klass->is_subtype_of(static_receiver_klass),
            "actual receiver must be subclass of static receiver klass");
     if (receiver_klass->is_instance_klass()) {
       if (InstanceKlass::cast(receiver_klass)->is_not_initialized()) {
