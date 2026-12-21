@@ -1620,7 +1620,8 @@ Node* LoadNode::Identity(PhaseGVN* phase) {
     for (DUIterator_Fast imax, i = region->fast_outs(imax); i < imax; i++) {
       Node* phi = region->fast_out(i);
       if (phi->is_Phi() && phi != mem &&
-          phi->as_Phi()->is_same_inst_field(this_type, (int)mem->_idx, this_iid, this_index, this_offset)) {
+          phi->as_Phi()->is_same_inst_field(this_type, (int)mem->_idx,
+                                            this_iid, this_index, this_offset, value_basic_type())) {
         return phi;
       }
     }
@@ -2015,15 +2016,17 @@ Node* LoadNode::split_through_phi(PhaseGVN* phase, bool ignore_missing_instance_
     return nullptr;
   }
 
-  Node* phi = nullptr;
+  PhiNode* phi = nullptr;
   const Type* this_type = this->bottom_type();
   if (t_oop != nullptr && (t_oop->is_known_instance_field() || load_boxed_values)) {
     int this_index = C->get_alias_index(t_oop);
     int this_offset = t_oop->offset();
     int this_iid = t_oop->is_known_instance_field() ? t_oop->instance_id() : base->_idx;
-    phi = new PhiNode(region, this_type, nullptr, mem->_idx, this_iid, this_index, this_offset);
+    phi = new PhiNode(region, this_type, nullptr, mem->_idx,
+                      this_iid, this_index, this_offset, value_basic_type());
   } else if (ignore_missing_instance_id) {
-    phi = new PhiNode(region, this_type, nullptr, mem->_idx);
+    phi = new PhiNode(region, this_type, nullptr);
+    phi->set_inst_mem_id(mem->_idx);
   } else {
     return nullptr;
   }
