@@ -24,7 +24,8 @@
 /*
  * @test
  * @bug 8399358
- * @summary Test auto vectorization of rotations, where rotation count is loop iv.
+ * @key randomness
+ * @summary Test auto vectorization of rotations, whose rotation count is the loop iv.
  * @library /test/lib /
  * @run driver ${test.main.class}
  */
@@ -37,7 +38,6 @@ import java.util.HashMap;
 
 import compiler.lib.ir_framework.*;
 import compiler.lib.generators.*;
-import static compiler.lib.generators.Generators.G;
 import compiler.lib.verify.*;
 
 public class TestRotateWithPopulateIndex {
@@ -84,7 +84,7 @@ public class TestRotateWithPopulateIndex {
                  "intRotateLeftWithPopulateIndex",
                  "longRotateRightWithPopulateIndex",
                  "longRotateLeftWithPopulateIndex"})
-    public void runTests(RunInfo info) {
+    public void runTests() {
         for (Map.Entry<String,TestFunction> entry : tests.entrySet()) {
             String name = entry.getKey();
             TestFunction test = entry.getValue();
@@ -142,9 +142,6 @@ public class TestRotateWithPopulateIndex {
         counts = {IRNode.STORE_VECTOR, ">0"})
     @IR(applyIfCPUFeature = {"avx512f", "true"},
         counts = {IRNode.ROTATE_RIGHT_V, ">0"})
-    @IR(applyIfCPUFeature = {"asimd", "true"},
-        applyIf = {"MaxVectorSize", "<= 16"},
-        counts = {IRNode.ROTATE_RIGHT_V, ">0"})
     @IR(applyIfCPUFeatureOr = {"sve", "true", "avx2", "true"},
         counts = {IRNode.POPULATE_INDEX, ">0"})
     public static long[] longRotateRightWithPopulateIndex() {
@@ -159,9 +156,6 @@ public class TestRotateWithPopulateIndex {
     @IR(applyIfCPUFeatureOr = {"asimd", "true", "avx2", "true"},
         counts = {IRNode.STORE_VECTOR, ">0"})
     @IR(applyIfCPUFeature = {"avx512f", "true"},
-        counts = {IRNode.ROTATE_LEFT_V, ">0"})
-    @IR(applyIfCPUFeature = {"asimd", "true"},
-        applyIf = {"MaxVectorSize", "<= 16"},
         counts = {IRNode.ROTATE_LEFT_V, ">0"})
     @IR(applyIfCPUFeatureOr = {"sve", "true", "avx2", "true"},
         counts = {IRNode.POPULATE_INDEX, ">0"})

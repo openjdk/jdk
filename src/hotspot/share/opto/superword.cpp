@@ -2201,7 +2201,6 @@ bool SuperWord::is_vector_use(Node* use, int u_idx) const {
     if (n == iv()) {
       // check for index population
       BasicType bt = _vloop_analyzer.types().populate_index_element_basic_type(use, u_idx);
-      // TODO: consider length of populate index???
       if (!VectorNode::is_populate_index_supported(bt)) return false;
       for (uint i = 1; i < u_pk->size(); i++) {
         // We can create a vector filled with iv indices if all other nodes

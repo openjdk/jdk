@@ -290,7 +290,6 @@ VTransformNode* SuperWordVTransformBuilder::get_or_make_vtnode_vector_input_at_i
   if (same_input == nullptr && p0->in(index) == _vloop.iv()) {
     // PopulateIndex: [iv+0, iv+1, iv+2, ...]
     VTransformNode* iv_vtn = get_vtnode_or_wrap_as_outer(_vloop.iv());
-    BasicType p0_bt = _vloop_analyzer.types().velt_basic_type(p0);
     BasicType element_bt = _vloop_analyzer.types().populate_index_element_basic_type(p0, index);
     VTransformNode* populate_index = new (_vtransform.arena()) VTransformPopulateIndexNode(_vtransform, pack->size(), element_bt);
     populate_index->init_req(1, iv_vtn);
