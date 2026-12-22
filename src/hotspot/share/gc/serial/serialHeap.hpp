@@ -25,9 +25,7 @@
 #ifndef SHARE_GC_SERIAL_SERIALHEAP_HPP
 #define SHARE_GC_SERIAL_SERIALHEAP_HPP
 
-#include "gc/serial/defNewGeneration.hpp"
 #include "gc/serial/generation.hpp"
-#include "gc/serial/tenuredGeneration.hpp"
 #include "gc/shared/collectedHeap.hpp"
 #include "gc/shared/oopStorageParState.hpp"
 #include "gc/shared/preGCValues.hpp"
@@ -38,8 +36,24 @@ class GCPolicyCounters;
 
 class GCMemoryManager;
 class MemoryPool;
+class OldGenScanClosure;
 class OopIterateClosure;
 class TenuredGeneration;
+class YoungGenScanClosure;
+
+struct SerialFullGCContext {
+  explicit SerialFullGCContext(size_t capacity_at_start, size_t byte_size, bool is_tlab) :
+    _old_capacity_at_start(capacity_at_start),
+    // Conservatively always account non-TLAB allocations to the old generation.
+    _old_allocation_bytes(is_tlab ? 0 : byte_size)
+  { }
+
+  explicit SerialFullGCContext(size_t capacity_at_start) :
+    SerialFullGCContext(capacity_at_start, 0, false) {}
+
+  const size_t _old_capacity_at_start;
+  const size_t _old_allocation_bytes;
+};
 
 // SerialHeap is the implementation of CollectedHeap for Serial GC.
 //
@@ -108,7 +122,8 @@ private:
   bool _is_heap_almost_full;
 
   void do_full_collection(bool clear_all_soft_refs) override;
-  void do_full_collection_internal(bool clear_all_soft_refs, size_t old_capacity_at_collection_start);
+  void do_full_collection_internal(bool clear_all_soft_refs,
+                                   SerialFullGCContext request);
 
   bool is_young_gc_safe() const;
 
@@ -134,9 +149,6 @@ private:
   void save_marks();
 
   bool should_upgrade_to_full_collection(size_t old_capacity_at_collection_start) const;
-
-  // Do a garbage collection. Returns whether a full gc has been executed.
-  bool collect_at_safepoint(bool full, size_t old_capacity_at_collection_start);
 
 public:
   // Returns JNI_OK on success

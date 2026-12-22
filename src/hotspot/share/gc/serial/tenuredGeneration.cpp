@@ -141,7 +141,7 @@ void TenuredGeneration::shrink(size_t bytes) {
                       name(), old_mem_size/K, new_mem_size/K);
 }
 
-void TenuredGeneration::compute_new_size_inner(size_t old_capacity_at_collection_start) {
+void TenuredGeneration::compute_new_size_inner(SerialFullGCContext request) {
   assert(_shrink_factor <= 100, "invalid shrink factor");
   size_t current_shrink_factor = _shrink_factor;
   if (ShrinkHeapInSteps) {
@@ -160,23 +160,29 @@ void TenuredGeneration::compute_new_size_inner(size_t old_capacity_at_collection
   const size_t used_after_gc = used();
   const size_t capacity_after_gc = capacity();
 
-  const double min_tmp = used_after_gc / maximum_used_percentage;
+  // Assume the space for the allocation already spent for the resizing for considering
+  // Min/MaxHeapFreeRatio.
+  const double used_after_allocation = (double)used_after_gc + request._old_allocation_bytes;
+  // Need to reserve space for the allocation too.
+  const double min_tmp = (used_after_allocation / maximum_used_percentage);
   size_t minimum_desired_capacity = (size_t)MIN2(min_tmp, double(max_uintx));
   // Don't shrink less than the initial generation size
   minimum_desired_capacity = MAX2(minimum_desired_capacity, OldSize);
   assert(used_after_gc <= minimum_desired_capacity, "sanity check");
 
-    const size_t free_after_gc = free();
-    const double free_percentage = ((double)free_after_gc) / capacity_after_gc;
-    log_trace(gc, heap)("TenuredGeneration::compute_new_size:");
-    log_trace(gc, heap)("    minimum_free_percentage: %6.2f  maximum_used_percentage: %6.2f",
-                  minimum_free_percentage,
-                  maximum_used_percentage);
-    log_trace(gc, heap)("     free_after_gc   : %6.1fK   used_after_gc   : %6.1fK   capacity_after_gc   : %6.1fK",
-                  free_after_gc / (double) K,
-                  used_after_gc / (double) K,
-                  capacity_after_gc / (double) K);
-    log_trace(gc, heap)("     free_percentage: %6.2f", free_percentage);
+  const size_t free_after_gc = free();
+  const double free_percentage = ((double)free_after_gc) / capacity_after_gc;
+  log_trace(gc, heap)("TenuredGeneration::compute_new_size:");
+  log_trace(gc, heap)("    minimum_free_percentage: %6.2f  maximum_used_percentage: %6.2f",
+                minimum_free_percentage,
+                maximum_used_percentage);
+  log_trace(gc, heap)("     free_after_gc   : %6.1fK   used_after_gc   : %6.1fK"
+                      "   used_after_allocation   : %6.1fK   capacity_after_gc   : %6.1fK",
+                free_after_gc / (double) K,
+                used_after_gc / (double) K,
+                used_after_allocation / (double) K,
+                capacity_after_gc / (double) K);
+  log_trace(gc, heap)("     free_percentage: %6.2f", free_percentage);
 
   if (capacity_after_gc < minimum_desired_capacity) {
     // If we have less free space than we want then expand
@@ -200,13 +206,13 @@ void TenuredGeneration::compute_new_size_inner(size_t old_capacity_at_collection
   if (MaxHeapFreeRatio < 100) {
     const double maximum_free_percentage = MaxHeapFreeRatio / 100.0;
     const double minimum_used_percentage = 1.0 - maximum_free_percentage;
-    const double max_tmp = used_after_gc / minimum_used_percentage;
+    const double max_tmp = (used_after_allocation / minimum_used_percentage);
     size_t maximum_desired_capacity = (size_t)MIN2(max_tmp, double(max_uintx));
     maximum_desired_capacity = MAX2(maximum_desired_capacity, OldSize);
     log_trace(gc, heap)("    maximum_free_percentage: %6.2f  minimum_used_percentage: %6.2f",
                              maximum_free_percentage, minimum_used_percentage);
     log_trace(gc, heap)("    old_capacity_at_collection_start: %6.1fK  minimum_desired_capacity: %6.1fK  maximum_desired_capacity: %6.1fK",
-                             old_capacity_at_collection_start / (double) K,
+                             request._old_capacity_at_start / (double) K,
                              minimum_desired_capacity / (double) K,
                              maximum_desired_capacity / (double) K);
     assert(minimum_desired_capacity <= maximum_desired_capacity,
@@ -241,17 +247,17 @@ void TenuredGeneration::compute_new_size_inner(size_t old_capacity_at_collection
     }
   }
 
-  if (capacity_after_gc > old_capacity_at_collection_start) {
+  if (capacity_after_gc > request._old_capacity_at_start) {
     // We might have expanded for promotions, in which case we might want to
     // take back that expansion if there's room after GC.  That keeps us from
     // stretching the heap with promotions when there's plenty of room.
-    size_t expansion_for_promotion = capacity_after_gc - old_capacity_at_collection_start;
+    size_t expansion_for_promotion = capacity_after_gc - request._old_capacity_at_start;
     expansion_for_promotion = MIN2(expansion_for_promotion, max_shrink_bytes);
     // We have two shrinking computations, take the largest
     shrink_bytes = MAX2(shrink_bytes, expansion_for_promotion);
     assert(shrink_bytes <= max_shrink_bytes, "invalid shrink size");
     log_trace(gc, heap)("    aggressive shrinking:  old_capacity_at_collection_start: %.1fK  capacity_after_gc: %.1fK  expansion_for_promotion: %.1fK  shrink_bytes: %.1fK",
-                        old_capacity_at_collection_start / (double) K,
+                        request._old_capacity_at_start / (double) K,
                         capacity_after_gc / (double) K,
                         expansion_for_promotion / (double) K,
                         shrink_bytes / (double) K);
@@ -332,13 +338,13 @@ TenuredGeneration::TenuredGeneration(ReservedSpace rs,
                                        _the_space->capacity());
 }
 
-void TenuredGeneration::compute_new_size(size_t old_capacity_at_collection_start) {
+void TenuredGeneration::compute_new_size(SerialFullGCContext request) {
   assert_locked_or_safepoint(Heap_lock);
 
   // Compute some numbers about the state of the heap.
   const size_t used_after_gc = used();
 
-  compute_new_size_inner(old_capacity_at_collection_start);
+  compute_new_size_inner(request);
 
   assert(used() == used_after_gc && used_after_gc <= capacity(),
          "used: %zu used_after_gc: %zu"
@@ -387,18 +393,16 @@ oop TenuredGeneration::allocate_for_promotion(oop obj, size_t obj_size) {
 #endif  // #ifndef PRODUCT
 
   // Allocate new object.
-  HeapWord* result = allocate(obj_size);
-  if (result == nullptr) {
-    // Promotion of obj into gen failed.  Try to expand and allocate.
-    result = expand_and_allocate(obj_size);
-  }
-
+  HeapWord* result = allocate_with_expansion(obj_size);
   return cast_to_oop<HeapWord*>(result);
 }
 
-HeapWord*
-TenuredGeneration::expand_and_allocate(size_t word_size) {
-  expand(word_size*HeapWordSize, _min_heap_delta_bytes);
+HeapWord* TenuredGeneration::allocate_with_expansion(size_t word_size) {
+  HeapWord* result = allocate(word_size);
+  if (result != nullptr) {
+    return result;
+  }
+  expand(word_size * HeapWordSize, _min_heap_delta_bytes);
   return allocate(word_size);
 }
 

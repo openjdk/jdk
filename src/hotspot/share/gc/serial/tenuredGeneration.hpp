@@ -35,6 +35,8 @@ class CardTableRS;
 class ContiguousSpace;
 class HSpaceCounters;
 
+struct SerialFullGCContext;
+
 // TenuredGeneration models the heap containing old (promoted/tenured) objects
 // contained in a single contiguous space. This generation is covered by a card
 // table, and uses a card-size block-offset array to implement block_start.
@@ -76,10 +78,10 @@ class TenuredGeneration: public Generation {
   // Shrink generation with specified size
   void shrink(size_t bytes);
 
-  void compute_new_size_inner(size_t old_capacity_at_collection_start);
+  void compute_new_size_inner(SerialFullGCContext request);
 
 public:
-  void compute_new_size(size_t old_capacity_at_collection_start);
+  void compute_new_size(SerialFullGCContext request);
 
   ContiguousSpace* space() const { return _the_space; }
 
@@ -123,8 +125,8 @@ public:
   // Multi-threaded version.
   inline HeapWord* par_allocate(size_t word_size);
 
-  // Expand the old-gen then invoke allocate above.
-  HeapWord* expand_and_allocate(size_t size);
+  // Try to allocate the given size, potentially expanding the heap.
+  HeapWord* allocate_with_expansion(size_t word_size);
 
   void gc_epilogue();
 
