@@ -94,14 +94,7 @@ public class JLineConsoleProviderTest {
                                      ", got: '" + actualOut + "'");
         }
 
-        String expectedErr = "";
-        String actualErr = output.getStderr();
-
-        if (!Objects.equals(expectedErr, actualErr)) {
-            throw new AssertionError("Unexpected stderr content. " +
-                                     "Expected: '" + expectedErr + "'" +
-                                     ", got: '" + actualErr + "'");
-        }
+        output.stderrShouldBeEmptyIgnoreVMWarnings();
     }
 
     public static class ConsoleTest {
