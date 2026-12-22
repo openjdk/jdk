@@ -24,6 +24,7 @@
 
 #include "cgroupUtil_linux.hpp"
 #include "cgroupV1Subsystem_linux.hpp"
+#include "cppstdlib/cmath.hpp"
 #include "logging/log.hpp"
 #include "memory/allocation.hpp"
 #include "os_linux.hpp"
@@ -32,7 +33,6 @@
 #include "utilities/globalDefinitions.hpp"
 
 #include <errno.h>
-#include <math.h>
 #include <string.h>
 
 /*

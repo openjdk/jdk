@@ -22,12 +22,11 @@
  *
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/shared/gc_globals.hpp"
 #include "gc/z/jvmFlagConstraintsZ.hpp"
 #include "gc/z/zAdaptiveHeap.inline.hpp"
 #include "runtime/flags/jvmFlag.hpp"
-
-#include <cmath>
 
 JVMFlag::Error ZGCIntensityConstraintFunc(double value, bool verbose) {
   if (!UseZGC) {

@@ -41,6 +41,7 @@
 #include "compiler/abstractCompiler.hpp"
 #include "compiler/compileBroker.hpp"
 #include "compiler/disassembler.hpp"
+#include "cppstdlib/cmath.hpp"
 #include "gc/shared/barrierSet.hpp"
 #include "gc/shared/collectedHeap.hpp"
 #include "interpreter/interpreter.hpp"
@@ -208,8 +209,6 @@ void SharedRuntime::generate_jfr_stubs() {
 }
 
 #endif // INCLUDE_JFR
-
-#include <math.h>
 
 // Implementation of SharedRuntime
 

@@ -22,6 +22,7 @@
  *
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "memory/allocation.hpp"
 #include "opto/addnode.hpp"
 #include "opto/callnode.hpp"
@@ -37,7 +38,6 @@
 #include "opto/subnode.hpp"
 
 #include <fenv.h>
-#include <math.h>
 
 /*
  * The general idea of Loop Predication is to hoist a check inside a loop body by inserting a Hoisted Check Predicate with

@@ -31,9 +31,7 @@
 // globally used constants & types, class (forward)
 // declarations and a few frequently used utility functions.
 
-// Need this on windows to get the math constants (e.g., M_PI).
-#define _USE_MATH_DEFINES
-
+#include "cppstdlib/cmath.hpp"
 #include "cppstdlib/cstdlib.hpp"
 
 # include <ctype.h>
@@ -42,7 +40,6 @@
 # include <inttypes.h>
 # include <io.h>    // for stream.cpp
 # include <limits.h>
-# include <math.h>
 # include <stdarg.h>
 # include <stddef.h>// for offsetof
 # include <stdint.h>
