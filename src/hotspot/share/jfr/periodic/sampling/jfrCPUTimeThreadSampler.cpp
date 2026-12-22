@@ -183,7 +183,7 @@ JfrCPUTimeSampleRequest& JfrCPUSamplerState::request_at(u4 offset) {
   return *reinterpret_cast<JfrCPUTimeSampleRequest*>(_queue + offset);
 }
 
-u4 JfrCPUSamplerState::request_count() const {
+u4 JfrCPUSamplerState::queue_size() const {
   assert(lock_state() != UNLOCKED, "invariant");
   return _head;
 }
