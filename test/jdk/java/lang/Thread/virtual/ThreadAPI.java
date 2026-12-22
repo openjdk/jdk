@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -1933,15 +1933,26 @@ class ThreadAPI {
     @Test
     void testGetState12() throws Exception {
         assumeTrue(VMContinuations());
-        assertFalse(TestClass12.Control.ready);
-        assertFalse(TestClass12.Control.done);
+
+        class Control {
+            static volatile boolean ready;
+            static volatile boolean done;
+        }
+        class TestClass {
+            static {
+                Control.ready = true;
+                while (!Control.done) {
+                    LockSupport.park();
+                }
+            }
+        }
 
         // start thread to initialize test class
-        Thread vthread1 = Thread.ofVirtual().start(TestClass12::new);
+        Thread vthread1 = Thread.ofVirtual().start(TestClass::new);
         Thread vthread2 = null;
         try {
             // wait for thread1 to start executing class initializer
-            while (!TestClass12.Control.ready) {
+            while (!Control.ready) {
                 Thread.sleep(10);
             }
 
@@ -1949,7 +1960,7 @@ class ThreadAPI {
             var started2 = new CountDownLatch(1);
             vthread2 = Thread.ofVirtual().start(() -> {
                 started2.countDown();
-                var _ = new TestClass12();
+                var _ = new TestClass();
             });
             started2.await();
             VThreadRunner.awaitClassInitWait(vthread2);
@@ -1963,7 +1974,7 @@ class ThreadAPI {
             assertEquals(Thread.State.RUNNABLE, vthread2.getState());
 
         } finally {
-            TestClass12.Control.done = true;
+            Control.done = true;
             LockSupport.unpark(vthread1);
             vthread1.join();
             if (vthread2 != null) {
@@ -1972,21 +1983,6 @@ class ThreadAPI {
         }
     }
 
-    /**
-     * Support class for testGetState12.
-     */
-    private static class TestClass12 {
-        static class Control {
-            static volatile boolean ready;
-            static volatile boolean done;
-        }
-        static {
-            Control.ready = true;
-            while (!Control.done) {
-                LockSupport.park();
-            }
-        }
-    }
 
     /**
      * Test Thread::isAlive.

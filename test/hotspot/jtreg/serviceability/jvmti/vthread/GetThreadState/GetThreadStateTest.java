@@ -343,15 +343,26 @@ class GetThreadStateTest {
     @Test
     void testWaitingClassInit() throws Exception {
         assumeTrue(VMContinuations());
-        assertFalse(TestClass.Control.ready);
-        assertFalse(TestClass.Control.done);
+
+        class Control {
+            static volatile boolean ready;
+            static volatile boolean done;
+        }
+        class TestClass {
+            static {
+                Control.ready = true;
+                while (!Control.done) {
+                    LockSupport.park();
+                }
+            }
+        }
 
         // start vthread to initialize test class
         Thread thread1 = Thread.ofVirtual().start(TestClass::new);
         Thread thread2 = null;
         try {
             // wait for thread1 to start executing class initializer
-            while (!TestClass.Control.ready) {
+            while (!Control.ready) {
                 Thread.sleep(10);
             }
 
@@ -370,30 +381,14 @@ class GetThreadStateTest {
 
             // re-test with interrupted status set
             thread2.interrupt();
-            await(thread2, expected | JVMTI_THREAD_STATE_INTERRUPTED);
-
+            VThreadRunner.awaitClassInitWait(thread2);
+            check(thread2, expected | JVMTI_THREAD_STATE_INTERRUPTED);
         } finally {
-            TestClass.Control.done = true;
+            Control.done = true;
             LockSupport.unpark(thread1);
             thread1.join();
             if (thread2 != null) {
                 thread2.join();
-            }
-        }
-    }
-
-    /**
-     * Supporting class for testWaitingClassInit.
-     */
-    private static class TestClass {
-        static class Control {
-            static volatile boolean ready;
-            static volatile boolean done;
-        }
-        static {
-            Control.ready = true;
-            while (!Control.done) {
-                LockSupport.park();
             }
         }
     }
