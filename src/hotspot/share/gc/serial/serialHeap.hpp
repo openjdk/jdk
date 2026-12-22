@@ -44,7 +44,8 @@ class YoungGenScanClosure;
 struct SerialFullGCContext {
   explicit SerialFullGCContext(size_t capacity_at_start, size_t byte_size, bool is_tlab) :
     _old_capacity_at_start(capacity_at_start),
-    _old_allocation_bytes(!is_tlab ? byte_size : 0)
+    // Conservatively always account non-TLAB allocations to the old generation.
+    _old_allocation_bytes(is_tlab ? 0 : byte_size)
   { }
 
   explicit SerialFullGCContext(size_t capacity_at_start) :
