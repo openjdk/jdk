@@ -402,7 +402,7 @@ bool SerialHeap::do_young_collection(bool clear_soft_refs) {
 
   // Only update stats for successful young-gc
   if (result) {
-    _old_gen->update_promote_stats();
+    _old_gen->update_promote_stats(pre_gc_values.old_gen_used());
     _young_gen->resize_after_young_gc();
   }
 
@@ -448,10 +448,16 @@ HeapWord* SerialHeap::satisfy_failed_allocation(size_t size, bool is_tlab) {
   assert(size != 0, "precondition");
 
   HeapWord* result = nullptr;
+  size_t old_capacity_at_collection_start = _old_gen->capacity();
 
   // If young-gen can handle this allocation, attempt young-gc firstly.
-  bool should_run_young_gc = is_tlab || size <= _young_gen->eden()->capacity();
-  collect_at_safepoint(!should_run_young_gc);
+  bool should_run_young_gc = is_tlab || (size * HeapWordSize) <= _young_gen->eden()->capacity();
+  bool ran_full_gc = collect_at_safepoint(!should_run_young_gc, old_capacity_at_collection_start);
+
+  if (!ran_full_gc && should_upgrade_to_full_collection(old_capacity_at_collection_start)) {
+    bool clear_soft_refs = GCCause::should_clear_all_soft_refs(_gc_cause);
+    do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start);
+  }
 
   // Just finished a GC, try to satisfy this allocation, using expansion if needed.
   result = expand_heap_and_allocate(size, is_tlab);
@@ -513,18 +519,40 @@ void SerialHeap::scan_evacuated_objs(YoungGenScanClosure* young_cl,
   guarantee(young_gen()->promo_failure_scan_is_complete(), "Failed to finish scan");
 }
 
+bool SerialHeap::should_upgrade_to_full_collection(size_t old_capacity_at_collection_start) const {
+  if (old_capacity_at_collection_start < _old_gen->capacity()) {
+    log_trace(gc)("Upgrade to full collection: old gen capacity at collection start: %zu < old gen capacity: %zu",
+                  old_capacity_at_collection_start, _old_gen->capacity());
+    return true;
+  }
+
+  // If we don't have very much free space, also upgrade. The 10000 is a random value, and should probably
+  // be a percentage of the capacity.
+  const size_t min_free_bytes = 10000;
+  if (_old_gen->free() < min_free_bytes) {
+    log_trace(gc)("Upgrade to full collection: free %zu < %zu", _old_gen->free(), min_free_bytes);
+    return true;
+  }
+
+  return false;
+}
+
 void SerialHeap::collect_at_safepoint(bool full) {
+  collect_at_safepoint(full, _old_gen->capacity());
+}
+
+bool SerialHeap::collect_at_safepoint(bool full, size_t old_capacity_at_collection_start) {
   assert(!GCLocker::is_active(), "precondition");
   bool clear_soft_refs = GCCause::should_clear_all_soft_refs(_gc_cause);
 
   if (!full) {
     bool success = do_young_collection(clear_soft_refs);
     if (success) {
-      return;
+      return false;
     }
-    // Upgrade to Full-GC if young-gc fails
   }
-  do_full_collection(clear_soft_refs);
+  do_full_collection_internal(clear_soft_refs, old_capacity_at_collection_start);
+  return true;
 }
 
 // public collection interfaces
@@ -553,6 +581,10 @@ void SerialHeap::collect(GCCause::Cause cause) {
 }
 
 void SerialHeap::do_full_collection(bool clear_all_soft_refs) {
+  do_full_collection_internal(clear_all_soft_refs, _old_gen->capacity());
+}
+
+void SerialHeap::do_full_collection_internal(bool clear_all_soft_refs, size_t old_capacity_at_collection_start) {
   IsSTWGCActiveMark gc_active_mark;
   SvcGCMarker sgcm(SvcGCMarker::FULL);
   GCIdMark gc_id_mark;
@@ -593,10 +625,10 @@ void SerialHeap::do_full_collection(bool clear_all_soft_refs) {
   COMPILER2_PRESENT(DerivedPointerTable::update_pointers());
 
   // Adjust generation sizes.
-  _old_gen->compute_new_size();
+  _old_gen->compute_new_size(old_capacity_at_collection_start);
   _young_gen->resize_after_full_gc();
 
-  _old_gen->update_promote_stats();
+  _old_gen->update_promote_stats(pre_gc_values.old_gen_used());
 
   // Resize the metaspace capacity after full collections
   MetaspaceGC::compute_new_size();
@@ -776,8 +808,6 @@ void SerialHeap::print_heap_change(const PreGenGCValues& pre_gc_values) const {
 void SerialHeap::gc_prologue() {
   // Fill TLAB's and such
   ensure_parsability(true);   // retire TLABs
-
-  _old_gen->gc_prologue();
 };
 
 void SerialHeap::gc_epilogue(bool full) {

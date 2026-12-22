@@ -295,7 +295,13 @@ HeapWord* ParallelScavengeHeap::mem_allocate(size_t size) {
   assert(!Heap_lock->owned_by_self(), "this thread should not own the Heap_lock");
 
   bool is_tlab = false;
-  return mem_allocate_work(size, is_tlab);
+  HeapWord* result = mem_allocate_work(size, is_tlab);
+
+  if (result == nullptr && !is_vm_created()) {
+    safepoint_and_oom_during_initialization();
+  }
+
+  return result;
 }
 
 HeapWord* ParallelScavengeHeap::mem_allocate_cas_noexpand(size_t size, bool is_tlab) {
@@ -465,7 +471,7 @@ bool ParallelScavengeHeap::check_gc_overhead_limit() {
     bool little_free_space = heap_free_percent < GCHeapFreeLimit;
 
     log_debug(gc)("Checking GC Overhead: GC Time %.1f%% Free Space %zuK (%.1f%%) Counter %zu",
-                  (100 - _size_policy->mutator_time_percent()),
+                  (1.0 - _size_policy->mutator_time_percent()) * 100.0,
                   heap_free_bytes / K,
                   heap_free_percent,
                   _gc_overhead_counter);

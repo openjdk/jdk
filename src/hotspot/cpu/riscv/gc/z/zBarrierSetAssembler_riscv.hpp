@@ -82,6 +82,7 @@ public:
                             Register rtmp3,
                             bool is_native,
                             bool is_atomic,
+                            bool is_nokeepalive,
                             Label& medium_path_continuation,
                             Label& slow_path,
                             Label& slow_path_continuation) const;
@@ -139,8 +140,6 @@ public:
   void generate_c1_color(LIR_Assembler* ce, LIR_Opr ref) const;
   void generate_c1_uncolor(LIR_Assembler* ce, LIR_Opr ref) const;
 
-  void generate_c1_load_barrier_test(LIR_Assembler* ce,
-                                     LIR_Opr ref) const;
   void generate_c1_load_barrier(LIR_Assembler* ce,
                                 LIR_Opr ref,
                                 ZLoadBarrierStubC1* stub,

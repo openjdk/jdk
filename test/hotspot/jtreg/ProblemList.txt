@@ -67,12 +67,6 @@ compiler/interpreter/Test6833129.java 8335266 generic-i586
 
 compiler/c2/aarch64/TestStaticCallStub.java 8359963 generic-aarch64
 
-compiler/escapeAnalysis/TestBCEscapeAnalyzerOverflow.java 8387392 windows-aarch64
-
-compiler/igvn/TestIncorrectDeadPathTypeNode.java 8392354 generic-all
-
-compiler/c1/TestMemoryEffects.java 8397213 generic-aarch64
-
 #############################################################################
 
 # :hotspot_gc
@@ -86,11 +80,9 @@ gc/TestAllocHumongousFragment.java#g1 8298781 generic-all
 gc/TestAllocHumongousFragment.java#static 8298781 generic-all
 gc/shenandoah/oom/TestAllocOutOfMemory.java#large 8344312 linux-ppc64le
 gc/stress/jfr/TestStressAllocationGCEventsWithShenandoah.java#generational 8386964 generic-all
-gc/stress/jfr/TestStressAllocationGCEventsWithShenandoah.java#default 8386964 generic-all
+gc/stress/jfr/TestStressAllocationGCEventsWithShenandoah.java#satb 8386964 generic-all
 gc/stress/jfr/TestStressBigAllocationGCEventsWithShenandoah.java#generational 8386964 generic-all
-gc/stress/jfr/TestStressBigAllocationGCEventsWithShenandoah.java#default 8386964 generic-all
-gc/shenandoah/generational/TestGenerationalReferenceProcessing.java#young 8396415 generic-all
-gc/shenandoah/generational/TestGenerationalReferenceProcessing.java#young-no-compressed-oops 8396415 generic-all
+gc/stress/jfr/TestStressBigAllocationGCEventsWithShenandoah.java#satb 8386964 generic-all
 
 #############################################################################
 
@@ -120,6 +112,7 @@ containers/docker/ShareTmpDir.java 8390823 linux-all
 
 # 8239062 and 8270326 only affects macosx-x64,macosx-aarch64
 serviceability/sa/sadebugd/DebugdConnectTest.java 8239062,8270326 macosx-x64,macosx-aarch64
+serviceability/sa/TestELFDebuginfo.java 8400077 linux-ppc64le
 serviceability/sa/TestRevPtrsForInvokeDynamic.java 8241235 generic-all
 
 serviceability/jvmti/vthread/GetThreadStateMountedTest/GetThreadStateMountedTest.java 8318090,8318729 generic-all

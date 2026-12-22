@@ -433,9 +433,6 @@ void AOTMapLogger::log_metaspace_objects_impl(address region_base, address regio
     case MetaspaceClosureType::MethodType:
       log_method((Method*)src, requested_addr, type_name, bytes, current);
       break;
-    case MetaspaceClosureType::MethodCountersType:
-      log_method_counters((MethodCounters*)src, requested_addr, type_name, bytes, current);
-      break;
     case MetaspaceClosureType::MethodDataType:
       log_method_data((MethodData*)src, requested_addr, type_name, bytes, current);
       break;
@@ -507,12 +504,6 @@ void AOTMapLogger::log_const_method(ConstMethod* cm, address requested_addr, con
   log_debug(aot, map)(_LOG_PREFIX " %s", p2i(requested_addr), type_name, bytes,  cm->method()->external_name());
 }
 
-void AOTMapLogger::log_method_counters(MethodCounters* mc, address requested_addr, const char* type_name,
-                                      int bytes, Thread* current) {
-  ResourceMark rm(current);
-  log_debug(aot, map)(_LOG_PREFIX " %s", p2i(requested_addr), type_name, bytes,  mc->method()->external_name());
-}
-
 void AOTMapLogger::log_method_data(MethodData* md, address requested_addr, const char* type_name,
                                    int bytes, Thread* current) {
   ResourceMark rm(current);
@@ -562,6 +553,7 @@ void AOTMapLogger::log_symbol(Symbol* s, address requested_addr, const char* typ
 void AOTMapLogger::log_klass_training_data(KlassTrainingData* ktd, address requested_addr, const char* type_name,
                                            int bytes, Thread* current) {
   ResourceMark rm(current);
+  TrainingData::TrainingDataLocker l;
   if (ktd->has_holder()) {
     log_debug(aot, map)(_LOG_PREFIX " %s", p2i(requested_addr), type_name, bytes,
                         ktd->name()->as_klass_external_name());
@@ -577,6 +569,7 @@ void AOTMapLogger::log_klass_training_data(KlassTrainingData* ktd, address reque
 void AOTMapLogger::log_method_training_data(MethodTrainingData* mtd, address requested_addr, const char* type_name,
                                             int bytes, Thread* current) {
   ResourceMark rm(current);
+  TrainingData::TrainingDataLocker l;
   if (mtd->has_holder()) {
     log_debug(aot, map)(_LOG_PREFIX " %s", p2i(requested_addr), type_name, bytes,
                         mtd->holder()->external_name());
@@ -592,6 +585,7 @@ void AOTMapLogger::log_method_training_data(MethodTrainingData* mtd, address req
 void AOTMapLogger::log_compile_training_data(CompileTrainingData* ctd, address requested_addr, const char* type_name,
                                              int bytes, Thread* current) {
   ResourceMark rm(current);
+  TrainingData::TrainingDataLocker l;
   if (ctd->method() != nullptr && ctd->method()->has_holder()) {
     log_debug(aot, map)(_LOG_PREFIX " %d %s", p2i(requested_addr), type_name, bytes,
                          ctd->level(), ctd->method()->holder()->external_name());

@@ -159,6 +159,8 @@
 
 #define JAVA_28_VERSION                   72
 
+#define JAVA_29_VERSION                   73
+
 #define JDK_VERSION                       (7 + (JVM_CLASSFILE_MAJOR_VERSION - JAVA_7_VERSION))
 
 void ClassFileParser::set_class_bad_constant_seen(short bad_constant) {
@@ -4207,8 +4209,8 @@ void ClassFileParser::set_precomputed_flags(InstanceKlass* ik) {
 
 bool ClassFileParser::supports_value_types() const {
   // Value types are only supported by class file version 71.65535 and later
-  return _major_version > JAVA_28_VERSION ||
-         (_major_version == JAVA_28_VERSION && _minor_version == JAVA_PREVIEW_MINOR_VERSION);
+  return _major_version > JAVA_29_VERSION ||
+         (_major_version == JAVA_29_VERSION && _minor_version == JAVA_PREVIEW_MINOR_VERSION);
 }
 
 // utility methods for appending an array with check for duplicates
@@ -5766,8 +5768,6 @@ void ClassFileParser::fill_instance_klass(InstanceKlass* ik,
     create_acmp_maps(ik, CHECK);
   }
 
-  ClassLoadingService::notify_class_loaded(ik, false /* not shared class */);
-
   if (!is_internal()) {
     ik->print_class_load_logging(_loader_data, module_entry, _stream);
     if (CDSConfig::is_dumping_archive()) {
@@ -6387,7 +6387,7 @@ void ClassFileParser::post_process_parsed_stream(const ClassFileStream* const st
   // sort methods
   _method_ordering = sort_methods(_methods);
 
-  _all_mirandas = new GrowableArray<Method*>(20);
+  _all_mirandas = new GrowableArray<MirandaMethodRef>(20);
 
   Handle loader(THREAD, _loader_data->class_loader());
   klassVtable::compute_vtable_size_and_num_mirandas(&_vtable_size,

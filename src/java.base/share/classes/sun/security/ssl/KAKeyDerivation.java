@@ -35,12 +35,9 @@ import javax.net.ssl.SSLHandshakeException;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.InvalidKeyException;
-import java.security.KeyFactory;
 import java.security.PrivateKey;
-import java.security.Provider;
 import java.security.PublicKey;
 import java.security.SecureRandom;
-import java.security.spec.X509EncodedKeySpec;
 
 import sun.security.util.KeyUtil;
 
@@ -57,21 +54,19 @@ public class KAKeyDerivation implements SSLKeyDerivation {
     private final PrivateKey localPrivateKey;
     private final PublicKey peerPublicKey;
     private final byte[] keyshare;
-    private final Provider provider;
 
-    // Constructor called by Key Agreement
+    // Constructor called by Key Agreement or KEM encapsulator
     KAKeyDerivation(String algorithmName,
             HandshakeContext context,
             PrivateKey localPrivateKey,
             PublicKey peerPublicKey) {
-        this(algorithmName, null, context, localPrivateKey,
+        this(algorithmName, context, localPrivateKey,
                 peerPublicKey, null);
     }
 
-    // When the constructor called by KEM: store the client's public key or the
-    // encapsulated message in keyshare.
+    // Constructor called by KEM decapsulator, keyshare is filled instead
+    // of peerPublicKey.
     KAKeyDerivation(String algorithmName,
-                    NamedGroup namedGroup,
                     HandshakeContext context,
                     PrivateKey localPrivateKey,
                     PublicKey peerPublicKey,
@@ -81,7 +76,6 @@ public class KAKeyDerivation implements SSLKeyDerivation {
         this.localPrivateKey = localPrivateKey;
         this.peerPublicKey = peerPublicKey;
         this.keyshare = keyshare;
-        this.provider = (namedGroup != null) ? namedGroup.getProvider() : null;
     }
 
     @Override
@@ -148,10 +142,13 @@ public class KAKeyDerivation implements SSLKeyDerivation {
             // NOTE: do not reuse the HKDF object for "TlsEarlySecret" for
             // the handshake secret key derivation (below) as it may not
             // work with the "sharedSecret" obj.
+            // Delayed provider selection lets a provider that created an
+            // opaque KEM secret supply the compatible TLS HKDF service.
             KDF hkdf = KDF.getInstance(hashAlg.hkdfAlgorithm);
             var spec = HKDFParameterSpec.ofExtract().addSalt(saltSecret);
-            if (sharedSecret instanceof Hybrid.SecretKeyImpl hsk) {
-                spec = spec.addIKM(hsk.k1()).addIKM(hsk.k2());
+            if (sharedSecret instanceof Hybrid.SecretKeyImpl hybridSecret) {
+                spec = spec.addIKM(hybridSecret.k1)
+                        .addIKM(hybridSecret.k2);
             } else {
                 spec = spec.addIKM(sharedSecret);
             }
@@ -161,6 +158,7 @@ public class KAKeyDerivation implements SSLKeyDerivation {
             KeyUtil.destroySecretKeys(earlySecret, saltSecret);
         }
     }
+
     /**
      * This method is called by the server to perform KEM encapsulation.
      * It uses the client's public key (sent by the client as a keyshare)
@@ -170,59 +168,17 @@ public class KAKeyDerivation implements SSLKeyDerivation {
      * produce().
      */
     KEM.Encapsulated encapsulate(String algorithm, SecureRandom random)
-            throws IOException {
+            throws IOException, GeneralSecurityException {
         SecretKey sharedSecret = null;
-
-        if (keyshare == null) {
-            throw new IOException("No keyshare available for KEM " +
-                    "encapsulation");
-        }
-
-        // All exceptions thrown during KEM encapsulation are mapped
-        // to TLS fatal alerts:
-        // illegal_parameter alert or internal_error alert.
         try {
-            KeyFactory kf = (provider != null) ?
-                    KeyFactory.getInstance(algorithmName, provider) :
-                    KeyFactory.getInstance(algorithmName);
-            PublicKey pk;
-            try {
-                pk = (PublicKey) kf.translateKey(
-                        KeyUtil.newRawPublicKey(algorithmName, keyshare));
-            } catch (InvalidKeyException e) {
-                // Fallback to X.509 encoding if ML-KEM impl
-                // does not support translating from RAW
-                try {
-                    pk = kf.generatePublic(new X509EncodedKeySpec(
-                            KeyUtil.rawToX509(algorithmName, keyshare)));
-                } catch (GeneralSecurityException e2) {
-                    e2.addSuppressed(e);
-                    throw new InvalidKeyException(e2);
-                }
-            }
-
-            KEM kem = (provider != null) ?
-                    KEM.getInstance(algorithmName, provider) :
-                    KEM.getInstance(algorithmName);
-            KEM.Encapsulator e = kem.newEncapsulator(pk, random);
+            KEM kem = KEM.getInstance(algorithmName);
+            KEM.Encapsulator e = kem.newEncapsulator(peerPublicKey, random);
             KEM.Encapsulated enc = e.encapsulate();
             sharedSecret = enc.key();
 
             SecretKey derived = deriveHandshakeSecret(algorithm, sharedSecret);
 
             return new KEM.Encapsulated(derived, enc.encapsulation(), null);
-        } catch (IllegalArgumentException | InvalidKeyException e) {
-            // Peer validation failure
-            // ECDH all-zero shared secret (RFC 8446 section 7.4.2),
-            // ML-KEM encapsulation key check failure (FIPS-203 section 7.2)
-            throw context.conContext.fatal(Alert.ILLEGAL_PARAMETER, e);
-        } catch (GeneralSecurityException e) {
-            // Cryptographic failure,
-            // deriveHandshakeSecret failure.
-            throw context.conContext.fatal(Alert.INTERNAL_ERROR, e);
-        } catch (RuntimeException e) {
-            // unexpected provider/runtime failure
-            throw context.conContext.fatal(Alert.INTERNAL_ERROR, e);
         } finally {
             KeyUtil.destroySecretKeys(sharedSecret);
         }
@@ -245,9 +201,7 @@ public class KAKeyDerivation implements SSLKeyDerivation {
                 // to TLS fatal alerts:
                 // illegal_parameter alert or internal_error alert.
                 try {
-                    KEM kem = (provider != null)
-                            ? KEM.getInstance(algorithmName, provider)
-                            : KEM.getInstance(algorithmName);
+                    KEM kem = KEM.getInstance(algorithmName);
                     var decapsulator = kem.newDecapsulator(localPrivateKey);
                     sharedSecret = decapsulator.decapsulate(
                             keyshare, 0, decapsulator.secretSize(),
