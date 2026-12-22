@@ -1962,7 +1962,7 @@ public:
 
 #undef SVE_DESTRUCTIVE_TERNARY_UNPRED_INS
 
-#define SVE_DESTRUCTIVE_UNPRED_REG_IMM_INS(NAME)                               \
+#define SVE_DESTRUCTIVE_BINARY_UNPRED_IMM_INS(NAME)                            \
   void NAME(FloatRegister Zd, FloatRegister Zm, int imm) {                     \
     if (Zd != Zm) {                                                            \
       try_to_replace_prev_vector_copy_with_movprfx(Zd);                        \
@@ -1970,9 +1970,9 @@ public:
     Assembler::NAME(Zd, Zm, imm);                                              \
   }
 
-  SVE_DESTRUCTIVE_UNPRED_REG_IMM_INS(sve_ext);
+  SVE_DESTRUCTIVE_BINARY_UNPRED_IMM_INS(sve_ext);
 
-#undef SVE_DESTRUCTIVE_UNPRED_REG_IMM_INS
+#undef SVE_DESTRUCTIVE_BINARY_UNPRED_IMM_INS
 
   void maybe_return_value_as_fields();
   protected:
