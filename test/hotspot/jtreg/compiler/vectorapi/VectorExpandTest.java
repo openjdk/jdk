@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * Copyright (c) 2025, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -25,13 +25,12 @@ package compiler.vectorapi;
 
 import compiler.lib.generators.*;
 import compiler.lib.ir_framework.*;
-import java.util.function.IntFunction;
 import jdk.incubator.vector.*;
 import jdk.test.lib.Asserts;
 
 /**
  * @test
- * @bug 8363989 8399618
+ * @bug 8363989
  * @key randomness
  * @library /test/lib /
  * @summary AArch64: Add missing backend support of VectorAPI expand operation
@@ -88,13 +87,6 @@ public class VectorExpandTest {
         RD.fill(dGen, da);
     }
 
-    private static <T> void verifyExpand(VectorMask<?> m, IntFunction<T> src, IntFunction<T> dst, T zero) {
-        int index = 0;
-        for (int i = 0; i < m.length(); i++) {
-            Asserts.assertEquals(m.laneIsSet(i) ? src.apply(index++) : zero, dst.apply(i));
-        }
-    }
-
     @Test
     @IR(counts = { IRNode.EXPAND_VB, "= 1" }, applyIfCPUFeatureOr = { "asimd", "true", "rvv", "true" })
     public static void testVectorExpandByte(ByteVector av, VectorMask<Byte> m) {
@@ -106,27 +98,10 @@ public class VectorExpandTest {
         ByteVector av = ByteVector.fromArray(B_SPECIES, ba, 0);
         VectorMask<Byte> m = VectorMask.fromArray(B_SPECIES, ma, 0);
         testVectorExpandByte(av, m);
-        verifyExpand(m, i -> ba[i], i -> bb[i], (byte) 0);
-    }
-
-    @Test
-    @IR(counts = { IRNode.EXPAND_VB, "= 1" },
-        applyIfCPUFeature = { "sve", "true" },
-        applyIf = { "MaxVectorSize", "= 256" })
-    public static void testVectorExpandByteZeroInactiveLanes(ByteVector av, VectorMask<Byte> m) {
-        av.expand(m).intoArray(bb, 0);
-    }
-
-    @Run(test = "testVectorExpandByteZeroInactiveLanes")
-    public static void testVectorExpandByteZeroInactiveLanes_runner() {
-        // Verified that inactive lanes are zeroed in a 2048-bit SVE environment.
-        // Since the Vector API does not support 2048-bit vectors yet, here we
-        // tested with a 512-bit specie in the 2048-bit environment. Because SVE
-        // instructions operate the full register width, the effect is the same.
-        ByteVector av = ByteVector.broadcast(ByteVector.SPECIES_512, (byte) 42);
-        VectorMask<Byte> m = ByteVector.SPECIES_512.maskAll(false);
-        testVectorExpandByteZeroInactiveLanes(av, m);
-        verifyExpand(m, i -> (byte) 42, i -> bb[i], (byte) 0);
+        int index = 0;
+        for (int i = 0; i < m.length(); i++) {
+            Asserts.assertEquals(m.laneIsSet(i) ? ba[index++] : (byte)0, bb[i]);
+        }
     }
 
     @Test
@@ -140,7 +115,10 @@ public class VectorExpandTest {
         ShortVector av = ShortVector.fromArray(S_SPECIES, sa, 0);
         VectorMask<Short> m = VectorMask.fromArray(S_SPECIES, ma, 0);
         testVectorExpandShort(av, m);
-        verifyExpand(m, i -> sa[i], i -> sb[i], (short) 0);
+        int index = 0;
+        for (int i = 0; i < m.length(); i++) {
+            Asserts.assertEquals(m.laneIsSet(i) ? sa[index++] : (short)0, sb[i]);
+        }
     }
 
     @Test
@@ -154,7 +132,10 @@ public class VectorExpandTest {
         IntVector av = IntVector.fromArray(I_SPECIES, ia, 0);
         VectorMask<Integer> m = VectorMask.fromArray(I_SPECIES, ma, 0);
         testVectorExpandInt(av, m);
-        verifyExpand(m, i -> ia[i], i -> ib[i], 0);
+        int index = 0;
+        for (int i = 0; i < m.length(); i++) {
+            Asserts.assertEquals(m.laneIsSet(i) ? ia[index++] : (int)0, ib[i]);
+        }
     }
 
     @Test
@@ -168,7 +149,10 @@ public class VectorExpandTest {
         LongVector av = LongVector.fromArray(L_SPECIES, la, 0);
         VectorMask<Long> m = VectorMask.fromArray(L_SPECIES, ma, 0);
         testVectorExpandLong(av, m);
-        verifyExpand(m, i -> la[i], i -> lb[i], 0L);
+        int index = 0;
+        for (int i = 0; i < m.length(); i++) {
+            Asserts.assertEquals(m.laneIsSet(i) ? la[index++] : (long)0, lb[i]);
+        }
     }
 
     @Test
@@ -182,7 +166,10 @@ public class VectorExpandTest {
         FloatVector av = FloatVector.fromArray(F_SPECIES, fa, 0);
         VectorMask<Float> m = VectorMask.fromArray(F_SPECIES, ma, 0);
         testVectorExpandFloat(av, m);
-        verifyExpand(m, i -> fa[i], i -> fb[i], 0.0f);
+        int index = 0;
+        for (int i = 0; i < m.length(); i++) {
+            Asserts.assertEquals(m.laneIsSet(i) ? fa[index++] : (float)0, fb[i]);
+        }
     }
 
     @Test
@@ -196,7 +183,10 @@ public class VectorExpandTest {
         DoubleVector av = DoubleVector.fromArray(D_SPECIES, da, 0);
         VectorMask<Double> m = VectorMask.fromArray(D_SPECIES, ma, 0);
         testVectorExpandDouble(av, m);
-        verifyExpand(m, i -> da[i], i -> db[i], 0.0d);
+        int index = 0;
+        for (int i = 0; i < m.length(); i++) {
+            Asserts.assertEquals(m.laneIsSet(i) ? da[index++] : (double)0, db[i]);
+        }
     }
 
     public static void main(String[] args) {
