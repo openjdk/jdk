@@ -132,22 +132,22 @@ final class VirtualThread extends BaseVirtualThread {
     private static final int PINNED        = 5;     // mounted
     private static final int TIMED_PARKING = 6;
     private static final int TIMED_PARKED  = 7;     // unmounted
-    private static final int UNPARKED      = 9;     // unmounted but runnable
+    private static final int UNPARKED      = 8;     // unmounted but runnable
 
     // Thread.yield
-    private static final int YIELDING = 10;
-    private static final int YIELDED  = 11;         // unmounted but runnable
+    private static final int YIELDING = 9;
+    private static final int YIELDED  = 10;         // unmounted but runnable
 
     // monitor enter
-    private static final int BLOCKING  = 12;
-    private static final int BLOCKED   = 13;        // unmounted
-    private static final int UNBLOCKED = 14;        // unmounted but runnable
+    private static final int BLOCKING  = 11;
+    private static final int BLOCKED   = 12;        // unmounted
+    private static final int UNBLOCKED = 13;        // unmounted but runnable
 
     // monitor wait/timed-wait
-    private static final int WAITING       = 15;
-    private static final int WAIT          = 16;    // waiting in Object.wait
-    private static final int TIMED_WAITING = 17;
-    private static final int TIMED_WAIT    = 18;    // waiting in timed-Object.wait
+    private static final int WAITING       = 14;
+    private static final int WAIT          = 15;    // waiting in Object.wait
+    private static final int TIMED_WAITING = 16;
+    private static final int TIMED_WAIT    = 17;    // waiting in timed-Object.wait
 
     private static final int TERMINATED = 99;  // final state
 

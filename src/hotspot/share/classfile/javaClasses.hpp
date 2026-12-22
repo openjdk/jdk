@@ -580,16 +580,16 @@ class java_lang_VirtualThread : AllStatic {
     PINNED        = 5,
     TIMED_PARKING = 6,
     TIMED_PARKED  = 7,
-    UNPARKED      = 9,
-    YIELDING      = 10,
-    YIELDED       = 11,
-    BLOCKING      = 12,
-    BLOCKED       = 13,
-    UNBLOCKED     = 14,
-    WAITING       = 15,
-    WAIT          = 16,  // waiting in Object.wait
-    TIMED_WAITING = 17,
-    TIMED_WAIT    = 18,  // waiting in timed-Object.wait
+    UNPARKED      = 8,
+    YIELDING      = 9,
+    YIELDED       = 10,
+    BLOCKING      = 11,
+    BLOCKED       = 12,
+    UNBLOCKED     = 13,
+    WAITING       = 14,
+    WAIT          = 15,  // waiting in Object.wait
+    TIMED_WAITING = 16,
+    TIMED_WAIT    = 17,  // waiting in timed-Object.wait
     TERMINATED    = 99,
   };
 
