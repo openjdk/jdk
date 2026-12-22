@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assumptions.*;
 
 /**
  * @test
- * @bug 8328316
+ * @bug 8328316 8400625
  * @summary Testing Gatherer behavior under short circuiting
  * @run junit GathererShortCircuitTest
  */
@@ -61,4 +61,27 @@ public class GathererShortCircuitTest {
         assertEquals(List.of(expected), usingCollectPar);
         assertEquals(List.of(expected), usingBuiltinPar);
     }
+
+    @Test
+    public void mustBeAbleToPushFromFinisherParallel() {
+        Integer expected = 8400625;
+        List<Integer> source = List.of(0, 1, 2);
+        Gatherer<Integer, ?, Integer> left =
+                Gatherer.of((_, e, d) -> e != 1,
+                            (_, d) -> d.push(expected));
+        Gatherer<Integer, ?, Integer> right =
+                Gatherer.of((_, e, d) -> d.push(e));
+
+        var leftAndRight = left.andThen(right);
+        assertEquals(
+                List.of(expected),
+                source.stream().gather(leftAndRight).toList());
+        assertEquals(
+                List.of(expected),
+                source.stream().parallel().gather(leftAndRight).toList());
+        assertEquals(
+                List.of(expected),
+                source.stream().parallel().gather(left).map(e -> e).gather(right).toList());
+    }
+
 }
