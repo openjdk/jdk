@@ -24,72 +24,47 @@
 /*
  * @test
  * @bug 8398333
- * @summary C2 must not exceed the live node limit when expanding arraycopy
- *          into loads/stores
+ * @summary limit ArrayCopyLoadStoreMaxElem to avoid live node limit
  * @requires vm.compiler2.enabled
- *
- * testSmall() stays below the node budget and must still be expanded into
- * loads/stores, while testLarge() exceeds it and must fall back to the
- * macro node. The two ArrayCopyLoadStoreMaxElem values cover the reported
- * failure (12000) and the original bug report (100000).
- *
  * @run main/othervm -Xcomp -XX:-TieredCompilation
- *                   -XX:CompileOnly=*TestArrayCopyLoadStoreMaxElem::*
- *                   -XX:ArrayCopyLoadStoreMaxElem=12000
- *                   compiler.arraycopy.TestArrayCopyLoadStoreMaxElem
- * @run main/othervm -Xcomp -XX:-TieredCompilation
- *                   -XX:CompileOnly=*TestArrayCopyLoadStoreMaxElem::*
- *                   -XX:ArrayCopyLoadStoreMaxElem=100000
- *                   compiler.arraycopy.TestArrayCopyLoadStoreMaxElem
+ *      -XX:CompileOnly=*TestArrayCopyLoadStoreMaxElem1::*
+ *      -XX:ArrayCopyLoadStoreMaxElem=100
+ *      compiler.arraycopy.TestArrayCopyLoadStoreMaxElem1
  */
-
 package compiler.arraycopy;
 
-public class TestArrayCopyLoadStoreMaxElem {
-    private static final int SMALL_LENGTH = 6000;
-    private static final int LARGE_LENGTH = 12000;
+import java.nio.charset.StandardCharsets;
 
-    private static int[] src = new int[100000];
-    private static int[] dst = new int[100000];
-    private static int position = 0;
+public class TestArrayCopyLoadStoreMaxElem1 {
+    private static final int N = 100;
+    private static final int[] src = new int[N];
+    private static final int[] dst = new int[N];
 
-    public static void main(String[] args) {
-        // Load the arraycopy intrinsic before the methods under test are compiled.
-        System.arraycopy(src, 0, src, 0, 0);
+    public static void main(String[] args) throws Exception {
+        System.arraycopy(src, 0, src, 0, 0);   // load intrinsic
 
-        for (int i = 0; i < LARGE_LENGTH; i++) {
-            src[i] = i + 1;
-            dst[position + i] = -1;
-        }
+        // Part 1: legal maximum value still works
+        for (int i = 0; i < N; i++) src[i] = i + 1;
+        System.arraycopy(src, 0, dst, 0, N);
+        for (int i = 0; i < N; i++)
+            if (dst[i] != i + 1)
+                throw new RuntimeException("bad element " + i + ": " + dst[i]);
 
-        testSmall();
-        verify(SMALL_LENGTH);
-
-        testLarge();
-        verify(LARGE_LENGTH);
+        // Part 2: huge value must be rejected at startup
+        checkHugeFlagRejected();
     }
 
-    private static void verify(int length) {
-        for (int i = 0; i < length; i++) {
-            int expected = i + 1;
-            int actual = dst[position + i];
-            if (actual != expected) {
-                throw new RuntimeException("Wrong value at index " + i +
-                                           ": expected " + expected +
-                                           ", got " + actual);
-            }
-        }
-    }
-
-    // The constant length makes ArrayCopyNode::Ideal() expand the copy into
-    // individual loads/stores. This one stays within the live node budget.
-    private static void testSmall() {
-        System.arraycopy(src, 0, dst, position, SMALL_LENGTH);
-    }
-
-    // This used to exhaust C2's live node budget and hit
-    // assert(C->live_nodes() <= C->max_node_limit()).
-    private static void testLarge() {
-        System.arraycopy(src, 0, dst, position, LARGE_LENGTH);
+    private static void checkHugeFlagRejected() throws Exception {
+        String java = System.getProperty("java.home") + "/bin/java";
+        ProcessBuilder pb = new ProcessBuilder(
+            java, "-XX:ArrayCopyLoadStoreMaxElem=12000", "-version");
+        pb.redirectErrorStream(true);
+        Process p = pb.start();
+        String out = new String(p.getInputStream().readAllBytes(),
+                                StandardCharsets.UTF_8);
+        int exit = p.waitFor();
+        if (exit == 0 || !out.contains("outside the allowed range"))
+            throw new RuntimeException("huge value was not rejected:\n" + out);
     }
 }
+
