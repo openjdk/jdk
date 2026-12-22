@@ -63,7 +63,7 @@ public class LongExceptionEventLogTest {
                 .errorTo(System.out)
                 .shouldHaveExitValue(0)
                 .shouldNotContain("output truncated")
-                .shouldMatch("hashCode\\(HeadC+ \\.\\.\\. \\([0-9]+ characters omitted\\) \\.\\.\\. C+Tail\\)'> \\(0x[0-9a-f]+\\) \\s*thrown \\[[^\\]]*, line [0-9]+\\]")
+                .shouldMatch("hashCode\\(HeadC+ \\.\\.\\. \\([0-9]+ bytes omitted\\) \\.\\.\\. C+Tail\\)'> \\(0x[0-9a-f]+\\) \\s*thrown \\[[^\\]]*, line [0-9]+\\]")
                 .shouldMatch("Exception <a '\\.\\.\\.E+Tail'\\{0x[0-9a-f]+\\}> \\(0x[0-9a-f]+\\) \\s*thrown \\[[^\\]]*, line [0-9]+\\]");
     }
 

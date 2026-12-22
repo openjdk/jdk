@@ -107,7 +107,7 @@ TEST_VM(Events, exception_file_utf8) {
 }
 
 static void expect_elided_message(const char* unit, const char* head_end, const char* tail_start) {
-  const char* marker_end = " characters omitted) ... ";
+  const char* marker_end = " bytes omitted) ... ";
   for (size_t shift = 0; shift < strlen(unit); shift++) {
     stringStream message;
     repeat(&message, "a", shift);

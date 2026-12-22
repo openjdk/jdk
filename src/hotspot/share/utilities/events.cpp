@@ -232,13 +232,13 @@ void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
       // is sized with len first, the largest count it could show. If even
       // the marker does not fit, MESSAGE is dropped.
       char marker[64];
-      jio_snprintf(marker, sizeof(marker), " ... (%zu characters omitted) ... ", len);
+      jio_snprintf(marker, sizeof(marker), " ... (%zu bytes omitted) ... ", len);
       size_t marker_len = strlen(marker);
       if (available >= marker_len) {
         size_t half = (available - marker_len) / 2;
         size_t head_len = UTF8::boundary_at_or_before(message, len, half);
         size_t tail_start = UTF8::boundary_at_or_after(message, len, len - half);
-        jio_snprintf(marker, sizeof(marker), " ... (%zu characters omitted) ... ", tail_start - head_len);
+        jio_snprintf(marker, sizeof(marker), " ... (%zu bytes omitted) ... ", tail_start - head_len);
         st.write(message, head_len);
         st.print_raw(marker);
         st.write(message + tail_start, len - tail_start);
