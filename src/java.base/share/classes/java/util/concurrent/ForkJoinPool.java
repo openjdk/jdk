@@ -1227,13 +1227,11 @@ public class ForkJoinPool extends AbstractExecutorService
         final long cmpxBase(long c, long v) {
             return U.compareAndExchangeLong(this, BASE, c, v);
         }
-        final void unlockPhase() {
+        final void unlockPhase() {        // advance seqlock
             U.getAndAddInt(this, PHASE, IDLE);
         }
-        final boolean tryLockPhase() {    // seqlock acquire
-            int p;
-            return (((p = phase) & IDLE) != 0 &&
-                    U.compareAndSetInt(this, PHASE, p, p + IDLE));
+        final boolean tryLockPhase() {    // try to set seqlock bit
+            return (U.getAndBitwiseAndInt(this, PHASE, ~IDLE) & IDLE) != 0;
         }
 
         /**
@@ -1282,7 +1280,7 @@ public class ForkJoinPool extends AbstractExecutorService
                     else
                         pool = null;
                 }
-                if (!internal)
+                if (!internal) // unlock
                     U.getAndAddInt(this, PHASE, IDLE);
                 if (pool != null)
                     pool.signalWork();
@@ -1361,7 +1359,8 @@ public class ForkJoinPool extends AbstractExecutorService
                                (b < 0 || U.getReferenceVolatile(a, bp) == null))
                             Thread.onSpinWait(); // reduce memory traffic
                     }
-                    else if (b == (b = cmpxBase(b, nb | BUSY))) {
+                    else if (b ==
+                             (b = U.compareAndExchangeLong(this, BASE, b, nb | BUSY))) {
                         t = U.getAndSetReference(a, bp, null);
                         base = (t == null) ? b : nb;
                         if (t != null)
@@ -1387,16 +1386,17 @@ public class ForkJoinPool extends AbstractExecutorService
          */
         final boolean tryUnpush(ForkJoinTask<?> task, boolean internal) {
             boolean taken = false;
-            ForkJoinTask<?>[] a = array;
-            int h = U.getInt(this, TOP), s = h - 1, cap; long k;
-            if (a != null && (cap = a.length) > 0 &&
+            ForkJoinTask<?>[] a;
+            int h = U.getInt(this, TOP), s = h - 1, cap, phs; long k;
+            if ((a = array) != null && (cap = a.length) > 0 &&
                 U.getReference(a, k = slotOffset((cap - 1) & s)) == task &&
-                (internal || tryLockPhase())) {
+                (internal || (((phs = phase) & IDLE) != 0 &&
+                              U.compareAndSetInt(this, PHASE, phs, phs + IDLE)))) {
                 if ((internal || top == h) &&
                     (taken = U.compareAndSetReference(a, k, task, null)))
                     top = s;
                 if (!internal)
-                    unlockPhase();
+                    U.getAndAddInt(this, PHASE, IDLE);
             }
             return taken;
         }
@@ -1466,7 +1466,7 @@ public class ForkJoinPool extends AbstractExecutorService
                     if (t == task) {
                         boolean canTake = true, taken = false;
                         if (!internal) {
-                            if (!tryLockPhase())
+                            if ((U.getAndBitwiseAndInt(this, PHASE, ~IDLE) & IDLE) == 0)
                                 break;                // fail if locked
                             else if (top != ptop)
                                 canTake = false;      // or interfered
@@ -1477,7 +1477,8 @@ public class ForkJoinPool extends AbstractExecutorService
                                     top = s;
                             } else if (i == (int)(b = base) && b >= 0) { // act as poll
                                 long nb = (b + 1) & ~BUSY;
-                                if (b == cmpxBase(b, nb | BUSY)) {
+                                if (b == U.compareAndExchangeLong(
+                                        this, BASE, b, nb | BUSY)) {
                                     taken = U.compareAndSetReference(a, k, task, null);
                                     base = (taken) ? nb : b;
                                 }
@@ -1492,8 +1493,8 @@ public class ForkJoinPool extends AbstractExecutorService
                                 }
                             }
                         }
-                        if (!internal)
-                            unlockPhase();
+                        if (!internal)               // unlock
+                            U.getAndAddInt(this, PHASE, IDLE);
                         if (taken)
                             task.doExec();
                         break;
@@ -1514,9 +1515,9 @@ public class ForkJoinPool extends AbstractExecutorService
             int status = 0;
             if (task != null) {
                 outer: while ((status = task.status) >= 0) {
-                    ForkJoinTask<?>[] a; Object o;
-                    int ptop = U.getInt(this, TOP), s = ptop - 1, cap;
-                    if ((a = array) == null || (cap = a.length) <= 0)
+                    ForkJoinTask<?>[] a = array; Object o;
+                    int ptop = U.getInt(this, TOP), s = ptop - 1, cap, p;
+                    if (a == null || (cap = a.length) <= 0)
                         break;
                     long k = slotOffset((cap - 1) & s);
                     if (!((o = U.getReference(a, k)) instanceof CountedCompleter))
@@ -1530,16 +1531,16 @@ public class ForkJoinPool extends AbstractExecutorService
                     }
                     boolean canTake = true, taken = false;
                     if (!internal) {
-                        if (!tryLockPhase())
-                            break;
+                        if ((U.getAndBitwiseAndInt(this, PHASE, ~IDLE) & IDLE) == 0)
+                            break;                // fail if locked
                         if (top != ptop)
                             canTake = false;
                     }
                     if (canTake &&
                         (taken = U.compareAndSetReference(a, k, t, null)))
                         top = s;
-                    if (!internal)
-                        unlockPhase();
+                    if (!internal) // unlock
+                         U.getAndAddInt(this, PHASE, IDLE);
                     if (!taken)
                         break;
                     t.doExec();
@@ -1569,7 +1570,8 @@ public class ForkJoinPool extends AbstractExecutorService
                         !(t instanceof CompletableFuture.AsynchronousCompletionTask))
                         break;                   // ineligible
                     else if (t != null && b >= 0) {
-                        if (b == cmpxBase(b, (nb = (b + 1) & ~BUSY) | BUSY)) {
+                        if (b == U.compareAndExchangeLong(
+                                this, BASE, b, (nb = (b + 1) & ~BUSY) | BUSY)) {
                             boolean taken = U.compareAndSetReference(a, bp, t, null);
                             base = (taken) ? nb : b;
                             if (taken)
@@ -1626,7 +1628,7 @@ public class ForkJoinPool extends AbstractExecutorService
                         break;
                     }
                 }
-                else if (b == (b = cmpxBase(b, nb | BUSY))) {
+                else if (b == (b = U.compareAndExchangeLong(this, BASE, b, nb | BUSY))) {
                     boolean taken = ((t = U.getAndSetReference(a, bp, null)) != null);
                     base = (taken) ? nb : b;
                     if (!taken)
@@ -1721,46 +1723,15 @@ public class ForkJoinPool extends AbstractExecutorService
     private static final Object POOLIDS_BASE;
     private static final long POOLIDS;
 
-    private boolean compareAndSetCtl(long c, long v) {
-        return U.compareAndSetLong(this, CTL, c, v);
-    }
-    private long compareAndExchangeCtl(long c, long v) {
-        return U.compareAndExchangeLong(this, CTL, c, v);
-    }
-    private long getAndAddCtl(long v) {
-        return U.getAndAddLong(this, CTL, v);
-    }
-    private long incrementThreadIds() {
-        return U.getAndAddLong(this, THREADIDS, 1L);
-    }
-    private static int getAndAddPoolIds(int x) {
-        return U.getAndAddInt(POOLIDS_BASE, POOLIDS, x);
-    }
-    private int getAndSetParallelism(int v) {
-        return U.getAndSetInt(this, PARALLELISM, v);
-    }
-    private int getParallelismOpaque() {
-        return U.getIntOpaque(this, PARALLELISM);
-    }
-    private CountDownLatch cmpExTerminationSignal(CountDownLatch x) {
-        return (CountDownLatch)
-            U.compareAndExchangeReference(this, TERMINATION, null, x);
-    }
+    // runState lock operations
 
-    // runState operations
-
-    private long getAndBitwiseOrRunState(long v) { // for status bits
-        return U.getAndBitwiseOrLong(this, RUNSTATE, v);
-    }
-    private boolean casRunState(long c, long v) {
-        return U.compareAndSetLong(this, RUNSTATE, c, v);
-    }
     private void unlockRunState() {              // increment lock bit
         U.getAndAddLong(this, RUNSTATE, RS_LOCK);
     }
     private long lockRunState() {                // lock and return current state
         long s, u;                               // locked when RS_LOCK set
-        if (((s = runState) & RS_LOCK) == 0L && casRunState(s, u = s + RS_LOCK))
+        if (((s = runState) & RS_LOCK) == 0L &&
+            U.compareAndSetLong(this, RUNSTATE, s, u = s + RS_LOCK))
             return u;
         else
             return spinLockRunState();
@@ -1769,7 +1740,7 @@ public class ForkJoinPool extends AbstractExecutorService
         for (int waits = 0;;) {
             long s, u;
             if (((s = runState) & RS_LOCK) == 0L) {
-                if (casRunState(s, u = s + RS_LOCK))
+                if (U.compareAndSetLong(this, RUNSTATE, s, u = s + RS_LOCK))
                     return u;
                 waits = 0;
             } else if (waits < SPIN_WAITS) {
@@ -1824,7 +1795,7 @@ public class ForkJoinPool extends AbstractExecutorService
      */
     final String nextWorkerThreadName() {
         String prefix = workerNamePrefix;
-        long tid = incrementThreadIds() + 1L;
+        long tid = U.getAndAddLong(this, THREADIDS, 1L) + 1L;
         if (prefix == null) // commonPool has no prefix
             prefix = "ForkJoinPool.commonPool-worker-";
         return prefix.concat(Long.toString(tid));
@@ -1899,10 +1870,11 @@ public class ForkJoinPool extends AbstractExecutorService
         }
         if (w == null || src != DROPPED) {
             long c = ctl;                  // decrement counts
-            do {} while (c != (c = compareAndExchangeCtl(
-                                   c, ((RC_MASK & (c - RC_UNIT)) |
-                                       (TC_MASK & (c - TC_UNIT)) |
-                                       (LMASK & c)))));
+            do {} while (c != (c = U.compareAndExchangeLong(
+                                   this, CTL, c,
+                                   ((RC_MASK & (c - RC_UNIT)) |
+                                    (TC_MASK & (c - TC_UNIT)) |
+                                    (LMASK & c)))));
         }
         if (phase != 0 && w != null) {
             if ((runState & STOP) == 0L) {
@@ -1950,7 +1922,7 @@ public class ForkJoinPool extends AbstractExecutorService
                 break;
             else
                 nc = ((v.stackPred & LMASK) | (c & TC_MASK)) | ac;
-            if (c == (c = compareAndExchangeCtl(c, nc))) {
+            if (c == (c = U.compareAndExchangeLong(this, CTL, c, nc))) {
                 if (v == null)
                     createWorker();
                 else {
@@ -1972,9 +1944,10 @@ public class ForkJoinPool extends AbstractExecutorService
             if ((sp = (int)c) == 0 || (qs = queues) == null ||
                 qs.length <= (i = sp & SMASK) || (v = qs[i]) == null)
                 break;
-            if (c == (c = compareAndExchangeCtl(
-                          c, ((UMASK & (c + RC_UNIT)) | (c & TC_MASK) |
-                              (v.stackPred & LMASK))))) {
+            if (c == (c = U.compareAndExchangeLong(
+                          this, CTL, c,
+                          ((UMASK & (c + RC_UNIT)) | (c & TC_MASK) |
+                           (v.stackPred & LMASK))))) {
                 v.phase = sp;
                 if (v.parking != 0)
                     U.unpark(v.owner);
@@ -2028,7 +2001,8 @@ public class ForkJoinPool extends AbstractExecutorService
                     swept = false;
                 else if (ds != null && !ds.canShutDown())
                     return 0;
-                else if (compareAndSetCtl(c, c) && casRunState(e, e | STOP))
+                else if (U.compareAndSetLong(this, CTL, c, c) &&
+                         U.compareAndSetLong(this, RUNSTATE, e, e | STOP))
                     return 1;                             // enable termination
                 else
                     break;                                // restart
@@ -2051,7 +2025,7 @@ public class ForkJoinPool extends AbstractExecutorService
                 long stat; int stolen;
                 r ^= r << 13; r ^= r >>> 17; r ^= r << 5; // xorshift
                 if ((stat = scan(w, running, index, r | 1)) != 0L) {
-                    index = (int)(stat >> 32) & SMASK;
+                    index = (int)(stat >>> 32) & SMASK;
                     if ((stolen = (int)stat) != 0) {
                         prevSrc = w.postTopLevelExec(stolen);
                         running = true;
@@ -2142,7 +2116,7 @@ public class ForkJoinPool extends AbstractExecutorService
         for (long pc = ctl, ac = pc & RC_MASK;;) { // try to enqueue
             qc = ((pc - RC_UNIT) & UMASK) | ap;
             w.stackPred = (int)pc;            // set ctl stack link
-            if (pc == (pc = compareAndExchangeCtl(pc, qc)))
+            if (pc == (pc = U.compareAndExchangeLong(this, CTL, pc, qc)))
                 break;
             if (ac <= (ac = pc & RC_MASK))
                 return w.phase = phase;       // back out on possible signal
@@ -2224,8 +2198,8 @@ public class ForkJoinPool extends AbstractExecutorService
                         ((ds = delayScheduler) == null ||
                          ds.canShutDown())) {
                         if (canShutDown &&    // validate
-                            compareAndSetCtl(c, c) &&
-                            casRunState(rs, rs | STOP))
+                            U.compareAndSetLong(this, CTL, c, c) &&
+                            U.compareAndSetLong(this, RUNSTATE, rs, rs | STOP))
                             return 0;         // quiescent termination
                         break;                // retry
                     }
@@ -2397,7 +2371,8 @@ public class ForkJoinPool extends AbstractExecutorService
             WorkQueue[] qs; WorkQueue v; int i;
             if ((qs = queues) != null && qs.length > (i = sp & SMASK) &&
                 (v = qs[i]) != null &&
-                compareAndSetCtl(c, (c & UMASK) | (v.stackPred & LMASK))) {
+                U.compareAndSetLong(this, CTL, c,
+                                    (c & UMASK) | (v.stackPred & LMASK))) {
                 v.phase = sp;
                 if (v.parking != 0)
                     U.unpark(v.owner);
@@ -2405,23 +2380,24 @@ public class ForkJoinPool extends AbstractExecutorService
             }
         }
         else if (active > minActive && total >= pc) {   // reduce active workers
-            if (compareAndSetCtl(c, ((c - RC_UNIT) & RC_MASK) | (c & ~RC_MASK)))
+            if (U.compareAndSetLong(this, CTL, c,
+                                    ((c - RC_UNIT) & RC_MASK) | (c & ~RC_MASK)))
                 stat = UNCOMPENSATE;
         }
         else if (total < maxTotal && total < MAX_CAP) { // try to expand pool
             long nc = ((c + TC_UNIT) & TC_MASK) | (c & ~TC_MASK);
             if ((runState & STOP) != 0L)                // terminating
                 stat = 0;
-            else if (compareAndSetCtl(c, nc)) {
+            else if (U.compareAndSetLong(this, CTL, c, nc)) {
                 if (createWorker())
                     stat = UNCOMPENSATE;
                 else {                                  // back out
-                    getAndAddCtl(RC_UNIT);
+                    U.getAndAddLong(this, CTL, RC_UNIT);
                     stat = 0;
                 }
             }
         }
-        else if (!compareAndSetCtl(c, c))               // validate
+        else if (!U.compareAndSetLong(this, CTL, c, c)) // validate
             ;
         else if ((sat = saturate) != null && sat.test(this))
             stat = 0;
@@ -2435,7 +2411,7 @@ public class ForkJoinPool extends AbstractExecutorService
      * Readjusts RC count; called from ForkJoinTask after blocking.
      */
     final void uncompensate() {
-        getAndAddCtl(RC_UNIT);
+        U.getAndAddLong(this, CTL, RC_UNIT);
     }
 
     /**
@@ -3036,7 +3012,7 @@ public class ForkJoinPool extends AbstractExecutorService
         else if (!now && ((isShutdown = (e & SHUTDOWN)) != 0L || enable)) {
             long quiet; DelayScheduler ds;
             if (isShutdown == 0L)
-                getAndBitwiseOrRunState(SHUTDOWN);
+                U.getAndBitwiseOrLong(this, RUNSTATE, SHUTDOWN);
             if ((quiet = quiescent()) > 0)
                 now = true;
             else if (quiet == 0 && (ds = delayScheduler) != null)
@@ -3047,7 +3023,8 @@ public class ForkJoinPool extends AbstractExecutorService
         if (now) {
             WorkQueue[] qs; int n; long ps;
             if ((e & STOP) == 0L &&     // trigger stop
-                ((ps = getAndBitwiseOrRunState(SHUTDOWN|STOP)) & STOP) == 0L) {
+                ((ps = U.getAndBitwiseOrLong(
+                      this, RUNSTATE, SHUTDOWN|STOP)) & STOP) == 0L) {
                 if ((ps & RS_LOCK) != 0L) {
                     spinLockRunState(); // ensure queues array stable after stop
                     unlockRunState();
@@ -3090,7 +3067,8 @@ public class ForkJoinPool extends AbstractExecutorService
                     break;
                 if (clean) {
                     e |= TERMINATED;
-                    if ((getAndBitwiseOrRunState(TERMINATED) & TERMINATED) == 0L) {
+                    if ((U.getAndBitwiseOrLong(
+                             this, RUNSTATE, TERMINATED) & TERMINATED) == 0L) {
                         CountDownLatch done; SharedThreadContainer ctr;
                         if ((done = termination) != null)
                             done.countDown();
@@ -3110,7 +3088,8 @@ public class ForkJoinPool extends AbstractExecutorService
     private CountDownLatch terminationSignal() {
         CountDownLatch signal, s, u;
         if ((signal = termination) == null)
-            signal = ((u = cmpExTerminationSignal(
+            signal = ((u = (CountDownLatch)U.compareAndExchangeReference(
+                           this, TERMINATION, null,
                            s = new CountDownLatch(1))) == null) ? s : u;
         return signal;
     }
@@ -3278,7 +3257,7 @@ public class ForkJoinPool extends AbstractExecutorService
                        (((long)maxSpares) << TC_SHIFT) |
                        (((long)minAvail)  << RC_SHIFT));
         this.queues = new WorkQueue[size];
-        String pid = Integer.toString(getAndAddPoolIds(1) + 1);
+        String pid = Integer.toString(U.getAndAddInt(POOLIDS_BASE, POOLIDS, 1) + 1);
         String name = "ForkJoinPool-" + pid;
         this.poolName = name;
         this.workerNamePrefix = name + "-worker-";
@@ -3573,7 +3552,7 @@ public class ForkJoinPool extends AbstractExecutorService
             throw new IllegalArgumentException();
         if ((config & PRESET_SIZE) != 0)
             throw new UnsupportedOperationException("Cannot override System property");
-        if ((prevSize = getAndSetParallelism(size)) < size)
+        if ((prevSize = U.getAndSetInt(this, PARALLELISM, size)) < size)
             signalWork(); // trigger worker activation
         return prevSize;
     }
@@ -4051,7 +4030,7 @@ public class ForkJoinPool extends AbstractExecutorService
      * @return the targeted parallelism level of this pool
      */
     public int getParallelism() {
-        return Math.max(getParallelismOpaque(), 1);
+        return Math.max(U.getIntOpaque(this, PARALLELISM), 1);
     }
 
     /**
@@ -4603,7 +4582,7 @@ public class ForkJoinPool extends AbstractExecutorService
                     done = blocker.block();
                 } finally {
                     if (comp > 0)
-                        getAndAddCtl(RC_UNIT);
+                        U.getAndAddLong(this, CTL, RC_UNIT);
                 }
                 if (done)
                     break;
@@ -4630,7 +4609,7 @@ public class ForkJoinPool extends AbstractExecutorService
      */
     void endCompensatedBlock(long post) {
         if (post > 0L) {
-            getAndAddCtl(post);
+            U.getAndAddLong(this, CTL, post);
         }
     }
 
