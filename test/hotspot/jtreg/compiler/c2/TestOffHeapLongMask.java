@@ -26,6 +26,7 @@
  * @bug 8400346
  * @summary Masks on off-heap long loads must not be mistaken for object mark word tests.
  * @library /test/lib
+ * @run main ${test.main.class}
  * @run main/othervm -Xbatch -XX:-TieredCompilation
  *                   -XX:CompileCommand=compileonly,${test.main.class}::test
  *                   ${test.main.class}
