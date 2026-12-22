@@ -2777,6 +2777,9 @@ uint Matcher::mask_pressure_limit() {
   if (!Matcher::has_predicated_vectors()) {
     return 0;
   }
+  if (MASKPRESSURE != -1) {
+    return (uint)MASKPRESSURE;
+  }
   const RegMask* rm = idealreg2regmask[Op_RegVectMask];
   return (rm == nullptr) ? 0 : rm->size() / RegMask::SlotsPerRegVectMask;
 }

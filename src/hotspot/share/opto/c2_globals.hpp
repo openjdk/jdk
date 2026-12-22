@@ -343,6 +343,12 @@
           "integer register for allocation")                                \
           range(-1, max_jint)                                               \
                                                                             \
+  develop(intx, MASKPRESSURE, -1,                                           \
+          "Number of vector mask LRG's that constitute high register "      \
+          "pressure. -1: means the threshold is determined by number of "   \
+          "available vector mask register for allocation")                  \
+          range(-1, max_jint)                                               \
+                                                                            \
   develop(bool, TraceOptoPipelining, false,                                 \
           "Trace pipelining information")                                   \
                                                                             \
