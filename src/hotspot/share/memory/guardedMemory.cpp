@@ -25,6 +25,24 @@
 #include "nmt/memTag.hpp"
 #include "runtime/os.hpp"
 
+bool GuardedMemory::Guard::verify(const void* guard) {
+  const u_char* c = (const u_char*) guard;
+  const u_char* end = c + GUARD_SIZE;
+
+  // We may not be able to dereference directly.
+  if (!os::is_readable_range(c, end)) {
+    return false;
+  }
+
+  while (c < end) {
+    if (*c != badResourceValue) {
+      return false;
+    }
+    c++;
+  }
+  return true;
+}
+
 void* GuardedMemory::wrap_copy(const void* ptr, const size_t len,
                                const void* tag, const void* tag2) {
   size_t total_sz = GuardedMemory::get_total_size(len);
@@ -63,9 +81,9 @@ void GuardedMemory::print_on(outputStream* st) const {
       p2i(this), p2i(_base_addr), p2i(get_tag()), p2i(get_tag2()), get_user_size(), p2i(get_user_ptr()));
 
   Guard* guard = get_head_guard();
-  st->print_cr("  Header guard @" PTR_FORMAT " is %s", p2i(guard), (guard->verify() ? "OK" : "BROKEN"));
+  st->print_cr("  Header guard @" PTR_FORMAT " is %s", p2i(guard), (Guard::verify(guard) ? "OK" : "BROKEN"));
   guard = get_tail_guard();
-  st->print_cr("  Trailer guard @" PTR_FORMAT " is %s", p2i(guard), (guard->verify() ? "OK" : "BROKEN"));
+  st->print_cr("  Trailer guard @" PTR_FORMAT " is %s", p2i(guard), (Guard::verify(guard) ? "OK" : "BROKEN"));
 
   u_char udata = *get_user_ptr();
   switch (udata) {
