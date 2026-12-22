@@ -10271,6 +10271,12 @@ void MacroAssembler::generate_fill_avx3(BasicType type, Register to, Register va
       mov(rtmp, to);
       andq(rtmp, 31);
       jccb(Assembler::zero, L_fill_128_bytes_loop_header);
+      if (shift > 0) {
+        // 'to' is not element-aligned: a whole number of elements can never
+        // reach a 32-byte boundary, so skip the vector alignment pre-header.
+        testl(rtmp, (1 << shift) - 1);
+        jccb(Assembler::notZero, L_fill_128_bytes_loop_header);
+      }
       negq(rtmp);
       addq(rtmp, 32);
       mov64(r8, -1L);
@@ -10341,6 +10347,12 @@ void MacroAssembler::generate_fill_avx3(BasicType type, Register to, Register va
       movq(rtmp, to);
       andq(rtmp, 63);
       jccb(Assembler::zero, L_fill_192_bytes_loop_header_zmm);
+      if (shift > 0) {
+        // 'to' is not element-aligned: a whole number of elements can never
+        // reach a 64-byte boundary, so skip the vector alignment pre-header.
+        testl(rtmp, (1 << shift) - 1);
+        jccb(Assembler::notZero, L_fill_192_bytes_loop_header_zmm);
+      }
       negq(rtmp);
       addq(rtmp, 64);
       mov64(r8, -1L);
