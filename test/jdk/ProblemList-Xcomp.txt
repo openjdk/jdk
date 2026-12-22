@@ -29,6 +29,7 @@
 
 java/lang/invoke/MethodHandles/CatchExceptionTest.java          8146623 generic-all
 java/lang/reflect/callerCache/ReflectionCallerCacheTest.java    8332028 generic-all
+jdk/jfr/jvm/TestChunkIntegrity.java                             8359654 linux-x64
 
 #############################################################################
 

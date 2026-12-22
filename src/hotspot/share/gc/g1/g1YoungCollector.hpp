@@ -121,8 +121,8 @@ class G1YoungCollector {
   // Evacuate the next set of optional regions.
   void evacuate_next_optional_regions(G1ParScanThreadStateSet* per_thread_states);
 
-  // If during a concurrent start pause we may install a pending list head which is not
-  // otherwise reachable, ensure that it is marked in the bitmap for concurrent marking
+  // During a concurrent start pause we may install a pending list head which is not
+  // otherwise reachable. Ensure that it is marked in the bitmap for concurrent marking
   // to discover.
   void make_pending_list_reachable();
 
