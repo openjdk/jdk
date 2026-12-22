@@ -180,8 +180,99 @@ void VM_Version::get_os_cpu_info() {
   }
 }
 
+void VM_Version::get_os_cpu_topology(int& sockets, int& cores, int& threads) {
+  char* buffer = nullptr;
+  DWORD length = 0;
+  BOOL ok = FALSE;
+
+  // Retry a few times in case the required buffer grows between queries.
+  for (int attempt = 0; attempt < 4; attempt++) {
+    if (GetLogicalProcessorInformationEx(RelationAll,
+                                         (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)buffer,
+                                         &length)) {
+      ok = TRUE;
+      break;
+    }
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || length == 0 || attempt == 3) {
+      break;
+    }
+    os::free(buffer);
+    buffer = (char*)os::malloc(length, mtInternal);
+    if (buffer == nullptr) {
+      return;
+    }
+  }
+
+  if (ok && buffer != nullptr) {
+    int num_sockets = 0;
+    int num_cores = 0;
+    int num_threads = 0;
+    bool parse_ok = true;
+    const DWORD header_size = static_cast<DWORD>(offsetof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Processor));
+    const DWORD proc_base = header_size + static_cast<DWORD>(offsetof(PROCESSOR_RELATIONSHIP, GroupMask));
+
+    DWORD offset = 0;
+    while (offset < length) {
+      if (header_size > length - offset) {
+        parse_ok = false;
+        break;
+      }
+      PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX info =
+          (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)(buffer + offset);
+      if (info->Size < header_size || info->Size > length - offset) {
+        parse_ok = false;
+        break;
+      }
+      if (info->Relationship == RelationProcessorPackage) {
+        num_sockets++;
+      } else if (info->Relationship == RelationProcessorCore) {
+        num_cores++;
+        if (info->Size < proc_base) {
+          parse_ok = false;
+          break;
+        }
+        DWORD max_groups = (info->Size - proc_base) / sizeof(GROUP_AFFINITY);
+        DWORD group_count = static_cast<DWORD>(info->Processor.GroupCount);
+        if (group_count > max_groups) {
+          parse_ok = false;
+          break;
+        }
+        for (DWORD g = 0; g < group_count; g++) {
+          KAFFINITY mask = info->Processor.GroupMask[g].Mask;
+          while (mask != 0) {
+            num_threads++;
+            mask &= (mask - 1);
+          }
+        }
+      }
+      offset += info->Size;
+    }
+
+    if (parse_ok && num_threads > 0) {
+      sockets = num_sockets;
+      cores   = num_cores;
+      threads = num_threads;
+    }
+  }
+
+  os::free(buffer);
+}
+
 void VM_Version::get_compatible_board(char *buf, int buflen) {
   assert(buf != nullptr, "invalid argument");
   assert(buflen >= 1, "invalid argument");
+  wchar_t wbuf[256];
+  DWORD size = sizeof(wbuf);
+  if (RegGetValueW(HKEY_LOCAL_MACHINE,
+                   L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
+                   L"ProcessorNameString", RRF_RT_REG_SZ, nullptr, wbuf, &size) == ERROR_SUCCESS &&
+      size > sizeof(wchar_t)) {
+    wbuf[(sizeof(wbuf) / sizeof(wchar_t)) - 1] = L'\0';
+    int written = WideCharToMultiByte(CP_UTF8, 0, wbuf, -1, buf, buflen, nullptr, nullptr);
+    if (written > 1) {
+      buf[buflen - 1] = '\0';
+      return;
+    }
+  }
   *buf = '\0';
 }

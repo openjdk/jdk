@@ -26,8 +26,11 @@
 #include "runtime/os.hpp"
 #include "runtime/os.inline.hpp"
 #include "runtime/vm_version.hpp"
+#include "utilities/growableArray.hpp"
 
 #include <asm/hwcap.h>
+#include <errno.h>
+#include <limits.h>
 #include <sys/auxv.h>
 #include <sys/prctl.h>
 
@@ -239,6 +242,170 @@ static bool read_fully(const char *fname, char *buf, size_t buflen) {
   }
   *buf = '\0';
   return false;
+}
+
+static bool read_sysfs_file(const char* fname, char* buf, size_t buflen) {
+  assert(buf != nullptr && buflen >= 2, "invalid argument");
+  int fd = os::open(fname, O_RDONLY, 0);
+  if (fd == -1) {
+    return false;
+  }
+  ssize_t n;
+  do {
+    n = ::read(fd, buf, buflen - 1);
+  } while (n == -1 && errno == EINTR);
+  ::close(fd);
+  if (n <= 0) {
+    return false;
+  }
+  buf[n] = '\0';
+  return true;
+}
+
+static bool read_first_nonneg_int(const char* fname, bool allow_list_delim, int& result) {
+  char buf[64];
+  if (!read_sysfs_file(fname, buf, sizeof(buf))) {
+    return false;
+  }
+  if (buf[0] < '0' || buf[0] > '9') {
+    return false;
+  }
+  errno = 0;
+  char* end = nullptr;
+  long val = strtol(buf, &end, 10);
+  if (errno != 0 || end == buf || val < 0 || val > INT_MAX) {
+    return false;
+  }
+  char delim = *end;
+  bool valid_delim = (delim == '\0' || delim == '\n') ||
+                     (allow_list_delim && (delim == '-' || delim == ','));
+  if (!valid_delim) {
+    return false;
+  }
+  result = (int)val;
+  return true;
+}
+
+static void add_unique(GrowableArrayCHeap<int, mtInternal>& values, int val) {
+  for (int i = 0; i < values.length(); i++) {
+    if (values.at(i) == val) {
+      return;
+    }
+  }
+  values.append(val);
+}
+
+static bool parse_nonneg_int_stream(FILE* f, int& value, int& next_ch) {
+  int ch = fgetc(f);
+  if (ch < '0' || ch > '9') {
+    return false;
+  }
+  int64_t val = 0;
+  while (ch >= '0' && ch <= '9') {
+    val = val * 10 + (ch - '0');
+    if (val > 1024 * 1024) {
+      return false;
+    }
+    ch = fgetc(f);
+  }
+  value = (int)val;
+  next_ch = ch;
+  return true;
+}
+
+void VM_Version::get_os_cpu_topology(int& sockets, int& cores, int& threads) {
+  FILE* f = os::fopen("/sys/devices/system/cpu/online", "r");
+  if (f == nullptr) {
+    return;
+  }
+
+  GrowableArrayCHeap<int, mtInternal> unique_pkgs;
+  GrowableArrayCHeap<int, mtInternal> unique_cores;
+  int num_threads = 0;
+  int prev_end = -1;
+  bool parse_ok = true;
+  bool all_pkgs_valid = true;
+  bool all_cores_valid = true;
+
+  for (;;) {
+    int start = 0;
+    int ch = EOF;
+    if (!parse_nonneg_int_stream(f, start, ch)) {
+      parse_ok = false;
+      break;
+    }
+    int end = start;
+    if (ch == '-') {
+      if (!parse_nonneg_int_stream(f, end, ch)) {
+        parse_ok = false;
+        break;
+      }
+    }
+    if (start <= prev_end || end < start) {
+      parse_ok = false;
+      break;
+    }
+    prev_end = end;
+
+    for (int cpu = start; cpu <= end; cpu++) {
+      num_threads++;
+
+      char path[128];
+      if (all_pkgs_valid) {
+        int pkg_id = -1;
+        os::snprintf_checked(path, sizeof(path),
+                             "/sys/devices/system/cpu/cpu%d/topology/physical_package_id", cpu);
+        if (read_first_nonneg_int(path, false, pkg_id)) {
+          add_unique(unique_pkgs, pkg_id);
+        } else {
+          all_pkgs_valid = false;
+        }
+      }
+
+      if (all_cores_valid) {
+        int first_core_cpu = -1;
+        os::snprintf_checked(path, sizeof(path),
+                             "/sys/devices/system/cpu/cpu%d/topology/core_cpus_list", cpu);
+        bool has_core = read_first_nonneg_int(path, true, first_core_cpu);
+        if (!has_core) {
+          os::snprintf_checked(path, sizeof(path),
+                               "/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list", cpu);
+          has_core = read_first_nonneg_int(path, true, first_core_cpu);
+        }
+        if (has_core) {
+          add_unique(unique_cores, first_core_cpu);
+        } else {
+          all_cores_valid = false;
+        }
+      }
+    }
+
+    if (ch == ',') {
+      continue;
+    }
+    if (ch == '\n') {
+      ch = fgetc(f);
+    }
+    if (ch != EOF) {
+      parse_ok = false;
+    }
+    break;
+  }
+
+  if (ferror(f)) {
+    parse_ok = false;
+  }
+  fclose(f);
+
+  if (parse_ok && num_threads > 0) {
+    threads = num_threads;
+    if (all_cores_valid) {
+      cores = unique_cores.length();
+    }
+    if (all_pkgs_valid) {
+      sockets = unique_pkgs.length();
+    }
+  }
 }
 
 void VM_Version::get_compatible_board(char *buf, int buflen) {
