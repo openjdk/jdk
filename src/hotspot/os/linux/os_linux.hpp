@@ -29,8 +29,11 @@
 
 // os::Linux defines the interface to Linux operating systems
 
+class RevivalDiagnostic;
+
 class os::Linux {
   friend class os;
+  friend class RevivalDiagnostic;
 
   static address   _initial_thread_stack_bottom;
   static uintptr_t _initial_thread_stack_size;
@@ -196,7 +199,7 @@ class os::Linux {
 
   // none present
 
-  static void revive_init();
+  static void init_mallinfo();
 
  private:
   static void numa_init();

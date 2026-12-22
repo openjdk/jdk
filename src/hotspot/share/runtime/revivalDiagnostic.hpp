@@ -25,8 +25,10 @@
 #ifndef SHARE_RUNTIME_REVIVALDIAGNOSTIC_HPP
 #define SHARE_RUNTIME_REVIVALDIAGNOSTIC_HPP
 
-#include "runtime/thread.hpp"
+#if defined(LINUX) || defined(_WINDOWS)
+
 #include "runtime/javaThread.hpp"
+#include "runtime/thread.hpp"
 
 //
 // JVM revival for diagnostics.
@@ -48,7 +50,6 @@ struct revival_data {
   const char* runtime_vendor_version;
   const char* jdk_debug_level;
 
-  uint64_t tls_index;
   uint64_t initial_time_count; // e.g. clock_gettime MONOTONIC (since system boot), ns
   uint64_t initial_time_date;  // e.g. time_t since epoch, seconds
   double error_time; // os::elapsedTime() at first VM error
@@ -82,9 +83,22 @@ class RevivalDiagnostic {
 
  private:
   static bool _revived_vm;
+
+  static void revive_thread_current(Thread* t);
+  static void ostream_revive();
+  static void clear_mutexes_for_revive();
 };
 
 // Plain C entry point.
 extern "C" JNIEXPORT void* process_revival();
 
+#else
+
+// For platforms without an implementation:
+class RevivalDiagnostic {
+ public:
+  static bool is_revived() { return false; }
+};
+
+#endif  // LINUX || _WINDOWS
 #endif  // SHARE_RUNTIME_REVIVALDIAGNOSTIC_HPP

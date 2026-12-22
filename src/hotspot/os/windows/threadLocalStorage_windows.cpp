@@ -61,8 +61,3 @@ void ThreadLocalStorage::set_thread(Thread* current) {
   BOOL res = TlsSetValue(_thread_key, current);
   assert(res, "TlsSetValue failed with error code: %lu", GetLastError());
 }
-
-uint64_t ThreadLocalStorage::revive(Thread* thread) {
-  // no-op on Windows but gives access to _thread_key
-  return (uint64_t) _thread_key;
-}

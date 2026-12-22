@@ -4594,7 +4594,7 @@ static void check_pax(void) {
 #endif
 }
 
-void init_mallinfo() {
+void os::Linux::init_mallinfo() {
 #ifdef __GLIBC__
   g_mallinfo = CAST_TO_FN_PTR(mallinfo_func_t, dlsym(RTLD_DEFAULT, "mallinfo"));
   g_mallinfo2 = CAST_TO_FN_PTR(mallinfo2_func_t, dlsym(RTLD_DEFAULT, "mallinfo2"));
@@ -4620,7 +4620,7 @@ void os::init(void) {
 
   Linux::initialize_system_info();
 
-  init_mallinfo();
+  Linux::init_mallinfo();
 
   os::Linux::CPUPerfTicks pticks;
   bool res = os::Linux::get_tick_information(&pticks, -1);
@@ -4640,11 +4640,6 @@ void os::init(void) {
   FLAG_SET_DEFAULT(UseMadvPopulateWrite, (::madvise(nullptr, 0, MADV_POPULATE_WRITE) == 0));
 
   os::Posix::init();
-}
-
-void os::Linux::revive_init(void) {
-  os::Posix::init();
-  init_mallinfo();
 }
 
 // To install functions for atexit system call

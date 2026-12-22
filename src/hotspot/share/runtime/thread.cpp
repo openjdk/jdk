@@ -186,11 +186,6 @@ void Thread::clear_thread_current() {
   ThreadLocalStorage::set_thread(nullptr);
 }
 
-void Thread::revive_thread_current() {
-  _thr_current = this;
-  ThreadLocalStorage::set_thread(this);
-}
-
 void Thread::record_stack_base_and_size() {
   // Note: at this point, Thread object is not yet initialized. Do not rely on
   // any members being initialized. Do not rely on Thread::current() being set.

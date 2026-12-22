@@ -69,10 +69,12 @@ void ThreadLocalStorage::set_thread(Thread* current) {
   assert_status(rslt == 0, rslt, "pthread_setspecific");
 }
 
-uint64_t ThreadLocalStorage::revive(Thread* thread) {
-  int rslt = pthread_key_create(&_thread_key, restore_thread_pointer);
+#ifdef LINUX
+void ThreadLocalStorage::revive(Thread* thread) {
+  // Re-initialize _thread_key, store thread.
+  int rslt = pthread_key_create(&_thread_key, nullptr);
   assert_status(rslt == 0, rslt, "pthread_key_create");
   rslt = pthread_setspecific(_thread_key, thread);
   assert_status(rslt == 0, rslt, "pthread_setspecific");
-  return (uint64_t) _thread_key;
 }
+#endif // LINUX

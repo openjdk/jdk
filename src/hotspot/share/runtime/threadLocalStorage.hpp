@@ -47,7 +47,10 @@ class ThreadLocalStorage : AllStatic {
   static void    set_thread(Thread* thread); // set current thread
   static void    init();
   static bool    is_initialized(); // can't use TLS prior to initialization
-  static uint64_t revive(Thread* thread);
+
+#ifdef LINUX
+  static void revive(Thread* thread);
+#endif
 };
 
 #endif // SHARE_RUNTIME_THREADLOCALSTORAGE_HPP

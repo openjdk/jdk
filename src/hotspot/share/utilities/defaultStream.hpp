@@ -28,7 +28,10 @@
 #include "runtime/thread.hpp"
 #include "utilities/xmlstream.hpp"
 
+class RevivalDiagnostic;
+
 class defaultStream : public xmlTextStream {
+  friend class RevivalDiagnostic;
   friend void ostream_abort();
  public:
   enum { NO_WRITER = -1 };
@@ -58,11 +61,6 @@ class defaultStream : public xmlTextStream {
 
   ~defaultStream() {
     if (has_log_file())  finish_log();
-  }
-
-  static void revive(FILE *out, FILE* err) {
-    _output_stream = out;
-    _error_stream = err;
   }
 
   static inline FILE* output_stream() {

@@ -47,7 +47,10 @@
 // locking is not supported, which matches the expected semantics of the
 // VM Mutex class.
 
+class RevivalDiagnostic;
+
 class PlatformMutex : public CHeapObj<mtSynchronizer> {
+  friend class RevivalDiagnostic;
 #if PLATFORM_MONITOR_IMPL_INDIRECT
   class Mutex : public CHeapObj<mtSynchronizer> {
    public:
@@ -95,11 +98,6 @@ class PlatformMutex : public CHeapObj<mtSynchronizer> {
   void lock();
   void unlock();
   bool try_lock();
-
-  void clear_for_revive() {
-    memset(mutex(), 0, sizeof(pthread_mutex_t));
-    pthread_mutex_init(mutex(), nullptr);
-  }
 };
 
 class PlatformMonitor : public PlatformMutex {

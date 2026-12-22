@@ -35,6 +35,7 @@
 # include OS_HEADER(mutex)
 #endif
 
+class RevivalDiagnostic;
 
 // A Mutex/Monitor is a simple wrapper around a native lock plus condition
 // variable that supports lock ownership tracking, lock ranking for deadlock
@@ -60,8 +61,8 @@
 // mutex and is generally not in hot code paths.
 
 class Mutex : public CHeapObj<mtSynchronizer> {
-
   friend class VMStructs;
+  friend class RevivalDiagnostic;
  public:
   // Special low level locks are given names and ranges avoid overlap.
   enum class Rank {
@@ -222,9 +223,6 @@ class Mutex : public CHeapObj<mtSynchronizer> {
   // by fatal error handler.
   static void print_owned_locks_on_error(outputStream* st);
   static void print_lock_ranks(outputStream* st);
-
-  static void clear_all_for_revive(); // Helper to clear all Mutexes in revived VM
-  void clear_for_revive();            // Clear this Mutex
 };
 
 class Monitor : public Mutex {

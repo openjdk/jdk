@@ -611,19 +611,6 @@ void Mutex::print_lock_ranks(outputStream* st) {
 #endif // ASSERT
 }
 
-void Mutex::clear_all_for_revive() {
-  guarantee(RevivalDiagnostic::is_revived(), "Must be in revived VM to clear Mutexes");
-  for (int i = 0; i < Mutex::_num_mutex; i++) {
-    _internal_mutex_arr[i]->clear_for_revive();
-  }
-}
-
-void Mutex::clear_for_revive() {
-  guarantee(RevivalDiagnostic::is_revived(), "Must be in revived VM to clear Mutex");
-  raw_set_owner(nullptr);
-  _lock.clear_for_revive();
-}
-
 RecursiveMutex::RecursiveMutex() : _sem(1), _owner(nullptr), _recursions(0) {}
 
 void RecursiveMutex::lock(Thread* current) {

@@ -6198,11 +6198,6 @@ PlatformMonitor::~PlatformMonitor() {
   // There is no DeleteConditionVariable API
 }
 
-void PlatformMutex::clear_for_revive() {
-  memset(&_mutex, 0, sizeof(CRITICAL_SECTION));
-  InitializeCriticalSection(&_mutex);
-}
-
 // Must already be locked
 int PlatformMonitor::wait(uint64_t millis) {
   int ret = OS_TIMEOUT;

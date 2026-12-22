@@ -34,7 +34,11 @@
 // of the VM Mutex class does not. It is up to the Mutex class to hide this
 // difference in behaviour.
 
+class RevivalDiagnostic;
+
 class PlatformMutex : public CHeapObj<mtSynchronizer> {
+  friend class RevivalDiagnostic;
+
   NONCOPYABLE(PlatformMutex);
 
  protected:
@@ -46,8 +50,6 @@ class PlatformMutex : public CHeapObj<mtSynchronizer> {
   void lock();
   void unlock();
   bool try_lock();
-
-  void clear_for_revive();
 };
 
 class PlatformMonitor : public PlatformMutex {

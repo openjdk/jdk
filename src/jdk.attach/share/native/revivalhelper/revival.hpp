@@ -125,7 +125,6 @@ struct revival_data {
   const char* runtime_vendor_version;
   const char* jdk_debug_level;
 
-  uint64_t tls_index;
   uint64_t initial_time_count; // Linux: clock_gettime MONOTONIC (since system boot)
   uint64_t initial_time_date;  // Linux: time_t since epoch
   double error_time;

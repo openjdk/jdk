@@ -22,9 +22,20 @@
  *
  */
 
+#if defined(LINUX) || defined(_WINDOWS)
+
 #include "runtime/revivalDiagnostic.hpp"
+#include "runtime/safepoint.hpp"
 #include "services/diagnosticCommand.hpp"
 #include "services/diagnosticFramework.hpp"
+#include "utilities/defaultStream.hpp"
+#include "utilities/vmError.hpp"
+
+#ifdef LINUX
+#include <pthread.h>
+#include "os_linux.hpp"
+#include "os_posix.hpp"
+#endif // LINUX
 
 bool RevivalDiagnostic::_revived_vm = false;
 
@@ -32,17 +43,15 @@ struct revival_data vm_revival_data;
 
 void* RevivalDiagnostic::process_revival() {
   _revived_vm = true;
-#ifdef LINUX
-  os::Linux::revive_init(); // Nothing required for Windows.
-#elif !defined(_WINDOWS)
-  fatal("process_revival not implemented");
-#endif
   // A Thread object is needed for our caller to call the dcmd parser.
   DiagnosticThread* t = new DiagnosticThread();
+#ifdef LINUX
+  os::Linux::init_mallinfo();
+  os::Posix::init();
+  ThreadLocalStorage::revive(t); // Reset current thread.  Windows implements elsewhere in revival.
+#endif
 
-  // Reset current thread:
-  int tls_index = ThreadLocalStorage::revive(t);
-  t->revive_thread_current();
+  revive_thread_current(t);
   Thread* c = Thread::current_or_null(); // Verify TLS
   if (c == nullptr) {
     return nullptr;
@@ -57,7 +66,7 @@ void* RevivalDiagnostic::process_revival() {
   ostream_revive(); // Fix tty
   SafepointSynchronize::set_is_at_safepoint();
   DebuggingContext::force(); // Disable asserts
-  Mutex::clear_all_for_revive();
+  clear_mutexes_for_revive();
 
   // Initialize the revival data structure to return:
   memset(&vm_revival_data, 0, sizeof(struct revival_data));
@@ -69,7 +78,6 @@ void* RevivalDiagnostic::process_revival() {
   vm_revival_data.runtime_vendor_version = JDK_Version::runtime_vendor_version();
   vm_revival_data.jdk_debug_level = VM_Version::printable_jdk_debug_level();
 
-  vm_revival_data.tls_index = tls_index;
   vm_revival_data.initial_time_count = os::initial_time_count();
   vm_revival_data.initial_time_date = os::initial_time_date();
   vm_revival_data.error_time = VMError::error_time();
@@ -81,7 +89,35 @@ void* RevivalDiagnostic::process_revival() {
   return (void*) &vm_revival_data;
 }
 
+void RevivalDiagnostic::revive_thread_current(Thread* t) {
+  t->_thr_current = t;
+  ThreadLocalStorage::set_thread(t);
+}
+
+void RevivalDiagnostic::ostream_revive() {
+  defaultStream::instance = nullptr;
+  ostream_init();
+  defaultStream::_output_stream = stdout;
+  defaultStream::_error_stream = stderr;
+}
+
+
+void RevivalDiagnostic::clear_mutexes_for_revive() {
+  for (int i = 0; i < Mutex::_num_mutex; i++) {
+    Mutex* m = Mutex::_mutex_array[i];
+    m->raw_set_owner(nullptr);
+#ifdef LINUX
+    memset(&(m->_lock._mutex), 0, sizeof(pthread_mutex_t));
+    pthread_mutex_init(&(m->_lock._mutex), nullptr);
+#else // _WINDOWS
+    memset(&(m->_lock._mutex), 0, sizeof(CRITICAL_SECTION));
+    InitializeCriticalSection(&(m->_lock._mutex));
+#endif
+  }
+}
+
 void* process_revival() {
   return RevivalDiagnostic::process_revival();
 }
 
+#endif // LINUX || _WINDOWS
