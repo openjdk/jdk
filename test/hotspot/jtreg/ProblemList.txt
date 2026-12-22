@@ -84,6 +84,9 @@ gc/stress/jfr/TestStressAllocationGCEventsWithShenandoah.java#default 8386964 ge
 gc/stress/jfr/TestStressBigAllocationGCEventsWithShenandoah.java#generational 8386964 generic-all
 gc/stress/jfr/TestStressBigAllocationGCEventsWithShenandoah.java#default 8386964 generic-all
 
+gc/TestJNICriticalStressTest.java#id1 8399261 windows-x64
+gc/TestJNICriticalStressTest.java#id2 8399261 windows-x64
+
 #############################################################################
 
 # :hotspot_runtime
@@ -148,6 +151,7 @@ vmTestbase/nsk/jvmti/scenarios/events/EM02/em02t006/TestDescription.java 8372206
 vmTestbase/nsk/jvmti/InterruptThread/intrpthrd003/TestDescription.java 8288911 macosx-all
 vmTestbase/nsk/jvmti/unit/timers/JvmtiTest/TestDescription.java 8235348 windows-x64
 
+vmTestbase/jit/escape/AdaptiveBlocking/AdaptiveBlocking001/AdaptiveBlocking001.java 8399261 windows-x64
 vmTestbase/jit/escape/LockCoarsening/LockCoarsening001.java 8148743 generic-all
 vmTestbase/jit/escape/LockCoarsening/LockCoarsening002.java 8208259 generic-all
 
