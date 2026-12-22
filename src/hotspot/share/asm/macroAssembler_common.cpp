@@ -229,7 +229,7 @@ bool MacroAssembler::shuffle_value_args_spill(bool is_packing, const GrowableArr
   if (reg_state[spill_reg->value()] == reg_readonly) {
     // We have already spilled (in previous round). The spilled register should be consumed by this round.
   } else {
-    bool res = move_helper(reg, spill_reg, T_DOUBLE, reg_state);
+    bool res = move_helper(reg, spill_reg, sig->at(sig_index)._bt, reg_state);
     assert(res, "Spilling should not fail");
     // Set spill_reg as new source and update state
     reg = spill_reg;
