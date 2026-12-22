@@ -32,7 +32,6 @@
 
 /*
  * @test
- * @bug 8400613
  * @summary Stress test the Object.wait monitor reentry path after timeout to ensure the thread state
  *    is RUNNABLE when it continues execution
  * @requires vm.continuations
@@ -41,7 +40,6 @@
 
 /*
  * @test
- * @bug 8400613
  * @summary Stress test the Object.wait monitor reentry path after notification to ensure the thread state
  *    is RUNNABLE when it continues execution
  * @requires vm.continuations
@@ -50,6 +48,7 @@
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 
@@ -77,10 +76,12 @@ public class WaitReentry {
         var threads = new ArrayList<Thread>();
         var threadStates = new ConcurrentHashMap<Thread.State, Integer>();
         var interruptedStatus = new ConcurrentHashMap<Boolean, Integer>();
+        var ex = new AtomicReference<Throwable>();
 
         var started = new CountDownLatch(threadCount);
+        var builder = Thread.ofVirtual().uncaughtExceptionHandler((_, e) -> ex.compareAndSet(null, e));
         for (int i = 0; i < threadCount; i++) {
-            Thread vthread = Thread.startVirtualThread(() -> {
+            Thread vthread = builder.start(() -> {
                 synchronized (lock) {
                     started.countDown();
                     try {
@@ -122,6 +123,10 @@ public class WaitReentry {
 
         for (Thread vthread : threads) {
             vthread.join();
+        }
+
+        if (ex.get() != null) {
+            throw new RuntimeException("Virtual thread failed", ex.get());
         }
 
         // all threads should have continued with a thread state of RUNNABLE
