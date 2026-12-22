@@ -152,35 +152,35 @@ void G1HeapRegion::clear_both_card_tables() {
 
 void G1HeapRegion::set_free() {
   if (!is_free()) {
-    report_region_type_change(G1HeapRegionType::FreeTag);
+    report_region_type_change(G1HeapRegionType::Free);
   }
   _type.set_free();
 }
 
 void G1HeapRegion::set_eden() {
-  report_region_type_change(G1HeapRegionType::EdenTag);
+  report_region_type_change(G1HeapRegionType::Eden);
   _type.set_eden();
 }
 
 void G1HeapRegion::set_eden_pre_gc() {
-  report_region_type_change(G1HeapRegionType::EdenTag);
+  report_region_type_change(G1HeapRegionType::Eden);
   _type.set_eden_pre_gc();
 }
 
 void G1HeapRegion::set_survivor() {
-  report_region_type_change(G1HeapRegionType::SurvTag);
+  report_region_type_change(G1HeapRegionType::Survivor);
   _type.set_survivor();
 }
 
 void G1HeapRegion::move_to_old() {
-  G1HeapRegionType::Tag prev_tag = _type.tag();
+  const G1HeapRegionType previous_type = _type;
   if (_type.relabel_as_old()) {
-    report_region_type_change(prev_tag);
+    report_region_type_change(previous_type);
   }
 }
 
 void G1HeapRegion::set_old() {
-  report_region_type_change(G1HeapRegionType::OldTag);
+  report_region_type_change(G1HeapRegionType::Old);
   _type.set_old();
 }
 
@@ -188,7 +188,7 @@ void G1HeapRegion::set_starts_humongous(HeapWord* obj_top, size_t fill_size) {
   assert(!is_humongous(), "sanity / pre-condition");
   assert(top() == bottom(), "should be empty");
 
-  report_region_type_change(G1HeapRegionType::StartsHumongousTag);
+  report_region_type_change(G1HeapRegionType::Humongous);
   _type.set_starts_humongous();
   _humongous_start_region = this;
 
@@ -203,7 +203,7 @@ void G1HeapRegion::set_continues_humongous(G1HeapRegion* first_hr) {
   assert(top() == bottom(), "should be empty");
   assert(first_hr->is_starts_humongous(), "pre-condition");
 
-  report_region_type_change(G1HeapRegionType::ContinuesHumongousTag);
+  report_region_type_change(G1HeapRegionType::ContinuesHumongous);
   _type.set_continues_humongous();
   _humongous_start_region = first_hr;
 }
@@ -270,9 +270,9 @@ void G1HeapRegion::initialize(bool clear_space, bool mangle_space) {
   hr_clear(false /*clear_space*/);
 }
 
-void G1HeapRegion::report_region_type_change(G1HeapRegionType::Tag to) {
+void G1HeapRegion::report_region_type_change(const G1HeapRegionType& to) {
   G1HeapRegionTracer::send_region_type_change(_hrm_index,
-                                              type_tag(),
+                                              _type,
                                               to,
                                               (uintptr_t)bottom(),
                                               used());

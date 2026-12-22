@@ -37,19 +37,19 @@ class G1HeapRegionTypeConstant : public JfrSerializer {
 public:
   void serialize(JfrCheckpointWriter& writer) {
     static constexpr struct {
-      G1HeapRegionType::Tag tag;
+      const G1HeapRegionType& region_type;
       const char* name;
     } types[] = {
-      { G1HeapRegionType::FreeTag,               "Free" },
-      { G1HeapRegionType::EdenTag,               "Eden" },
-      { G1HeapRegionType::SurvTag,               "Survivor" },
-      { G1HeapRegionType::StartsHumongousTag,    "Starts Humongous" },
-      { G1HeapRegionType::ContinuesHumongousTag, "Continues Humongous" },
-      { G1HeapRegionType::OldTag,                "Old" },
+      { G1HeapRegionType::Free,               "Free" },
+      { G1HeapRegionType::Eden,               "Eden" },
+      { G1HeapRegionType::Survivor,           "Survivor" },
+      { G1HeapRegionType::Humongous,          "Starts Humongous" },
+      { G1HeapRegionType::ContinuesHumongous, "Continues Humongous" },
+      { G1HeapRegionType::Old,                "Old" },
     };
     writer.write_count(static_cast<u4>(ARRAY_SIZE(types)));
     for (const auto& type : types) {
-      writer.write_key(type.tag);
+      writer.write_key(type.region_type.jfr_id());
       writer.write(type.name);
     }
   }

@@ -32,8 +32,8 @@
 class G1HeapRegionTracer : AllStatic {
   public:
     static void send_region_type_change(uint index,
-                                        G1HeapRegionType::Tag from,
-                                        G1HeapRegionType::Tag to,
+                                        const G1HeapRegionType& from,
+                                        const G1HeapRegionType& to,
                                         uintptr_t start,
                                         size_t used);
 };

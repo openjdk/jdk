@@ -255,7 +255,7 @@ private:
   // Number of objects in this region that are currently pinned.
   Atomic<size_t> _pinned_object_count;
 
-  void report_region_type_change(G1HeapRegionType::Tag to);
+  void report_region_type_change(const G1HeapRegionType& to);
 
   template <class Closure, bool in_gc_pause>
   inline HeapWord* oops_on_memregion_iterate(MemRegion mr, Closure* cl);
@@ -381,7 +381,7 @@ public:
 
   const char* get_type_str() const { return _type.get_str(); }
   const char* get_short_type_str() const { return _type.get_short_str(); }
-  G1HeapRegionType::Tag type_tag() const { return _type.tag(); }
+  const G1HeapRegionType& region_type() const { return _type; }
 
   bool is_free() const { return _type.is_free(); }
 

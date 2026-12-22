@@ -24,10 +24,12 @@
 
 #include "gc/g1/g1HeapRegionType.hpp"
 
-const G1HeapRegionType G1HeapRegionType::Eden      = G1HeapRegionType(EdenTag);
-const G1HeapRegionType G1HeapRegionType::Survivor  = G1HeapRegionType(SurvTag);
-const G1HeapRegionType G1HeapRegionType::Old       = G1HeapRegionType(OldTag);
-const G1HeapRegionType G1HeapRegionType::Humongous = G1HeapRegionType(StartsHumongousTag);
+const G1HeapRegionType G1HeapRegionType::Free               = G1HeapRegionType(FreeTag);
+const G1HeapRegionType G1HeapRegionType::Eden               = G1HeapRegionType(EdenTag);
+const G1HeapRegionType G1HeapRegionType::Survivor           = G1HeapRegionType(SurvTag);
+const G1HeapRegionType G1HeapRegionType::Old                = G1HeapRegionType(OldTag);
+const G1HeapRegionType G1HeapRegionType::Humongous          = G1HeapRegionType(StartsHumongousTag);
+const G1HeapRegionType G1HeapRegionType::ContinuesHumongous = G1HeapRegionType(ContinuesHumongousTag);
 
 bool G1HeapRegionType::is_valid(Tag tag) {
   switch (tag) {

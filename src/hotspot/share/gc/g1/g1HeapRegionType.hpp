@@ -57,7 +57,6 @@ class G1HeapRegionType {
   // 00100 0 [ 8] Old Mask
   // 00100 0 [ 8] Old
   //
-public:
   typedef enum {
     FreeTag               = 0,
 
@@ -73,7 +72,6 @@ public:
     OldTag                = OldMask
   } Tag;
 
-private:
   Atomic<Tag> _tag;
 
   static bool is_valid(Tag tag);
@@ -158,7 +156,7 @@ public:
 
   const char* get_str() const;
   const char* get_short_str() const;
-  Tag tag() const { return get(); }
+  uint jfr_id() const { return static_cast<uint>(get()); }
 
   G1HeapRegionType() : G1HeapRegionType(FreeTag) { }
 
@@ -170,10 +168,12 @@ public:
     return *this;
   }
 
+  static const G1HeapRegionType Free;
   static const G1HeapRegionType Eden;
   static const G1HeapRegionType Survivor;
   static const G1HeapRegionType Old;
   static const G1HeapRegionType Humongous;
+  static const G1HeapRegionType ContinuesHumongous;
 };
 
 #endif // SHARE_GC_G1_G1HEAPREGIONTYPE_HPP
