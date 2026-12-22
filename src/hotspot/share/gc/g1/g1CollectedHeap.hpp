@@ -634,8 +634,7 @@ public:
   void set_humongous_metadata(G1HeapRegion* first_hr,
                               uint num_regions,
                               size_t word_size,
-                              bool update_remsets,
-                              bool clear_dest_regions = false);
+                              bool update_remsets);
 
   // The following methods update the region attribute table, i.e. a compact
   // representation of per-region information that is regularly accessed

@@ -133,7 +133,7 @@ void G1FullGCCompactTask::compact_humongous_obj(G1HeapRegion* src_hr) {
   cleanup_humongous_regions(src_hr, dest_start_idx, num_regions);
 
   // Update the metadata for the destination regions.
-  _g1h->set_humongous_metadata(_g1h->region_at(dest_start_idx), num_regions, word_size, false, true);
+  _g1h->set_humongous_metadata(_g1h->region_at(dest_start_idx), num_regions, word_size, false);
 }
 
 void G1FullGCCompactTask::cleanup_humongous_regions(G1HeapRegion* src_hr, uint dest_start_idx, uint num_regions) {
@@ -146,7 +146,7 @@ void G1FullGCCompactTask::cleanup_humongous_regions(G1HeapRegion* src_hr, uint d
   }
 
   // Free the source regions that do not overlap with the destination regions.
-  uint dest_end_idx = dest_start_idx + num_regions -1;
+  uint dest_end_idx = dest_start_idx + num_regions - 1;
   uint src_end_idx  = src_start_idx + num_regions - 1;
 
   uint non_overlapping_start = dest_end_idx < src_start_idx ?
@@ -160,5 +160,10 @@ void G1FullGCCompactTask::cleanup_humongous_regions(G1HeapRegion* src_hr, uint d
       hr->clear_both_card_tables();
     }
     _g1h->free_humongous_region(hr, nullptr);
+  }
+
+  // Clear the destination region metadata while preserving the copied object.
+  for (uint i = dest_start_idx; i <= dest_end_idx; ++i) {
+    _g1h->region_at(i)->hr_clear(false /* clear_space */);
   }
 }

@@ -221,8 +221,7 @@ G1HeapRegion* G1CollectedHeap::new_region(size_t word_size,
 void G1CollectedHeap::set_humongous_metadata(G1HeapRegion* first_hr,
                                              uint num_regions,
                                              size_t word_size,
-                                             bool update_remsets,
-                                             bool clear_dest_regions) {
+                                             bool update_remsets) {
   // Calculate the new top of the humongous object.
   HeapWord* obj_top = first_hr->bottom() + word_size;
   // The word size sum of all the regions used
@@ -249,16 +248,7 @@ void G1CollectedHeap::set_humongous_metadata(G1HeapRegion* first_hr,
   const uint first = first_hr->hrm_index();
   const uint last = first + num_regions - 1;
 
-  // Full GC compaction may reuse regions that still have old metadata.
-  // Clear that metadata while preserving the copied object.
-  if (clear_dest_regions) {
-    for (uint i = first; i <= last; ++i) {
-      region_at(i)->hr_clear(false /* clear_space */);
-    }
-  }
-
 #ifdef ASSERT
-  // Normal allocation already supplies free, empty regions.
   for (uint i = first; i <= last; ++i) {
     G1HeapRegion* hr = region_at(i);
     assert(hr->is_free() && hr->is_empty(),
