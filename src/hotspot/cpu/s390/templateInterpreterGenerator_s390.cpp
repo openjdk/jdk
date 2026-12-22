@@ -1631,7 +1631,7 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
   __ add2reg(Z_bcp, in_bytes(ConstMethod::codes_offset())); // get codebase
 
   if (support_vthread_preemption) {
-    // Check preemption for Object.wait()
+    // Check preemption for Object.wait() or Class.tryInitClass().
     Label not_preempted;
     __ z_ltg(Z_R1_scratch, Address(Z_thread, JavaThread::preempt_alternate_return_offset()));
     __ z_brz(not_preempted); // if 0, jump to not_preempted
