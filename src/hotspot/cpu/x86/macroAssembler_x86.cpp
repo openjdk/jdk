@@ -9282,7 +9282,7 @@ void MacroAssembler::char_array_compress(Register src, Register dst, Register le
   }
 
   if (UseAVX > 1) {
-    Label copy_64_loop, copy_32, copy_32_first, copy_16, copy_16_first, copy_16_last, reset_for_copy_tail;
+    Label copy_64_loop, copy_32_first, copy_16, copy_16_first, copy_16_last, reset_for_copy_tail;
 
     cmpl(len, 8);
     jcc(Assembler::less, copy_tail);
@@ -9308,7 +9308,7 @@ void MacroAssembler::char_array_compress(Register src, Register dst, Register le
     vmovdqu(tmp3Reg, Address(src, len, Address::times_2, 32)); // load next 16 characters
     vpor(tmp4Reg, tmp2Reg, tmp3Reg, Assembler::AVX_256bit);
     vptest(tmp4Reg, tmp1Reg, Assembler::AVX_256bit);       // check for Unicode chars in next vector
-    jccb(Assembler::notZero, reset_for_copy_tail);
+    jcc(Assembler::notZero, reset_for_copy_tail);
     vpackuswb(tmp4Reg, tmp2Reg, tmp3Reg, Assembler::AVX_256bit);    // only ASCII chars; compress each to 1 byte
     vpermq(tmp4Reg, tmp4Reg, 0xD8, Assembler::AVX_256bit); // permute to get the right order
     vmovdqu(Address(dst, len, Address::times_1), tmp4Reg);
@@ -9318,7 +9318,6 @@ void MacroAssembler::char_array_compress(Register src, Register dst, Register le
     andl(len, 0x1f);
 
     // compress next vector of 16 chars (if any)
-    bind(copy_32);
     cmpl(len, 16);
     jccb(Assembler::less, copy_16);
 
@@ -9359,8 +9358,6 @@ void MacroAssembler::char_array_compress(Register src, Register dst, Register le
     lea(dst, Address(dst, tmp5, Address::times_1));
     subptr(len, tmp5);
     jmpb(copy_chars_loop);
-
-    bind(copy_tail);
   } else if (UseSSE42Intrinsics) {
     Label copy_32_loop, copy_16, copy_tail_sse, reset_for_copy_tail;
 
