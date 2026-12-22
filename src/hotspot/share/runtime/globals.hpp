@@ -240,6 +240,9 @@ const int ObjectAlignmentInBytes = 8;
   product(bool, UseIntPoly25519Intrinsics, false, DIAGNOSTIC,               \
           "Use intrinsics for sun.security.util.math.intpoly.IntegerPolynomial25519") \
                                                                             \
+  product(bool, UseIntPolyP384Intrinsics, false, DIAGNOSTIC,                \
+          "Use intrinsics for sun.security.util.math.intpoly.IntegerPolynomialP384") \
+                                                                            \
   product(size_t, LargePageSizeInBytes, 0,                                  \
           "Maximum large page size used (0 will use the default large "     \
           "page size for the environment as the maximum) "                  \
@@ -1396,10 +1399,15 @@ const int ObjectAlignmentInBytes = 8;
   product(size_t, MetaspaceSize, NOT_LP64(16 * M) LP64_ONLY(21 * M),        \
           "Initial threshold (in bytes) at which a garbage collection "     \
           "is done to reduce Metaspace usage")                              \
+          /* Metaspace::ergo_initialize() will silently lower a */          \
+          /* default MetaspaceSize value that is higher than a */           \
+          /* specified MaxMetaspaceSize. */                                 \
           constraint(MetaspaceSizeConstraintFunc,AfterErgo)                 \
                                                                             \
   product(size_t, MaxMetaspaceSize, max_uintx,                              \
           "Maximum size of Metaspaces (in bytes)")                          \
+          /* 128K is the current minimum needed to run "java -version" */   \
+          range(128 * K, max_uintx)                                         \
           constraint(MaxMetaspaceSizeConstraintFunc,AfterErgo)              \
                                                                             \
   product(size_t, CompressedClassSpaceSize, 1*G,                            \

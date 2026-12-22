@@ -317,16 +317,16 @@ void ShenandoahScanRemembered::process_clusters(size_t first_cluster, size_t cou
   }
 }
 
-// Given that this range of clusters is known to span a humongous object spanned by region r, scan the
+// Given that the requested range of clusters is known to span humongous object starting at start_region, scan the
 // portion of the humongous object that corresponds to the specified range.
 template <typename ClosureType>
 inline void
-ShenandoahScanRemembered::process_humongous_clusters(ShenandoahHeapRegion* r, size_t first_cluster, size_t count,
+ShenandoahScanRemembered::process_humongous_clusters(ShenandoahHeapRegion* start_region, size_t first_cluster, size_t count,
                                                      HeapWord *end_of_range, ClosureType *cl, bool use_write_table) {
-  ShenandoahHeapRegion* start_region = r->humongous_start_region();
+
   HeapWord* p = start_region->bottom();
   oop obj = cast_to_oop(p);
-  assert(r->is_humongous(), "Only process humongous regions here");
+  assert(start_region->is_humongous(), "Only process humongous regions here");
   assert(start_region->is_humongous_start(), "Should be start of humongous region");
   assert(p + obj->size() >= end_of_range, "Humongous object ends before range ends");
 
@@ -336,6 +336,26 @@ ShenandoahScanRemembered::process_humongous_clusters(ShenandoahHeapRegion* r, si
   start_region->oop_iterate_humongous_slice_dirty(cl, first_cluster_addr, spanned_words, use_write_table);
 }
 
+template <typename ClosureType>
+void ShenandoahScanRemembered::process_chunk_for_mark(const ShenandoahRegionChunk& assignment, ClosureType* cl, uint worker_id) {
+  ShenandoahHeapRegion* region = assignment._r;
+  log_debug(gc, remset)("ShenandoahScanRememberedTask::do_work(%u), processing slice of region "
+                        "%zu at offset %zu, size: %zu",
+                        worker_id, region->index(), assignment._chunk_offset, assignment._chunk_size);
+  assert(region->is_old(), "Remembered set scan should only visit old regions, not: %zu", region->index());
+
+  const size_t cluster_size = CardTable::card_size_in_words() * ShenandoahCardCluster::CardsPerCluster;
+  const size_t clusters = assignment._chunk_size / cluster_size;
+  assert(clusters * cluster_size == assignment._chunk_size, "Chunk assignments must align on cluster boundaries");
+  HeapWord* end_of_range = region->bottom() + assignment._chunk_offset + assignment._chunk_size;
+
+  // During concurrent mark, region->top() equals TAMS with respect to the current young-gen pass.
+  if (end_of_range > region->top()) {
+    end_of_range = region->top();
+  }
+
+  process_region_slice(region, assignment._chunk_offset, clusters, end_of_range, cl, false, worker_id);
+}
 
 // This method takes a region & determines the end of the region that the worker can scan.
 template <typename ClosureType>
@@ -381,7 +401,7 @@ ShenandoahScanRemembered::process_region_slice(ShenandoahHeapRegion *region, siz
   // be fully processed by process_clusters. In no case should we need to scan past end_of_range.
   if (start_of_range < end_of_range) {
     if (region->is_humongous()) {
-      ShenandoahHeapRegion* start_region = region->humongous_start_region();
+      ShenandoahHeapRegion* start_region = ShenandoahHeap::heap()->get_region(region->humongous_start_region());
       process_humongous_clusters(start_region, start_cluster_no, clusters, end_of_range, cl, use_write_table);
     } else {
       process_clusters(start_cluster_no, clusters, end_of_range, cl, use_write_table, worker_id);

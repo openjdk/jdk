@@ -55,13 +55,14 @@ struct JfrCPUTimeSampleRequest {
   }
 };
 
-// Async-signal-safe SPSC queue backed by a byte buffer holding variable-size requests.
-// All accesses to the queue, with the exception of the atomic
+// Per-thread state of the CPU-Time sampler. Includes a CPU timer and an
+// async-signal-safe SPSC queue backed by a byte buffer holding variable-size requests.
+// All accesses to the state, with the exception of the atomic
 // lost-samples counters, are guarded by a tri-state lock:
 // - ENQUEUE: locked for enqueuing by a signal handler
-// - DEQUEUE: locked for dequeuing, initialization, or deallocation
+// - DEQUEUE: locked for dequeuing, queue reallocation, or timer configuration
 // - UNLOCKED: no lock held
-class JfrCPUTimeTraceQueue {
+class JfrCPUSamplerState {
  private:
   enum LockState {
     UNLOCKED,
@@ -70,7 +71,11 @@ class JfrCPUTimeTraceQueue {
   };
 
   volatile LockState _lock;
-  u1* _data;
+
+  bool _has_cpu_timer;
+  timer_t _cpu_timer;
+
+  u1* _queue;
   u4 _capacity;
   u4 _head;  // byte offset of the next empty slot
 
@@ -83,17 +88,17 @@ class JfrCPUTimeTraceQueue {
   LockState lock_state() const;
 
  public:
-  JfrCPUTimeTraceQueue(u4 capacity);
+  JfrCPUSamplerState();
 
-  ~JfrCPUTimeTraceQueue();
+  ~JfrCPUSamplerState();
 
   // signal safe, but can't be interleaved with dequeue
-  bool enqueue(JfrCPUTimeSampleRequest& trace);
+  bool enqueue(JfrCPUTimeSampleRequest& request);
 
   // request at the given byte offset
-  JfrCPUTimeSampleRequest& at(u4 offset) const;
+  JfrCPUTimeSampleRequest& request_at(u4 offset);
 
-  u4 size() const;
+  u4 queue_size() const;
 
   // deletes all samples in the queue
   void set_capacity(u4 capacity);
@@ -111,10 +116,14 @@ class JfrCPUTimeTraceQueue {
 
   void resize_if_needed();
 
-  // init the queue capacity
-  void init();
+  bool has_cpu_timer() const;
+
+  // arms the timer and allocates the request queue
+  void init(timer_t timer, int64_t period_nanos);
 
   void deallocate();
+
+  void update_timer_period(int64_t period_nanos);
 
   void clear();
 

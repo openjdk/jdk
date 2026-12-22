@@ -2336,7 +2336,7 @@ void SharedRuntime::generate_deopt_blob() {
   // In the case of an exception pending when deoptimizing, we enter
   // with a return address on the stack that points after the call we patched
   // into the exception handler. We have the following register state from,
-  // e.g., the forward exception stub (see stubGenerator_x86_64.cpp).
+  // e.g., the forward exception stub (see stubGenerator_aarch64.cpp).
   //    r0: exception oop
   //    r19: exception handler
   //    r3: throwing pc

@@ -60,8 +60,8 @@ protected:
     ShenandoahInitLogger::print_gc_specific();
 
     ShenandoahGenerationalHeap* heap = ShenandoahGenerationalHeap::heap();
-    log_info(gc, init)("Young Heuristics: %s", heap->young_generation()->heuristics()->name());
-    log_info(gc, init)("Old Heuristics: %s", heap->old_generation()->heuristics()->name());
+    log_info(gc, init)("Young Heuristics: %s", ShenandoahGCHeuristics);
+    log_info(gc, init)("Old Heuristics: %s", ShenandoahGCHeuristics);
   }
 };
 
@@ -241,7 +241,7 @@ oop ShenandoahGenerationalHeap::try_evacuate_object(oop p, Thread* thread, Shena
   constexpr bool is_promotion = (TO_GENERATION == OLD_GENERATION) && (FROM_GENERATION == YOUNG_GENERATION);
 
 #ifdef ASSERT
-  if (ShenandoahOOMDuringEvacALot &&
+  if (ShenandoahOOMDuringEvacALot && is_vm_created() &&
       (os::random() & 1) == 0) { // Simulate OOM every ~2nd slow-path call
     copy = nullptr;
   } else {

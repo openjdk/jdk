@@ -387,27 +387,27 @@ static void drain_enqueued_cpu_time_requests(const JfrTicks& now, JfrThreadLocal
   assert(current != nullptr, "invariant");
 #ifdef LINUX
   tl->set_do_async_processing_of_cpu_time_jfr_requests(false);
-  JfrCPUTimeTraceQueue& queue = tl->cpu_time_jfr_queue();
+  JfrCPUSamplerState& css = tl->cpu_sampler_state();
   if (lock) {
-    queue.acquire_dequeue_lock();
+    css.acquire_dequeue_lock();
   }
-  for (u4 offset = 0; offset < queue.size(); ) {
-    const JfrCPUTimeSampleRequest& request = queue.at(offset);
+  for (u4 offset = 0; offset < css.queue_size(); ) {
+    const JfrCPUTimeSampleRequest& request = css.request_at(offset);
     record_cpu_time_thread(request, now, tl, jt, current);
     offset += request.size();
   }
-  queue.clear();
+  css.clear();
   tl->set_has_cpu_time_jfr_requests(false);
-  if (queue.lost_samples() > 0) {
+  if (css.lost_samples() > 0) {
     // Lost samples belong to the platform thread that owns the queue.
     const traceid tid = JfrThreadLocal::jvm_thread_id(jt);
     JfrThreadLocal::impersonate(current, tid);
     assert(JfrThreadLocal::thread_id(current) == tid, "invariant");
-    JfrCPUTimeThreadSampling::send_lost_event(now, queue.get_and_reset_lost_samples());
-    queue.resize_if_needed();
+    JfrCPUTimeThreadSampling::send_lost_event(now, css.get_and_reset_lost_samples());
+    css.resize_if_needed();
   }
   if (lock) {
-    queue.release_lock();
+    css.release_lock();
   }
 #endif
 }

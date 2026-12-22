@@ -689,8 +689,8 @@ void frame::print_C_frame(outputStream* st, char* buf, int buflen, address pc) {
 // First letter indicates type of the frame:
 //    J: Java frame (compiled)
 //    j: Java frame (interpreted)
-//    A: Java frame (AOT compiled and loaded after class initialization)
-//    P: Java frame (AOT compiled and preloaded before class initialization)
+//    A: Java frame (regular AOT code, installed after its class-initialization dependencies are satisfied)
+//    P: Java frame (preloaded AOT code, compiled with class-initialization barriers as needed and installed early)
 //    V: VM frame (C/C++)
 //    v: Other frames running VM generated code (e.g. stubs, adapters, etc.)
 //    C: C/C++ frame

@@ -85,17 +85,6 @@
  */
 
 /*
- * @test id=static
- * @library /test/lib
- * @modules jdk.attach/com.sun.tools.attach
- * @requires vm.gc.Shenandoah
- *
- * @run main/othervm/timeout=480 -Xmx16m -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions
- *      -XX:+UseShenandoahGC -XX:ShenandoahGCHeuristics=static
- *      TestJcmdHeapDump
- */
-
-/*
  * @test id=compact
  * @library /test/lib
  * @modules jdk.attach/com.sun.tools.attach

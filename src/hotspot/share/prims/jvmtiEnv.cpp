@@ -79,6 +79,7 @@
 #include "runtime/vmThread.hpp"
 #include "services/threadService.hpp"
 #include "utilities/exceptions.hpp"
+#include "utilities/growableArray.hpp"
 #include "utilities/preserveException.hpp"
 #include "utilities/utf8.hpp"
 
@@ -705,7 +706,7 @@ JvmtiEnv::AddToSystemClassLoaderSearch(const char* segment) {
   jvmtiPhase phase = get_phase();
 
   if (phase == JVMTI_PHASE_ONLOAD) {
-    for (SystemProperty* p = Arguments::system_properties(); p != nullptr; p = p->next()) {
+    for (SystemProperty* p : *Arguments::system_properties()) {
       if (strcmp("java.class.path", p->key()) == 0) {
         p->append_value(segment);
         break;
@@ -3805,7 +3806,7 @@ JvmtiEnv::GetSystemProperties(jint* count_ptr, char*** property_ptr) {
   jvmtiError err = JVMTI_ERROR_NONE;
 
   // Get the number of readable properties.
-  *count_ptr = Arguments::PropertyList_readable_count(Arguments::system_properties());
+  *count_ptr = Arguments::PropertyList_readable_count();
 
   // Allocate memory to hold the exact number of readable properties.
   err = allocate(*count_ptr * sizeof(char *), (unsigned char **)property_ptr);
@@ -3814,7 +3815,7 @@ JvmtiEnv::GetSystemProperties(jint* count_ptr, char*** property_ptr) {
   }
   int readable_count = 0;
   // Loop through the system properties until all the readable properties are found.
-  for (SystemProperty* p = Arguments::system_properties(); p != nullptr && readable_count < *count_ptr; p = p->next()) {
+  for (SystemProperty* p : *Arguments::system_properties()) {
     if (p->readable()) {
       const char *key = p->key();
       char **tmp_value = *property_ptr+readable_count;
@@ -3845,7 +3846,7 @@ JvmtiEnv::GetSystemProperty(const char* property, char** value_ptr) {
   const char *value;
 
   // Return JVMTI_ERROR_NOT_AVAILABLE if property is not readable or doesn't exist.
-  value = Arguments::PropertyList_get_readable_value(Arguments::system_properties(), property);
+  value = Arguments::PropertyList_get_readable_value(property);
   if (value == nullptr) {
     err =  JVMTI_ERROR_NOT_AVAILABLE;
   } else {
@@ -3862,7 +3863,7 @@ JvmtiEnv::GetSystemProperty(const char* property, char** value_ptr) {
 // value - null is a valid value, must be checked
 jvmtiError
 JvmtiEnv::SetSystemProperty(const char* property, const char* value_ptr) {
-  for (SystemProperty* p = Arguments::system_properties(); p != nullptr; p = p->next()) {
+  for (SystemProperty* p : *Arguments::system_properties()) {
     if (strcmp(property, p->key()) == 0) {
       if (p->writeable()) {
         if (p->set_value(value_ptr, AllocFailStrategy::RETURN_NULL)) {

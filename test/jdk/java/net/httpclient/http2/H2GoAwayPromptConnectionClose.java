@@ -31,6 +31,7 @@ import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublisher;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.ByteBuffer;
@@ -42,9 +43,16 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Flow.Subscriber;
+import java.util.concurrent.Flow.Subscription;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
@@ -55,6 +63,7 @@ import jdk.internal.net.http.frame.FramesEncoder;
 import jdk.internal.net.http.frame.HeadersFrame;
 import jdk.internal.net.http.frame.Http2Frame;
 import jdk.internal.net.http.frame.SettingsFrame;
+import jdk.internal.net.http.frame.WindowUpdateFrame;
 import jdk.internal.net.http.hpack.Decoder;
 import jdk.internal.net.http.hpack.Encoder;
 import jdk.test.lib.RandomFactory;
@@ -70,8 +79,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /*
  * @test
- * @bug 8385131 8394607
- * @summary Verifies that if the HttpClient receives a GOAWAY frame on a HTTP/2 connection,
+ * @bug 8385131 8394607 8396058 8398571
+ * @summary Verifies that if the HttpClient receives a GOAWAY frame on an HTTP/2 connection,
  *          then the HttpClient terminates the connection as promptly as appropriate instead
  *          of relying on the idle connection management to do so. Also verifies that if
  *          the server closes the connection first, the client can still receive the response
@@ -224,6 +233,172 @@ class H2GoAwayPromptConnectionClose {
             assertArrayEquals(RESPONSE.getBytes(StandardCharsets.UTF_8), bytes);
             System.out.printf("Got expected response for request[%s]%n", i);
             System.err.printf("Got expected response for request[%s]%n", i);
+        }
+    }
+
+    @Test
+    void testDelayedEmptyRequestBody() throws Exception {
+        sendDelayedRequestBody("");
+    }
+
+    @Test
+    void testDelayedRequestBody() throws Exception {
+        sendDelayedRequestBody("Un soir, t'en souvient-il? nous voguions en silence");
+    }
+
+    private void sendDelayedRequestBody(String requestBody) throws Exception{
+        final InetSocketAddress serverAddr = server.getServerAddress();
+        final URI reqURI = URIBuilder.newBuilder()
+                .scheme("https")
+                .host(serverAddr.getAddress())
+                .port(serverAddr.getPort())
+                .path(REQUEST_PATH)
+                .build();
+        for (int i=0; i < 5; i++) {
+            assertEquals(0, connTerminationLatch.availablePermits());
+            // released when the request body publisher is subscribed
+            var publisherReady = new Semaphore(0);
+            // released when we have pulled all response body bytes
+            var responseBodyObtained = new CountDownLatch(1);
+            // a reference to the publisher's tasks
+            var publisherTasks = new CopyOnWriteArrayList<CompletableFuture<Void>>();
+            // completed when connTerminationLatch is released
+            var closeObserved = new CompletableFuture<Void>();
+            // A delayed body publisher which will delay invoking onSubscribe
+            // on its subscriber until the connTerminationLatch has been released,
+            // and all response body bytes have been obtained
+            final DelayedBodyPublisher publisher = new DelayedBodyPublisher(
+                    requestBody,
+                    connTerminationLatch,
+                    publisherReady,
+                    responseBodyObtained,
+                    closeObserved,
+                    publisherTasks);
+
+            final HttpRequest req = HttpRequest.newBuilder().version(HTTP_2)
+                    .uri(reqURI)
+                    .POST(publisher)
+                    .header(XKEY, "yes")
+                    .build();
+            try {
+                System.out.printf("issuing request[%s]: %s%n", i, req);
+                System.err.printf("issuing request[%s]: %s%n", i, req);
+                final HttpResponse<InputStream> resp = client.send(req, BodyHandlers.ofInputStream());
+                publisher.closeObserved.get(); // ensure no failure so far
+                publisherReady.acquire(); // wait until the body publisher is subscribed
+                assertEquals(200, resp.statusCode(), "unexpected status code");
+                assertEquals(HTTP_2, resp.version(), "unexpected HTTP version in response");
+                System.out.println("Pulling response bytes");
+                System.err.println("Pulling response bytes");
+                byte[] bytes = resp.body().readAllBytes();
+                assertArrayEquals(RESPONSE.getBytes(StandardCharsets.UTF_8), bytes);
+                System.out.printf("Got expected response for request[%s]%n", i);
+                System.err.printf("Got expected response for request[%s]%n", i);
+            } finally {
+                // tell the request body publisher that we got all the
+                // response bytes
+                responseBodyObtained.countDown();
+            }
+            // wait for the publisher thread to finish
+            for (CompletableFuture<Void> task : publisherTasks) {
+                System.out.println("Joining publisher's task");
+                System.err.println("Joining publisher's task");
+                task.get();
+            }
+        }
+    }
+
+    record DelayedBodyPublisher(String requestBody,
+                                Semaphore connectionClosed,
+                                Semaphore publisherReady,
+                                CountDownLatch responseAcquired,
+                                CompletableFuture<Void> closeObserved,
+                                List<CompletableFuture<Void>> publisherTasks)
+            implements BodyPublisher {
+        DelayedBodyPublisher {
+            // This is a bit tricky: the publisher could be subscribed twice in
+            //    case of retry, if the GOAWAY and connection FIN are delayed
+            //    and observed/handled only after the next request (this request)
+            //    has started. In that case, request on stream 3 will be retried
+            //    (on a new connection) even if it's a POST, because GOAWAY has
+            //    promised that the last stream id that it will handle is stream 1.
+            // To work around that, we use a single thread to wait on the
+            //    connTerminationLatch (the Waiter) and use a CompletableFuture
+            //    (closeObserved) to wake up all subscription tasks.
+            // The main Thread also uses a CountDownLatch (responseAcquired) to
+            //    allow all subscriptions to proceed. Not proceeding with a
+            //    subscription would cause the main thread to wait forever when
+            //    it tries to join the subscription tasks.
+            record Waiter(Semaphore connectionClosed, CompletableFuture<Void> closedObserved) implements Runnable {
+                @Override
+                public void run() {
+                    try {
+                        connectionClosed.acquire();
+                        closedObserved.complete(null);
+                    } catch (InterruptedException x) {
+                        closedObserved.completeExceptionally(x);
+                    }
+                }
+            }
+            Thread thread = Thread.ofPlatform().unstarted(new Waiter(connectionClosed, closeObserved));
+            publisherTasks.add(closeObserved);
+            thread.start();
+        }
+        @Override
+        public void subscribe(Subscriber<? super ByteBuffer> subscriber) {
+            DelayedSubscription subscription =
+                    new DelayedSubscription(new AtomicBoolean(), this, subscriber);
+            CompletableFuture<Void> completion = new CompletableFuture<>();
+            Thread thread = Thread.ofPlatform().unstarted(new SubscriberTask(subscription, completion));
+            publisherTasks.add(completion);
+            thread.start();
+        }
+        @Override
+        public long contentLength() {return requestBody.getBytes(StandardCharsets.UTF_8).length;}
+    }
+    record DelayedSubscription(AtomicBoolean completed,
+                               DelayedBodyPublisher publisher,
+                               Subscriber<? super ByteBuffer> subscriber) implements Subscription {
+        @Override
+        public void request(long n) {
+            if (completed.compareAndSet(false, true)) {
+                if (publisher.contentLength() != 0) {
+                    subscriber.onNext(ByteBuffer.wrap(publisher.requestBody().getBytes(StandardCharsets.UTF_8)));
+                }
+                subscriber.onComplete();
+            }
+        }
+        @Override
+        public void cancel() { completed.compareAndSet(false, true);}
+    }
+    record SubscriberTask(DelayedSubscription subscription, CompletableFuture<Void> completion) implements Runnable {
+        @Override
+        public void run() {
+            DelayedBodyPublisher publisher = subscription.publisher();
+            var subscriber = subscription.subscriber();
+            boolean subscribed = false;
+            try {
+                System.out.println("awaiting connection termination");
+                System.err.println("awaiting connection termination");
+                publisher.closeObserved.get();
+                publisher.publisherReady().release();
+                System.out.println("awaiting response body");
+                System.err.println("awaiting response body");
+                publisher.responseAcquired().await();
+                boolean noBody = publisher.contentLength() == 0;
+                subscriber.onSubscribe(subscription);
+                subscribed = true;
+                // complete immediately if no body
+                if (noBody && subscription.completed().compareAndSet(false, true)) {
+                    subscriber.onComplete();
+                }
+                completion.complete(null);
+            } catch (Throwable t) {
+                completion.completeExceptionally(t);
+                if (subscribed) {
+                    subscriber.onError(t);
+                }
+            }
         }
     }
 
@@ -380,7 +555,7 @@ class H2GoAwayPromptConnectionClose {
                     : null;
 
             // send the HTTP/2 response for the stream as well as a GOAWAY frame on the connection.
-            // we randomly decide which one gets sent first and it shouldn't matter
+            // we randomly decide which one gets sent first, and it shouldn't matter
             // which order they are sent, the end result for the client should be the same
             // (i.e. the HTTP request should complete normally and the underlying connection
             // is closed)
@@ -503,13 +678,19 @@ class H2GoAwayPromptConnectionClose {
 
         private static byte[] expectFrame(final InputStream in, final int expectedFrameType)
                 throws IOException {
-            final byte[] frame = readHTTP2Frame(in);
-            final int frameType = frameType(frame);
-            if (frameType != expectedFrameType) {
-                throw new IOException("unexpected frame, got type " + frameType
-                        + ", expected " + expectedFrameType);
-            }
-            return frame;
+            do {
+                final byte[] frame = readHTTP2Frame(in);
+                final int frameType = frameType(frame);
+                if (frameType == WindowUpdateFrame.TYPE && expectedFrameType == HeadersFrame.TYPE) {
+                    // skip this frame
+                    continue;
+                }
+                if (frameType != expectedFrameType) {
+                    throw new IOException("unexpected frame, got type " + frameType
+                            + ", expected " + expectedFrameType);
+                }
+                return frame;
+            } while (true);
         }
 
         private static byte[] readHTTP2Frame(final InputStream in)
