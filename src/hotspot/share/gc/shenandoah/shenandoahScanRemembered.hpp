@@ -199,6 +199,7 @@ public:
   size_t last_valid_index() const;
   size_t total_cards() const;
   size_t card_index_for_addr(HeapWord* p) const;
+  size_t cards_per_region() const;
   HeapWord* addr_for_card_index(size_t card_index) const;
   inline const CardValue* get_card_table_byte_map(bool use_write_table) const {
     return use_write_table ? _card_table->write_byte_map() : _card_table->read_byte_map();
@@ -223,8 +224,10 @@ public:
   // See comment in ShenandoahScanRemembered
   void swap_card_tables();
 
-  void commit_cards(size_t index, size_t count);
-  void uncommit_cards(size_t index, size_t count);
+  void commit_cards(ShenandoahHeapRegion* r);
+  void uncommit_cards(ShenandoahHeapRegion* r);
+  bool is_card_slice_committed(ShenandoahHeapRegion* r) const;
+  size_t card_slice_index(ShenandoahHeapRegion* r) const;
 };
 
 // A ShenandoahCardCluster represents the minimal unit of work
@@ -879,8 +882,8 @@ public:
   // Log stats related to card/RS stats for given phase t
   void log_card_stats(uint nworkers, CardStatLogType t) PRODUCT_RETURN;
 
-  void commit_cards_for_region(ShenandoahHeapRegion* region);
-  void uncommit_cards_for_region(ShenandoahHeapRegion* region);
+  void commit_cards_for_region(ShenandoahHeapRegion* r);
+  void uncommit_cards_for_region(ShenandoahHeapRegion* r);
 private:
   // Log stats for given worker id related into given summary card/RS stats
   void log_worker_card_stats(uint worker_id, HdrSeq* sum_stats) PRODUCT_RETURN;

@@ -30,6 +30,7 @@
 #include "memory/reservedSpace.hpp"
 #include "nmt/memTracker.hpp"
 #include "runtime/init.hpp"
+#include "utilities/powerOfTwo.hpp"
 
 void ShenandoahCardTable::initialize() {
   size_t num_cards = cards_required(_whole_heap.word_size());
@@ -46,6 +47,30 @@ void ShenandoahCardTable::initialize() {
   const size_t rs_align = MAX2(_page_size, granularity);
 
   ReservedSpace write_space = MemoryReserver::reserve(_byte_map_size, rs_align, _page_size, mtGC);
+
+  size_t card_table_bytes_per_region = ShenandoahHeapRegion::region_size_bytes() / card_size();
+
+  guarantee(card_table_bytes_per_region != 0, "Card table bytes per region should not be zero");
+  guarantee(is_power_of_2(card_table_bytes_per_region),
+            "Card table bytes per region should be power of two: %zu", card_table_bytes_per_region);
+
+  if (card_table_bytes_per_region >= _page_size) {
+    _regions_per_slice = 1;
+    _bytes_per_slice = card_table_bytes_per_region;
+  } else {
+    _regions_per_slice = _page_size / card_table_bytes_per_region;
+    _bytes_per_slice = _page_size;
+  }
+
+  guarantee(_regions_per_slice >= 1,
+            "Should have at least one region per slice: %zu",
+            _regions_per_slice);
+
+  guarantee(((_bytes_per_slice) % _page_size) == 0,
+            "Card table slices should be page-granular: bps = %zu, page size = %zu",
+            _bytes_per_slice, _page_size);
+
+
   initialize(write_space);
 
   // The assembler store_check code will do an unsigned shift of the oop,
@@ -84,11 +109,15 @@ void ShenandoahCardTable::initialize(const ReservedSpace& card_table) {
     vm_exit_during_initialization("Could not reserve enough space for the card marking array");
   }
 
+  size_t card_table_init_commit = ShenandoahHeap::heap()->initial_capacity() / card_size();
+  card_table_init_commit = align_up(card_table_init_commit, _bytes_per_slice);
+  card_table_init_commit = MIN2(_byte_map_size, card_table_init_commit);
+
   MemTracker::record_virtual_memory_tag(card_table, mtGC);
 
   os::trace_page_sizes("Card Table", _byte_map_size, _byte_map_size,
                        card_table.base(), card_table.size(), _page_size);
-  os::commit_memory_or_exit(card_table.base(), _byte_map_size, card_table.alignment(), false,
+  os::commit_memory_or_exit(card_table.base(), card_table_init_commit, card_table.alignment(), false,
                             "Cannot commit memory for card table");
 }
 
@@ -107,22 +136,20 @@ size_t ShenandoahCardTable::last_valid_index() {
   return CardTable::last_valid_index();
 }
 
-void ShenandoahCardTable::clean_card_range(CardValue* start, size_t count) {
+void ShenandoahCardTable::clean_card_range(CardValue* start, const size_t count) {
   memset(start, CardTable::clean_card_val(), count);
 }
 
-void ShenandoahCardTable::do_commit(size_t card_index, size_t count) {
+void ShenandoahCardTable::do_commit(const size_t card_index) {
   CardValue* read_bp = &(_read_byte_map)[card_index];
   CardValue* write_bp = &(_write_byte_map)[card_index];
-  os::commit_memory_or_exit((char*) read_bp, count, false, "Unable to commit card entry for read table");
-  os::commit_memory_or_exit((char*) write_bp, count, false, "Unable to commit card entry for write table");
-  clean_card_range(read_bp, count);
-  clean_card_range(write_bp, count);
+  os::commit_memory_or_exit((char*) read_bp, _bytes_per_slice, false, "Unable to commit card entry for read table");
+  os::commit_memory_or_exit((char*) write_bp, _bytes_per_slice, false, "Unable to commit card entry for write table");
 }
 
-void ShenandoahCardTable::do_uncommit(size_t card_index, size_t count) {
+void ShenandoahCardTable::do_uncommit(const size_t card_index) {
   CardValue* read_bp = &(_read_byte_map)[card_index];
   CardValue* write_bp = &(_write_byte_map)[card_index];
-  os::uncommit_memory((char*) read_bp, count);
-  os::uncommit_memory((char*) write_bp, count);
+  os::uncommit_memory((char*) read_bp, _bytes_per_slice);
+  os::uncommit_memory((char*) write_bp, _bytes_per_slice);
 }

@@ -71,6 +71,10 @@ size_t ShenandoahDirectCardMarkRememberedSet::card_index_for_addr(HeapWord *p) c
   return _card_table->index_for(p);
 }
 
+size_t ShenandoahDirectCardMarkRememberedSet::cards_per_region() const {
+  return ShenandoahHeapRegion::region_size_bytes() / CardTable::card_size();
+}
+
 HeapWord* ShenandoahDirectCardMarkRememberedSet::addr_for_card_index(size_t card_index) const {
   return _whole_heap_base + CardTable::card_size_in_words() * card_index;
 }
@@ -137,29 +141,34 @@ void ShenandoahDirectCardMarkRememberedSet::mark_read_table_as_clean() {
   if (_is_read_table_clean) {
     return;
   }
+
   CardValue* read_table = _card_table->read_byte_map();
-  CardValue* bp = &(read_table)[0];
-  CardValue* end_bp = &(read_table)[_card_table->last_valid_index()];
-
-  while (bp <= end_bp) {
-    *bp++ = CardTable::clean_card_val();
+  size_t amount = cards_per_region();
+  for (size_t i = 0; i < _heap->num_regions(); i++) {
+    ShenandoahHeapRegion* region = _heap->get_region(i);
+    size_t index = card_index_for_addr(region->bottom());
+    CardValue* bp = &(read_table)[index];
+    if (region->is_committed()) {
+      _card_table->clean_card_range(bp, amount);
+    }
   }
-
   _is_read_table_clean = true;
 
-  log_develop_debug(gc, barrier)("Cleaned read_table from " PTR_FORMAT " to " PTR_FORMAT, p2i(&(read_table[0])), p2i(end_bp));
+  // log_develop_debug(gc, barrier)("Cleaned read_table from " PTR_FORMAT " to " PTR_FORMAT, p2i(&(read_table[0])), p2i(end_bp));
 }
 
 void ShenandoahDirectCardMarkRememberedSet::mark_write_table_as_clean() {
   CardValue* write_table = _card_table->write_byte_map();
-  CardValue* bp = &(write_table)[0];
-  CardValue* end_bp = &(write_table)[_card_table->last_valid_index()];
-
-  while (bp <= end_bp) {
-    *bp++ = CardTable::clean_card_val();
+  size_t amount = cards_per_region();
+  for (size_t i = 0; i < _heap->num_regions(); i++) {
+    ShenandoahHeapRegion* region = _heap->get_region(i);
+    size_t index = card_index_for_addr(region->bottom());
+    CardValue* bp = &(write_table)[index];
+    if (region->is_committed()) {
+      _card_table->clean_card_range(bp, amount);
+    }
   }
-
-  log_develop_debug(gc, barrier)("Cleaned write_table from " PTR_FORMAT " to " PTR_FORMAT, p2i(&(write_table[0])), p2i(end_bp));
+  // log_develop_debug(gc, barrier)("Cleaned write_table from " PTR_FORMAT " to " PTR_FORMAT, p2i(&(write_table[0])), p2i(end_bp));
 }
 
 // No lock required because arguments align with card boundaries.
@@ -737,12 +746,18 @@ void ShenandoahDirectCardMarkRememberedSet::swap_card_tables() {
   _is_read_table_clean = false;
 
 #ifdef ASSERT
-  CardValue* start_bp = &(_card_table->write_byte_map())[0];
-  CardValue* end_bp = &(start_bp[_card_table->last_valid_index()]);
-
-  while (start_bp <= end_bp) {
-    assert(*start_bp == CardTable::clean_card_val(), "Should be clean: " PTR_FORMAT, p2i(start_bp));
-    start_bp++;
+  CardValue* write_table = _card_table->write_byte_map();
+  for (size_t i = 0; i < _heap->num_regions(); i++) {
+    ShenandoahHeapRegion* region = _heap->get_region(i);
+    size_t index = card_index_for_addr(region->bottom());
+    if (region->is_committed()) {
+      CardValue* start_bp = &(write_table)[index];
+      CardValue* end_bp = start_bp + cards_per_region();
+      while (start_bp < end_bp) {
+        assert(*start_bp == CardTable::clean_card_val(), "Should be clean: " PTR_FORMAT, p2i(start_bp));
+        start_bp++;
+      }
+    }
   }
 #endif
 
@@ -826,22 +841,52 @@ void ShenandoahReconstructRememberedSetTask::work(uint worker_id) {
   }
 }
 
-void ShenandoahDirectCardMarkRememberedSet::commit_cards(size_t index, size_t count) {
-  _card_table->do_commit(index, count);
+void ShenandoahDirectCardMarkRememberedSet::commit_cards(ShenandoahHeapRegion* r) {
+  const size_t region_card_index = card_index_for_addr(r->bottom());
+  const size_t start_slice_index = align_down(card_index_for_addr(r->bottom()), _card_table->bytes_per_slice());
+
+  if (!is_card_slice_committed(r)) {
+    _card_table->do_commit(start_slice_index);
+  }
+
+  CardValue* read_bp = &(_card_table->read_byte_map())[region_card_index];
+  CardValue* write_bp = &(_card_table->write_byte_map())[region_card_index];
+  _card_table->clean_card_range(read_bp, cards_per_region());
+  _card_table->clean_card_range(write_bp, cards_per_region());
 }
 
-void ShenandoahDirectCardMarkRememberedSet::uncommit_cards(size_t index, size_t count) {
-  _card_table->do_uncommit(index, count);
+void ShenandoahDirectCardMarkRememberedSet::uncommit_cards(ShenandoahHeapRegion* r) {
+  if (is_card_slice_committed(r)) {
+    return;
+  }
+
+  const size_t index = align_down(card_index_for_addr(r->bottom()), _card_table->bytes_per_slice());
+  _card_table->do_uncommit(index);
 }
 
-void ShenandoahScanRemembered::commit_cards_for_region(ShenandoahHeapRegion* region) {
-  size_t card_index = _rs->card_index_for_addr(region->bottom());
-  size_t count = ShenandoahHeapRegion::region_size_bytes() / CardTable::card_size();
-  _rs->commit_cards(card_index, count);
+bool ShenandoahDirectCardMarkRememberedSet::is_card_slice_committed(ShenandoahHeapRegion* r) const {
+  const size_t regions_per_slice = _card_table->regions_per_slice();
+  const size_t index = card_slice_index(r);
+  const size_t regions_from = regions_per_slice * index;
+  const size_t regions_to = MIN2(_heap->num_regions(), regions_per_slice * (index + 1));
+
+  for (size_t i = regions_from; i < regions_to; i++) {
+    if (i == r->index()) continue;
+    if (_heap->get_region(i)->is_committed()) {
+      return true;
+    }
+  }
+  return false;
 }
 
-void ShenandoahScanRemembered::uncommit_cards_for_region(ShenandoahHeapRegion* region) {
-  size_t card_index = _rs->card_index_for_addr(region->bottom());
-  size_t count = ShenandoahHeapRegion::region_size_bytes() / CardTable::card_size();
-  _rs->uncommit_cards(card_index, count);
+size_t ShenandoahDirectCardMarkRememberedSet::card_slice_index(ShenandoahHeapRegion* r) const {
+  return r->index() / _card_table->regions_per_slice();
+}
+
+void ShenandoahScanRemembered::commit_cards_for_region(ShenandoahHeapRegion* r) {
+  _rs->commit_cards(r);
+}
+
+void ShenandoahScanRemembered::uncommit_cards_for_region(ShenandoahHeapRegion* r) {
+  _rs->uncommit_cards(r);
 }
