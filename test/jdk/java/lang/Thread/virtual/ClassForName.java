@@ -258,7 +258,7 @@ class ClassForName {
      * Test a virtual thread invoking Class.forName and the class initializer throws.
      */
     @Test
-    void testInitializerThrows() {
+    void testInitializerThrows() throws Exception {
         class TestClass {
             static {
                 if (true) throw new ArithmeticException();
@@ -268,7 +268,12 @@ class ClassForName {
             String cn = TestClass.class.getName();
             var err = assertThrows(ExceptionInInitializerError.class, () -> Class.forName(cn));
             assertInstanceOf(ArithmeticException.class, err.getCause());
-            assertThrows(NoClassDefFoundError.class,() -> Class.forName(cn));
+
+            // class is in an erroneous state
+            ClassLoader loader = TestClass.class.getClassLoader();
+            assertThrows(NoClassDefFoundError.class, () -> Class.forName(cn));
+            assertThrows(NoClassDefFoundError.class, () -> Class.forName(cn, true, loader));
+            assertSame(TestClass.class, Class.forName(cn, false, loader));
         });
     }
 
@@ -472,7 +477,7 @@ class ClassForName {
                 assertNull(initiator, "Should not be initialized");
 
                 // initialize has no effect with array class
-                assertSame(TestClass[].class,Class.forName(TestClass[].class.getName(), false, loader));
+                assertSame(TestClass[].class, Class.forName(TestClass[].class.getName(), false, loader));
                 assertNull(initiator, "Should not be initialized");
                 assertSame(TestClass[].class, Class.forName(TestClass[].class.getName(), true, loader));
                 assertNull(initiator, "Should not be initialized");
