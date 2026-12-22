@@ -999,7 +999,12 @@ bool Method::is_try_init_class() const {
 }
 
 bool Method::is_preemptable_native() const {
-  return is_native() && (is_object_wait0() || is_try_init_class());
+  if (is_object_wait0() || is_try_init_class()) {
+    assert(is_native(), "must be");
+    return true;
+  } else {
+    return false;
+  }
 }
 
 objArrayHandle Method::resolved_checked_exceptions_impl(Method* method, TRAPS) {

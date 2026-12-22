@@ -1863,7 +1863,6 @@ static void verify_frame_kind(frame& top, Continuation::preempt_kind preempt_kin
     code_name = "";
   } else if (preempt_kind == Continuation::object_locker &&
              (top.is_native_frame() || (top.is_interpreted_frame() && top.interpreter_frame_method()->is_native()))) {
-    assert(top.is_interpreted_frame() || top.is_native_frame(), "");
     m  = top.is_interpreted_frame() ? top.interpreter_frame_method() : top.cb()->as_nmethod()->method();
     assert(m->is_try_init_class(), "unexpected native method");
     bci = 0;

@@ -178,8 +178,8 @@ extern void trace_class_resolution(Klass* to_class) {
       last_caller = m;
       vfst.next();
     }
-    // If Class.implForName0, skip the Class.forName wrappers to report the print
-    // the caller of Class.forName. For ClassLoader.loadClass, report its caller.
+    // If Class.implForName0, skip the Class.forName wrappers to report the
+    // caller of Class.forName. For ClassLoader.loadClass, report its caller.
     bool found_it = false;
     if (!vfst.at_end() &&
         vfst.method()->method_holder()->name() == vmSymbols::java_lang_Class() &&
