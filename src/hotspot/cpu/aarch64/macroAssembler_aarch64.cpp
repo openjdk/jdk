@@ -3746,6 +3746,9 @@ static bool different(Register a, RegisterOrConstant b, Register c) {
 #define ATOMIC_OP(NAME, LDXR, OP, IOP, AOP, STXR, sz)                   \
 void MacroAssembler::atomic_##NAME(Register prev, RegisterOrConstant incr, Register addr) { \
   if (UseLSE) {                                                         \
+    /* Never use zr for prev, even when the result is unused:an LSE     \
+     * acq_rel RMW(LDADDAL/SWPAL) with zr as Rt drops the acquire       \
+     * semantics (acquire requires Rt != zr), breaking the ordering.*/  \
     prev = prev->is_valid() ? prev : rscratch1;                         \
     if (incr.is_register()) {                                           \
       AOP(sz, incr.as_register(), prev, addr);                          \
@@ -3781,6 +3784,9 @@ ATOMIC_OP(addalw, ldaxrw, addw, subw, ldaddal, stlxrw, Assembler::word)
 #define ATOMIC_XCHG(OP, AOP, LDXR, STXR, sz)                            \
 void MacroAssembler::atomic_##OP(Register prev, Register newv, Register addr) { \
   if (UseLSE) {                                                         \
+    /* Never use zr for prev, even when the result is unused: SWPAL     \
+     * with zr as Rt drops the acquire semantics (acquire requires      \
+     * Rt != zr), breaking the ordering. Use a real scratch register.*/ \
     prev = prev->is_valid() ? prev : rscratch1;                         \
     AOP(sz, newv, prev, addr);                                          \
     return;                                                             \
