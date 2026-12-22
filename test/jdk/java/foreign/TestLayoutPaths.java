@@ -24,6 +24,7 @@
 
 /*
  * @test
+ * @bug 8400331
  * @run junit TestLayoutPaths
  */
 
@@ -36,10 +37,8 @@ import java.lang.invoke.VarHandle;
 import java.lang.invoke.VarHandle.AccessMode;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.function.IntFunction;
-import java.util.stream.Stream;
 
 import static java.lang.foreign.MemoryLayout.PathElement.groupElement;
 import static java.lang.foreign.MemoryLayout.PathElement.sequenceElement;
@@ -161,6 +160,16 @@ public class TestLayoutPaths {
     public void testByteOffsetHandleRange() {
         SequenceLayout seq = MemoryLayout.sequenceLayout(5, MemoryLayout.structLayout(JAVA_INT));
         seq.byteOffsetHandle(sequenceElement(0, 1));
+    }
+
+    @Test
+    public void testByteOffsetHandleMinValueStep() throws Throwable {
+        SequenceLayout seq = MemoryLayout.sequenceLayout(5, JAVA_INT);
+        MethodHandle handle = seq.byteOffsetHandle(sequenceElement(3, Long.MIN_VALUE));
+        assertEquals(3 * JAVA_INT.byteSize(), (long) handle.invokeExact(0L, 0L));
+        assertThrows(IndexOutOfBoundsException.class, () -> {
+            long unused = (long) handle.invokeExact(0L, 1L);
+        });
     }
 
     @Test

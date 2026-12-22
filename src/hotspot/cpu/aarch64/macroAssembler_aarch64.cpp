@@ -3720,22 +3720,21 @@ void MacroAssembler::cmpxchg(Register addr, Register expected,
 }
 
 // A generic comparison. Only compares for equality, clobbers rscratch1.
-void MacroAssembler::compare_eq(Register rm, Register rn, enum operand_size size) {
+void MacroAssembler::compare_eq(Register rn, Register rm, enum operand_size size) {
   if (size == xword) {
-    cmp(rm, rn);
+    cmp(rn, rm);
   } else if (size == word) {
-    cmpw(rm, rn);
+    cmpw(rn, rm);
   } else if (size == halfword) {
-    eorw(rscratch1, rm, rn);
+    eorw(rscratch1, rn, rm);
     ands(zr, rscratch1, 0xffff);
   } else if (size == byte) {
-    eorw(rscratch1, rm, rn);
+    eorw(rscratch1, rn, rm);
     ands(zr, rscratch1, 0xff);
   } else {
     ShouldNotReachHere();
   }
 }
-
 
 static bool different(Register a, RegisterOrConstant b, Register c) {
   if (b.is_constant())
@@ -7218,6 +7217,9 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
     if (reg_state[to->value()] == reg_readonly) {
       return false; // Not yet writable
     }
+    // The calling convention always passes uncompressed oops
+    bool is_dbl_word = is_double_word_type(bt) || is_reference_type(bt);
+    assert(bt != T_ADDRESS, "would require update to formula above");
     if (from->is_reg()) {
       if (to->is_reg()) {
         if (from->is_Register() && to->is_Register()) {
@@ -7238,7 +7240,18 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
              strs(from->as_FloatRegister(), to_addr);
           }
         } else {
-          str(from->as_Register(), to_addr);
+          if (is_dbl_word) {
+            str(from->as_Register(), to_addr);
+          } else {
+#ifdef ASSERT
+            movk(from->as_Register(), 0x1234, 48);
+            movk(from->as_Register(), 0x5678, 32);
+            str(from->as_Register(), to_addr);
+            movw(from->as_Register(), from->as_Register());
+#else
+            strw(from->as_Register(), to_addr);
+#endif
+          }
         }
       }
     } else {
@@ -7252,12 +7265,28 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
             ldrs(to->as_FloatRegister(), from_addr);
           }
         } else {
-          ldr(to->as_Register(), from_addr);
+          if (is_dbl_word) {
+            ldr(to->as_Register(), from_addr);
+          } else {
+            ldrw(to->as_Register(), from_addr);
+          }
         }
       } else {
         int st_off = to->reg2stack() * VMRegImpl::stack_slot_size;
-        ldr(rscratch1, from_addr);
-        str(rscratch1, Address(sp, st_off));
+        if (is_dbl_word) {
+          ldr(rscratch1, from_addr);
+          str(rscratch1, Address(sp, st_off));
+        } else {
+#ifdef ASSERT
+          ldrw(rscratch1, from_addr);
+          movk(rscratch1, 0x1234, 48);
+          movk(rscratch1, 0x5678, 32);
+          str(rscratch1, Address(sp, st_off));
+#else
+          ldrw(rscratch1, from_addr);
+          strw(rscratch1, Address(sp, st_off));
+#endif
+        }
       }
     }
   }
@@ -8194,7 +8223,7 @@ int MacroAssembler::scalarized_entry(const CompiledEntrySignature* ces, int fram
                      0, val_array);
 
   // Create the real frame. Below jump will then skip over the stack banging and frame
-  // setup code in the verified_value_entry (which has a different real_frame_size).
+  // setup code in the verified_value_entry.
   if (for_native_wrapper) {
     enter();
     sub(sp, sp, frame_size_in_bytes - 2*wordSize);

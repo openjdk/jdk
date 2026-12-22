@@ -43,6 +43,7 @@
 #include "classfile/symbolTable.hpp"
 #include "classfile/vmClasses.hpp"
 #include "classfile/vmSymbols.hpp"
+#include "code/aotCodeCache.hpp"
 #include "compiler/compilerDefinitions.inline.hpp"
 #include "jvm.h"
 #include "logging/log.hpp"
@@ -254,14 +255,18 @@ void FileMapInfo::populate_header(size_t core_region_alignment) {
   size_t header_size;
   size_t base_archive_name_size = 0;
   size_t base_archive_name_offset = 0;
+  int aot_code_header_offset = -1;
   int cpu_features_size = 0;
   int cpu_features_offset = -1;
   if (is_static()) {
     c_header_size = sizeof(FileMapHeader);
     header_size = c_header_size;
     if (CDSConfig::new_aot_flags_used() && AOTCodeCache::is_caching_enabled()) {
+      int aot_code_header_size = align_up((int)sizeof(AOTCodeCache::Header), HeapWordSize);
+      aot_code_header_offset = align_up((int)c_header_size, HeapWordSize);
       cpu_features_size += VM_Version::cpu_features_size();
-      cpu_features_offset = align_up((int)c_header_size, VM_Version::cpu_features_alignment());
+      cpu_features_offset = align_up((aot_code_header_offset + aot_code_header_size),
+                                     VM_Version::cpu_features_alignment());
       header_size = cpu_features_offset + cpu_features_size;
     }
   } else {
@@ -284,14 +289,15 @@ void FileMapInfo::populate_header(size_t core_region_alignment) {
                     header_size,
                     base_archive_name_size,
                     base_archive_name_offset,
+                    aot_code_header_offset,
                     cpu_features_size,
                     cpu_features_offset);
 }
 
 void FileMapHeader::populate(FileMapInfo *info, size_t core_region_alignment,
                              size_t header_size, size_t base_archive_name_size,
-                             size_t base_archive_name_offset, int cpu_features_size,
-                             int cpu_features_offset) {
+                             size_t base_archive_name_offset, int aot_code_header_offset,
+                             int cpu_features_size, int cpu_features_offset) {
   // 1. We require _generic_header._magic to be at the beginning of the file
   // 2. FileMapHeader also assumes that _generic_header is at the beginning of the file
   assert(offset_of(FileMapHeader, _generic_header) == 0, "must be");
@@ -354,6 +360,7 @@ void FileMapHeader::populate(FileMapInfo *info, size_t core_region_alignment,
   _requested_base_address = (char*)SharedBaseAddress;
   _mapped_base_address = (char*)SharedBaseAddress;
   _must_match.init();
+  _aot_code_header_offset = aot_code_header_offset;
   _cpu_features_size = cpu_features_size;
   _cpu_features_offset = cpu_features_offset;
   if (_cpu_features_offset != -1) {
@@ -390,12 +397,10 @@ void FileMapHeader::print(outputStream* st, bool output_for_diff, bool actual_jv
   st->print_cr("- core_region_alignment:                    %zu", actual_jvm_setting ? os::cds_core_region_alignment() : _core_region_alignment);
   if (!output_for_diff) {
     st->print_cr("- narrow_oop_base:                          " INTPTR_FORMAT, p2i(_narrow_oop_base));
-  }
-  st->print_cr("- narrow_oop_shift                          %d", actual_jvm_setting ? CompressedOops::shift() : _narrow_oop_shift);
-  if (!output_for_diff) {
+    st->print_cr("- narrow_oop_shift                          %d", actual_jvm_setting ? CompressedOops::shift() : _narrow_oop_shift);
     st->print_cr("- max_heap_size:                            %zu", _max_heap_size);
+    st->print_cr("- narrow_oop_mode:                          %d", actual_jvm_setting ? CompressedOops::mode() : _narrow_oop_mode);
   }
-  st->print_cr("- narrow_oop_mode:                          %d", actual_jvm_setting ? CompressedOops::mode() : _narrow_oop_mode);
   st->print_cr("- compressed_oops:                          %d", actual_jvm_setting ? UseCompressedOops : _compressed_oops);
   st->print_cr("- narrow_klass_pointer_bits:                %d", actual_jvm_setting ? CompressedKlassPointers::narrow_klass_pointer_bits() : _narrow_klass_pointer_bits);
   st->print_cr("- narrow_klass_shift:                       %d", actual_jvm_setting ? ArchiveBuilder::precomputed_narrow_klass_shift() : _narrow_klass_shift);
@@ -483,6 +488,11 @@ bool FileMapInfo::validate_class_location() {
 #endif
 
   return true;
+}
+
+void* FileMapInfo::aot_code_header() const {
+  assert(CDSConfig::is_using_archive(), "runtime only");
+  return header()->aot_code_header();
 }
 
 int FileMapInfo::cpu_features_size() const {
@@ -1950,7 +1960,6 @@ bool FileMapInfo::open_as_input() {
       return false;
     }
   }
-
   return true;
 }
 
@@ -2055,20 +2064,6 @@ bool FileMapHeader::validate_settings() {
     CHECK_OTHER_MUST_MATCH_FLAG(_spec_trap_limit_extra_entries, SpecTrapLimitExtraEntries);
   }
 
-  if (_cpu_features_offset != -1) {
-    if (_cpu_features_size != VM_Version::cpu_features_size()) {
-      AOTMetaspace::report_loading_error("The %s's cpu features size (%d) does not match runtime value (%d).", file_type,
-                                         _cpu_features_size, VM_Version::cpu_features_size());
-      return false;
-    }
-    if ((_cpu_features_offset < (int)sizeof(FileMapHeader)) ||
-        (_cpu_features_offset > (int)header_size()) ||
-        (_cpu_features_size > ((int)header_size() - _cpu_features_offset))) {
-      AOTMetaspace::report_loading_error("The %s's cpu features offset is invalid (%d)", file_type, _cpu_features_offset);
-      return false;
-    }
-  }
-
   // This must be done after header validation because it might change the
   // header data
   const char* prop = Arguments::get_property("java.system.class.loader");
@@ -2168,6 +2163,16 @@ bool FileMapInfo::validate_aot_cache_settings() {
   if (log_is_enabled(Info, aot, setting, selected)) {
     LogStreamHandle(Info, aot, setting, selected) os_config_out;
     print(&os_config_out, true, true);
+  }
+  if (AOTCodeCache::is_caching_enabled() &&
+      region_at(AOTMetaspace::ac)->used() != 0) {
+    assert(is_static(), "should be");
+    // AOT code cache region has data. Both, cpu_features and
+    // aot_code_header, should be present.
+    assert(archived_cpu_features() != nullptr, "should be");
+    assert(aot_code_header() != nullptr, "should be");
+    AOTCodeCache::log_cpu_features();
+    ((AOTCodeCache::Header*)aot_code_header())->log_settings();
   }
 
   if (!header()->validate_settings()) {
