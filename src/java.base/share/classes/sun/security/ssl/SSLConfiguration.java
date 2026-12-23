@@ -242,13 +242,7 @@ final class SSLConfiguration implements Cloneable {
         this.enableRetransmissions = sslContext.isDTLS();
         this.maximumPacketSize = 0;         // please reset it explicitly later
 
-        this.signatureSchemes = isClientMode ?
-                CustomizedClientSignatureSchemes.signatureSchemes != null ?
-                        CustomizedClientSignatureSchemes.signatureSchemes :
-                        SupportedSigSchemes.DEFAULT :
-                CustomizedServerSignatureSchemes.signatureSchemes != null ?
-                        CustomizedServerSignatureSchemes.signatureSchemes :
-                        SupportedSigSchemes.DEFAULT;
+        this.signatureSchemes = getDefaultSignatureSchemes(isClientMode);
         this.namedGroups = NamedGroup.SupportedGroups.namedGroups;
         // Configurations per SSLSocket or SSLEngine instance.
         this.isClientMode = isClientMode;
@@ -355,7 +349,7 @@ final class SSLConfiguration implements Cloneable {
             // specified over the connections.
             this.signatureSchemes = ss;
         } else {    // Otherwise, use the default values.
-            this.signatureSchemes = SupportedSigSchemes.DEFAULT;
+            this.signatureSchemes = getDefaultSignatureSchemes(isClientMode);
         }
 
         String[] ngs = params.getNamedGroups();
@@ -506,18 +500,21 @@ final class SSLConfiguration implements Cloneable {
     }
 
     void toggleClientMode() {
-        this.isClientMode ^= true;
-
-        // Reset the signature schemes, if it was configured with a
-        // system property.
-        if (Arrays.equals(signatureSchemes,
-                CustomizedClientSignatureSchemes.signatureSchemes) ||
-            Arrays.equals(signatureSchemes,
-                    CustomizedServerSignatureSchemes.signatureSchemes)) {
-            this.signatureSchemes = isClientMode ?
-                    CustomizedClientSignatureSchemes.signatureSchemes :
-                    CustomizedServerSignatureSchemes.signatureSchemes;
+        // SSLParameters.getSignatureSchemes() called in setSSLParameters()
+        // returns a copy. Compare by object reference and keep explicitly
+        // set schemes even if they match the current defaults.
+        if (signatureSchemes == getDefaultSignatureSchemes(isClientMode)) {
+            this.signatureSchemes = getDefaultSignatureSchemes(!isClientMode);
         }
+
+        this.isClientMode ^= true;
+    }
+
+    private static String[] getDefaultSignatureSchemes(boolean isClientMode) {
+        String[] schemes = isClientMode
+                ? CustomizedClientSignatureSchemes.signatureSchemes
+                : CustomizedServerSignatureSchemes.signatureSchemes;
+        return schemes != null ? schemes : SupportedSigSchemes.DEFAULT;
     }
 
     public boolean isUseCompatibilityMode() {
