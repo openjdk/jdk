@@ -2759,16 +2759,16 @@ void C2_MacroAssembler::float_to_float16_v(VectorRegister dst, VectorRegister sr
   // check whether there is a NaN.
   // replace v_fclass with vmfne_vv as performance optimization.
   vmfne_vv(v0, src, src);
-  vcpop_m(t0, v0);
+  vcpop_m(tmp, v0);
 
   // The slow path must preserve the converted non-NaN lanes.
-  vsetvli_helper(BasicType::T_SHORT, vector_length, Assembler::mf2, Assembler::mu, Assembler::ta, tmp);
+  vsetvli_helper(BasicType::T_SHORT, vector_length, Assembler::mf2, Assembler::mu);
 
   // For non-NaN cases, just use built-in instructions.
   vfncvt_f_f_w(dst, src);
 
   // jump to stub processing NaN cases.
-  bnez(t0, stub->entry(), /* is_far */ true);
+  bnez(tmp, stub->entry(), /* is_far */ true);
 
   bind(stub->continuation());
 }
