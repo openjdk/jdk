@@ -23,7 +23,7 @@
 
 /*
  * @test id=default
- * @bug 8312498
+ * @bug 8312498 8399629
  * @summary Basic test for JVMTI GetThreadState with virtual threads
  * @modules java.base/java.lang:+open jdk.management
  * @library /test/lib
@@ -344,14 +344,15 @@ class GetThreadStateTest {
     void testWaitingClassInit() throws Exception {
         assumeTrue(VMContinuations());
 
-        class Control {
-            static volatile boolean ready;
+        class InitSignals {
+            static volatile boolean started;
             static volatile boolean done;
         }
+
         class TestClass {
             static {
-                Control.ready = true;
-                while (!Control.done) {
+                InitSignals.started = true;
+                while (!InitSignals.done) {
                     LockSupport.park();
                 }
             }
@@ -362,11 +363,11 @@ class GetThreadStateTest {
         Thread thread2 = null;
         try {
             // wait for thread1 to start executing class initializer
-            while (!Control.ready) {
+            while (!InitSignals.started) {
                 Thread.sleep(10);
             }
 
-            // start vthread2 and wait until it is waiting for vthread1 to init class
+            // start thread2 and wait until it is waiting for thread1 to init class
             var ready2 = new AtomicBoolean();
             thread2 = Thread.ofVirtual().start(() -> {
                 ready2.set(true);
@@ -384,7 +385,7 @@ class GetThreadStateTest {
             VThreadRunner.awaitClassInitWait(thread2);
             check(thread2, expected | JVMTI_THREAD_STATE_INTERRUPTED);
         } finally {
-            Control.done = true;
+            InitSignals.done = true;
             LockSupport.unpark(thread1);
             thread1.join();
             if (thread2 != null) {

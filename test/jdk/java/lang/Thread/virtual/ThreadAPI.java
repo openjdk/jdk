@@ -23,7 +23,7 @@
 
 /*
  * @test id=default
- * @bug 8284161 8286788 8321270
+ * @bug 8284161 8286788 8321270 8399629
  * @summary Test Thread API with virtual threads
  * @modules java.base/java.lang:+open jdk.management
  * @library /test/lib
@@ -1934,14 +1934,15 @@ class ThreadAPI {
     void testGetState12() throws Exception {
         assumeTrue(VMContinuations());
 
-        class Control {
-            static volatile boolean ready;
+        class InitSignals {
+            static volatile boolean started;
             static volatile boolean done;
         }
+
         class TestClass {
             static {
-                Control.ready = true;
-                while (!Control.done) {
+                InitSignals.started = true;
+                while (!InitSignals.done) {
                     LockSupport.park();
                 }
             }
@@ -1951,18 +1952,18 @@ class ThreadAPI {
         Thread vthread1 = Thread.ofVirtual().start(TestClass::new);
         Thread vthread2 = null;
         try {
-            // wait for thread1 to start executing class initializer
-            while (!Control.ready) {
+            // wait for vthread1 to start executing class initializer
+            while (!InitSignals.started) {
                 Thread.sleep(10);
             }
 
             // start vthread2 and wait until it is waiting for vthread1 to init class
-            var started2 = new CountDownLatch(1);
+            var started = new CountDownLatch(1);
             vthread2 = Thread.ofVirtual().start(() -> {
-                started2.countDown();
+                started.countDown();
                 var _ = new TestClass();
             });
-            started2.await();
+            started.await();
             VThreadRunner.awaitClassInitWait(vthread2);
 
             // vthread2 should be in RUNNABLE state
@@ -1974,7 +1975,7 @@ class ThreadAPI {
             assertEquals(Thread.State.RUNNABLE, vthread2.getState());
 
         } finally {
-            Control.done = true;
+            InitSignals.done = true;
             LockSupport.unpark(vthread1);
             vthread1.join();
             if (vthread2 != null) {

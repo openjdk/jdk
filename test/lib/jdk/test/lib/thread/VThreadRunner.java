@@ -173,19 +173,20 @@ public class VThreadRunner {
     }
 
     /**
-     * Holder class for var handles to access VirtualThread internal fields.
+     * Holder class for VarHandles to access VirtualThread internal fields.
      */
     private static class VirtualThreadFields {
+        private static final Class<?> VTHREAD_CLASS;
         private static final VarHandle VTHREAD_STATE;
         private static final VarHandle INTERRUPTIBLE_WAIT;
         private static final int WAIT_STATE;
         static {
             try {
-                Class<?> vtClass = Class.forName("java.lang.VirtualThread");
-                Lookup lookup = MethodHandles.privateLookupIn(vtClass, MethodHandles.lookup());
-                VTHREAD_STATE = lookup.findVarHandle(vtClass, "state", int.class);
-                INTERRUPTIBLE_WAIT = lookup.findVarHandle(vtClass, "interruptibleWait", boolean.class);
-                WAIT_STATE = (int) lookup.findStaticVarHandle(vtClass, "WAIT", int.class).get();
+                VTHREAD_CLASS = Class.forName("java.lang.VirtualThread");
+                Lookup lookup = MethodHandles.privateLookupIn(VTHREAD_CLASS, MethodHandles.lookup());
+                VTHREAD_STATE = lookup.findVarHandle(VTHREAD_CLASS, "state", int.class);
+                INTERRUPTIBLE_WAIT = lookup.findVarHandle(VTHREAD_CLASS, "interruptibleWait", boolean.class);
+                WAIT_STATE = (int) lookup.findStaticVarHandle(VTHREAD_CLASS, "WAIT", int.class).get();
             } catch (Exception e) {
                 throw new ExceptionInInitializerError(e);
             }
@@ -197,8 +198,9 @@ public class VThreadRunner {
      * Requires {@code @modules java.base/java.lang:+open}.
      */
     public static void awaitClassInitWait(Thread thread) throws InterruptedException {
-        if (!thread.isVirtual()) {
-            throw new IllegalArgumentException("Not a virtual thread");
+        Class<?> vtClass = VirtualThreadFields.VTHREAD_CLASS;
+        if (!vtClass.isInstance(thread)) {
+            throw new IllegalArgumentException("Not a " + vtClass.getName());
         }
         while ((int) VirtualThreadFields.VTHREAD_STATE.getVolatile(thread) != VirtualThreadFields.WAIT_STATE
                 || (boolean) VirtualThreadFields.INTERRUPTIBLE_WAIT.getVolatile(thread)) {
