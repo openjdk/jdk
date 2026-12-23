@@ -28,9 +28,9 @@
  *          control was moved above the allocation reads the initialized memory.
  * @requires vm.compiler2.enabled
  * @run main/othervm -Xbatch
- *      compiler.memoryinitialization.store_capture.TestStoreCaptureWithMovedLoadControl
+ *      compiler.memoryinitialization.store_capture.Test8400779
  * @run main/othervm -Xbatch -XX:-TieredCompilation
- *      compiler.memoryinitialization.store_capture.TestStoreCaptureWithMovedLoadControl
+ *      compiler.memoryinitialization.store_capture.Test8400779
  */
 package compiler.memoryinitialization.store_capture;
 
