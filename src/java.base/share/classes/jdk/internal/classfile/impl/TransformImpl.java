@@ -147,7 +147,9 @@ public final class TransformImpl {
         public ClassTransform andThen(ClassTransform next) {
             // Optimized for shared _ -> true filter in ClassTransform.transformingFields(FieldTransform)
             if (next instanceof ClassFieldTransform(var nextTransform, var nextFilter) && filter == nextFilter)
-                return new ClassFieldTransform(transform.andThen(nextTransform), filter);
+            // Optimized for shared ALL_FIELDS filter in ClassTransform.transformingFields(FieldTransform)
+            if (next instanceof ClassFieldTransform(var nextTransform, var nextFilter) && filter == ALL_FIELDS && nextFilter == ALL_FIELDS)
+                return new ClassFieldTransform(transform.andThen(ALL_FIELDS), filter);
             else
                 return UnresolvedClassTransform.super.andThen(next);
         }
