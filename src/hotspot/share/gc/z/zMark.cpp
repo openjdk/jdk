@@ -689,15 +689,17 @@ public:
 class ZMarkThreadClosure : public ThreadClosure {
 private:
   const ZGenerationId _id;
+
   static ZUncoloredRoot::RootFunction root_function() {
     return ZUncoloredRoot::mark;
   }
 
 public:
-  ZMarkThreadClosure(ZGenerationId id) :
-    _id(id) {
+  ZMarkThreadClosure(ZGenerationId id)
+    : _id(id) {
     ZThreadLocalAllocBuffer::reset_statistics(id);
   }
+
   ~ZMarkThreadClosure() {
     ZThreadLocalAllocBuffer::publish_statistics(_id);
   }
