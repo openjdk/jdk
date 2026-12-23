@@ -5305,13 +5305,11 @@ intptr_t InitializeNode::can_capture_store(StoreNode* st, PhaseGVN* phase, bool 
         }
         if (n == st) {
           continue;
-        } else if (n->in(0) != nullptr && n->in(0) != ctl) {
-          // If the control of this use is different from the control
-          // of the Store which is right after the InitializeNode then
-          // this node cannot be between the InitializeNode and the
-          // Store.
-          continue;
         } else if (n->is_MergeMem()) {
+          if (n->is_Store()) {
+	    failed = true;
+	    break;
+	  }
           if (n->as_MergeMem()->memory_at(alias_idx) == m) {
             // We can hit a MergeMemNode (that will likely go away
             // later) that is a direct use of the memory state
