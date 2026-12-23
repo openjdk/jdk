@@ -176,6 +176,9 @@ public class ReadZip {
             ZipEntry dir = new ZipEntry("directory/");
             zos.putNextEntry(dir);
             zos.closeEntry();
+
+            // "GydZFz/" and "GydZFzx/" have the same hash code.
+            zos.putNextEntry(new ZipEntry("GydZFz/"));
         }
 
         // Verify directory lookups
@@ -208,6 +211,9 @@ public class ReadZip {
             assertNotNull(zf.getEntry("META-INF/"));
             assertEquals(zf.getEntry("META-INF").getName(),
                     zf.getEntry("META-INF/").getName());
+
+            assertEquals("GydZFz/", zf.getEntry("GydZFz").getName());
+            assertNull(zf.getEntry("GydZFzx"));
         }
     }
 

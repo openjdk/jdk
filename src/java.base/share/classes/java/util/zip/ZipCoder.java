@@ -302,7 +302,8 @@ class ZipCoder {
                 int mismatch = Arrays.mismatch(encoded, 0, encoded.length, b, off, off+len);
                 if (mismatch == -1) {
                     return EXACT_MATCH;
-                } else if (matchDirectory && len == mismatch + 1 && hasTrailingSlash(b, off + len)) {
+                } else if (matchDirectory && mismatch == encoded.length
+                        && len == mismatch + 1 && hasTrailingSlash(b, off + len)) {
                     return DIRECTORY_MATCH;
                 } else {
                     return NO_MATCH;
