@@ -84,7 +84,7 @@ public final class IntegerPolynomial448 extends IntegerPolynomial {
      * @param limbs [in|out] the limbs to carry and reduce.
      */
     protected void reduce(long[] limbs) {
-        long carry, c8;
+        long carry;
 
         // carry from position 6
         carry = (limbs[6] + CARRY_ADD) >> BITS_PER_LIMB;
@@ -93,10 +93,9 @@ public final class IntegerPolynomial448 extends IntegerPolynomial {
         // carry from position 7
         carry = (limbs[7] + CARRY_ADD) >> BITS_PER_LIMB;
         limbs[7] -= carry << BITS_PER_LIMB;
-        c8 = carry;
         // reduce from postion 8
-        limbs[4] += c8;
-        limbs[0] += c8;
+        limbs[4] += carry;
+        limbs[0] += carry;
         // carry from position 0
         carry = (limbs[0] + CARRY_ADD) >> BITS_PER_LIMB;
         limbs[0] -= carry << BITS_PER_LIMB;
