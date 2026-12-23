@@ -277,6 +277,9 @@ void C1_MacroAssembler::build_frame(int frame_size_in_bytes, int bang_size_in_by
 }
 
 void C1_MacroAssembler::verified_entry(bool breakAtEntry) {
+  if (breakAtEntry) {
+    ebreak();
+  }
 }
 
 void C1_MacroAssembler::load_parameter(int offset_in_words, Register reg) {
