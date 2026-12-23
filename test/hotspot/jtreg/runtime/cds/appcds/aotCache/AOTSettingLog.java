@@ -27,7 +27,7 @@
  * @test
  * @summary Sanity test for -Xlog:aot+setting
  * @bug 8392453
- * @requires vm.cds.supports.aot.class.linking
+ * @requires vm.cds.supports.aot.code.caching
  * @requires vm.flagless
  * @library /test/lib
  * @build AOTSettingLog

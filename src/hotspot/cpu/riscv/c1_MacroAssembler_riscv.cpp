@@ -277,13 +277,9 @@ void C1_MacroAssembler::build_frame(int frame_size_in_bytes, int bang_size_in_by
 }
 
 void C1_MacroAssembler::verified_entry(bool breakAtEntry) {
-  // If we have to make this method not-entrant we'll overwrite its
-  // first instruction with a jump. For this action to be legal we
-  // must ensure that this first instruction is a J, JAL or NOP.
-  // Make it a NOP.
-  IncompressibleScope scope(this); // keep the nop as 4 bytes for patching.
-  assert_alignment(pc());
-  nop();  // 4 bytes
+  if (breakAtEntry) {
+    ebreak();
+  }
 }
 
 void C1_MacroAssembler::load_parameter(int offset_in_words, Register reg) {

@@ -115,21 +115,12 @@ protected:
       }
     }
 
-    bool verify() const {
-      // We may not be able to dereference directly.
-      if (!os::is_readable_range((const void*) _guard, (const void*) (_guard + GUARD_SIZE))) {
-        return false;
-      }
-      u_char* c = (u_char*) _guard;
-      u_char* end = c + GUARD_SIZE;
-      while (c < end) {
-        if (*c != badResourceValue) {
-          return false;
-        }
-        c++;
-      }
-      return true;
-    }
+    /**
+     * This must be static and take a raw pointer because guard may be at
+     * an unreadable address. As a member function the compiler can assume
+     * 'this' is readable and dereference it before checking it is readable.
+     */
+    static bool verify(const void*);
 
   }; // GuardedMemory::Guard
 
@@ -231,7 +222,7 @@ protected:
    */
   bool verify_guards() const {
     if (_base_addr != nullptr) {
-      return (get_head_guard()->verify() && get_tail_guard()->verify());
+      return (Guard::verify(get_head_guard()) && Guard::verify(get_tail_guard()));
     }
     return false;
   }
