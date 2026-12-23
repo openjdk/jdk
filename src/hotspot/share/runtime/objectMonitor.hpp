@@ -48,7 +48,7 @@ class ObjectWaiter : public CHeapObj<mtThread> {
   JavaThread*     _thread;
   OopHandle      _vthread;
   // The class that an unmounted virtual thread is waiting to be initialized.
-  // The frozen frame's method and its class-loader dependencies keep the class alive.
+  // The frozen frame's method and its class loader dependencies keep the class alive.
   InstanceKlass* _class_to_be_initialized;
   ObjectMonitor* _monitor;
 #if INCLUDE_JFR

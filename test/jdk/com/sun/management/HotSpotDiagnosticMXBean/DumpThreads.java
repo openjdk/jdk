@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 8284161 8287008 8309406 8356870 8365057 8394915 8399622
+ * @bug 8284161 8287008 8309406 8356870 8365057 8394915 8399622 8398668
  * @summary Basic test for com.sun.management.HotSpotDiagnosticMXBean.dumpThreads
  * @requires vm.continuations
  * @modules java.base/java.lang:+open java.base/jdk.internal.vm jdk.management
@@ -401,15 +401,28 @@ class DumpThreads {
     @Test
     void testWaitingOnClassInit() throws Exception {
         assumeTrue(trackAllThreads, "This test requires all threads to be tracked");
-        assertFalse(TestClass.Control.ready);
-        assertFalse(TestClass.Control.done);
+
+        class InitSignals {
+            static volatile boolean started;
+            static volatile boolean done;
+        }
+
+        class TestClass {
+            static {
+                InitSignals.started = true;
+                while (!InitSignals.done) {
+                    LockSupport.park();
+                }
+            }
+        }
+
 
         // start thread to initialize test class
         Thread initializerThread = Thread.ofPlatform().start(TestClass::new);
         var waiterThreads = new ArrayList<Thread>();
         try {
             // wait for thread to start executing class initializer
-            while (!TestClass.Control.ready) {
+            while (!InitSignals.started) {
                 Thread.sleep(10);
             }
 
@@ -450,7 +463,6 @@ class DumpThreads {
                         .findThread(t.threadId())
                         .orElse(null);
                 assertNotNull(ti, "thread not found");
-                //assertEquals("RUNNABLE", ti.state());
                 assertEquals(TestClass.class.getName(), ti.waitingOnClassInitClass());
 
                 // waiterThread3 is pinned so should have a carrier
@@ -479,24 +491,11 @@ class DumpThreads {
                         .orElseGet(() -> fail("waiting line missing for thread " + tid));
             }
         } finally {
-            TestClass.Control.done = true;
+            InitSignals.done = true;
             LockSupport.unpark(initializerThread);
             initializerThread.join();
             for (Thread t : waiterThreads) {
                 t.join();
-            }
-        }
-    }
-
-    private static class TestClass {
-        static class Control {
-            static volatile boolean ready;
-            static volatile boolean done;
-        }
-        static {
-            Control.ready = true;
-            while (!Control.done) {
-                LockSupport.park();
             }
         }
     }

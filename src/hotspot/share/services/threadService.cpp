@@ -1343,10 +1343,10 @@ public:
 
     InstanceKlass* ik = nullptr;
     if (_java_thread != nullptr && !vthread_carrier) {
-      // platform thread that is not a carrier, or a mounted virtual thread
+      // Platform thread or a mounted virtual thread.
       ik = _java_thread->class_to_be_initialized();
     } else if (_java_thread == nullptr) {
-      // unmounted virtual thread
+      // Unmounted virtual thread.
       ObjectWaiter* waiter = java_lang_VirtualThread::objectWaiter(_thread_h());
       if (waiter != nullptr) {
         ik = waiter->_class_to_be_initialized;
