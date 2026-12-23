@@ -603,10 +603,10 @@ public:
   // returns true if the method name is <init>
   bool is_object_constructor() const;
 
-  // returns true if the method name is wait0
+  // returns true if the method is Object.wait0
   bool is_object_wait0() const;
 
-  // returns true if the method name is tryInitClass
+  // returns true if the method is Class.tryInitClass
   bool is_try_init_class() const;
 
   // returns true if the method is a preemptable native method
