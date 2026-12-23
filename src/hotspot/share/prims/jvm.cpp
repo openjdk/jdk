@@ -1308,7 +1308,8 @@ JVM_END
 JVM_ENTRY(jboolean, JVM_ShouldTryInitClass(JNIEnv* env, jclass cls))
   oop mirror = JNIHandles::resolve_non_null(cls);
   Klass* klass = java_lang_Class::as_Klass(mirror);
-  if (klass != nullptr && klass->should_be_initialized()) {
+  assert(klass != nullptr, "Class.forName must return a mirror with a Klass");
+  if (klass->should_be_initialized()) {
     InstanceKlass* ik = InstanceKlass::cast(klass);
     return !ik->is_being_initialized() || !ik->is_reentrant_initialization(thread);
   }
@@ -1318,7 +1319,8 @@ JVM_END
 JVM_ENTRY(void, JVM_TryInitClass(JNIEnv* env, jclass cls))
   oop mirror = JNIHandles::resolve_non_null(cls);
   Klass* klass = java_lang_Class::as_Klass(mirror);
-  if (klass != nullptr && klass->is_instance_klass()) {
+  assert(klass != nullptr, "Class.forName must return a mirror with a Klass");
+  if (klass->is_instance_klass()) {
     klass->initialize_preemptable(thread);
     if (thread->preempting()) {
       thread->clear_pending_preempted_exception();
