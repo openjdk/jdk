@@ -1977,7 +1977,12 @@ MultipleStackTracesCollector::allocate_and_fill_stacks(jint thread_count) {
   // do I need to worry about alignment issues?
   jlong alloc_size =  thread_count       * sizeof(jvmtiStackInfo)
                     + _frame_count_total * sizeof(jvmtiFrameInfo);
-  env()->allocate(alloc_size, (unsigned char **)&_stack_info);
+  jvmtiError err = env()->allocate(alloc_size, (unsigned char **)&_stack_info);
+  if (err != JVMTI_ERROR_NONE) {
+    assert(_stack_info == nullptr, "oom");
+    set_result(err);
+    return;
+  }
 
   // pointers to move through the newly allocated space as it is filled in
   jvmtiStackInfo *si = _stack_info + thread_count;      // bottom of stack info
