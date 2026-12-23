@@ -24,7 +24,7 @@
 /*
  * @test id=default
  * @library /test/lib
- * @modules java.base/java.lang:+open
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.continuations
  * @run main/othervm/native -agentlib:SingleStepKlassInit -XX:CompileCommand=exclude,SingleStepKlassInit::lambda$main*
  *      -XX:CompileCommand=exclude,SingleStepKlassInit$$Lambda*::run SingleStepKlassInit
