@@ -37,14 +37,6 @@
  * them to a ldar/casl sequence, which does not go through the affected LSE
  * RMW path.
  *
- * The check: once the guard store is observed by a plain pre-read, the
- * subsequent volatile RMW reads-from that store and must therefore order
- * the plain data read after the preceding data write.
- *
- * This test is best-effort: the forbidden reordering may not always manifest
- * on a given machine. The jcstress tests in the openjdk/jcstress repository
- * provide a stronger check.
- *
  * @requires os.arch == "aarch64"
  * @requires vm.compiler2.enabled
  * @run main/othervm/timeout=300 -XX:+UseLSE Test8398834
