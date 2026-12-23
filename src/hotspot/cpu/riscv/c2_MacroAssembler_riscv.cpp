@@ -3525,6 +3525,7 @@ void C2_MacroAssembler::integer_narrow_v(VectorRegister dst, BasicType dst_bt, u
 
 // Convert to same-width signed integers, with NaN lanes converted to zero.
 // Mask-undisturbed policy preserves the zero written by vmv_v_i.
+// Clobbers the mask register v0.
 void C2_MacroAssembler::vfcvt_rtz_x_f_v_safe(VectorRegister dst, VectorRegister src,
                                              BasicType src_bt, uint vector_length) {
   assert_different_registers(dst, src);
