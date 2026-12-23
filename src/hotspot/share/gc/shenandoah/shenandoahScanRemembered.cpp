@@ -283,7 +283,8 @@ void ShenandoahCardCluster::coalesce_objects(HeapWord* address, size_t length_in
     }
 
     uint8_t follow_offset = checked_cast<uint8_t>((address + length_in_words) - _rs->addr_for_card_index(card_at_end));
-    if (starts_object(card_at_end) && (get_first_start(card_at_end) < follow_offset)) {
+    // The next card may belong to an uncommitted region if the filler ends at the edge of the card.
+    if (follow_offset > 0 && starts_object(card_at_end) && (get_first_start(card_at_end) < follow_offset)) {
       // It may be that after coalescing within this last card's memory range, the last card
       // no longer holds an object.
       if (get_last_start(card_at_end) >= follow_offset) {
@@ -463,6 +464,25 @@ HeapWord* ShenandoahCardCluster::first_object_start(const size_t card_index, con
   return p;
 }
 
+void ShenandoahCardCluster::commit_object_starts(ShenandoahHeapRegion* r) {
+  if (_rs->has_committed_neighbor(r, _regions_per_slice)) {
+    reset_object_range(r->bottom(), r->end());
+    return;
+  }
+
+  const size_t slice_offset = align_down(_rs->card_index_for_addr(r->bottom()) * sizeof(crossing_info), _bytes_per_slice);
+  os::commit_memory_or_exit(_object_starts_space.base() + slice_offset, _bytes_per_slice, false, "Unable to commit object starts");
+}
+
+void ShenandoahCardCluster::uncommit_object_starts(ShenandoahHeapRegion* r) {
+  if (_rs->has_committed_neighbor(r, _regions_per_slice)) {
+    return;
+  }
+
+  const size_t slice_offset = align_down(_rs->card_index_for_addr(r->bottom()) * sizeof(crossing_info), _bytes_per_slice);
+  os::uncommit_memory(_object_starts_space.base() + slice_offset, _bytes_per_slice);
+}
+
 size_t ShenandoahScanRemembered::card_index_for_addr(HeapWord* p) {
   return _rs->card_index_for_addr(p);
 }
@@ -572,10 +592,14 @@ bool ShenandoahScanRemembered::verify_registration(HeapWord* address, Shenandoah
     size_t end_card_index = index + offset / CardTable::card_size_in_words();
 
     if (end_card_index > index && end_card_index <= _rs->last_valid_index()) {
-      // If there is a following object registered on the next card, it should begin where this object ends.
-      if (_scc->starts_object(end_card_index) &&
-          ((addr_for_card_index(end_card_index) + _scc->get_first_start(end_card_index)) != (base_addr + offset))) {
-        return false;
+      ShenandoahHeapRegion* end_region = heap->heap_region_containing(addr_for_card_index(end_card_index));
+      // The next card may belong in an uncommitted region whose entries can't be read.
+      if (end_region->is_committed()) {
+        // If there is a following object registered on the next card, it should begin where this object ends.
+        if (_scc->starts_object(end_card_index) &&
+            ((addr_for_card_index(end_card_index) + _scc->get_first_start(end_card_index)) != (base_addr + offset))) {
+          return false;
+        }
       }
     }
 
@@ -845,7 +869,7 @@ void ShenandoahDirectCardMarkRememberedSet::commit_cards(ShenandoahHeapRegion* r
   const size_t region_card_index = card_index_for_addr(r->bottom());
   const size_t start_slice_index = align_down(card_index_for_addr(r->bottom()), _card_table->bytes_per_slice());
 
-  if (!is_card_slice_committed(r)) {
+  if (!has_committed_neighbor(r, _card_table->regions_per_slice())) {
     _card_table->do_commit(start_slice_index);
   }
 
@@ -856,7 +880,7 @@ void ShenandoahDirectCardMarkRememberedSet::commit_cards(ShenandoahHeapRegion* r
 }
 
 void ShenandoahDirectCardMarkRememberedSet::uncommit_cards(ShenandoahHeapRegion* r) {
-  if (is_card_slice_committed(r)) {
+  if (has_committed_neighbor(r, _card_table->regions_per_slice())) {
     return;
   }
 
@@ -864,9 +888,8 @@ void ShenandoahDirectCardMarkRememberedSet::uncommit_cards(ShenandoahHeapRegion*
   _card_table->do_uncommit(index);
 }
 
-bool ShenandoahDirectCardMarkRememberedSet::is_card_slice_committed(ShenandoahHeapRegion* r) const {
-  const size_t regions_per_slice = _card_table->regions_per_slice();
-  const size_t index = card_slice_index(r);
+bool ShenandoahDirectCardMarkRememberedSet::has_committed_neighbor(ShenandoahHeapRegion* r, size_t regions_per_slice) const {
+  const size_t index = slice_index(r, regions_per_slice);
   const size_t regions_from = regions_per_slice * index;
   const size_t regions_to = MIN2(_heap->num_regions(), regions_per_slice * (index + 1));
 
@@ -879,14 +902,16 @@ bool ShenandoahDirectCardMarkRememberedSet::is_card_slice_committed(ShenandoahHe
   return false;
 }
 
-size_t ShenandoahDirectCardMarkRememberedSet::card_slice_index(ShenandoahHeapRegion* r) const {
-  return r->index() / _card_table->regions_per_slice();
+size_t ShenandoahDirectCardMarkRememberedSet::slice_index(ShenandoahHeapRegion* r, size_t regions_per_slice) const {
+  return r->index() / regions_per_slice;
 }
 
-void ShenandoahScanRemembered::commit_cards_for_region(ShenandoahHeapRegion* r) {
+void ShenandoahScanRemembered::commit_remembered_set_for_region(ShenandoahHeapRegion* r) {
   _rs->commit_cards(r);
+  _scc->commit_object_starts(r);
 }
 
-void ShenandoahScanRemembered::uncommit_cards_for_region(ShenandoahHeapRegion* r) {
+void ShenandoahScanRemembered::uncommit_remembered_set_for_region(ShenandoahHeapRegion* r) {
   _rs->uncommit_cards(r);
+  _scc->uncommit_object_starts(r);
 }

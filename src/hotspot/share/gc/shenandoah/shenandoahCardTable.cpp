@@ -62,10 +62,7 @@ void ShenandoahCardTable::initialize() {
     _bytes_per_slice = _page_size;
   }
 
-  guarantee(_regions_per_slice >= 1,
-            "Should have at least one region per slice: %zu",
-            _regions_per_slice);
-
+  guarantee(_regions_per_slice >= 1, "Should have at least one region per slice: %zu", _regions_per_slice);
   guarantee(((_bytes_per_slice) % _page_size) == 0,
             "Card table slices should be page-granular: bps = %zu, page size = %zu",
             _bytes_per_slice, _page_size);
