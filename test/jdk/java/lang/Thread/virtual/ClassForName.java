@@ -274,6 +274,12 @@ class ClassForName {
             assertThrows(NoClassDefFoundError.class, () -> Class.forName(cn));
             assertThrows(NoClassDefFoundError.class, () -> Class.forName(cn, true, loader));
             assertSame(TestClass.class, Class.forName(cn, false, loader));
+
+            // the array class does not depend on class initialization
+            String acn = TestClass[].class.getName();
+            assertSame(TestClass[].class, Class.forName(acn));
+            assertSame(TestClass[].class, Class.forName(acn, true, loader));
+            assertSame(TestClass[].class, Class.forName(acn, false, loader));
         });
     }
 
@@ -549,6 +555,41 @@ class ClassForName {
         VThreadRunner.run(() -> {
             Class<?> cl = Class.forName(TestClass.class.getName());
             assertSame(cl, TestClass.class);
+        });
+    }
+
+    /**
+     * Test a virtual thread calling Class.forName to locate interface class.
+     */
+    @Test
+    void testInterfaces() throws Exception {
+        interface I1 { }
+        interface I2 {
+            int x = init();
+            private static int init() {
+                throw new ArithmeticException();
+            }
+        }
+
+        VThreadRunner.run(() -> {
+            assertSame(I1.class, Class.forName(I1.class.getName()));
+
+            // class initializer fails
+            String cn = I2.class.getName();
+            var err = assertThrows(ExceptionInInitializerError.class, () -> Class.forName(cn));
+            assertInstanceOf(ArithmeticException.class, err.getCause());
+            assertThrows(NoClassDefFoundError.class, () -> Class.forName(cn));
+        });
+    }
+
+    /**
+     * Test a virtual thread calling Class.forName to locate primitive array class.
+     */
+    @Test
+    void testPrimitiveArrays() throws Exception {
+        VThreadRunner.run(() -> {
+            assertSame(int[].class, Class.forName(int[].class.getName()));
+            assertSame(int[][].class, Class.forName(int[][].class.getName()));
         });
     }
 }
