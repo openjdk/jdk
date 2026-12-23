@@ -29,6 +29,7 @@
 #include "utilities/growableArray.hpp"
 
 #include <asm/hwcap.h>
+#include <ctype.h>
 #include <errno.h>
 #include <limits.h>
 #include <sys/auxv.h>
@@ -262,12 +263,17 @@ static bool read_sysfs_file(const char* fname, char* buf, size_t buflen) {
   return true;
 }
 
+// Reads a non-negative decimal integer from a sysfs topology file.
+// When allow_list_delim is false, expects a single integer (e.g. physical_package_id
+// such as "0\n"; negative values like "-1\n" are rejected).
+// When allow_list_delim is true, expects a sorted CPU list (e.g. core_cpus_list or
+// thread_siblings_list such as "0\n", "0,4\n", or "0-1\n") and returns its first CPU id.
 static bool read_first_nonneg_int(const char* fname, bool allow_list_delim, int& result) {
   char buf[64];
   if (!read_sysfs_file(fname, buf, sizeof(buf))) {
     return false;
   }
-  if (buf[0] < '0' || buf[0] > '9') {
+  if (!isdigit(static_cast<unsigned char>(buf[0]))) {
     return false;
   }
   errno = 0;
@@ -297,11 +303,11 @@ static void add_unique(GrowableArrayCHeap<int, mtInternal>& values, int val) {
 
 static bool parse_nonneg_int_stream(FILE* f, int& value, int& next_ch) {
   int ch = fgetc(f);
-  if (ch < '0' || ch > '9') {
+  if (ch == EOF || !isdigit(ch)) {
     return false;
   }
   int64_t val = 0;
-  while (ch >= '0' && ch <= '9') {
+  while (ch != EOF && isdigit(ch)) {
     val = val * 10 + (ch - '0');
     if (val > 1024 * 1024) {
       return false;

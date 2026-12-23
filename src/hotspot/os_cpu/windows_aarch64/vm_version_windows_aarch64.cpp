@@ -223,6 +223,8 @@ void VM_Version::get_os_cpu_topology(int& sockets, int& cores, int& threads) {
         parse_ok = false;
         break;
       }
+      // Only count physical packages and cores; RelationNumaNode, RelationCache
+      // and RelationGroup entries are ignored so NUMA topology does not affect counts.
       if (info->Relationship == RelationProcessorPackage) {
         num_sockets++;
       } else if (info->Relationship == RelationProcessorCore) {
