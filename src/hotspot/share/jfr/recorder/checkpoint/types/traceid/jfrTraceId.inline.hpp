@@ -27,7 +27,6 @@
 
 #include "jfr/recorder/checkpoint/types/traceid/jfrTraceId.hpp"
 
-#include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdBits.inline.hpp"
 #include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdEpoch.hpp"
 #include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdLoadBarrier.inline.hpp"
 #include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdMacros.hpp"
@@ -118,7 +117,7 @@ inline traceid JfrTraceId::load_raw(const ClassLoaderData* cld) {
 inline bool JfrTraceId::in_visible_set(const Klass* klass) {
   assert(klass != nullptr, "invariant");
   assert(JavaThread::current()->thread_state() == _thread_in_vm, "invariant");
-  return (IS_JDK_JFR_EVENT_SUBKLASS(klass) && !klass->is_abstract()) || IS_EVENT_HOST_KLASS(klass);
+  return IS_JDK_JFR_EVENT_SUBKLASS(klass) && !klass->is_abstract();
 }
 
 inline bool JfrTraceId::is_jdk_jfr_event(const Klass* k) {
@@ -152,17 +151,6 @@ inline bool JfrTraceId::in_jdk_jfr_event_hierarchy(const Klass* klass) {
   }
   const Klass* const super = klass->super();
   return super != nullptr ? IS_EVENT_KLASS(super) : false;
-}
-
-inline bool JfrTraceId::is_event_host(const Klass* k) {
-  assert(k != nullptr, "invariant");
-  return IS_EVENT_HOST_KLASS(k);
-}
-
-inline void JfrTraceId::tag_as_event_host(const Klass* k) {
-  assert(k != nullptr, "invariant");
-  SET_EVENT_HOST_KLASS(k);
-  assert(IS_EVENT_HOST_KLASS(k), "invariant");
 }
 
 inline bool JfrTraceId::has_sticky_bit(const Klass* k) {

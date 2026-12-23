@@ -38,7 +38,7 @@ namespace {
 TEST_VM(JfrTraceIdSerialization, artifact_epoch_cleanup) {
   TestArtifact artifact;
   const traceid id = 7;
-  artifact.set_trace_id((id << TRACE_ID_SHIFT) | EPOCH_CLEARED_BITS);
+  artifact.init_trace_id(id);
 
   SET_SERIALIZED(&artifact, false /* previous */);
   EXPECT_FALSE(IS_SERIALIZED_PREVIOUS_EPOCH(&artifact));

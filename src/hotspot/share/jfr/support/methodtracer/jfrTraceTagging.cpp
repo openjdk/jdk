@@ -200,16 +200,18 @@ void JfrTraceTagging::on_klass_redefinition(const InstanceKlass* ik, const Insta
     assert(nm->orig_method_idnum() == om->orig_method_idnum(), "invariant");
     assert(nm->name() == om->name() && nm->signature() == om->signature(), "invariant");
 
-    if (nm->trace_flags() == om->trace_flags()) {
+    const JfrTraceFlag& old_flags = om->jfr_trace_flags();
+    JfrTraceFlag& new_flags = nm->jfr_trace_flags();
+    if (new_flags.tag() == old_flags.tag() && new_flags.meta() == old_flags.meta()) {
       continue;
     }
 
     const bool is_blessed = IS_METHOD_BLESSED(nm);
 
     // Copy the old method trace flags under a safepoint.
-    nm->copy_trace_flags(om);
+    new_flags.reset(old_flags.tag(), old_flags.meta());
 
-    assert(nm->trace_flags() == om->trace_flags(), "invariant");
+    assert(new_flags.tag() == old_flags.tag() && new_flags.meta() == old_flags.meta(), "invariant");
 
     if (is_blessed) {
       BLESS_METHOD(nm);

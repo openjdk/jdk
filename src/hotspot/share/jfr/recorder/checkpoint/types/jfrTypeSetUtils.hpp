@@ -93,7 +93,7 @@ class ClearArtifact {
     assert(IS_NOT_LEAKP(value), "invariant");
     assert(IS_NOT_TRANSIENT(value), "invariant");
     SET_PREVIOUS_EPOCH_CLEARED_BIT(value);
-    CLEAR_PREVIOUS_EPOCH_METHOD_AND_CLASS(value);
+    CLEAR_PREVIOUS_EPOCH_TAG(value);
     assert(IS_THIS_EPOCH_CLEARED_BIT_SET(value), "invariant");
     assert(IS_PREVIOUS_EPOCH_CLEARED_BIT_SET(value), "invariant");
     return true;

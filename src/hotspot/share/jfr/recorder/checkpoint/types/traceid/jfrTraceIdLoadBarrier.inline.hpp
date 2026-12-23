@@ -30,7 +30,6 @@
 #include "classfile/classLoaderData.hpp"
 #include "classfile/moduleEntry.hpp"
 #include "classfile/packageEntry.hpp"
-#include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdBits.inline.hpp"
 #include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdEpoch.hpp"
 #include "jfr/recorder/checkpoint/types/traceid/jfrTraceIdMacros.hpp"
 #include "jfr/support/jfrKlassExtension.hpp"
@@ -39,21 +38,10 @@
 #include "runtime/javaThread.hpp"
 #include "utilities/debug.hpp"
 
-inline bool is_not_tagged(traceid value) {
-  const traceid this_epoch_bit = JfrTraceIdEpoch::this_epoch_bit();
-  return ((value & ((this_epoch_bit << META_SHIFT) | this_epoch_bit)) != this_epoch_bit);
-}
-
 template <typename T>
 inline bool should_tag(const T* t) {
   assert(t != nullptr, "invariant");
-  return is_not_tagged(TRACE_ID_RAW(t));
-}
-
-template <>
-inline bool should_tag<Method>(const Method* method) {
-  assert(method != nullptr, "invariant");
-  return is_not_tagged((traceid)method->trace_flags());
+  return t->jfr_trace_flags().should_tag(JfrTraceIdEpoch::this_epoch_bit());
 }
 
 template <typename T>
@@ -67,12 +55,10 @@ inline traceid set_used_and_get(const T* type) {
   return TRACE_ID(type);
 }
 
-// We set the 'method_and_class' bits to have a consistent
-// bit pattern set always. This is because the tag is non-atomic,
-// hence, we always need the same bit pattern in an epoch to avoid losing information.
+// Producers use the same bit pattern in an epoch because setting a tag uses a load and store.
 inline void JfrTraceIdLoadBarrier::load_barrier(const Klass* klass) {
-  SET_METHOD_AND_CLASS_USED_THIS_EPOCH(klass);
-  assert(METHOD_AND_CLASS_USED_THIS_EPOCH(klass), "invariant");
+  SET_USED_THIS_EPOCH(klass);
+  assert(USED_THIS_EPOCH_BIT(klass), "invariant");
   enqueue(klass);
   JfrTraceIdEpoch::set_changed_tag_state();
 }
@@ -82,7 +68,7 @@ inline traceid JfrTraceIdLoadBarrier::load(const Klass* klass) {
   if (should_tag(klass)) {
     load_barrier(klass);
   }
-  assert(METHOD_AND_CLASS_USED_THIS_EPOCH(klass), "invariant");
+  assert(USED_THIS_EPOCH_BIT(klass), "invariant");
   return TRACE_ID(klass);
 }
 
@@ -118,9 +104,9 @@ inline traceid JfrTraceIdLoadBarrier::load(const Klass* klass, const Method* met
      method = latest_version(klass, method);
    }
    if (should_tag(method)) {
-     SET_METHOD_AND_CLASS_USED_THIS_EPOCH(klass);
+     SET_USED_THIS_EPOCH(klass);
      SET_METHOD_FLAG_USED_THIS_EPOCH(method);
-     assert(METHOD_AND_CLASS_USED_THIS_EPOCH(klass), "invariant");
+     assert(USED_THIS_EPOCH_BIT(klass), "invariant");
      assert(METHOD_FLAG_USED_THIS_EPOCH(method), "invariant");
      enqueue(klass);
      JfrTraceIdEpoch::set_changed_tag_state();
@@ -138,9 +124,9 @@ inline traceid JfrTraceIdLoadBarrier::load_no_enqueue(const Klass* klass, const 
   if (method->is_old()) {
     method = latest_version(klass, method);
   }
-  SET_METHOD_AND_CLASS_USED_THIS_EPOCH(klass);
+  SET_USED_THIS_EPOCH(klass);
   SET_METHOD_FLAG_USED_THIS_EPOCH(method);
-  assert(METHOD_AND_CLASS_USED_THIS_EPOCH(klass), "invariant");
+  assert(USED_THIS_EPOCH_BIT(klass), "invariant");
   assert(METHOD_FLAG_USED_THIS_EPOCH(method), "invariant");
   return (METHOD_ID(klass, method));
 }
@@ -187,7 +173,7 @@ inline traceid JfrTraceIdLoadBarrier::load_leakp(const Klass* klass, const Metho
   assert(method != nullptr, "invariant");
   assert(!method->is_old(), "invariant");
   assert(klass == method->method_holder(), "invariant");
-  assert(METHOD_AND_CLASS_USED_THIS_EPOCH(klass), "invariant");
+  assert(USED_THIS_EPOCH_BIT(klass), "invariant");
   if (should_tag(method)) {
     // the method is already logically tagged, just like the klass,
     // but because of redefinition, the latest Method*
@@ -205,7 +191,7 @@ inline traceid JfrTraceIdLoadBarrier::load_leakp_previous_epoch(const Klass* kla
   assert(method != nullptr, "invariant");
   assert(!method->is_old(), "invariant");
   assert(klass == method->method_holder(), "invariant");
-  assert(METHOD_AND_CLASS_USED_PREVIOUS_EPOCH(klass), "invariant");
+  assert(USED_PREVIOUS_EPOCH_BIT(klass), "invariant");
   if (METHOD_FLAG_NOT_USED_PREVIOUS_EPOCH(method)) {
     SET_TRANSIENT(method);
     assert(METHOD_FLAG_USED_PREVIOUS_EPOCH(method), "invariant");

@@ -232,7 +232,7 @@ void JfrMethodTracer::on_klass_creation(InstanceKlass*& ik, ClassFileParser& par
     return;
   }
   // 5. Replace the passed in ik with the newly constructed, new_ik.
-  JfrClassTransformer::copy_traceid(ik, new_ik); // copy existing traceid
+  JfrClassTransformer::transfer_traceid(ik, new_ik);
   if (is_retransform) {
     // Keep the original cached class file data from the existing class.
     JfrClassTransformer::transfer_cached_class_file_data(ik, new_ik, parser, THREAD);

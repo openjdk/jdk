@@ -1331,7 +1331,7 @@ bool JfrEventClassTransformer::is_force_instrumentation() {
 static ClassFileStream* retransform_bytes(const Klass* existing_klass, const ClassFileParser& parser, bool& is_instrumented, TRAPS) {
   assert(existing_klass != nullptr, "invariant");
   assert(!is_instrumented, "invariant");
-  assert(JdkJfrEvent::is_a(existing_klass) || JdkJfrEvent::is_host(existing_klass), "invariant");
+  assert(JdkJfrEvent::is_a(existing_klass), "invariant");
   DEBUG_ONLY(JfrJavaSupport::check_java_thread_in_vm(THREAD));
   jint size_of_new_bytes = 0;
   unsigned char* new_bytes = nullptr;
@@ -1408,7 +1408,7 @@ static void bless_commit_method(const InstanceKlass* new_ik) {
 }
 
 static void transform(InstanceKlass*& ik, ClassFileParser& parser, JavaThread* thread) {
-  assert(IS_EVENT_OR_HOST_KLASS(ik), "invariant");
+  assert(IS_EVENT_KLASS(ik), "invariant");
   bool is_instrumented = false;
   ClassFileStream* stream = nullptr;
   const Klass* const existing_klass = JfrClassTransformer::find_existing_klass(ik, thread);
@@ -1428,7 +1428,7 @@ static void transform(InstanceKlass*& ik, ClassFileParser& parser, JavaThread* t
   } else {
     JfrClassTransformer::cache_class_file_data(new_ik, stream, thread);
   }
-  JfrClassTransformer::copy_traceid(ik, new_ik);
+  JfrClassTransformer::transfer_traceid(ik, new_ik);
   if (is_instrumented && JdkJfrEvent::is_subklass(new_ik)) {
     bless_commit_method(new_ik);
   }
@@ -1442,7 +1442,7 @@ static void transform(InstanceKlass*& ik, ClassFileParser& parser, JavaThread* t
 // for destruction when the parser goes out of scope.
 void JfrEventClassTransformer::on_klass_creation(InstanceKlass*& ik, ClassFileParser& parser, TRAPS) {
   assert(ik != nullptr, "invariant");
-  assert(IS_EVENT_OR_HOST_KLASS(ik), "invariant");
+  assert(IS_EVENT_KLASS(ik), "invariant");
   if (ik->is_abstract() && !JdkJfrEvent::is(ik)) {
     assert(JdkJfrEvent::is_subklass(ik), "invariant");
     // Abstract subklasses are not instrumented.

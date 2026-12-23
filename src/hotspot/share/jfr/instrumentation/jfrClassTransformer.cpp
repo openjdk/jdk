@@ -94,12 +94,10 @@ InstanceKlass* JfrClassTransformer::create_instance_klass(InstanceKlass*& ik, Cl
   return new_ik;
 }
 
-void JfrClassTransformer::copy_traceid(const InstanceKlass* ik, const InstanceKlass* new_ik) {
+void JfrClassTransformer::transfer_traceid(const InstanceKlass* ik, const InstanceKlass* new_ik) {
   assert(ik != nullptr, "invariant");
   assert(new_ik != nullptr, "invariant");
-  assert(new_ik->trace_id() == 0, "invariant");
-  new_ik->set_trace_id(ik->trace_id());
-  ik->set_trace_id(0);
+  ik->_trace_id.transfer_to(new_ik->_trace_id);
 }
 
 InstanceKlass* JfrClassTransformer::create_new_instance_klass(InstanceKlass* ik, ClassFileStream* stream, TRAPS) {
