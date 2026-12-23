@@ -5800,7 +5800,7 @@ instruct vcountTrailingZeros(vReg dst, vReg src) %{
 // ------------------------------ Vector Load Gather ---------------------------
 
 instruct gather_loadS(vReg dst, indirect mem, vReg idx) %{
-  predicate(type2aelembytes(Matcher::vector_element_basic_type(n)) == 4);
+  predicate(!AvoidVectorIndexedLoadOverlap && type2aelembytes(Matcher::vector_element_basic_type(n)) == 4);
   match(Set dst (LoadVectorGather mem idx));
   effect(TEMP_DEF dst);
   format %{ "gather_loadS $dst, $mem, $idx" %}
@@ -5814,7 +5814,7 @@ instruct gather_loadS(vReg dst, indirect mem, vReg idx) %{
 %}
 
 instruct gather_loadD(vReg dst, indirect mem, vReg idx) %{
-  predicate(type2aelembytes(Matcher::vector_element_basic_type(n)) == 8);
+  predicate(!AvoidVectorIndexedLoadOverlap && type2aelembytes(Matcher::vector_element_basic_type(n)) == 8);
   match(Set dst (LoadVectorGather mem idx));
   effect(TEMP_DEF dst);
   format %{ "gather_loadD $dst, $mem, $idx" %}
@@ -5824,6 +5824,33 @@ instruct gather_loadD(vReg dst, indirect mem, vReg idx) %{
                     Matcher::vector_element_basic_type(this), as_Register($mem$$base),
                     Matcher::vector_length(this));
  %}
+  ins_pipe(pipe_slow);
+%}
+
+// Keep the byte offsets live across a restart of the indexed load.
+instruct gather_loadS_no_overlap(vReg dst, indirect mem, vReg idx, vReg tmp) %{
+  predicate(AvoidVectorIndexedLoadOverlap && type2aelembytes(Matcher::vector_element_basic_type(n)) == 4);
+  match(Set dst (LoadVectorGather mem idx));
+  effect(TEMP_DEF dst, TEMP tmp);
+  format %{ "gather_loadS_no_overlap $dst, $mem, $idx\t# KILL $tmp" %}
+  ins_encode %{
+    gatherScatter32(masm, false, as_VectorRegister($dst$$reg), as_VectorRegister($idx$$reg),
+                    as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this),
+                    as_Register($mem$$base), Matcher::vector_length(this));
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct gather_loadD_no_overlap(vReg dst, indirect mem, vReg idx, vReg tmp) %{
+  predicate(AvoidVectorIndexedLoadOverlap && type2aelembytes(Matcher::vector_element_basic_type(n)) == 8);
+  match(Set dst (LoadVectorGather mem idx));
+  effect(TEMP_DEF dst, TEMP tmp);
+  format %{ "gather_loadD_no_overlap $dst, $mem, $idx\t# KILL $tmp" %}
+  ins_encode %{
+    gatherScatter64(masm, false, as_VectorRegister($dst$$reg), as_VectorRegister($idx$$reg),
+                    as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this),
+                    as_Register($mem$$base), Matcher::vector_length(this));
+  %}
   ins_pipe(pipe_slow);
 %}
 
