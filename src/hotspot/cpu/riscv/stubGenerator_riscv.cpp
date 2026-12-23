@@ -3683,7 +3683,7 @@ class StubGenerator: public StubCodeGenerator {
     __ vsetivli(x0, 1, Assembler::e8, Assembler::m1);
     __ vmv_v_i(v0, MASK_VALUE);
 
-    __ vsetivli(x0, 4, Assembler::e32, Assembler::m1);
+    __ vsetivli(x0, 4, Assembler::e32, Assembler::m1, Assembler::mu);
     // load keys to working_vregs according to round
     aes_load_keys(key, working_vregs, round);
 
@@ -4963,7 +4963,8 @@ class StubGenerator: public StubCodeGenerator {
       // cad(zr, tmp0, Rlo_mn);
       subi(t0, tmp0, 1);
       sltu(t0, t0, tmp0); // Set carry iff tmp0 is nonzero
-      cadc(tmp0, tmp1, Rhi_mn, t0);
+      add(t0, Rhi_mn, t0);
+      cad(tmp0, tmp1, t0, t0);
       add(tmp1, tmp2, t0);
       mv(tmp2, zr);
     }
@@ -5016,7 +5017,8 @@ class StubGenerator: public StubCodeGenerator {
       sd(tmp0, Address(Rj));
 
       // tmp0 = tmp1; tmp1 = tmp2; tmp2 = 0;
-      cadc(tmp0, tmp1, Rhi_mn, t0); // The pending m*n, high part
+      add(t0, Rhi_mn, t0);
+      cad(tmp0, tmp1, t0, t0); // The pending m*n, high part
       add(tmp1, tmp2, t0);
       mv(tmp2, zr);
     }
@@ -5153,7 +5155,8 @@ class StubGenerator: public StubCodeGenerator {
       // cad(zr, tmp, Rlo_mn);
       subi(t0, tmp0, 1);
       sltu(t0, t0, tmp0); // Set carry iff tmp0 is nonzero
-      cadc(tmp0, tmp1, Rhi_mn, t0);
+      add(t0, Rhi_mn, t0);
+      cad(tmp0, tmp1, t0, t0);
       add(tmp1, tmp2, t0);
       mv(tmp2, zr);
     }
@@ -5162,7 +5165,8 @@ class StubGenerator: public StubCodeGenerator {
     void acc(Register Rhi, Register Rlo,
              Register tmp0, Register tmp1, Register tmp2) {
       cad(tmp0, tmp0, Rlo, t0);
-      cadc(tmp1, tmp1, Rhi, t0);
+      add(t0, Rhi, t0);
+      cad(tmp1, tmp1, t0, t0);
       add(tmp2, tmp2, t0);
     }
 
@@ -7890,7 +7894,10 @@ static const int64_t right_3_bits = right_n_bits(3);
       __ ld(S_1, Address(input_start, wordSize));
 
       __ cad(S_0, S_0, U_0, t1); // Add U_0 to S_0 with carry output to t1
-      __ cadc(S_1, S_1, U_1, t1); // Add U_1 with carry to S_1 with carry output to t1
+      // Add U_1 with carry to S_1 with carry output to t1
+      __ cad(S_1, S_1, U_1, S_2);
+      __ cad(S_1, S_1, t1, t1);
+      __ orr(t1, t1, S_2);
       __ add(S_2, U_2, t1);
 
       __ addi(S_2, S_2, 1);

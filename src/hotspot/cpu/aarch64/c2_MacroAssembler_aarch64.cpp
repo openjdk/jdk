@@ -2321,7 +2321,7 @@ void C2_MacroAssembler::sve_gen_mask_imm(PRegister dst, BasicType bt, uint32_t l
 
 // Pack active elements of src, under the control of mask, into the lowest-numbered elements of dst.
 // Any remaining elements of dst will be filled with zero.
-// Clobbers: rscratch1
+// Clobbers: rscratch1, rflags
 // Preserves: mask, vzr
 void C2_MacroAssembler::sve_compress_short(FloatRegister dst, FloatRegister src, PRegister mask,
                                            FloatRegister vzr, FloatRegister vtmp,
@@ -2378,7 +2378,7 @@ void C2_MacroAssembler::sve_compress_short(FloatRegister dst, FloatRegister src,
   sve_splice(dst, H, pgtmp, vtmp);
 }
 
-// Clobbers: rscratch1, rscratch2
+// Clobbers: rscratch1, rscratch2, rflags
 // Preserves: src, mask
 void C2_MacroAssembler::sve_compress_byte(FloatRegister dst, FloatRegister src, PRegister mask,
                                           FloatRegister vtmp1, FloatRegister vtmp2, FloatRegister vtmp3,
