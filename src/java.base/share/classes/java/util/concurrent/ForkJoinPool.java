@@ -1230,8 +1230,10 @@ public class ForkJoinPool extends AbstractExecutorService
         final void unlockPhase() {        // advance seqlock
             U.getAndAddInt(this, PHASE, IDLE);
         }
-        final boolean tryLockPhase() {    // try to set seqlock bit
-            return (U.getAndBitwiseAndInt(this, PHASE, ~IDLE) & IDLE) != 0;
+        final boolean tryLockPhase() {    // seqlock acquire
+            int p;
+            return (((p = phase) & IDLE) != 0 &&
+                    U.compareAndSetInt(this, PHASE, p, p + IDLE));
         }
 
         /**
@@ -1328,7 +1330,7 @@ public class ForkJoinPool extends AbstractExecutorService
             if ((a = array) != null && (cap = a.length) > 0 &&
                 U.getReference(a, k = slotOffset((cap - 1) & s)) != null &&
                 (t = U.getAndSetReference(a, k, null)) != null) {
-                top = s;
+                U.putIntRelease(this, TOP, s);
                 return (ForkJoinTask<?>)t;
             }
             return null;
@@ -1342,29 +1344,33 @@ public class ForkJoinPool extends AbstractExecutorService
             if ((a = array) != null && (cap = a.length) > 0) {
                 int m = cap - 1;
                 for (long b = base;;) {
-                    int d; Object t; long k;
-                    long bp = slotOffset(m & b), nb = (b + 1) & ~BUSY;
+                    Object task; int d; long nb;
                     if ((d = s - (int)b) < 0)
                         break;
-                    else if (d == 0) {             // act as pop
-                        if (U.getReference(a, k = slotOffset(m & s)) != null &&
-                            (t = U.getAndSetReference(a, k, null)) != null) {
-                            top = s;
-                            return (ForkJoinTask<?>)t;
+                    long k = slotOffset(m & ((d == 0) ? s : b));
+                    Object t = U.getReference(a, k);
+                    if (d == 0) {             // act as pop
+                        if (t != null &&
+                            (task = U.getAndSetReference(a, k, null)) != null) {
+                            U.putIntRelease(this, TOP, s);
+                            return (ForkJoinTask<?>)task;
                         }
                         break;
                     }
-                    else if (b < 0 || U.getReference(a, bp) == null) {
-                        while (b == (b = base) &&
-                               (b < 0 || U.getReferenceVolatile(a, bp) == null))
-                            Thread.onSpinWait(); // reduce memory traffic
+                    else if (b >= 0 && t != null) {
+                        if (b == (b = U.compareAndExchangeLong(
+                                      this, BASE, b, (nb = (b + 1) & ~BUSY) | BUSY))) {
+                            if ((task = U.getReference(a, k)) != null) {
+                                U.putReference(a, k, null);
+                                base = nb;
+                                return (ForkJoinTask<?>)task;
+                            }
+                            base = b;
+                        }
                     }
-                    else if (b ==
-                             (b = U.compareAndExchangeLong(this, BASE, b, nb | BUSY))) {
-                        t = U.getAndSetReference(a, bp, null);
-                        base = (t == null) ? b : nb;
-                        if (t != null)
-                            return (ForkJoinTask<?>)t;
+                    else if (U.getReferenceVolatile(a, k) == null) {
+                        while (b == (b = base))
+                            Thread.onSpinWait(); // reduce memory traffic
                     }
                 }
             }
@@ -1387,14 +1393,14 @@ public class ForkJoinPool extends AbstractExecutorService
         final boolean tryUnpush(ForkJoinTask<?> task, boolean internal) {
             boolean taken = false;
             ForkJoinTask<?>[] a;
-            int h = U.getInt(this, TOP), s = h - 1, cap, phs; long k;
+            int h = U.getInt(this, TOP), s = h - 1, cap; long k;
             if ((a = array) != null && (cap = a.length) > 0 &&
                 U.getReference(a, k = slotOffset((cap - 1) & s)) == task &&
-                (internal || (((phs = phase) & IDLE) != 0 &&
-                              U.compareAndSetInt(this, PHASE, phs, phs + IDLE)))) {
+                (internal ||
+                 (U.getAndBitwiseAndInt(this, PHASE, ~IDLE) & IDLE) != 0)) {
                 if ((internal || top == h) &&
                     (taken = U.compareAndSetReference(a, k, task, null)))
-                    top = s;
+                    U.putIntRelease(this, TOP, s);
                 if (!internal)
                     U.getAndAddInt(this, PHASE, IDLE);
             }
@@ -1474,7 +1480,7 @@ public class ForkJoinPool extends AbstractExecutorService
                         if (canTake) {
                             if (i == s) {             // act as pop
                                 if (taken = U.compareAndSetReference(a, k, task, null))
-                                    top = s;
+                                    U.putIntRelease(this, TOP, s);
                             } else if (i == (int)(b = base) && b >= 0) { // act as poll
                                 long nb = (b + 1) & ~BUSY;
                                 if (b == U.compareAndExchangeLong(
@@ -1487,7 +1493,7 @@ public class ForkJoinPool extends AbstractExecutorService
                                 ForkJoinTask<?> p = (ForkJoinTask<?>)U.getReference(a, sk);
                                 if (p != null && U.compareAndSetReference(a, sk, p, null)) {
                                     if (taken = U.compareAndSetReference(a, k, task, p))
-                                        top = s;
+                                        U.putIntRelease(this, TOP, s);
                                     else             // back out if now empty
                                         U.putReferenceVolatile(a, sk, p);
                                 }
@@ -1538,7 +1544,7 @@ public class ForkJoinPool extends AbstractExecutorService
                     }
                     if (canTake &&
                         (taken = U.compareAndSetReference(a, k, t, null)))
-                        top = s;
+                        U.putIntRelease(this, TOP, s);
                     if (!internal) // unlock
                          U.getAndAddInt(this, PHASE, IDLE);
                     if (!taken)
@@ -1559,7 +1565,7 @@ public class ForkJoinPool extends AbstractExecutorService
          *
          * @param blocker the blocker
          */
-        final void helpAsyncBlocker(ManagedBlocker blocker) {
+        final void helpAsyncBlockerExternal(ManagedBlocker blocker) {
             if (blocker != null) {
                 ForkJoinTask<?>[] a; int cap;
                 while (!blocker.isReleasable() &&
@@ -1590,6 +1596,61 @@ public class ForkJoinPool extends AbstractExecutorService
                             Thread.onSpinWait();
                         }
                     }
+                }
+            }
+        }
+
+        /**
+         * Internal version, with fewer atomics and/or spins.
+         *
+         * @param blocker the blocker
+         */
+        final void helpAsyncBlockerInternal(ManagedBlocker blocker) {
+            if (blocker != null) {
+                ForkJoinTask<?>[] a; int cap;
+                while (!blocker.isReleasable() &&
+                       (a = array) != null && (cap = a.length) > 0) {
+                    ForkJoinTask<?> task = null;
+                    int s = U.getInt(this, TOP) - 1, d; long b, nb;
+                    if ((d = s - (int)(b = base)) < 0)
+                        break;
+                    long k = slotOffset((cap - 1) & ((d == 0) ? s : b));
+                    Object t = U.getReference(a, k);
+                    if (t != null &&
+                        !(t instanceof CompletableFuture.AsynchronousCompletionTask))
+                        break;                   // ineligible
+                    if (d == 0) {
+                        if (t != null &&         // try to take the only task
+                            U.compareAndSetReference(a, k, t, null)) {
+                            U.putIntRelease(this, TOP, s);
+                            task = (ForkJoinTask<?>)t;
+                        }
+                        else
+                            break;
+                    }
+                    else if (t != null && b >= 0) {
+                        if (b == U.compareAndExchangeLong(
+                                this, BASE, b, (nb = (b + 1) & ~BUSY) | BUSY)) {
+                            if (U.getReference(a, k) == t) {
+                                U.putReference(a, k, null);
+                                base = nb;
+                                task = (ForkJoinTask<?>)t;
+                            }
+                            else
+                                base = b;
+                        }
+                    }
+                    else if (U.getReferenceVolatile(a, k) == null) { // busy
+                        for (int spins = SPIN_WAITS;;) {
+                            if (base != b)
+                                break;
+                            if (--spins == 0)
+                                break;           // for full check
+                            Thread.onSpinWait();
+                        }
+                    }
+                    if (task != null)
+                        task.doExec();
                 }
             }
         }
@@ -2921,14 +2982,15 @@ public class ForkJoinPool extends AbstractExecutorService
      * available or blocker is released.
      */
     static void helpAsyncBlocker(Executor e, ManagedBlocker blocker) {
-        WorkQueue w = null; Thread t; ForkJoinWorkerThread wt;
+        WorkQueue w; Thread t; ForkJoinWorkerThread wt;
         if (((t = Thread.currentThread()) instanceof ForkJoinWorkerThread) &&
-            (wt = (ForkJoinWorkerThread)t).pool == e)
-            w = wt.workQueue;
-        else if (e instanceof ForkJoinPool)
-            w = externalQueue((ForkJoinPool)e);
-        if (w != null)
-            w.helpAsyncBlocker(blocker);
+            (wt = (ForkJoinWorkerThread)t).pool == e) {
+            if ((w = wt.workQueue) != null)
+                w.helpAsyncBlockerInternal(blocker);
+        }
+        else if ((e instanceof ForkJoinPool) &&
+                 (w = externalQueue((ForkJoinPool)e)) != null)
+            w.helpAsyncBlockerExternal(blocker);
     }
 
     /**
