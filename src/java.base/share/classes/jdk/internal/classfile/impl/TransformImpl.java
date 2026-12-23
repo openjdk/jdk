@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -105,6 +105,8 @@ public final class TransformImpl {
         }
     }
 
+    public static final Predicate<MethodModel> ALL_METHODS = _ -> true;
+
     public record ClassMethodTransform(MethodTransform transform,
                                        Predicate<MethodModel> filter)
             implements UnresolvedClassTransform {
@@ -120,9 +122,9 @@ public final class TransformImpl {
 
         @Override
         public ClassTransform andThen(ClassTransform next) {
-            // Optimized for shared _ -> true filter in ClassTransform.transformingMethods(MethodTransform)
-            if (next instanceof ClassMethodTransform(var nextTransform, var nextFilter) && filter == nextFilter)
-                return new ClassMethodTransform(transform.andThen(nextTransform), filter);
+            // Optimized for shared ALL_METHODS filter in ClassTransform.transformingMethods(MethodTransform)
+            if (next instanceof ClassMethodTransform(var nextTransform, var nextFilter) && filter == ALL_METHODS && nextFilter == ALL_METHODS)
+                return new ClassMethodTransform(transform.andThen(nextTransform), ALL_METHODS);
             else
                 return UnresolvedClassTransform.super.andThen(next);
         }

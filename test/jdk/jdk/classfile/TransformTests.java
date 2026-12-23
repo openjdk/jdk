@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 8335935 8336588 8372047
+ * @bug 8335935 8336588 8372047 8400912
  * @summary Testing ClassFile transformations.
  * @run junit TransformTests
  */
@@ -43,8 +43,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.HashSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 
 import helpers.ByteArrayClassLoader;
 import jdk.internal.classfile.impl.TransformImpl;
@@ -52,6 +54,7 @@ import org.junit.jupiter.api.Test;
 
 import static java.lang.classfile.ClassFile.*;
 import static java.lang.constant.ConstantDescs.*;
+import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -375,5 +378,19 @@ class TransformTests {
         cf.transformClass(clazz, oneMethodTransform.andThen(twoMethodTransform));
         assertTrue(oneMethodCalled.get(), "Method one not transformed");
         assertTrue(twoMethodCalled.get(), "Method two not transformed");
+    }
+
+    @Test
+    void testSharedMethodBodyFilterChaining() {
+        var executions = new AtomicInteger(0);
+        Predicate<MethodModel> sharedFilter = _ -> executions.get() == 0;
+        CodeTransform transform = CodeTransform.endHandler(_ -> executions.incrementAndGet());
+        var cf = ClassFile.of();
+        cf.transformClass(
+                cf.parse(cf.build(ClassDesc.of("Test"), clb ->
+                        clb.withMethodBody("m", MTD_void, ACC_STATIC, CodeBuilder::return_))),
+                ClassTransform.transformingMethodBodies(sharedFilter, transform)
+                        .andThen(ClassTransform.transformingMethodBodies(sharedFilter, transform)));
+        assertEquals(1, executions.get());
     }
 }
