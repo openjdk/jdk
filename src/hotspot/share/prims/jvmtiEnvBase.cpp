@@ -815,8 +815,7 @@ JvmtiEnvBase::get_vthread_state(oop thread_oop, JavaThread* java_thread) {
     // This call can trigger a safepoint, so thread_oop must not be used after it.
     state = get_thread_state_base(ct_oop, java_thread) & ~filtered_bits;
   } else {
-    int vt_state = java_lang_VirtualThread::state(thread_oop);
-    state = (jint)java_lang_VirtualThread::map_state_to_thread_status(vt_state);
+    state = (jint)java_lang_VirtualThread::get_thread_status(thread_oop);
   }
   // Ensure the thread has not exited after retrieving suspended/interrupted values.
   if ((state & JVMTI_THREAD_STATE_ALIVE) != 0) {

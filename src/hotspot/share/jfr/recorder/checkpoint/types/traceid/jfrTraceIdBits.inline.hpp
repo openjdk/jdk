@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -97,7 +97,6 @@ template <uint8_t op(uint8_t, uint8_t)>
 inline void set_form(uint8_t bits, uint8_t* dest) {
   assert(dest != nullptr, "invariant");
   *dest = op(bits, *dest);
-  OrderAccess::storestore();
 }
 
 template <uint8_t op(uint8_t, uint8_t)>

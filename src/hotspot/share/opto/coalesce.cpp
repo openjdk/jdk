@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -699,18 +699,17 @@ bool PhaseConservativeCoalesce::copy_copy(Node *dst_copy, Node *src_copy, Block 
   // Number of bits free
   uint rm_size = mask.size();
 
-  if (UseFPUForSpilling && mask.is_infinite_stack() ) {
+  if (mask.is_infinite_stack() ) {
     // Don't coalesce when frequency difference is large
     Block *dst_b = _phc._cfg.get_block_for_node(dst_copy);
     Block *src_def_b = _phc._cfg.get_block_for_node(src_def);
     if (src_def_b->_freq > 10*dst_b->_freq )
       return false;
-  }
 
-  // If we can use any stack slot, then effective size is infinite
-  if (mask.is_infinite_stack()) {
+    // If we can use any stack slot, then effective size is infinite
     rm_size += 1000000;
   }
+
   // Incompatible masks, no way to coalesce
   if( rm_size == 0 ) return false;
 

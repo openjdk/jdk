@@ -38,6 +38,7 @@
 #include "runtime/signature.hpp"
 
 class ciValueKlass;
+class CompiledEntrySignature;
 
 // MacroAssembler extends Assembler by frequently used macros.
 //
@@ -1504,7 +1505,6 @@ INSN(sd_release, sd, sd_rl);
   void wide_madd(Register sum_lo, Register sum_hi, Register n,
                  Register m, Register tmp1, Register tmp2);
   void cad(Register dst, Register src1, Register src2, Register carry);
-  void cadc(Register dst, Register src1, Register src2, Register carry);
   void adc(Register dst, Register src1, Register src2, Register carry);
   void add2_with_carry(Register final_dest_hi, Register dest_hi, Register dest_lo,
                        Register src1, Register src2, Register carry);

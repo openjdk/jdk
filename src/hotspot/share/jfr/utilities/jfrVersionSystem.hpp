@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -69,7 +69,7 @@ class JfrVersionSystem : public JfrCHeapObj {
   class Node : public JfrCHeapObj {
     friend class JfrVersionSystem;
     template <typename>
-    friend class RefCountHandle;
+    friend class ::RefCountHandle;
    private:
     JfrVersionSystem* const _system;
     Node* _next;

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -87,6 +87,16 @@ class Response {
             sslSession = null;
             localAddress = null;
         }
+    }
+
+    // true if statusCode is not a 1xx status code
+    static boolean isFinalResponse(int statusCode) {
+        return statusCode < 100 || statusCode > 199;
+    }
+
+    // true if this is the final response
+    boolean isFinalResponse() {
+        return isFinalResponse(statusCode);
     }
 
     HttpRequestImpl request() {

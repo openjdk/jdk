@@ -80,9 +80,12 @@ gc/TestAllocHumongousFragment.java#g1 8298781 generic-all
 gc/TestAllocHumongousFragment.java#static 8298781 generic-all
 gc/shenandoah/oom/TestAllocOutOfMemory.java#large 8344312 linux-ppc64le
 gc/stress/jfr/TestStressAllocationGCEventsWithShenandoah.java#generational 8386964 generic-all
-gc/stress/jfr/TestStressAllocationGCEventsWithShenandoah.java#default 8386964 generic-all
+gc/stress/jfr/TestStressAllocationGCEventsWithShenandoah.java#satb 8386964 generic-all
 gc/stress/jfr/TestStressBigAllocationGCEventsWithShenandoah.java#generational 8386964 generic-all
-gc/stress/jfr/TestStressBigAllocationGCEventsWithShenandoah.java#default 8386964 generic-all
+gc/stress/jfr/TestStressBigAllocationGCEventsWithShenandoah.java#satb 8386964 generic-all
+
+gc/TestJNICriticalStressTest.java#id1 8399261 windows-x64
+gc/TestJNICriticalStressTest.java#id2 8399261 windows-x64
 
 #############################################################################
 
@@ -112,6 +115,7 @@ containers/docker/ShareTmpDir.java 8390823 linux-all
 
 # 8239062 and 8270326 only affects macosx-x64,macosx-aarch64
 serviceability/sa/sadebugd/DebugdConnectTest.java 8239062,8270326 macosx-x64,macosx-aarch64
+serviceability/sa/TestELFDebuginfo.java 8400077 linux-ppc64le
 serviceability/sa/TestRevPtrsForInvokeDynamic.java 8241235 generic-all
 
 serviceability/jvmti/vthread/GetThreadStateMountedTest/GetThreadStateMountedTest.java 8318090,8318729 generic-all
@@ -148,6 +152,7 @@ vmTestbase/nsk/jvmti/scenarios/events/EM02/em02t006/TestDescription.java 8372206
 vmTestbase/nsk/jvmti/InterruptThread/intrpthrd003/TestDescription.java 8288911 macosx-all
 vmTestbase/nsk/jvmti/unit/timers/JvmtiTest/TestDescription.java 8235348 windows-x64
 
+vmTestbase/jit/escape/AdaptiveBlocking/AdaptiveBlocking001/AdaptiveBlocking001.java 8399261 windows-x64
 vmTestbase/jit/escape/LockCoarsening/LockCoarsening001.java 8148743 generic-all
 vmTestbase/jit/escape/LockCoarsening/LockCoarsening002.java 8208259 generic-all
 

@@ -8415,6 +8415,20 @@ instruct andL_reg_imm(iRegLNoSp dst, iRegL src1, immL_simm12 src2) %{
   ins_pipe(ialu_reg_imm);
 %}
 
+// And with a low 32-bit mask, without Zba
+instruct andL_32bits(iRegLNoSp dst, iRegL src, immL_32bits mask) %{
+  match(Set dst (AndL src mask));
+
+  ins_cost(ALU_COST * 2);
+  format %{ "zext $dst, $src, 32\t#@andL_32bits" %}
+
+  ins_encode %{
+    __ zext(as_Register($dst$$reg), as_Register($src$$reg), 32);
+  %}
+
+  ins_pipe(ialu_reg_shift);
+%}
+
 // Register Or Long
 instruct orL_reg_reg(iRegLNoSp dst, iRegL src1, iRegL src2) %{
   match(Set dst (OrL src1 src2));
@@ -10102,7 +10116,7 @@ instruct cmpFlag_branch(cmpOpEqNe cmp, rFlagsReg cr, label lbl) %{
   format %{ "b$cmp  $cr, zr, $lbl\t#@cmpFlag_branch" %}
 
   ins_encode %{
-    __ enc_cmpEqNe_imm0_branch($cmp$$cmpcode, as_Register($cr$$reg), *($lbl$$label));
+    __ cmp_branch($cmp$$cmpcode, as_Register($cr$$reg), zr, *($lbl$$label));
   %}
   ins_pipe(pipe_cmpz_branch);
   ins_short_branch(1);
@@ -10358,7 +10372,8 @@ instruct cmpUEqNeLeGt_reg_imm0_branch(cmpOpUEqNeLeGt cmp, iRegI op1, immI_0 zero
   format %{ "b$cmp  $op1, zr, $lbl\t#@cmpUEqNeLeGt_reg_imm0_branch" %}
 
   ins_encode %{
-    __ enc_cmpUEqNeLeGt_imm0_branch($cmp$$cmpcode, as_Register($op1$$reg), *($lbl$$label));
+    __ cmp_branch($cmp$$cmpcode | C2_MacroAssembler::unsigned_branch_mask, as_Register($op1$$reg),
+                  zr, *($lbl$$label));
   %}
 
   ins_pipe(pipe_cmpz_branch);
@@ -10417,7 +10432,8 @@ instruct cmpULEqNeLeGt_reg_imm0_branch(cmpOpUEqNeLeGt cmp, iRegL op1, immL_0 zer
   format %{ "b$cmp  $op1, zr, $lbl\t#@cmpULEqNeLeGt_reg_imm0_branch" %}
 
   ins_encode %{
-    __ enc_cmpUEqNeLeGt_imm0_branch($cmp$$cmpcode, as_Register($op1$$reg), *($lbl$$label));
+    __ cmp_branch($cmp$$cmpcode | C2_MacroAssembler::unsigned_branch_mask, as_Register($op1$$reg),
+                  zr, *($lbl$$label));
   %}
 
   ins_pipe(pipe_cmpz_branch);
@@ -10434,7 +10450,7 @@ instruct cmpP_imm0_branch(cmpOpEqNe cmp, iRegP op1, immP_0 zero, label lbl) %{
   format %{ "b$cmp   $op1, zr, $lbl\t#@cmpP_imm0_branch" %}
 
   ins_encode %{
-    __ enc_cmpEqNe_imm0_branch($cmp$$cmpcode, as_Register($op1$$reg), *($lbl$$label));
+    __ cmp_branch($cmp$$cmpcode, as_Register($op1$$reg), zr, *($lbl$$label));
   %}
 
   ins_pipe(pipe_cmpz_branch);
@@ -10452,7 +10468,7 @@ instruct cmpN_imm0_branch(cmpOpEqNe cmp, iRegN op1, immN_0 zero, label lbl) %{
   format %{ "b$cmp  $op1, zr, $lbl\t#@cmpN_imm0_branch" %}
 
   ins_encode %{
-    __ enc_cmpEqNe_imm0_branch($cmp$$cmpcode, as_Register($op1$$reg), *($lbl$$label));
+    __ cmp_branch($cmp$$cmpcode, as_Register($op1$$reg), zr, *($lbl$$label));
   %}
 
   ins_pipe(pipe_cmpz_branch);
@@ -10469,7 +10485,7 @@ instruct cmpP_narrowOop_imm0_branch(cmpOpEqNe cmp, iRegN op1, immP_0 zero, label
   format %{ "b$cmp   $op1, zr, $lbl\t#@cmpP_narrowOop_imm0_branch" %}
 
   ins_encode %{
-    __ enc_cmpEqNe_imm0_branch($cmp$$cmpcode, as_Register($op1$$reg), *($lbl$$label));
+    __ cmp_branch($cmp$$cmpcode, as_Register($op1$$reg), zr, *($lbl$$label));
   %}
 
   ins_pipe(pipe_cmpz_branch);
@@ -10488,7 +10504,7 @@ instruct far_cmpFlag_branch(cmpOpEqNe cmp, rFlagsReg cr, label lbl) %{
   format %{ "far_b$cmp $cr, zr, $lbl\t#@far_cmpFlag_branch"%}
 
   ins_encode %{
-    __ enc_cmpEqNe_imm0_branch($cmp$$cmpcode, as_Register($cr$$reg), *($lbl$$label), /* is_far */ true);
+    __ cmp_branch($cmp$$cmpcode, as_Register($cr$$reg), zr, *($lbl$$label), /* is_far */ true);
   %}
 
   ins_pipe(pipe_cmpz_branch);
@@ -10700,7 +10716,8 @@ instruct far_cmpUEqNeLeGt_imm0_branch(cmpOpUEqNeLeGt cmp, iRegI op1, immI_0 zero
   format %{ "far_b$cmp  $op1, zr, $lbl\t#@far_cmpUEqNeLeGt_imm0_branch" %}
 
   ins_encode %{
-    __ enc_cmpUEqNeLeGt_imm0_branch($cmp$$cmpcode, as_Register($op1$$reg), *($lbl$$label), /* is_far */ true);
+    __ cmp_branch($cmp$$cmpcode | C2_MacroAssembler::unsigned_branch_mask, as_Register($op1$$reg),
+                  zr, *($lbl$$label), /* is_far */ true);
   %}
 
   ins_pipe(pipe_cmpz_branch);
@@ -10767,7 +10784,8 @@ instruct far_cmpULEqNeLeGt_reg_imm0_branch(cmpOpUEqNeLeGt cmp, iRegL op1, immL_0
   format %{ "far_b$cmp  $op1, zr, $lbl\t#@far_cmpULEqNeLeGt_reg_imm0_branch" %}
 
   ins_encode %{
-    __ enc_cmpUEqNeLeGt_imm0_branch($cmp$$cmpcode, as_Register($op1$$reg), *($lbl$$label), /* is_far */ true);
+    __ cmp_branch($cmp$$cmpcode | C2_MacroAssembler::unsigned_branch_mask, as_Register($op1$$reg),
+                  zr, *($lbl$$label), /* is_far */ true);
   %}
 
   ins_pipe(pipe_cmpz_branch);
@@ -10797,7 +10815,7 @@ instruct far_cmpP_imm0_branch(cmpOpEqNe cmp, iRegP op1, immP_0 zero, label lbl) 
   format %{ "far_b$cmp   $op1, zr, $lbl\t#@far_cmpP_imm0_branch" %}
 
   ins_encode %{
-    __ enc_cmpEqNe_imm0_branch($cmp$$cmpcode, as_Register($op1$$reg), *($lbl$$label), /* is_far */ true);
+    __ cmp_branch($cmp$$cmpcode, as_Register($op1$$reg), zr, *($lbl$$label), /* is_far */ true);
   %}
 
   ins_pipe(pipe_cmpz_branch);
@@ -10812,7 +10830,7 @@ instruct far_cmpN_imm0_branch(cmpOpEqNe cmp, iRegN op1, immN_0 zero, label lbl) 
   format %{ "far_b$cmp  $op1, zr, $lbl\t#@far_cmpN_imm0_branch" %}
 
   ins_encode %{
-    __ enc_cmpEqNe_imm0_branch($cmp$$cmpcode, as_Register($op1$$reg), *($lbl$$label), /* is_far */ true);
+    __ cmp_branch($cmp$$cmpcode, as_Register($op1$$reg), zr, *($lbl$$label), /* is_far */ true);
   %}
 
   ins_pipe(pipe_cmpz_branch);
@@ -10826,7 +10844,7 @@ instruct far_cmpP_narrowOop_imm0_branch(cmpOpEqNe cmp, iRegN op1, immP_0 zero, l
   format %{ "far_b$cmp   $op1, zr, $lbl\t#@far_cmpP_narrowOop_imm0_branch" %}
 
   ins_encode %{
-    __ enc_cmpEqNe_imm0_branch($cmp$$cmpcode, as_Register($op1$$reg), *($lbl$$label), /* is_far */ true);
+    __ cmp_branch($cmp$$cmpcode, as_Register($op1$$reg), zr, *($lbl$$label), /* is_far */ true);
   %}
 
   ins_pipe(pipe_cmpz_branch);

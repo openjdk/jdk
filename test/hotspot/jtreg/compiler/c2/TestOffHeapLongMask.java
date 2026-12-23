@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, Loongson Technology Co. Ltd. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,19 +23,34 @@
 
 /*
  * @test
- * @bug 8233885
- * @requires (vm.opt.TieredStopAtLevel == null | vm.opt.TieredStopAtLevel == 4)
- * @summary CompLevel_initial_compile should be CompLevel_full_optimization for high-only mode
- * @run main/othervm -XX:+IgnoreUnrecognizedVMOptions -Xcomp -XX:CompilationMode=high-only
- *                   -XX:CompileCommand=compileonly,java.lang.Object::<init>
- *                   compiler.compilercontrol.CompilationModeHighOnlyTest
- *
+ * @bug 8400346
+ * @summary Masks on off-heap long loads must not be mistaken for object mark word tests.
+ * @library /test/lib
+ * @run main ${test.main.class}
+ * @run main/othervm -Xbatch -XX:-TieredCompilation
+ *                   -XX:CompileCommand=compileonly,${test.main.class}::test
+ *                   ${test.main.class}
  */
 
-package compiler.compilercontrol;
+package compiler.c2;
 
-public class CompilationModeHighOnlyTest{
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+
+import jdk.test.lib.Asserts;
+
+public class TestOffHeapLongMask {
+    static final MemorySegment SEGMENT = Arena.ofAuto().allocate(ValueLayout.JAVA_LONG);
+
+    static long test() {
+        return SEGMENT.get(ValueLayout.JAVA_LONG, 0) & 0x80L;
+    }
+
     public static void main(String[] args) {
-        System.out.println("Passed");
+        SEGMENT.set(ValueLayout.JAVA_LONG, 0, 0x80L);
+        for (int i = 0; i < 20_000; i++) {
+            Asserts.assertEQ(test(), 0x80L);
+        }
     }
 }

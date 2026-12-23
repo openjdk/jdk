@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2014, 2018, Red Hat Inc. All rights reserved.
  * Copyright (c) 2020, 2023, Huawei Technologies Co., Ltd. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
@@ -61,18 +61,12 @@ class NativeInstruction {
     return uint_at(0);
   }
 
-  bool is_jal()                             const { return MacroAssembler::is_jal_at(addr_at(0));         }
   bool is_movptr()                          const { return MacroAssembler::is_movptr1_at(addr_at(0)) ||
                                                            MacroAssembler::is_movptr2_at(addr_at(0));     }
-  bool is_movptr1()                         const { return MacroAssembler::is_movptr1_at(addr_at(0));     }
-  bool is_movptr2()                         const { return MacroAssembler::is_movptr2_at(addr_at(0));     }
   bool is_auipc()                           const { return MacroAssembler::is_auipc_at(addr_at(0));       }
   bool is_jump()                            const { return MacroAssembler::is_jump_at(addr_at(0));        }
-  bool is_call()                            const { return is_call_at(addr_at(0));                        }
-  static bool is_call_at(address addr);
 
   bool is_nop() const;
-  bool is_jump_or_nop();
   bool is_safepoint_poll();
   bool is_stop();
 
@@ -296,10 +290,6 @@ inline NativeGeneralJump* nativeGeneralJump_at(address addr) {
 inline bool NativeInstruction::is_nop() const {
   uint32_t insn = Assembler::ld_instr(addr_at(0));
   return insn == 0x13;
-}
-
-inline bool NativeInstruction::is_jump_or_nop() {
-  return is_nop() || is_jump();
 }
 
 // A NativePostCallNop takes the form of three instructions:

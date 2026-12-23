@@ -2828,16 +2828,6 @@ bool G1STWSubjectToDiscoveryClosure::do_object_b(oop obj) {
   return _g1h->is_in_cset(obj) || _g1h->heap_region_containing(obj)->is_survivor();
 }
 
-void G1CollectedHeap::make_pending_list_reachable() {
-  if (collector_state()->is_in_concurrent_start_gc()) {
-    oop pll_head = Universe::reference_pending_list();
-    if (pll_head != nullptr) {
-      // Any valid worker id is fine here as we are in the VM thread and single-threaded.
-      _cm->mark_in_bitmap(0 /* worker_id */, pll_head);
-    }
-  }
-}
-
 void G1CollectedHeap::set_humongous_stats(uint num_humongous_total, uint num_humongous_candidates) {
   _num_humongous_objects = num_humongous_total;
   _num_humongous_reclaim_candidates = num_humongous_candidates;

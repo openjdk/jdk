@@ -51,7 +51,10 @@ class ObjectWaiter : public CHeapObj<mtThread> {
   // The frozen frame's method and its class-loader dependencies keep the class alive.
   InstanceKlass* _class_to_be_initialized;
   ObjectMonitor* _monitor;
+#if INCLUDE_JFR
   uint64_t  _notifier_tid;
+  JfrTicks    _start_time;
+#endif
   int         _recursions;
   volatile TStates TState;
   bool           _is_wait;
@@ -75,6 +78,10 @@ class ObjectWaiter : public CHeapObj<mtThread> {
   void wait_reenter_begin(ObjectMonitor *mon);
   void wait_reenter_end(ObjectMonitor *mon);
   const char* getTStateName(TStates state);
+#if INCLUDE_JFR
+  JfrTicks start_time() const { return _start_time; }
+  void set_start_time() { _start_time = JfrTicks::now(); }
+#endif
   void set_bad_pointers() {
 #ifdef ASSERT
     this->_prev  = (ObjectWaiter*) badAddressVal;
@@ -374,6 +381,7 @@ class ObjectMonitor : public CHeapObj<mtObjectMonitor> {
   bool      deflate_monitor(Thread* current);
 
   // JFR support
+  uint64_t previous_owner_tid() const { return _previous_owner_tid; }
   static bool is_jfr_excluded(const Klass* monitor_klass);
 };
 

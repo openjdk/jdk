@@ -6152,6 +6152,9 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
     if (reg_state[to->value()] == reg_readonly) {
       return false; // Not yet writable
     }
+    // The calling convention always passes uncompressed oops
+    bool is_dbl_word = is_double_word_type(bt) || is_reference_type(bt);
+    assert(bt != T_ADDRESS, "would require update to formula above");
     if (from->is_reg()) {
       if (to->is_reg()) {
         if (from->is_XMMRegister()) {
@@ -6175,7 +6178,19 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
             movflt(to_addr, from->as_XMMRegister());
           }
         } else {
-          movq(to_addr, from->as_Register());
+          if (is_dbl_word) {
+            movq(to_addr, from->as_Register());
+          } else {
+#ifdef ASSERT
+            shlq(from->as_Register(), 32);
+            orq(from->as_Register(), 0x12345678);
+            rolq(from->as_Register(), 32);
+            movq(to_addr, from->as_Register());
+            movl(from->as_Register(), from->as_Register());
+#else
+            movl(to_addr, from->as_Register());
+#endif
+          }
         }
       }
     } else {
@@ -6189,12 +6204,29 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
             movflt(to->as_XMMRegister(), from_addr);
           }
         } else {
-          movq(to->as_Register(), from_addr);
+          if (is_dbl_word) {
+            movq(to->as_Register(), from_addr);
+          } else {
+            movl(to->as_Register(), from_addr);
+          }
         }
       } else {
         int st_off = to->reg2stack() * VMRegImpl::stack_slot_size + wordSize;
-        movq(r13, from_addr);
-        movq(Address(rsp, st_off), r13);
+        if (is_dbl_word) {
+          movq(r13, from_addr);
+          movq(Address(rsp, st_off), r13);
+        } else {
+          movl(r13, from_addr);
+#ifdef ASSERT
+          shlq(r13, 32);
+          orq(r13, 0x12345678);
+          rolq(r13, 32);
+          movq(Address(rsp, st_off), r13);
+#else
+
+          movl(Address(rsp, st_off), r13);
+#endif
+        }
       }
     }
   }
@@ -9449,8 +9481,10 @@ void MacroAssembler::byte_array_inflate(Register src, Register dst, Register len
     testl(len, -16);
     jcc(Assembler::zero, below_threshold);
 
-    testl(len, -1 * AVX3Threshold);
-    jcc(Assembler::zero, avx3_threshold);
+    if (AVX3Threshold != 0) {
+      testl(len, -1 * AVX3Threshold);
+      jcc(Assembler::zero, avx3_threshold);
+    }
 
     // In order to use only one arithmetic operation for the main loop we use
     // this pre-calculation
@@ -10269,6 +10303,12 @@ void MacroAssembler::generate_fill_avx3(BasicType type, Register to, Register va
       mov(rtmp, to);
       andq(rtmp, 31);
       jccb(Assembler::zero, L_fill_128_bytes_loop_header);
+      if (shift > 0) {
+        // 'to' is not element-aligned: a whole number of elements can never
+        // reach a 32-byte boundary, so skip the vector alignment pre-header.
+        testl(rtmp, (1 << shift) - 1);
+        jccb(Assembler::notZero, L_fill_128_bytes_loop_header);
+      }
       negq(rtmp);
       addq(rtmp, 32);
       mov64(r8, -1L);
@@ -10339,6 +10379,12 @@ void MacroAssembler::generate_fill_avx3(BasicType type, Register to, Register va
       movq(rtmp, to);
       andq(rtmp, 63);
       jccb(Assembler::zero, L_fill_192_bytes_loop_header_zmm);
+      if (shift > 0) {
+        // 'to' is not element-aligned: a whole number of elements can never
+        // reach a 64-byte boundary, so skip the vector alignment pre-header.
+        testl(rtmp, (1 << shift) - 1);
+        jccb(Assembler::notZero, L_fill_192_bytes_loop_header_zmm);
+      }
       negq(rtmp);
       addq(rtmp, 64);
       mov64(r8, -1L);
@@ -10802,4 +10848,118 @@ void MacroAssembler::load_aotrc_address(Register reg, address a) {
 void MacroAssembler::setcc(Assembler::Condition comparison, Register dst) {
   setb(comparison, dst);
   movzbl(dst, dst);
+}
+
+int MacroAssembler::scalarized_entry(const CompiledEntrySignature* ces, int frame_size_in_bytes,
+                                     int bang_size_in_bytes, int sp_offset_for_orig_pc,
+                                     Label& verified_value_entry_label, bool is_value_ro_entry,
+                                     bool for_native_wrapper) {
+  assert(ValueTypePassFieldsAsArgs, "sanity");
+  // Make sure there is enough stack space for this method's activation.
+  assert(bang_size_in_bytes >= frame_size_in_bytes, "stack bang size incorrect");
+  generate_stack_overflow_check(bang_size_in_bytes);
+
+  GrowableArray<SigEntry>* sig    = ces->sig();
+  GrowableArray<SigEntry>* sig_cc = is_value_ro_entry ? ces->sig_cc_ro() : ces->sig_cc();
+  VMRegPair* regs      = ces->regs();
+  VMRegPair* regs_cc   = is_value_ro_entry ? ces->regs_cc_ro() : ces->regs_cc();
+  int args_on_stack    = ces->args_on_stack();
+  int args_on_stack_cc = is_value_ro_entry ? ces->args_on_stack_cc_ro() : ces->args_on_stack_cc();
+
+  assert(sig->length() <= sig_cc->length(), "Zero-sized value class not allowed!");
+  BasicType* sig_bt = NEW_RESOURCE_ARRAY(BasicType, sig_cc->length());
+  int args_passed = sig->length();
+  int args_passed_cc = SigEntry::fill_sig_bt(sig_cc, sig_bt);
+
+  // Create a temp frame so we can call into the runtime. It must be properly set up to accommodate GC.
+  if (for_native_wrapper) {
+    enter();
+    subptr(rsp, frame_size_in_bytes - 2*wordSize);
+  } else {
+    build_c1_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, true);
+  }
+
+  // The runtime call might safepoint, make sure nmethod entry barrier is executed
+  BarrierSetAssembler* bs = BarrierSet::barrier_set()->barrier_set_assembler();
+  // C1/native code is not hot enough to micro optimize the nmethod entry barrier with an out-of-line stub
+  bs->nmethod_entry_barrier(this, nullptr /* slow_path */, nullptr /* continuation */);
+
+  mov_metadata(rbx, ces->method());
+  if (is_value_ro_entry) {
+    call(RuntimeAddress(SharedRuntime::buffer_value_args_no_receiver_entry()));
+  } else {
+    call(RuntimeAddress(SharedRuntime::buffer_value_args_entry()));
+  }
+  int rt_call_offset = offset();
+
+  // Remove the temp frame
+  if (for_native_wrapper) {
+    leave();
+  } else {
+    addptr(rsp, frame_size_in_bytes);
+    pop(rbp);
+  }
+
+  assert(args_on_stack <= args_on_stack_cc, "Sanity check");
+
+  shuffle_value_args(true, is_value_ro_entry, sig_cc,
+                     args_passed_cc, args_on_stack_cc, regs_cc, // from
+                     args_passed, args_on_stack, regs,          // to
+                     0, rax);
+
+  // Create the real frame. Below jump will then skip over the stack banging and frame
+  // setup code in the verified_value_entry.
+  if (for_native_wrapper) {
+    enter();
+    subptr(rsp, frame_size_in_bytes - 2*wordSize);
+  } else {
+    build_c1_frame_helper(frame_size_in_bytes, sp_offset_for_orig_pc, false);
+  }
+
+  jmp(verified_value_entry_label);
+  return rt_call_offset;
+}
+
+void MacroAssembler::build_c1_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc, bool reset_orig_pc) {
+  push(rbp);
+
+  if (PreserveFramePointer) {
+    mov(rbp, rsp);
+  }
+  decrement(rsp, frame_size_in_bytes);
+
+  if (reset_orig_pc) {
+    // Zero orig_pc to detect deoptimization during buffering in the entry points
+    movptr(Address(rsp, sp_offset_for_orig_pc), 0);
+  }
+}
+
+void MacroAssembler::maybe_return_value_as_fields() {
+  Label skip;
+  Label not_null;
+  testptr(rax, rax);
+  jcc(Assembler::notZero, not_null);
+  // Returned value is null, zero all return registers because they may belong to oop fields
+  xorq(j_rarg0, j_rarg0);
+  xorq(j_rarg1, j_rarg1);
+  xorq(j_rarg2, j_rarg2);
+  xorq(j_rarg3, j_rarg3);
+  xorq(j_rarg4, j_rarg4);
+  xorq(j_rarg5, j_rarg5);
+  jmp(skip);
+  bind(not_null);
+
+  // Check if we are returning a non-null value type and load its fields into registers
+  test_oop_is_not_value_type(rax, rscratch1, skip, /* can_be_null= */ false);
+
+  // Load fields from a buffered value with a value class specific handler
+  load_klass(rdi, rax, rscratch1);
+  movptr(rdi, Address(rdi, ValueKlass::adr_members_offset()));
+  movptr(rdi, Address(rdi, ValueKlass::unpack_handler_offset()));
+  // Unpack handler can be null if value type is not scalarizable in returns
+  testptr(rdi, rdi);
+  jcc(Assembler::zero, skip);
+  call(rdi);
+
+  bind(skip);
 }
