@@ -113,8 +113,6 @@ using MacroAssembler::null_check;
 
   void load_parameter(int offset_in_words, Register reg);
 
-  void inline_cache_check(Register receiver, Register iCache, Label &L);
-
   static const int c1_double_branch_mask = 1 << 3; // depend on c1_float_cond_branch
   void c1_cmp_branch(int cmpFlag, Register op1, Register op2, Label& label, BasicType type, bool is_far);
   void c1_float_cmp_branch(int cmpFlag, FloatRegister op1, FloatRegister op2, Label& label,

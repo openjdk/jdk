@@ -281,7 +281,8 @@ public class TestBasicFunctionality {
     // Merge value objects created from two branches
     @Test
     // TODO 8384979
-    // @IR(failOn = {ALLOC_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS, UNSTABLE_IF_TRAP, PREDICATE_TRAP}, phase = CompilePhase.BEFORE_MACRO_EXPANSION)
+    @IR(skip = true,
+        failOn = {ALLOC_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS, UNSTABLE_IF_TRAP, PREDICATE_TRAP}, phase = CompilePhase.BEFORE_MACRO_EXPANSION)
     public long test8(boolean b) {
         MyValue1 v;
         if (b) {
@@ -302,12 +303,14 @@ static MyValue1 tmp = null;
     // Merge value objects created from two branches
     @Test
     // TODO 8380875, 8384979
-    // @IR(applyIf = {"ValueTypePassFieldsAsArgs", "true"},
-    //     counts = {ALLOC_OF_MYVALUE_KLASS, "= 1", LOAD_OF_ANY_KLASS, "= 19", STORE_OF_ANY_KLASS, "= 3"},
-    //     failOn = {UNSTABLE_IF_TRAP, PREDICATE_TRAP})
-    // @IR(applyIf = {"ValueTypePassFieldsAsArgs", "false"},
-    //     counts = {ALLOC_OF_MYVALUE_KLASS, "= 2", STORE_OF_ANY_KLASS, "= 19"},
-    //     failOn = {LOAD_OF_ANY_KLASS, UNSTABLE_IF_TRAP, PREDICATE_TRAP})
+    @IR(skip = true,
+        applyIf = {"ValueTypePassFieldsAsArgs", "true"},
+        counts = {ALLOC_OF_MYVALUE_KLASS, "= 1", LOAD_OF_ANY_KLASS, "= 19", STORE_OF_ANY_KLASS, "= 3"},
+        failOn = {UNSTABLE_IF_TRAP, PREDICATE_TRAP})
+    @IR(skip = true,
+        applyIf = {"ValueTypePassFieldsAsArgs", "false"},
+        counts = {ALLOC_OF_MYVALUE_KLASS, "= 2", STORE_OF_ANY_KLASS, "= 19"},
+        failOn = {LOAD_OF_ANY_KLASS, UNSTABLE_IF_TRAP, PREDICATE_TRAP})
     public MyValue1 test9(boolean b, int localrI, long localrL) {
         MyValue1 v;
         if (b) {
@@ -790,12 +793,11 @@ static MyValue1 tmp = null;
         }
     }
 
-    // Verify that C2 recognizes value class loads and re-uses the oop to avoid allocations
+    // Verify that C2 recognizes value class loads
     @Test
     @IR(applyIf = {"UseArrayFlattening", "true"},
-        failOn = {ALLOC_OF_MYVALUE_KLASS, ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
+        failOn = {ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
     public MyValue3 test30() {
-        // C2 can re-use the oop of staticVal3 because staticVal3 is equal to copy
         MyValue3[] va = (MyValue3[])ValueClass.newNullRestrictedNonAtomicArray(MyValue3.class, 1, MyValue3.DEFAULT);
         MyValue3 copy = MyValue3.copy(staticVal3);
         va[0] = copy;
@@ -812,13 +814,11 @@ static MyValue1 tmp = null;
         staticVal3.verify(vt);
     }
 
-    // Verify that C2 recognizes value class loads and re-uses the oop to avoid allocations
+    // Verify that C2 recognizes value class loads
     @Test
     @IR(applyIf = {"ValueTypeReturnedAsFields", "false"},
-        failOn = {ALLOC_OF_MYVALUE_KLASS, ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
+        failOn = {ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
     public MyValue3 test31() {
-        // C2 can re-use the oop returned by createDontInline()
-        // because the corresponding value object is equal to 'copy'.
         MyValue3[] va = (MyValue3[])ValueClass.newNullRestrictedNonAtomicArray(MyValue3.class, 1, MyValue3.DEFAULT);
         MyValue3 copy = MyValue3.copy(MyValue3.createDontInline());
         va[0] = copy;
@@ -834,12 +834,11 @@ static MyValue1 tmp = null;
         staticVal3.verify(vt);
     }
 
-    // Verify that C2 recognizes value class loads and re-uses the oop to avoid allocations
+    // Verify that C2 recognizes value class loads
     @Test
     @IR(applyIf = {"ValueTypePassFieldsAsArgs", "false"},
-        failOn = {ALLOC_OF_MYVALUE_KLASS, ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
+        failOn = {ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
     public MyValue3 test32(MyValue3 vt) {
-        // C2 can re-use the oop of vt because vt is equal to 'copy'.
         MyValue3[] va = (MyValue3[])ValueClass.newNullRestrictedNonAtomicArray(MyValue3.class, 1, MyValue3.DEFAULT);
         MyValue3 copy = MyValue3.copy(vt);
         va[0] = copy;
@@ -886,8 +885,6 @@ static MyValue1 tmp = null;
     // C2 code should load and use the all-zero oop from the java mirror.
     @Test
     // The concept of a pre-allocated "all-zero value" was removed.
-    // @IR(applyIf = {"UseArrayFlattening", "true"},
-    //     failOn = {ALLOC_OF_MYVALUE_KLASS, ALLOC_ARRAY_OF_MYVALUE_KLASS, LOAD_OF_ANY_KLASS, STORE_OF_ANY_KLASS, LOOP, UNSTABLE_IF_TRAP, PREDICATE_TRAP})
     public MyValue3 test34() {
         // Explicitly create all-zero value
         MyValue3 vt = MyValue3.createDefault();
@@ -921,8 +918,6 @@ static MyValue1 tmp = null;
     // Same as above but manually initialize value class fields to all-zero.
     @Test
     // The concept of a pre-allocated "all-zero value" was removed.
-    // @IR(applyIf = {"UseArrayFlattening", "true"},
-    //     failOn = {ALLOC_OF_MYVALUE_KLASS, ALLOC_ARRAY_OF_MYVALUE_KLASS, LOAD_OF_ANY_KLASS, STORE_OF_ANY_KLASS, LOOP, UNSTABLE_IF_TRAP, PREDICATE_TRAP})
     public MyValue3 test35(MyValue3 vt) {
         vt = MyValue3.setC(vt, (char)0);
         vt = MyValue3.setBB(vt, (byte)0);
@@ -961,7 +956,8 @@ static MyValue1 tmp = null;
 
     @Test
     // TODO 8384979
-    // @IR(failOn = {ALLOC_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS, UNSTABLE_IF_TRAP, PREDICATE_TRAP})
+    @IR(skip = true,
+        failOn = {ALLOC_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS, UNSTABLE_IF_TRAP, PREDICATE_TRAP})
     public long test36(boolean b) {
         Object o;
         if (b) {
@@ -1123,10 +1119,10 @@ static MyValue1 tmp = null;
 
     static MyValue41 field41;
 
-    // Test detection of value object copies and removal of the MemBarRelease following the value buffer initialization
+    // Test that a copied argument can be stored in a static field.
     @Test
     @IR(applyIf = {"ValueTypePassFieldsAsArgs", "false"},
-        failOn = {ALLOC_OF_MYVALUE_KLASS, ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
+        failOn = {ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
     public void test41(MyValue41 val) {
         field41 = new MyValue41(val.x);
     }
@@ -1143,10 +1139,10 @@ static MyValue1 tmp = null;
         Asserts.assertEQ(val, new MyValue41(rI));
     }
 
-    // Same as test41 but with call argument requiring buffering
+    // Same as test41 but with call argument
     @Test
     @IR(applyIf = {"ValueTypePassFieldsAsArgs", "false"},
-        failOn = {ALLOC_OF_MYVALUE_KLASS, ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
+        failOn = {ALLOC_ARRAY_OF_MYVALUE_KLASS, STORE_OF_ANY_KLASS})
     public void test42(MyValue41 val) {
         test42_helper(new MyValue41(val.x));
     }
@@ -1243,7 +1239,8 @@ static MyValue1 tmp = null;
 
     @Test
     // TODO 8357580 more aggressive flattening
-    // @IR(applyIfAnd = {"UseFieldFlattening", "true", "UseNullableAtomicValueFlattening", "true"}, counts = {IRNode.LOAD_I, "1", IRNode.LOAD_B, "1"})
+    @IR(skip = true,
+        applyIfAnd = {"UseFieldFlattening", "true", "UseNullableAtomicValueFlattening", "true"}, counts = {IRNode.LOAD_I, "1", IRNode.LOAD_B, "1"})
     public Integer test45(Object arg) {
         return ((MyValue45ValueHolder) arg).v.v;
     }
@@ -1258,8 +1255,10 @@ static MyValue1 tmp = null;
 
     @Test
     // TODO 8357580 more aggressive flattening
-    // @IR(applyIfAnd = {"UseFieldFlattening", "true", "UseNullableAtomicValueFlattening", "true"}, counts = {IRNode.LOAD_L, "1"})
-    // @IR(applyIfAnd = {"UseFieldFlattening", "true", "UseNullableAtomicValueFlattening", "true"}, failOn = {IRNode.LOAD_I, IRNode.LOAD_B})
+    @IR(skip = true,
+        applyIfAnd = {"UseFieldFlattening", "true", "UseNullableAtomicValueFlattening", "true"}, counts = {IRNode.LOAD_L, "1"})
+    @IR(skip = true,
+        applyIfAnd = {"UseFieldFlattening", "true", "UseNullableAtomicValueFlattening", "true"}, failOn = {IRNode.LOAD_I, IRNode.LOAD_B})
     public Integer test46(Object arg) {
         return ((MyValue45Holder) arg).v.v;
     }
@@ -1329,5 +1328,21 @@ static MyValue1 tmp = null;
     public void test48_verifier() {
         MyValue47Holder v = new MyValue47Holder(rI);
         Asserts.assertEQ(test48(), v);
+    }
+
+    // Verify that the non-escaping copy reuses the existing oop.
+    @Test
+    @IR(failOn = {ALLOC_OF_MYVALUE_KLASS})
+    public int test49(int index) {
+        MyValue41 copy = new MyValue41(field41.x);
+        Object[] array = {field41, copy};
+        return ((MyValue41)array[index & 1]).x;
+    }
+
+    @Run(test = "test49")
+    public void test49_verifier() {
+        field41 = new MyValue41(rI);
+        Asserts.assertEQ(test49(0), rI);
+        Asserts.assertEQ(test49(1), rI);
     }
 }

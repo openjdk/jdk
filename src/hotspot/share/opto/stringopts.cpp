@@ -49,7 +49,7 @@ class StringConcat : public ResourceObj {
   Node*               _arguments;      // The list of arguments to be concatenated
   GrowableArray<int>  _mode;           // into a String along with a mode flag
                                        // indicating how to treat the value.
-  Node_List<const Node> _constructors; // List of constructors (many in case of stacked concat)
+  Node_List<const CallStaticJavaNode> _constructors; // List of constructors (many in case of stacked concat)
   Node_List<Node>     _control;        // List of control nodes that will be deleted
   Node_List<CallStaticJavaNode> _uncommon_traps;  // Uncommon traps that needs to be rewritten
                                                   // to restart at the initial JVMState.
@@ -182,9 +182,9 @@ class StringConcat : public ResourceObj {
     assert(!_control.contains(ctrl), "only push once");
     _control.push(ctrl);
   }
-  void add_constructor(const Node* init) {
-    assert(!_constructors.contains(init), "only push once");
-    _constructors.push(init);
+  void add_constructor(const CallStaticJavaNode* constructor) {
+    assert(!_constructors.contains(constructor), "only push once");
+    _constructors.push(constructor);
   }
   CallStaticJavaNode* end() { return _end; }
   AllocateNode* begin() { return _begin; }
@@ -554,7 +554,7 @@ StringConcat* PhaseStringOpts::build_candidate(CallStaticJavaNode* call) {
       }
       // Find the constructor call
       Node* result = alloc->result_cast();
-      if (result == nullptr || !result->is_CheckCastPP() || alloc->in(TypeFunc::Memory)->is_top()) {
+      if (!Node::is<CheckCastPPNode>(result) || alloc->in(TypeFunc::Memory)->is_top()) {
         // strange looking allocation
 #ifndef PRODUCT
         if (PrintOptimizeStringConcat) {
@@ -564,7 +564,7 @@ StringConcat* PhaseStringOpts::build_candidate(CallStaticJavaNode* call) {
 #endif
         break;
       }
-      Node* constructor = nullptr;
+      CallStaticJavaNode* constructor = nullptr;
       for (SimpleDUIterator i(result); i.has_next(); i.next()) {
         CallStaticJavaNode *use = i.get()->isa_CallStaticJava();
         if (use != nullptr &&
@@ -861,7 +861,7 @@ bool StringConcat::validate_mem_flow() {
       // Now here's the main invariant in our case:
       // For memory between the constructor, and appends, and toString we should only see bottom memory,
       // produced by the previous call we know about.
-      if (!_constructors.contains(curr)) {
+      if (!_constructors.contains(curr->isa_CallStaticJava())) {
         NOT_PRODUCT(path.push(curr);)
         Node* mem = curr->in(TypeFunc::Memory);
         assert(mem != nullptr, "calls should have memory edge");
@@ -932,8 +932,8 @@ bool StringConcat::validate_mem_flow() {
               ctrl = copy->is_copy();
             } else { // a cast
               assert(ctrl->req() == 3 &&
-                     ctrl->in(1) != nullptr && ctrl->in(1)->is_Proj() &&
-                     ctrl->in(2) != nullptr && ctrl->in(2)->is_Proj() &&
+                     Node::is<ProjNode>(ctrl->in(1)) &&
+                     Node::is<ProjNode>(ctrl->in(2)) &&
                      ctrl->in(1)->in(0) == ctrl->in(2)->in(0) &&
                      ctrl->in(1)->in(0) != nullptr && ctrl->in(1)->in(0)->is_If(),
                      "must be a simple diamond");
@@ -986,7 +986,7 @@ bool StringConcat::validate_control_flow() {
   // safe to transform the graph as we would expect.
 
   // Check to see if this resulted in too many uncommon traps previously
-  if (Compile::current()->too_many_traps(_begin->jvms()->method(), _begin->jvms()->bci(),
+  if (Compile::current()->too_many_traps_or_recompiles(_begin->jvms()->method(), _begin->jvms()->bci(),
                         Deoptimization::Reason_intrinsic)) {
     return false;
   }
@@ -1160,10 +1160,10 @@ bool StringConcat::validate_control_flow() {
         continue;
       }
       if (ptr->req() == 3 &&
-          ptr->in(1) != nullptr && ptr->in(1)->is_Proj() &&
-          ptr->in(2) != nullptr && ptr->in(2)->is_Proj() &&
+          Node::is<ProjNode>(ptr->in(1)) &&
+          Node::is<ProjNode>(ptr->in(2)) &&
           ptr->in(1)->in(0) == ptr->in(2)->in(0) &&
-          ptr->in(1)->in(0) != nullptr && ptr->in(1)->in(0)->is_If()) {
+          Node::is<IfNode>(ptr->in(1)->in(0))) {
         // Simple diamond.
         // XXX should check for possibly merging stores.  simple data merges are ok.
         // The IGVN will make this simple diamond go away when it
@@ -1452,7 +1452,7 @@ void PhaseStringOpts::getChars(GraphKit& kit, Node* arg, Node* dst_array, BasicT
   Node* ch = __ AddI(r, __ intcon('0'));
   Node* st = __ store_to_memory(kit.control(), kit.array_element_address(dst_array, index, T_BYTE),
                                 ch, bt, MemNode::unordered, false /* require_atomic_access */,
-                                false /* unaligned */, (bt != T_BYTE) /* mismatched */);
+                                false /* unaligned */, (bt != T_BYTE) /* mismatched */, false, false, 0);
 
   iff = kit.create_and_map_if(head, __ Bool(__ CmpI(q, __ intcon(0)), BoolTest::ne),
                               PROB_FAIR, COUNT_UNKNOWN);
@@ -1491,7 +1491,7 @@ void PhaseStringOpts::getChars(GraphKit& kit, Node* arg, Node* dst_array, BasicT
     Node* index = __ SubI(charPos, __ intcon((bt == T_BYTE) ? 1 : 2));
     st = __ store_to_memory(kit.control(), kit.array_element_address(dst_array, index, T_BYTE),
                             sign, bt, MemNode::unordered, false /* require_atomic_access */, false /* unaligned */,
-                            (bt != T_BYTE) /* mismatched */);
+                            (bt != T_BYTE) /* mismatched */, false, false, 0);
 
     final_merge->init_req(merge_index + 1, kit.control());
     final_mem->init_req(merge_index + 1, st);
@@ -1931,7 +1931,7 @@ void PhaseStringOpts::replace_string_concat(StringConcat* sc) {
           PreserveJVMState pjvms(&kit);
           kit.set_control(__ IfFalse(iff));
           kit.uncommon_trap(Deoptimization::Reason_intrinsic,
-                            Deoptimization::Action_maybe_recompile);
+                            Deoptimization::Action_maybe_recompile, nullptr, nullptr, false, /*keep_exact_action=*/false);
         }
         kit.set_control(__ IfTrue(iff));
         break;
