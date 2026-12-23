@@ -151,11 +151,7 @@
 #include "gc/shenandoah/shenandoahNumberSeq.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.hpp"
 #include "memory/iterator.hpp"
-#include "memory/memoryReserver.hpp"
 #include "memory/reservedSpace.hpp"
-#include "runtime/java.hpp"
-#include "runtime/os.hpp"
-#include "utilities/align.hpp"
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/powerOfTwo.hpp"
 
@@ -195,6 +191,8 @@ private:
   CardValue* _byte_map;         // Points to first entry within the card table
   CardValue* _byte_map_base;    // Points to byte_map minus the bias computed from address of heap memory
 
+  size_t slice_start_index(ShenandoahHeapRegion* r) const;
+
 public:
 
   // count is the number of cards represented by the card table.
@@ -224,15 +222,14 @@ public:
   // See comment in ShenandoahScanRemembered
   inline void mark_read_table_as_clean();
 
-  inline void mark_write_table_as_clean();
-
   // See comment in ShenandoahScanRemembered
   void swap_card_tables();
 
   void commit_cards(ShenandoahHeapRegion* r);
   void uncommit_cards(ShenandoahHeapRegion* r);
+
+  // Returns true if any region other than r in r's slice is committed.
   bool has_committed_neighbor(ShenandoahHeapRegion* r, size_t regions_per_slice) const;
-  size_t slice_index(ShenandoahHeapRegion* r, size_t regions_per_slice) const;
 };
 
 // A ShenandoahCardCluster represents the minimal unit of work
@@ -359,7 +356,12 @@ private:
   size_t _bytes_per_slice;
   size_t _regions_per_slice;
 
+  char* slice_start_addr(ShenandoahHeapRegion* r) const;
+
 public:
+  ShenandoahCardCluster(ShenandoahDirectCardMarkRememberedSet* rs);
+  ~ShenandoahCardCluster();
+
   // If we're setting first_start, assume the card has an object.
   inline void set_first_start(size_t card_index, uint8_t value) {
     _object_starts[card_index].offsets.first = ObjectStartsInCardRegion | value;
@@ -391,51 +393,6 @@ public:
 
   void commit_object_starts(ShenandoahHeapRegion* r);
   void uncommit_object_starts(ShenandoahHeapRegion* r);
-
-  ShenandoahCardCluster(ShenandoahDirectCardMarkRememberedSet* rs) {
-    _rs = rs;
-    _end_of_heap = ShenandoahHeap::heap()->end();
-
-    const size_t page_size = os::vm_page_size();
-    const size_t alignment = MAX2(page_size, os::vm_allocation_granularity());
-    const size_t reserved_bytes = align_up((rs->total_cards() + 1) * sizeof(crossing_info), alignment); // the +1 is to account for card table guarding entry
-    _object_starts_space = MemoryReserver::reserve(reserved_bytes, alignment, page_size, mtGC);
-    if (!_object_starts_space.is_reserved()) {
-      vm_exit_during_initialization("Could not reserve enough space for the object starts array");
-    }
-
-    _object_starts = (crossing_info*) _object_starts_space.base();
-    size_t object_start_bytes_per_region = rs->cards_per_region() * sizeof(crossing_info);
-
-    guarantee(object_start_bytes_per_region != 0, "Object start bytes per region should not be zero");
-    guarantee(is_power_of_2(object_start_bytes_per_region),
-              "Object start bytes per region should be power of two: %zu", object_start_bytes_per_region);
-
-    if (object_start_bytes_per_region >= page_size) {
-      _regions_per_slice = 1;
-      _bytes_per_slice = object_start_bytes_per_region;
-    } else {
-      _regions_per_slice = page_size / object_start_bytes_per_region;
-      _bytes_per_slice = page_size;
-    }
-
-    guarantee(_regions_per_slice >= 1, "Should have at least one region per slice: %zu", _regions_per_slice);
-    guarantee(((_bytes_per_slice) % page_size) == 0,
-              "Object start slices should be page-granular: bps = %zu, page size = %zu",
-              _bytes_per_slice, page_size);
-
-    size_t object_starts_init_commit = ShenandoahHeap::heap()->initial_capacity() / CardTable::card_size() * sizeof(crossing_info);
-    object_starts_init_commit = align_up(object_starts_init_commit, _bytes_per_slice);
-    object_starts_init_commit = MIN2(_object_starts_space.size(), object_starts_init_commit);
-
-    os::commit_memory_or_exit(_object_starts_space.base(), object_starts_init_commit, _object_starts_space.alignment(), false,
-                              "Cannot commit memory for the object starts array");
-  }
-
-  ~ShenandoahCardCluster() {
-    MemoryReserver::release(_object_starts_space);
-    _object_starts = nullptr;
-  }
 
   // There is one entry within the object_starts array for each card entry.
   //
@@ -821,8 +778,6 @@ public:
   // concurrently operate on the "read" table while mutators effect changes on
   // the "write" table.
   void mark_read_table_as_clean();
-
-  void mark_write_table_as_clean();
 
   // Swaps read and write card tables pointers in effect setting a clean card
   // table for the next GC cycle.

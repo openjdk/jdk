@@ -109,7 +109,7 @@ public:
   void do_commit(const size_t card_index);
   void do_uncommit(const size_t card_index);
 
-  void clean_card_range(CardValue* table, const size_t count);
+  void clean_card_range(CardValue* start, const size_t count);
 
 private:
   void initialize(const ReservedSpace& card_table);

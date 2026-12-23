@@ -63,10 +63,9 @@ void ShenandoahCardTable::initialize() {
   }
 
   guarantee(_regions_per_slice >= 1, "Should have at least one region per slice: %zu", _regions_per_slice);
-  guarantee(((_bytes_per_slice) % _page_size) == 0,
+  guarantee((_bytes_per_slice % _page_size) == 0,
             "Card table slices should be page-granular: bps = %zu, page size = %zu",
             _bytes_per_slice, _page_size);
-
 
   initialize(write_space);
 
@@ -140,8 +139,8 @@ void ShenandoahCardTable::clean_card_range(CardValue* start, const size_t count)
 void ShenandoahCardTable::do_commit(const size_t card_index) {
   CardValue* read_bp = &(_read_byte_map)[card_index];
   CardValue* write_bp = &(_write_byte_map)[card_index];
-  os::commit_memory_or_exit((char*) read_bp, _bytes_per_slice, false, "Unable to commit card entry for read table");
-  os::commit_memory_or_exit((char*) write_bp, _bytes_per_slice, false, "Unable to commit card entry for write table");
+  os::commit_memory_or_exit((char*) read_bp, _bytes_per_slice, false, "Unable to commit card table slice for read table");
+  os::commit_memory_or_exit((char*) write_bp, _bytes_per_slice, false, "Unable to commit card table slice for write table");
 }
 
 void ShenandoahCardTable::do_uncommit(const size_t card_index) {

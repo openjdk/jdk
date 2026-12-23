@@ -29,7 +29,11 @@
 #include "gc/shenandoah/shenandoahReferenceProcessor.hpp"
 #include "gc/shenandoah/shenandoahScanRemembered.inline.hpp"
 #include "logging/log.hpp"
+#include "memory/memoryReserver.hpp"
+#include "runtime/java.hpp"
+#include "runtime/os.hpp"
 #include "runtime/threads.hpp"
+#include "utilities/align.hpp"
 #include "utilities/powerOfTwo.hpp"
 
 // A closure that takes an oop in the old generation and, if it's pointing
@@ -142,33 +146,70 @@ void ShenandoahDirectCardMarkRememberedSet::mark_read_table_as_clean() {
     return;
   }
 
+  size_t regions_cleaned = 0;
   CardValue* read_table = _card_table->read_byte_map();
   size_t amount = cards_per_region();
   for (size_t i = 0; i < _heap->num_regions(); i++) {
     ShenandoahHeapRegion* region = _heap->get_region(i);
-    size_t index = card_index_for_addr(region->bottom());
-    CardValue* bp = &(read_table)[index];
     if (region->is_committed()) {
+      size_t index = card_index_for_addr(region->bottom());
+      CardValue* bp = &(read_table)[index];
       _card_table->clean_card_range(bp, amount);
+      regions_cleaned++;
     }
   }
   _is_read_table_clean = true;
 
-  // log_develop_debug(gc, barrier)("Cleaned read_table from " PTR_FORMAT " to " PTR_FORMAT, p2i(&(read_table[0])), p2i(end_bp));
+  log_develop_debug(gc, barrier)("Cleaned read table for %zu of %zu regions", regions_cleaned, _heap->num_regions());
 }
 
-void ShenandoahDirectCardMarkRememberedSet::mark_write_table_as_clean() {
-  CardValue* write_table = _card_table->write_byte_map();
-  size_t amount = cards_per_region();
-  for (size_t i = 0; i < _heap->num_regions(); i++) {
-    ShenandoahHeapRegion* region = _heap->get_region(i);
-    size_t index = card_index_for_addr(region->bottom());
-    CardValue* bp = &(write_table)[index];
-    if (region->is_committed()) {
-      _card_table->clean_card_range(bp, amount);
-    }
+ShenandoahCardCluster::ShenandoahCardCluster(ShenandoahDirectCardMarkRememberedSet* rs) :
+  _rs(rs),
+  _end_of_heap(ShenandoahHeap::heap()->end()),
+  _object_starts(nullptr),
+  _bytes_per_slice(0),
+  _regions_per_slice(0) {
+
+  const size_t page_size = os::vm_page_size();
+  const size_t alignment = MAX2(page_size, os::vm_allocation_granularity());
+  // the +1 is to account for card table guarding entry
+  const size_t reserved_bytes = align_up((rs->total_cards() + 1) * sizeof(crossing_info), alignment);
+  _object_starts_space = MemoryReserver::reserve(reserved_bytes, alignment, page_size, mtGC);
+  if (!_object_starts_space.is_reserved()) {
+    vm_exit_during_initialization("Could not reserve enough space for the object starts array");
   }
-  // log_develop_debug(gc, barrier)("Cleaned write_table from " PTR_FORMAT " to " PTR_FORMAT, p2i(&(write_table[0])), p2i(end_bp));
+
+  _object_starts = (crossing_info*) _object_starts_space.base();
+  const size_t object_start_bytes_per_region = rs->cards_per_region() * sizeof(crossing_info);
+
+  guarantee(object_start_bytes_per_region != 0, "Object start bytes per region should not be zero");
+  guarantee(is_power_of_2(object_start_bytes_per_region),
+            "Object start bytes per region should be power of two: %zu", object_start_bytes_per_region);
+
+  if (object_start_bytes_per_region >= page_size) {
+    _regions_per_slice = 1;
+    _bytes_per_slice = object_start_bytes_per_region;
+  } else {
+    _regions_per_slice = page_size / object_start_bytes_per_region;
+    _bytes_per_slice = page_size;
+  }
+
+  guarantee(_regions_per_slice >= 1, "Should have at least one region per slice: %zu", _regions_per_slice);
+  guarantee((_bytes_per_slice % page_size) == 0,
+            "Object start slices should be page-granular: bps = %zu, page size = %zu",
+            _bytes_per_slice, page_size);
+
+  size_t object_starts_init_commit = ShenandoahHeap::heap()->initial_capacity() / CardTable::card_size() * sizeof(crossing_info);
+  object_starts_init_commit = align_up(object_starts_init_commit, _bytes_per_slice);
+  object_starts_init_commit = MIN2(_object_starts_space.size(), object_starts_init_commit);
+
+  os::commit_memory_or_exit(_object_starts_space.base(), object_starts_init_commit, _object_starts_space.alignment(), false,
+                            "Cannot commit memory for the object starts array");
+}
+
+ShenandoahCardCluster::~ShenandoahCardCluster() {
+  MemoryReserver::release(_object_starts_space);
+  _object_starts = nullptr;
 }
 
 // No lock required because arguments align with card boundaries.
@@ -464,14 +505,17 @@ HeapWord* ShenandoahCardCluster::first_object_start(const size_t card_index, con
   return p;
 }
 
+char* ShenandoahCardCluster::slice_start_addr(ShenandoahHeapRegion* r) const {
+  return _object_starts_space.base() + align_down(_rs->card_index_for_addr(r->bottom()) * sizeof(crossing_info), _bytes_per_slice);
+}
+
 void ShenandoahCardCluster::commit_object_starts(ShenandoahHeapRegion* r) {
   if (_rs->has_committed_neighbor(r, _regions_per_slice)) {
     reset_object_range(r->bottom(), r->end());
     return;
   }
 
-  const size_t slice_offset = align_down(_rs->card_index_for_addr(r->bottom()) * sizeof(crossing_info), _bytes_per_slice);
-  os::commit_memory_or_exit(_object_starts_space.base() + slice_offset, _bytes_per_slice, false, "Unable to commit object starts");
+  os::commit_memory_or_exit(slice_start_addr(r), _bytes_per_slice, false, "Unable to commit object starts");
 }
 
 void ShenandoahCardCluster::uncommit_object_starts(ShenandoahHeapRegion* r) {
@@ -479,8 +523,7 @@ void ShenandoahCardCluster::uncommit_object_starts(ShenandoahHeapRegion* r) {
     return;
   }
 
-  const size_t slice_offset = align_down(_rs->card_index_for_addr(r->bottom()) * sizeof(crossing_info), _bytes_per_slice);
-  os::uncommit_memory(_object_starts_space.base() + slice_offset, _bytes_per_slice);
+  os::uncommit_memory(slice_start_addr(r), _bytes_per_slice);
 }
 
 size_t ShenandoahScanRemembered::card_index_for_addr(HeapWord* p) {
@@ -517,10 +560,6 @@ void ShenandoahScanRemembered::mark_range_as_clean(HeapWord* p, size_t num_heap_
 
 void ShenandoahScanRemembered::mark_read_table_as_clean() {
   _rs->mark_read_table_as_clean();
-}
-
-void ShenandoahScanRemembered::mark_write_table_as_clean() {
-  _rs->mark_write_table_as_clean();
 }
 
 void ShenandoahScanRemembered::reset_object_range(HeapWord* from, HeapWord* to) {
@@ -593,7 +632,7 @@ bool ShenandoahScanRemembered::verify_registration(HeapWord* address, Shenandoah
 
     if (end_card_index > index && end_card_index <= _rs->last_valid_index()) {
       ShenandoahHeapRegion* end_region = heap->heap_region_containing(addr_for_card_index(end_card_index));
-      // The next card may belong in an uncommitted region whose entries can't be read.
+      // The next card may belong to an uncommitted region whose entries can't be read.
       if (end_region->is_committed()) {
         // If there is a following object registered on the next card, it should begin where this object ends.
         if (_scc->starts_object(end_card_index) &&
@@ -773,8 +812,8 @@ void ShenandoahDirectCardMarkRememberedSet::swap_card_tables() {
   CardValue* write_table = _card_table->write_byte_map();
   for (size_t i = 0; i < _heap->num_regions(); i++) {
     ShenandoahHeapRegion* region = _heap->get_region(i);
-    size_t index = card_index_for_addr(region->bottom());
     if (region->is_committed()) {
+      size_t index = card_index_for_addr(region->bottom());
       CardValue* start_bp = &(write_table)[index];
       CardValue* end_bp = start_bp + cards_per_region();
       while (start_bp < end_bp) {
@@ -867,10 +906,9 @@ void ShenandoahReconstructRememberedSetTask::work(uint worker_id) {
 
 void ShenandoahDirectCardMarkRememberedSet::commit_cards(ShenandoahHeapRegion* r) {
   const size_t region_card_index = card_index_for_addr(r->bottom());
-  const size_t start_slice_index = align_down(card_index_for_addr(r->bottom()), _card_table->bytes_per_slice());
 
   if (!has_committed_neighbor(r, _card_table->regions_per_slice())) {
-    _card_table->do_commit(start_slice_index);
+    _card_table->do_commit(slice_start_index(r));
   }
 
   CardValue* read_bp = &(_card_table->read_byte_map())[region_card_index];
@@ -884,14 +922,17 @@ void ShenandoahDirectCardMarkRememberedSet::uncommit_cards(ShenandoahHeapRegion*
     return;
   }
 
-  const size_t index = align_down(card_index_for_addr(r->bottom()), _card_table->bytes_per_slice());
-  _card_table->do_uncommit(index);
+  _card_table->do_uncommit(slice_start_index(r));
+}
+
+size_t ShenandoahDirectCardMarkRememberedSet::slice_start_index(ShenandoahHeapRegion* r) const {
+  return align_down(card_index_for_addr(r->bottom()), _card_table->bytes_per_slice());
 }
 
 bool ShenandoahDirectCardMarkRememberedSet::has_committed_neighbor(ShenandoahHeapRegion* r, size_t regions_per_slice) const {
-  const size_t index = slice_index(r, regions_per_slice);
-  const size_t regions_from = regions_per_slice * index;
-  const size_t regions_to = MIN2(_heap->num_regions(), regions_per_slice * (index + 1));
+  const size_t slice = r->index() / regions_per_slice;
+  const size_t regions_from = regions_per_slice * slice;
+  const size_t regions_to = MIN2(_heap->num_regions(), regions_per_slice * (slice + 1));
 
   for (size_t i = regions_from; i < regions_to; i++) {
     if (i == r->index()) continue;
@@ -902,16 +943,14 @@ bool ShenandoahDirectCardMarkRememberedSet::has_committed_neighbor(ShenandoahHea
   return false;
 }
 
-size_t ShenandoahDirectCardMarkRememberedSet::slice_index(ShenandoahHeapRegion* r, size_t regions_per_slice) const {
-  return r->index() / regions_per_slice;
-}
-
 void ShenandoahScanRemembered::commit_remembered_set_for_region(ShenandoahHeapRegion* r) {
+  shenandoah_assert_heaplocked();
   _rs->commit_cards(r);
   _scc->commit_object_starts(r);
 }
 
 void ShenandoahScanRemembered::uncommit_remembered_set_for_region(ShenandoahHeapRegion* r) {
+  shenandoah_assert_heaplocked();
   _rs->uncommit_cards(r);
   _scc->uncommit_object_starts(r);
 }
