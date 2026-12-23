@@ -5309,7 +5309,7 @@ intptr_t InitializeNode::can_capture_store(StoreNode* st, PhaseGVN* phase, bool 
           if (n->is_Store()) {
             failed = true;
             break;
-	  }
+           }
           if (n->as_MergeMem()->memory_at(alias_idx) == m) {
             // We can hit a MergeMemNode (that will likely go away
             // later) that is a direct use of the memory state

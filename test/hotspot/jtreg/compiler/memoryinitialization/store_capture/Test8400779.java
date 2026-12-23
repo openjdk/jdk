@@ -35,7 +35,6 @@
 package compiler.memoryinitialization.store_capture;
 
 public class Test8400779 {
-    
     static Object sink;
 
     static int noLoop(int x, int v, boolean c) {
