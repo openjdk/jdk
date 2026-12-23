@@ -218,7 +218,7 @@ void Parse::array_store(BasicType bt) {
       return;
     }
   }
-  Node* const stored_value = pop_node(bt); // Object to store
+  Node* const stored_value = pop_node(bt); // Value to store
   Node* const array_index = pop();         // Index in the array
   Node* array = pop();                     // The array itself
 
@@ -359,9 +359,14 @@ void Parse::flat_array_store(Node* array, Node* array_index, const Type* elem_ty
     return;
   }
 
-  RegionNode* null_check_region = new RegionNode(3); // 1: null-path, 2: non-null-path
-  null_check_region->init_req(1, top());
-  null_check_region->init_req(2, top());
+  enum {
+    null_path = 1,
+    non_null_path = 2
+  };
+
+  RegionNode* null_check_region = new RegionNode(3);
+  null_check_region->init_req(null_path, top());
+  null_check_region->init_req(non_null_path, top());
 
   PhiNode* mem_phi = PhiNode::make(null_check_region, top(), Type::MEMORY, TypePtr::BOTTOM);
   _gvn.set_type(mem_phi, Type::MEMORY);
@@ -385,9 +390,9 @@ void Parse::flat_array_store(Node* array, Node* array_index, const Type* elem_ty
       is_null_path_dead = false;
       set_control(null_ctrl);
       store_to_unknown_flat_array(array, array_index, null());
-      null_check_region->set_req(1, control());
-      io_phi->set_req(1, i_o());
-      mem_phi->set_req(1, reset_memory());
+      null_check_region->set_req(null_path, control());
+      io_phi->set_req(null_path, i_o());
+      mem_phi->set_req(null_path, reset_memory());
     }
   }
 
@@ -414,9 +419,9 @@ void Parse::flat_array_store(Node* array, Node* array_index, const Type* elem_ty
   }
 
   if (!stopped()) {
-    null_check_region->set_req(2, control());
-    io_phi->set_req(2, i_o());
-    mem_phi->set_req(2, reset_memory());
+    null_check_region->set_req(non_null_path, control());
+    io_phi->set_req(non_null_path, i_o());
+    mem_phi->set_req(non_null_path, reset_memory());
   } else if (is_null_path_dead) {
     // Both the null and non-null path are found to be dead. This means that the current flat array path is unreachable.
     // We could remove this path and fold the flat array check in the future. For now, we just preserve a valid state
