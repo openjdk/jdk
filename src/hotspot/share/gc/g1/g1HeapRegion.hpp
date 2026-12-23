@@ -257,6 +257,8 @@ private:
   Atomic<size_t> _pinned_object_count;
 
   void report_region_type_change(G1HeapRegionTraceType::Type to);
+  void report_region_type_change(G1HeapRegionTraceType::Type from,
+                                 G1HeapRegionTraceType::Type to);
 
   template <class Closure, bool in_gc_pause>
   inline HeapWord* oops_on_memregion_iterate(MemRegion mr, Closure* cl);
