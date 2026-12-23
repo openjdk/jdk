@@ -31,7 +31,6 @@
 import java.lang.classfile.*;
 import java.lang.classfile.attribute.AnnotationDefaultAttribute;
 import java.lang.classfile.attribute.ConstantValueAttribute;
-import java.lang.classfile.attribute.SourceDebugExtensionAttribute;
 import java.lang.classfile.instruction.BranchInstruction;
 import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.LabelTarget;
@@ -43,7 +42,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.HashSet;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -391,6 +389,21 @@ class TransformTests {
                         clb.withMethodBody("m", MTD_void, ACC_STATIC, CodeBuilder::return_))),
                 ClassTransform.transformingMethodBodies(sharedFilter, transform)
                         .andThen(ClassTransform.transformingMethodBodies(sharedFilter, transform)));
+        assertEquals(1, executions.get());
+    }
+
+    @Test
+    void testSharedFieldFilterChaining() {
+        var executions = new AtomicInteger(0);
+        Predicate<FieldModel> sharedFilter = _ -> executions.get() == 0;
+        FieldTransform transform = FieldTransform.endHandler(_ -> executions.incrementAndGet());
+        var cf = ClassFile.of();
+        cf.transformClass(
+                cf.parse(cf.build(ClassDesc.of("Test"), clb ->
+                        clb.withField("v", CD_int, ACC_STATIC))),
+                // testing implementation, even there is no public API entry
+                new TransformImpl.ClassFieldTransform(transform, sharedFilter)
+                        .andThen(new TransformImpl.ClassFieldTransform(transform, sharedFilter)));
         assertEquals(1, executions.get());
     }
 }

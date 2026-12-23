@@ -169,7 +169,7 @@ public non-sealed interface ClassTransform
      * @return the class transform
      */
     static ClassTransform transformingFields(FieldTransform xform) {
-        return new TransformImpl.ClassFieldTransform(requireNonNull(xform), _ -> true);
+        return new TransformImpl.ClassFieldTransform(requireNonNull(xform), TransformImpl.ALL_FIELDS);
     }
 
     /**
