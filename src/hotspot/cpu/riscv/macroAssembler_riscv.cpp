@@ -2619,6 +2619,221 @@ void MacroAssembler::kernel_crc32_vclmul_fold(Register crc, Register buf, Regist
   update_word_crc32(crc, tmp2, tmp3, tmp4, tmp5, table0, table1, table2, table3, true);
 }
 
+// CRC32C using Zvbc carry-less multiplication. Works without scalar Zbc.
+// Folds 64 bytes per iteration as four 128-bit lanes and reduces to 32 bits.
+void MacroAssembler::kernel_crc32c_vclmul_fold(Register crc, Register buf, Register len,
+        Register byte_table,
+        Register tmp1, Register tmp2, Register tmp3, Register tmp4, Register tmp5, Register tmp6) {
+  assert_different_registers(crc, buf, len, byte_table, tmp1, tmp2, tmp3, tmp4, tmp5, tmp6);
+  Label L_tail, L_tail_loop, L_exit, L_align_adjust, L_align_loop, L_align_done;
+  Label L_vec_loop, L_vec_done;
+  const int64_t chunk = 64;
+
+  mv(tmp4, chunk);
+  blt(len, tmp4, L_tail);
+
+  // Align the buffer to 16 bytes with the byte lookup table.
+  neg(tmp1, buf);
+  andi(tmp1, tmp1, 15);
+  bleu(tmp1, len, L_align_adjust);
+  mv(tmp1, len);
+  bind(L_align_adjust);
+    subw(len, len, tmp1);
+    beqz(tmp1, L_align_done);
+  bind(L_align_loop);
+    lbu(tmp2, Address(buf, 0));
+    addi(buf, buf, 1);
+    update_byte_crc32(crc, tmp2, byte_table);
+    addi(tmp1, tmp1, -1);
+    bnez(tmp1, L_align_loop);
+  bind(L_align_done);
+
+  mv(tmp4, chunk);
+  blt(len, tmp4, L_tail);
+
+  // Fold constants x^512 and x^448 mod P for advancing a lane by 64 bytes.
+  li(tmp1, 0x740eef02LL);
+  li(tmp2, 0x9e4addf8LL);
+
+  if (MaxVectorSize == 16) {
+    // VLEN == 128: two e64m1 groups of two lanes each, 64 bytes per chunk.
+    vsetivli(zr, 2, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+    vlseg2e64_v(v0, buf);
+    addi(buf, buf, 32);
+    vlseg2e64_v(v2, buf);
+    addi(buf, buf, 32);
+    subi(len, len, chunk);
+    vmv_v_i(v10, 0);
+    vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+    vmv_s_x(v10, crc);
+    vsetivli(zr, 2, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+    vxor_vv(v0, v0, v10);
+
+    mv(tmp3, chunk);
+    blt(len, tmp3, L_vec_done);
+    bind(L_vec_loop);
+      vlseg2e64_v(v4, buf);
+      addi(buf, buf, 32);
+      vlseg2e64_v(v6, buf);
+      addi(buf, buf, 32);
+      subi(len, len, chunk);
+
+      vclmul_vx(v8, v0, tmp1);
+      vclmul_vx(v9, v1, tmp2);
+      vxor_vv(v8, v8, v9);
+      vclmulh_vx(v10, v0, tmp1);
+      vclmulh_vx(v11, v1, tmp2);
+      vxor_vv(v10, v10, v11);
+      vxor_vv(v0, v8, v4);
+      vxor_vv(v1, v10, v5);
+
+      vclmul_vx(v8, v2, tmp1);
+      vclmul_vx(v9, v3, tmp2);
+      vxor_vv(v8, v8, v9);
+      vclmulh_vx(v10, v2, tmp1);
+      vclmulh_vx(v11, v3, tmp2);
+      vxor_vv(v10, v10, v11);
+      vxor_vv(v2, v8, v6);
+      vxor_vv(v3, v10, v7);
+
+      bge(len, tmp3, L_vec_loop);
+    bind(L_vec_done);
+
+    // Merge lanes 0..3 into v12:v13 using x^128 and x^64 mod P.
+    li(tmp1, 0xf20c0dfeLL);
+    li(tmp2, 0x493c7d27LL);
+    vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+    vmv_v_v(v12, v0);
+    vmv_v_v(v13, v1);
+
+    vsetivli(zr, 2, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+    vslidedown_vi(v10, v0, 1);
+    vslidedown_vi(v11, v1, 1);
+    vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+    vclmul_vx(v8, v12, tmp1);
+    vclmul_vx(v9, v13, tmp2);
+    vxor_vv(v8, v8, v9);
+    vclmulh_vx(v4, v12, tmp1);
+    vclmulh_vx(v5, v13, tmp2);
+    vxor_vv(v4, v4, v5);
+    vxor_vv(v12, v8, v10);
+    vxor_vv(v13, v4, v11);
+
+    vclmul_vx(v8, v12, tmp1);
+    vclmul_vx(v9, v13, tmp2);
+    vxor_vv(v8, v8, v9);
+    vclmulh_vx(v4, v12, tmp1);
+    vclmulh_vx(v5, v13, tmp2);
+    vxor_vv(v4, v4, v5);
+    vxor_vv(v12, v8, v2);
+    vxor_vv(v13, v4, v3);
+
+    vsetivli(zr, 2, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+    vslidedown_vi(v10, v2, 1);
+    vslidedown_vi(v11, v3, 1);
+    vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+    vclmul_vx(v8, v12, tmp1);
+    vclmul_vx(v9, v13, tmp2);
+    vxor_vv(v8, v8, v9);
+    vclmulh_vx(v4, v12, tmp1);
+    vclmulh_vx(v5, v13, tmp2);
+    vxor_vv(v4, v4, v5);
+    vxor_vv(v12, v8, v10);
+    vxor_vv(v13, v4, v11);
+  } else {
+    // VLEN >= 256: one e64m1 group of four lanes.
+    vsetivli(zr, 4, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+    vlseg2e64_v(v0, buf);
+    addi(buf, buf, 64);
+    subi(len, len, chunk);
+    vmv_v_i(v10, 0);
+    vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+    vmv_s_x(v10, crc);
+    vsetivli(zr, 4, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+    vxor_vv(v0, v0, v10);
+
+    mv(tmp3, chunk);
+    blt(len, tmp3, L_vec_done);
+    bind(L_vec_loop);
+      vlseg2e64_v(v8, buf);
+      addi(buf, buf, 64);
+      subi(len, len, chunk);
+      vclmul_vx(v2, v0, tmp1);
+      vclmul_vx(v3, v1, tmp2);
+      vxor_vv(v2, v2, v3);
+      vclmulh_vx(v4, v0, tmp1);
+      vclmulh_vx(v5, v1, tmp2);
+      vxor_vv(v4, v4, v5);
+      vxor_vv(v0, v2, v8);
+      vxor_vv(v1, v4, v9);
+      bge(len, tmp3, L_vec_loop);
+    bind(L_vec_done);
+
+    // Merge lanes 0..3 into v12:v13 using x^128 and x^64 mod P.
+    li(tmp1, 0xf20c0dfeLL);
+    li(tmp2, 0x493c7d27LL);
+    vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+    vmv_v_v(v12, v0);
+    vmv_v_v(v13, v1);
+    for (int j = 1; j < 4; j++) {
+      vsetivli(zr, 4, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+      vslidedown_vi(v10, v0, j);
+      vslidedown_vi(v11, v1, j);
+      vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+      vclmul_vx(v2, v12, tmp1);
+      vclmul_vx(v3, v13, tmp2);
+      vxor_vv(v2, v2, v3);
+      vclmulh_vx(v4, v12, tmp1);
+      vclmulh_vx(v5, v13, tmp2);
+      vxor_vv(v4, v4, v5);
+      vxor_vv(v12, v2, v10);
+      vxor_vv(v13, v4, v11);
+    }
+  }
+
+  // Reduce x0=v12, x1=v13 from 128 -> 64 (ISA-L) and 64 -> 32 (Barrett).
+  vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+  vmv_x_s(tmp1, v13);
+  li(tmp2, 0x493c7d27LL);
+  vclmul_vx(v2, v12, tmp2);
+  vclmulh_vx(v3, v12, tmp2);
+  vmv_x_s(tmp2, v2);
+  vmv_x_s(tmp3, v3);
+  xorr(tmp4, tmp1, tmp2);
+  zext(tmp2, tmp4, 32);
+  srli(tmp4, tmp4, 32);
+  li(tmp5, 0xdd45aab8LL);
+  vmv_s_x(v2, tmp2);
+  vclmul_vx(v2, v2, tmp5);
+  vmv_x_s(tmp5, v2);
+  slli(tmp3, tmp3, 32);
+  xorr(tmp3, tmp3, tmp4);
+  xorr(tmp3, tmp3, tmp5);
+
+  zext(tmp2, tmp3, 32);
+  li(tmp4, 0xdea713f1LL);
+  vmv_s_x(v2, tmp2);
+  vclmul_vx(v2, v2, tmp4);
+  vmv_x_s(tmp2, v2);
+  zext(tmp2, tmp2, 32);
+  li(tmp4, 0x105ec76f1LL);
+  vmv_s_x(v2, tmp2);
+  vclmul_vx(v2, v2, tmp4);
+  vmv_x_s(tmp2, v2);
+  xorr(tmp2, tmp2, tmp3);
+  srli(crc, tmp2, 32);
+
+  bind(L_tail);
+    beqz(len, L_exit);
+  bind(L_tail_loop);
+    lbu(tmp4, Address(buf, 0));
+    addi(buf, buf, 1);
+    update_byte_crc32(crc, tmp4, byte_table);
+    addi(len, len, -1);
+    bnez(len, L_tail_loop);
+  bind(L_exit);
+}
+
 #endif // COMPILER2
 
 /**
@@ -2928,10 +3143,38 @@ void MacroAssembler::kernel_crc32c(Register crc, Register buf, Register len,
   const int64_t single_table_size = 256;
   const ExternalAddress table_addr = StubRoutines::crc32c_table_addr();
   la(byte_table, table_addr);
+#ifdef COMPILER2
+  if (UseZvbc && UseRVV && MaxVectorSize >= 16) {
+    if (UseZbc) {
+      // The scalar fold is faster for small inputs; switch to the vector
+      // fold once the input is large enough to amortize the vector setup.
+      const int64_t VECTOR_THRESHOLD = 4096;
+      Label L_scalar;
+      mv(tmp1, VECTOR_THRESHOLD);
+      blt(len, tmp1, L_scalar);
+      kernel_crc32c_vclmul_fold(crc, buf, len, byte_table,
+                                tmp1, tmp2, tmp3, tmp4, tmp5, tmp6);
+      Label L_done;
+      j(L_done);
+      bind(L_scalar);
+      add(clmul_table, byte_table, 1 * single_table_size * sizeof(juint), tmp4);
+      kernel_crc32c_clmul_fold(crc, buf, len, byte_table, clmul_table,
+                               tmp1, tmp2, tmp3, tmp4, tmp5, tmp6);
+      bind(L_done);
+    } else {
+      kernel_crc32c_vclmul_fold(crc, buf, len, byte_table,
+                                tmp1, tmp2, tmp3, tmp4, tmp5, tmp6);
+    }
+  } else {
+    add(clmul_table, byte_table, 1 * single_table_size * sizeof(juint), tmp4);
+    kernel_crc32c_clmul_fold(crc, buf, len, byte_table, clmul_table,
+                             tmp1, tmp2, tmp3, tmp4, tmp5, tmp6);
+  }
+#else
   add(clmul_table, byte_table, 1 * single_table_size * sizeof(juint), tmp4);
-
   kernel_crc32c_clmul_fold(crc, buf, len, byte_table, clmul_table,
                            tmp1, tmp2, tmp3, tmp4, tmp5, tmp6);
+#endif
 }
 
 #ifdef COMPILER2
