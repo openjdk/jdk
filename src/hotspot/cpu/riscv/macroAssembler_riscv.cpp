@@ -6178,8 +6178,13 @@ void MacroAssembler::adc(Register dst, Register src1, Register src2, Register ca
   add(dst, dst, carry);
 }
 
+// Add two unsigned 64-bit values to a 64x64-bit product. The high word
+// cannot overflow since (2^64 - 1)^2 + 2 * (2^64 - 1) = 2^128 - 1.
 void MacroAssembler::add2_with_carry(Register final_dest_hi, Register dest_hi, Register dest_lo,
                                      Register src1, Register src2, Register carry) {
+  assert_different_registers(dest_hi, dest_lo, src2, carry);
+  assert_different_registers(final_dest_hi, dest_lo);
+
   cad(dest_lo, dest_lo, src1, carry);
   add(dest_hi, dest_hi, carry);
   cad(dest_lo, dest_lo, src2, carry);
@@ -6306,17 +6311,12 @@ void MacroAssembler::multiply_128_x_128_loop(Register y, Register z,
   mul(tmp, product_hi, yz_idx2); //  yz_idx2 * product_hi -> carry2:tmp
   mulhu(carry2, product_hi, yz_idx2);
 
-  cad(tmp3, tmp3, carry, carry);
-  add(tmp4, tmp4, carry);
-  cad(tmp3, tmp3, t0, t0);
-  add(t0, tmp4, t0);
-  cad(tmp4, tmp, t0, t0);
-  add(carry, carry2, t0);
-  cad(tmp4, tmp4, t1, carry2);
-  add(carry, carry, carry2);
+  // The high word of the first sum is the carry into the second.
+  add2_with_carry(tmp4, tmp4, tmp3, carry, t0, yz_idx1);
+  add2_with_carry(carry, carry2, tmp, tmp4, t1, yz_idx2);
 
   ror(tmp3, tmp3, 32); // convert little-endian to big-endian
-  ror(tmp4, tmp4, 32);
+  ror(tmp4, tmp, 32);
   sd(tmp4, Address(tmp6, 0));
   sd(tmp3, Address(tmp6, wordSize));
 
