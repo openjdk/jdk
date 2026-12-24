@@ -25,7 +25,6 @@
 #ifndef SHARE_GC_G1_G1HEAPREGIONTYPE_HPP
 #define SHARE_GC_G1_G1HEAPREGIONTYPE_HPP
 
-#include "gc/g1/g1HeapRegionTraceType.hpp"
 #include "runtime/atomic.hpp"
 #include "utilities/globalDefinitions.hpp"
 
@@ -157,7 +156,7 @@ public:
 
   const char* get_str() const;
   const char* get_short_str() const;
-  G1HeapRegionTraceType::Type get_trace_type();
+  uint jfr_id() const { return static_cast<uint>(get()); }
 
   G1HeapRegionType() : G1HeapRegionType(FreeTag) { }
 
@@ -169,10 +168,12 @@ public:
     return *this;
   }
 
+  static const G1HeapRegionType Free;
   static const G1HeapRegionType Eden;
   static const G1HeapRegionType Survivor;
   static const G1HeapRegionType Old;
   static const G1HeapRegionType Humongous;
+  static const G1HeapRegionType ContinuesHumongous;
 };
 
 #endif // SHARE_GC_G1_G1HEAPREGIONTYPE_HPP
