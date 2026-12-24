@@ -94,10 +94,15 @@ import org.junit.jupiter.api.BeforeAll;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ClassForName {
+    private static int threadCount;
 
     @BeforeAll
     static void setup() {
-        VThreadRunner.ensureParallelism(2);  // for testing pinning
+        // need a min of two carriers to test pinning
+        int initialParallelism = VThreadRunner.ensureParallelism(2);
+
+        // 8 virtual threads per carrier to test that they unmount when waiting
+        threadCount = Math.max(initialParallelism, 2) * 8;
     }
 
     /**
@@ -107,7 +112,6 @@ class ClassForName {
      */
     @Nested
     class ManyWaitersOneClass {
-        static final int THREAD_COUNT = 100;
         static final Semaphore CLINIT_STARTED = new Semaphore(0);
         static final Semaphore CLINIT_FINISH = new Semaphore(0);
         static volatile boolean clinitFinished;
@@ -130,14 +134,19 @@ class ClassForName {
                 // wait for class initializer to start executing
                 CLINIT_STARTED.acquire();
 
-                // start virtual threads that wait in Class.forName
                 String cn = TestClass.class.getName();
-                for (int i = 0; i < THREAD_COUNT; i++) {
+                ClassLoader loader = TestClass.class.getClassLoader();
+
+                // start virtual threads that wait in Class.forName
+                for (int i = 0; i < threadCount; i++) {
+                    boolean isEven = (i % 2) == 0;
                     var started = new Semaphore(0);
                     Thread vthread = Thread.ofVirtual().start(() -> {
                         started.release();
                         try {
-                            Class<?> cl = Class.forName(cn);
+                            Class<?> cl = isEven
+                                    ? Class.forName(cn)
+                                    : Class.forName(cn, true, loader);
                             assertSame(cl, TestClass.class);
                             assertTrue(clinitFinished, "<clinit> finished??");
                         } catch (Throwable e) {
@@ -165,8 +174,7 @@ class ClassForName {
      */
     @Nested
     class ManyWaitersManyClasses {
-        static final int CLASS_COUNT = 100;
-        static final Phaser BARRIER = new Phaser(CLASS_COUNT + 1);
+        static final Phaser BARRIER = new Phaser(threadCount + 1);
 
         class TestClass {
             static {
@@ -188,8 +196,8 @@ class ClassForName {
                 model = ClassFile.of().parse(in.readAllBytes());
             }
             var classes = new ArrayList<Class<?>>();
-            for (int i = 0; i < CLASS_COUNT; i++) {
-                String cn = TestClass.class.getName() + "__" + +i;
+            for (int i = 0; i < threadCount; i++) {
+                String cn = TestClass.class.getName() + "__" + i;
                 byte[] classBytes = ClassFile.of().transformClass(
                         model,
                         ClassDesc.of(cn),
@@ -223,13 +231,18 @@ class ClassForName {
                 BARRIER.arriveAndAwaitAdvance();
 
                 // start virtual threads that invoke Class.forName and wait
+                ClassLoader loader = TestClass.class.getClassLoader();
+                int i = 0;
                 for (Class<?> cl : classes) {
+                    boolean isEven = (i % 2) == 0;
                     var started = new Semaphore(0);
                     Thread vthread = Thread.ofVirtual()
                             .start(() -> {
                                 try {
                                     started.release();
-                                    Class<?> clazz = Class.forName(cl.getName());
+                                    Class<?> clazz = isEven
+                                            ? Class.forName(cl.getName())
+                                            : Class.forName(cl.getName(), true, loader);
                                     assertSame(cl, clazz);
                                     assertEquals(2, BARRIER.getPhase(), "Class.forName returned too early");
                                 } catch (Throwable e) {
@@ -238,6 +251,7 @@ class ClassForName {
                             });
                     threads.add(vthread);
                     started.acquire();
+                    i++;
                 }
 
                 BARRIER.arriveAndDeregister();  // release initializer threads
@@ -290,12 +304,12 @@ class ClassForName {
     @Nested
     class InitializerThrowsWhileWaiting {
         static final Semaphore CLINIT_STARTED = new Semaphore(0);
-        static final Semaphore READY_TO_THROWN = new Semaphore(0);
+        static final Semaphore READY_TO_THROW = new Semaphore(0);
 
         class TestClass {
             static {
                 CLINIT_STARTED.release();
-                READY_TO_THROWN.acquireUninterruptibly();
+                READY_TO_THROW.acquireUninterruptibly();
                 if (true) throw new ArithmeticException();
             }
         }
@@ -333,7 +347,7 @@ class ClassForName {
                 vthreadStarted.acquire();
                 Thread.sleep(1000); // give time for virtual thread to unmount
             } finally {
-                READY_TO_THROWN.release();
+                READY_TO_THROW.release();
                 initThread.join();
                 vthread.join();
             }
