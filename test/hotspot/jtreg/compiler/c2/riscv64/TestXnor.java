@@ -34,7 +34,6 @@
 package compiler.c2.riscv64;
 
 import compiler.lib.ir_framework.CompilePhase;
-import compiler.lib.ir_framework.DontCompile;
 import compiler.lib.ir_framework.IR;
 import compiler.lib.ir_framework.Run;
 import compiler.lib.ir_framework.RunInfo;
@@ -84,75 +83,23 @@ public class TestXnor {
         return ~a ^ b;
     }
 
-    @Run(test = "xnorIntCommuted")
-    static void runXnorIntCommuted() {
+    @Run(test = {"xnorInt", "xnorIntCommuted", "xnorIntCommuted2"})
+    static void runInt() {
         int a = RunInfo.getRandom().nextInt();
         int b = RunInfo.getRandom().nextInt();
-        verifyXnorIntCommuted(a, b);
+        int expected = ~(a ^ b);
+        Asserts.assertEQ(xnorInt(a, b), expected);
+        Asserts.assertEQ(xnorIntCommuted(a, b), expected);
+        Asserts.assertEQ(xnorIntCommuted2(a, b), expected);
     }
 
-    @Run(test = "xnorIntCommuted2")
-    static void runXnorIntCommuted2() {
-        int a = RunInfo.getRandom().nextInt();
-        int b = RunInfo.getRandom().nextInt();
-        verifyXnorIntCommuted2(a, b);
-    }
-
-    @Run(test = "xnorInt")
-    static void runXnorInt() {
-        int a = RunInfo.getRandom().nextInt();
-        int b = RunInfo.getRandom().nextInt();
-        verifyXnorInt(a, b);
-    }
-
-    @Run(test = "xnorLong")
-    static void runXnorLong() {
+    @Run(test = {"xnorLong", "xnorLongCommuted", "xnorLongCommuted2"})
+    static void runLong() {
         long a = RunInfo.getRandom().nextLong();
         long b = RunInfo.getRandom().nextLong();
-        verifyXnorLong(a, b);
-    }
-
-    @Run(test = "xnorLongCommuted")
-    static void runXnorLongCommuted() {
-        long a = RunInfo.getRandom().nextLong();
-        long b = RunInfo.getRandom().nextLong();
-        verifyXnorLongCommuted(a, b);
-    }
-
-    @Run(test = "xnorLongCommuted2")
-    static void runXnorLongCommuted2() {
-        long a = RunInfo.getRandom().nextLong();
-        long b = RunInfo.getRandom().nextLong();
-        verifyXnorLongCommuted2(a, b);
-    }
-
-    @DontCompile
-    static void verifyXnorInt(int a, int b) {
-        Asserts.assertEQ(xnorInt(a, b), ~(a ^ b));
-    }
-
-    @DontCompile
-    static void verifyXnorLong(long a, long b) {
-        Asserts.assertEQ(xnorLong(a, b), ~(a ^ b));
-    }
-
-    @DontCompile
-    static void verifyXnorIntCommuted(int a, int b) {
-        Asserts.assertEQ(xnorIntCommuted(a, b), ~(a ^ b));
-    }
-
-    @DontCompile
-    static void verifyXnorIntCommuted2(int a, int b) {
-        Asserts.assertEQ(xnorIntCommuted2(a, b), ~(a ^ b));
-    }
-
-    @DontCompile
-    static void verifyXnorLongCommuted(long a, long b) {
-        Asserts.assertEQ(xnorLongCommuted(a, b), ~(a ^ b));
-    }
-
-    @DontCompile
-    static void verifyXnorLongCommuted2(long a, long b) {
-        Asserts.assertEQ(xnorLongCommuted2(a, b), ~(a ^ b));
+        long expected = ~(a ^ b);
+        Asserts.assertEQ(xnorLong(a, b), expected);
+        Asserts.assertEQ(xnorLongCommuted(a, b), expected);
+        Asserts.assertEQ(xnorLongCommuted2(a, b), expected);
     }
 }
