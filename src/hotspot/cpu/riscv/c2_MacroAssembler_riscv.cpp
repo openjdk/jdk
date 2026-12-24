@@ -3523,18 +3523,19 @@ void C2_MacroAssembler::integer_narrow_v(VectorRegister dst, BasicType dst_bt, u
   }
 }
 
-// Requires mask-undisturbed policy to retain zero for NaN lanes.
-#define VFCVT_SAFE(VFLOATCVT)                                                      \
-void C2_MacroAssembler::VFLOATCVT##_safe(VectorRegister dst, VectorRegister src) { \
-  assert_different_registers(dst, src);                                            \
-  vmv_v_i(dst, 0);                                                                 \
-  vmfeq_vv(v0, src, src);                                                          \
-  VFLOATCVT(dst, src, Assembler::v0_t);                                            \
+// Convert to same-width signed integers, with NaN lanes converted to zero.
+// Mask-undisturbed policy preserves the zero written by vmv_v_i.
+// Clobbers the mask register v0.
+void C2_MacroAssembler::vfcvt_rtz_x_f_v_safe(VectorRegister dst, VectorRegister src,
+                                             BasicType src_bt, uint vector_length) {
+  assert_different_registers(dst, src);
+  assert(src_bt == T_FLOAT || src_bt == T_DOUBLE, "unexpected type");
+
+  vsetvli_helper(src_bt, vector_length, Assembler::m1, Assembler::mu);
+  vmv_v_i(dst, 0);
+  vmfeq_vv(v0, src, src);
+  vfcvt_rtz_x_f_v(dst, src, Assembler::v0_t);
 }
-
-VFCVT_SAFE(vfcvt_rtz_x_f_v);
-
-#undef VFCVT_SAFE
 
 // Extract a scalar element from an vector at position 'idx'.
 // The input elements in src are expected to be of integral type.
