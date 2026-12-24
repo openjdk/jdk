@@ -25,12 +25,15 @@
 
 #include "gc/shenandoah/shenandoahCardTable.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
+#include "gc/shenandoah/shenandoahHeapRegion.hpp"
 #include "gc/shenandoah/shenandoahUtils.hpp"
 #include "memory/memoryReserver.hpp"
 #include "memory/reservedSpace.hpp"
 #include "nmt/memTracker.hpp"
 #include "runtime/init.hpp"
 #include "utilities/powerOfTwo.hpp"
+
+#include <string.h>
 
 void ShenandoahCardTable::initialize() {
   size_t num_cards = cards_required(_whole_heap.word_size());
