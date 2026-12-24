@@ -2522,213 +2522,20 @@ instruct vfneg_masked(vReg dst_src, vRegMask_V0 v0) %{
   ins_pipe(pipe_slow);
 %}
 
-// vector and reduction
-
-instruct reduce_and(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
+instruct reductionI(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
   predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
             Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
             Matcher::vector_element_basic_type(n->in(2)) == T_INT);
   match(Set dst (AndReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "reduce_and $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_andL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (AndReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "reduce_andL $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector and reduction - predicated
-
-instruct reduce_and_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (AndReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_and_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_andL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (AndReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_andL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector or reduction
-
-instruct reduce_or(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
   match(Set dst (OrReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "reduce_or $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_orL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (OrReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "reduce_orL $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector or reduction - predicated
-
-instruct reduce_or_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (OrReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_or_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_orL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (OrReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_orL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector xor reduction
-
-instruct reduce_xor(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
   match(Set dst (XorReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "reduce_xor $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_xorL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (XorReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "reduce_xorL $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector xor reduction - predicated
-
-instruct reduce_xor_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (XorReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_xor_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_xorL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (XorReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_xorL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector add reduction
-
-instruct reduce_add(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
   match(Set dst (AddReductionVI src1 src2));
+  match(Set dst (MaxReductionV src1 src2));
+  match(Set dst (UMaxReductionV src1 src2));
+  match(Set dst (MinReductionV src1 src2));
+  match(Set dst (UMinReductionV src1 src2));
   effect(TEMP tmp);
-  format %{ "reduce_add $dst, $src1, $src2\t# KILL $tmp" %}
+  format %{ "reductionI $dst, $src1, $src2\t# KILL $tmp" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this, $src2);
     __ reduce_integral_v($dst$$Register, $src1$$Register,
@@ -2738,16 +2545,69 @@ instruct reduce_add(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct reduce_addL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
+instruct reductionL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
   predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
+  match(Set dst (AndReductionV src1 src2));
+  match(Set dst (OrReductionV src1 src2));
+  match(Set dst (XorReductionV src1 src2));
   match(Set dst (AddReductionVL src1 src2));
+  match(Set dst (MaxReductionV src1 src2));
+  match(Set dst (UMaxReductionV src1 src2));
+  match(Set dst (MinReductionV src1 src2));
+  match(Set dst (UMinReductionV src1 src2));
   effect(TEMP tmp);
-  format %{ "reduce_addL $dst, $src1, $src2\t# KILL $tmp" %}
+  format %{ "reductionL $dst, $src1, $src2\t# KILL $tmp" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this, $src2);
     __ reduce_integral_v($dst$$Register, $src1$$Register,
                          as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
                          this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reductionI_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
+  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
+            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
+            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
+  match(Set dst (AndReductionV (Binary src1 src2) v0));
+  match(Set dst (OrReductionV (Binary src1 src2) v0));
+  match(Set dst (XorReductionV (Binary src1 src2) v0));
+  match(Set dst (AddReductionVI (Binary src1 src2) v0));
+  match(Set dst (MaxReductionV (Binary src1 src2) v0));
+  match(Set dst (UMaxReductionV (Binary src1 src2) v0));
+  match(Set dst (MinReductionV (Binary src1 src2) v0));
+  match(Set dst (UMinReductionV (Binary src1 src2) v0));
+  effect(TEMP tmp);
+  format %{ "reductionI_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
+    __ reduce_integral_v($dst$$Register, $src1$$Register,
+                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
+                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
+                         Assembler::v0_t);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reductionL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
+  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
+  match(Set dst (AndReductionV (Binary src1 src2) v0));
+  match(Set dst (OrReductionV (Binary src1 src2) v0));
+  match(Set dst (XorReductionV (Binary src1 src2) v0));
+  match(Set dst (AddReductionVL (Binary src1 src2) v0));
+  match(Set dst (MaxReductionV (Binary src1 src2) v0));
+  match(Set dst (UMaxReductionV (Binary src1 src2) v0));
+  match(Set dst (MinReductionV (Binary src1 src2) v0));
+  match(Set dst (UMinReductionV (Binary src1 src2) v0));
+  effect(TEMP tmp);
+  format %{ "reductionL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
+    __ reduce_integral_v($dst$$Register, $src1$$Register,
+                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
+                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
+                         Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -2820,39 +2680,7 @@ instruct reduce_addD_unordered(fRegD dst, fRegD src1, vReg src2, vReg tmp) %{
   ins_pipe(pipe_slow);
 %}
 
-// vector add reduction - predicated
-
-instruct reduce_add_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (AddReductionVI (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_add_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_addL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (AddReductionVL (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_addL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
+// vector float add reduction - predicated
 
 instruct reduce_addF_masked(fRegF dst, fRegF src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
   match(Set dst (AddReductionVF (Binary src1 src2) v0));
@@ -2878,146 +2706,6 @@ instruct reduce_addD_masked(fRegD dst, fRegD src1, vReg src2, vRegMask_V0 v0, vR
     __ vfredosum_vs(as_VectorRegister($tmp$$reg), as_VectorRegister($src2$$reg),
                     as_VectorRegister($tmp$$reg), Assembler::v0_t);
     __ vfmv_f_s($dst$$FloatRegister, as_VectorRegister($tmp$$reg));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector integer max reduction
-
-instruct vreduce_max(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (MaxReductionV src1 src2));
-  match(Set dst (UMaxReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "vreduce_max $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct vreduce_maxL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (MaxReductionV src1 src2));
-  match(Set dst (UMaxReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "vreduce_maxL $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector integer max reduction - predicated
-
-instruct vreduce_max_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (MaxReductionV (Binary src1 src2) v0));
-  match(Set dst (UMaxReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "vreduce_max_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct vreduce_maxL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (MaxReductionV (Binary src1 src2) v0));
-  match(Set dst (UMaxReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "vreduce_maxL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector integer min reduction
-
-instruct vreduce_min(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (MinReductionV src1 src2));
-  match(Set dst (UMinReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "vreduce_min $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct vreduce_minL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (MinReductionV src1 src2));
-  match(Set dst (UMinReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "vreduce_minL $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector integer min reduction - predicated
-
-instruct vreduce_min_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (MinReductionV (Binary src1 src2) v0));
-  match(Set dst (UMinReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "vreduce_min_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct vreduce_minL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (MinReductionV (Binary src1 src2) v0));
-  match(Set dst (UMinReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "vreduce_minL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
