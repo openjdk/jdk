@@ -54,12 +54,6 @@ public class TestXnor {
     }
 
     @Test
-    @IR(counts = {"xnorL_reg_reg_b", "1"}, phase = CompilePhase.FINAL_CODE)
-    static long xnorLong(long a, long b) {
-        return ~(a ^ b);
-    }
-
-    @Test
     @IR(counts = {"xnorI_reg_reg_b", "1"}, phase = CompilePhase.FINAL_CODE)
     static int xnorIntCommuted(int a, int b) {
         return a ^ ~b;
@@ -69,6 +63,22 @@ public class TestXnor {
     @IR(counts = {"xnorI_reg_reg_b", "1"}, phase = CompilePhase.FINAL_CODE)
     static int xnorIntCommuted2(int a, int b) {
         return ~a ^ b;
+    }
+
+    @Run(test = {"xnorInt", "xnorIntCommuted", "xnorIntCommuted2"})
+    static void runInt() {
+        int a = RunInfo.getRandom().nextInt();
+        int b = RunInfo.getRandom().nextInt();
+        int expected = ~(a ^ b);
+        Asserts.assertEQ(xnorInt(a, b), expected);
+        Asserts.assertEQ(xnorIntCommuted(a, b), expected);
+        Asserts.assertEQ(xnorIntCommuted2(a, b), expected);
+    }
+
+    @Test
+    @IR(counts = {"xnorL_reg_reg_b", "1"}, phase = CompilePhase.FINAL_CODE)
+    static long xnorLong(long a, long b) {
+        return ~(a ^ b);
     }
 
     @Test
@@ -81,16 +91,6 @@ public class TestXnor {
     @IR(counts = {"xnorL_reg_reg_b", "1"}, phase = CompilePhase.FINAL_CODE)
     static long xnorLongCommuted2(long a, long b) {
         return ~a ^ b;
-    }
-
-    @Run(test = {"xnorInt", "xnorIntCommuted", "xnorIntCommuted2"})
-    static void runInt() {
-        int a = RunInfo.getRandom().nextInt();
-        int b = RunInfo.getRandom().nextInt();
-        int expected = ~(a ^ b);
-        Asserts.assertEQ(xnorInt(a, b), expected);
-        Asserts.assertEQ(xnorIntCommuted(a, b), expected);
-        Asserts.assertEQ(xnorIntCommuted2(a, b), expected);
     }
 
     @Run(test = {"xnorLong", "xnorLongCommuted", "xnorLongCommuted2"})
