@@ -412,7 +412,7 @@ public final class ListFormat extends Format {
      *
      * <p>The collector returns an empty string if there are no input elements.
      *
-     * @since 28
+     * @since 29
      */
     public Collector<CharSequence, ?, String> toCollector() {
         return Collectors.collectingAndThen(Collectors.toList(),
