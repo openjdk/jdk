@@ -17,7 +17,8 @@
  * Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA.
  *
  * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
- * or visit www.oracle.com if you need help or have any questions.
+ * or visit www.oracle.com if you need additional information or have any
+ * questions.
  */
 
 /**
@@ -26,7 +27,7 @@
  * @key randomness
  * @summary Test that C2 selects the Zbb xnor instruction for ~(a ^ b)
  * @library /test/lib /
- * @requires os.arch == "riscv64"
+ * @requires os.arch == "riscv64" & vm.cpu.features ~= ".*zbb.*"
  * @run driver compiler.c2.riscv64.TestXnor
  */
 
@@ -87,14 +88,14 @@ public class TestXnor {
     static void runXnorIntCommuted() {
         int a = RunInfo.getRandom().nextInt();
         int b = RunInfo.getRandom().nextInt();
-        verifyXnorInt(a, b);
+        verifyXnorIntCommuted(a, b);
     }
 
     @Run(test = "xnorIntCommuted2")
     static void runXnorIntCommuted2() {
         int a = RunInfo.getRandom().nextInt();
         int b = RunInfo.getRandom().nextInt();
-        verifyXnorInt(a, b);
+        verifyXnorIntCommuted2(a, b);
     }
 
     @Run(test = "xnorInt")
@@ -115,14 +116,14 @@ public class TestXnor {
     static void runXnorLongCommuted() {
         long a = RunInfo.getRandom().nextLong();
         long b = RunInfo.getRandom().nextLong();
-        verifyXnorLong(a, b);
+        verifyXnorLongCommuted(a, b);
     }
 
     @Run(test = "xnorLongCommuted2")
     static void runXnorLongCommuted2() {
         long a = RunInfo.getRandom().nextLong();
         long b = RunInfo.getRandom().nextLong();
-        verifyXnorLong(a, b);
+        verifyXnorLongCommuted2(a, b);
     }
 
     @DontCompile
@@ -133,5 +134,25 @@ public class TestXnor {
     @DontCompile
     static void verifyXnorLong(long a, long b) {
         Asserts.assertEQ(xnorLong(a, b), ~(a ^ b));
+    }
+
+    @DontCompile
+    static void verifyXnorIntCommuted(int a, int b) {
+        Asserts.assertEQ(xnorIntCommuted(a, b), ~(a ^ b));
+    }
+
+    @DontCompile
+    static void verifyXnorIntCommuted2(int a, int b) {
+        Asserts.assertEQ(xnorIntCommuted2(a, b), ~(a ^ b));
+    }
+
+    @DontCompile
+    static void verifyXnorLongCommuted(long a, long b) {
+        Asserts.assertEQ(xnorLongCommuted(a, b), ~(a ^ b));
+    }
+
+    @DontCompile
+    static void verifyXnorLongCommuted2(long a, long b) {
+        Asserts.assertEQ(xnorLongCommuted2(a, b), ~(a ^ b));
     }
 }
