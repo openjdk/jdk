@@ -2226,6 +2226,12 @@ Node* LoadNode::Ideal_load_common(PhaseGVN* phase, bool can_reshape) {
         Node* ctl = in(0);
         for (int i = 0; i < 10 && ctl != nullptr; i++) {
           ctl = IfNode::up_one_dom(ctl);
+          // Stop at the exit of an outer strip-mined loop. Pinning this load's
+          // control inside that loop would break the scheduling invariant
+          // enforced by PhaseIdealLoop::verify_strip_mined_scheduling.
+          if (is<OuterStripMinedLoopEndNode>(ctl)) {
+            break;
+	  }
           if (ctl == use->in(0)) {
             set_req(0, use->in(0));
             return this;
