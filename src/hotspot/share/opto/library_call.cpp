@@ -5230,6 +5230,9 @@ bool LibraryCallKit::inline_array_copyOf(bool is_copyOfRange) {
       bailout_ctrl = generate_typeArray_guard(klass_node, bailout);
     }
 
+    // We can only load the refined array klass from an ObjArrayKlass, make a cast to pin the load
+    // below
+    klass_node = _gvn.transform(new CastPPNode(control(), klass_node, TypeAryKlassPtr::OBJECT_ARRAY, ConstraintCastNode::DependencyType::FloatingNarrowing));
     Node* refined_klass_node = load_default_refined_array_klass(klass_node, /* type_array_guard= */ false);
 
     // The current path is dead if the default refined array klass is not initialized,
