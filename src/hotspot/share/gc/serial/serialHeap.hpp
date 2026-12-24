@@ -86,13 +86,6 @@ private:
 
   GCPolicyCounters* _gc_policy_counters;
 
-  bool do_young_collection(bool clear_soft_refs);
-
-  // Reserve aligned space for the heap as needed by the contained generations.
-  ReservedHeapSpace allocate(size_t alignment);
-
-  PreGenGCValues get_pre_gc_values() const;
-
   GCMemoryManager* _young_manager;
   GCMemoryManager* _old_manager;
 
@@ -106,6 +99,13 @@ private:
   // will attempt some uncommon measures, e.g. alllocating small objs in
   // old-gen.
   bool _is_heap_almost_full;
+
+  bool do_young_collection(bool clear_soft_refs);
+
+  // Reserve aligned space for the heap as needed by the contained generations.
+  ReservedHeapSpace allocate(size_t alignment);
+
+  PreGenGCValues get_pre_gc_values() const;
 
   void do_full_collection(bool clear_all_soft_refs) override;
   void do_full_collection_internal(bool clear_all_soft_refs, size_t old_capacity_at_collection_start);
@@ -139,6 +139,10 @@ private:
   bool collect_at_safepoint(bool full, size_t old_capacity_at_collection_start);
 
 public:
+  SerialHeap();
+
+  static SerialHeap* heap();
+
   // Returns JNI_OK on success
   jint initialize() override;
 
@@ -235,10 +239,6 @@ public:
   // This function returns the CardTableRS object that allows us to scan
   // generations in a fully generational heap.
   CardTableRS* rem_set() { return _rem_set; }
-
-  static SerialHeap* heap();
-
-  SerialHeap();
 
   Name kind() const override {
     return CollectedHeap::Serial;

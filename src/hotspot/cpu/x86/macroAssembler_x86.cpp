@@ -6152,6 +6152,9 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
     if (reg_state[to->value()] == reg_readonly) {
       return false; // Not yet writable
     }
+    // The calling convention always passes uncompressed oops
+    bool is_dbl_word = is_double_word_type(bt) || is_reference_type(bt);
+    assert(bt != T_ADDRESS, "would require update to formula above");
     if (from->is_reg()) {
       if (to->is_reg()) {
         if (from->is_XMMRegister()) {
@@ -6175,7 +6178,19 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
             movflt(to_addr, from->as_XMMRegister());
           }
         } else {
-          movq(to_addr, from->as_Register());
+          if (is_dbl_word) {
+            movq(to_addr, from->as_Register());
+          } else {
+#ifdef ASSERT
+            shlq(from->as_Register(), 32);
+            orq(from->as_Register(), 0x12345678);
+            rolq(from->as_Register(), 32);
+            movq(to_addr, from->as_Register());
+            movl(from->as_Register(), from->as_Register());
+#else
+            movl(to_addr, from->as_Register());
+#endif
+          }
         }
       }
     } else {
@@ -6189,12 +6204,29 @@ bool MacroAssembler::move_helper(VMReg from, VMReg to, BasicType bt, RegState re
             movflt(to->as_XMMRegister(), from_addr);
           }
         } else {
-          movq(to->as_Register(), from_addr);
+          if (is_dbl_word) {
+            movq(to->as_Register(), from_addr);
+          } else {
+            movl(to->as_Register(), from_addr);
+          }
         }
       } else {
         int st_off = to->reg2stack() * VMRegImpl::stack_slot_size + wordSize;
-        movq(r13, from_addr);
-        movq(Address(rsp, st_off), r13);
+        if (is_dbl_word) {
+          movq(r13, from_addr);
+          movq(Address(rsp, st_off), r13);
+        } else {
+          movl(r13, from_addr);
+#ifdef ASSERT
+          shlq(r13, 32);
+          orq(r13, 0x12345678);
+          rolq(r13, 32);
+          movq(Address(rsp, st_off), r13);
+#else
+
+          movl(Address(rsp, st_off), r13);
+#endif
+        }
       }
     }
   }
@@ -10271,6 +10303,12 @@ void MacroAssembler::generate_fill_avx3(BasicType type, Register to, Register va
       mov(rtmp, to);
       andq(rtmp, 31);
       jccb(Assembler::zero, L_fill_128_bytes_loop_header);
+      if (shift > 0) {
+        // 'to' is not element-aligned: a whole number of elements can never
+        // reach a 32-byte boundary, so skip the vector alignment pre-header.
+        testl(rtmp, (1 << shift) - 1);
+        jccb(Assembler::notZero, L_fill_128_bytes_loop_header);
+      }
       negq(rtmp);
       addq(rtmp, 32);
       mov64(r8, -1L);
@@ -10341,6 +10379,12 @@ void MacroAssembler::generate_fill_avx3(BasicType type, Register to, Register va
       movq(rtmp, to);
       andq(rtmp, 63);
       jccb(Assembler::zero, L_fill_192_bytes_loop_header_zmm);
+      if (shift > 0) {
+        // 'to' is not element-aligned: a whole number of elements can never
+        // reach a 64-byte boundary, so skip the vector alignment pre-header.
+        testl(rtmp, (1 << shift) - 1);
+        jccb(Assembler::notZero, L_fill_192_bytes_loop_header_zmm);
+      }
       negq(rtmp);
       addq(rtmp, 64);
       mov64(r8, -1L);
