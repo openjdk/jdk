@@ -128,6 +128,16 @@ class UTF8 : AllStatic {
   static bool   is_legal_utf8(const unsigned char* buffer, size_t length,
                               bool version_leq_47);
   static void   truncate_to_legal_utf8(unsigned char* buffer, size_t length);
+
+  // Cutting a UTF-8 string at an arbitrary byte can land in the middle of a
+  // character. These take a position in a valid UTF-8 string and return the
+  // nearest one where it is safe to cut:
+  //   boundary_at_or_before moves back, for when the start of the string is kept,
+  //   boundary_at_or_after moves forward, for when the end is kept.
+  // E.g. in "a\xE2\x82\xACb" the middle character is bytes 1 to 3, so for
+  // position 2 they return 1 and 4. Neither moves by more than 5 bytes.
+  static size_t boundary_at_or_before(const char* str, size_t length, size_t pos);
+  static size_t boundary_at_or_after(const char* str, size_t length, size_t pos);
 };
 
 

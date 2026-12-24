@@ -291,7 +291,8 @@
                              VectorRegister vtmp1, VectorRegister vtmp2, BasicType bt,
                              uint vector_length, VectorMask vm = Assembler::unmasked);
 
-  void vsetvli_helper(BasicType bt, uint vector_length, LMUL vlmul = Assembler::m1, Register tmp = t0);
+  void vsetvli_helper(BasicType bt, uint vector_length, LMUL vlmul = Assembler::m1,
+                      VMA vma = Assembler::ma, VTA vta = Assembler::ta, Register tmp = t0);
 
   void compare_integral_v(VectorRegister dst, VectorRegister src1, VectorRegister src2, int cond,
                           BasicType bt, uint vector_length, VectorMask vm = Assembler::unmasked);
@@ -317,7 +318,8 @@
   void integer_narrow_v(VectorRegister dst, BasicType dst_bt, uint vector_length,
                         VectorRegister src, BasicType src_bt);
 
-  void vfcvt_rtz_x_f_v_safe(VectorRegister dst, VectorRegister src);
+  void vfcvt_rtz_x_f_v_safe(VectorRegister dst, VectorRegister src,
+                            BasicType src_bt, uint vector_length);
 
   void extract_v(Register dst, VectorRegister src,
                  BasicType bt, int idx, VectorRegister vtmp);

@@ -559,6 +559,8 @@ void ObjectMonitor::enter_with_contention_mark(JavaThread* current, ObjectMonito
           // transition so no need to do it here. We will post the event there.
           current->set_contended_entered_monitor(this);
         }
+      } else {
+        java_lang_VirtualThread::set_state(current->vthread(), java_lang_VirtualThread::BLOCKING);
       }
       current->set_current_pending_monitor(nullptr);
       DEBUG_ONLY(int state = java_lang_VirtualThread::state(current->vthread()));
@@ -1113,9 +1115,6 @@ bool ObjectMonitor::vthread_monitor_enter(JavaThread* current, ObjectWaiter* wai
     dec_unmounted_vthreads();
     return true;
   }
-
-  assert(java_lang_VirtualThread::state(vthread) == java_lang_VirtualThread::RUNNING, "wrong state for vthread");
-  java_lang_VirtualThread::set_state(vthread, java_lang_VirtualThread::BLOCKING);
 
   // We didn't succeed in acquiring the monitor so increment _contentions and
   // save ObjectWaiter* in the vthread since we will need it when resuming execution.
