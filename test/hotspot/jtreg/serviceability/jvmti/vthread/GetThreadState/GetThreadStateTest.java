@@ -342,7 +342,7 @@ class GetThreadStateTest {
      */
     @Test
     void testWaitingClassInit() throws Exception {
-        assumeTrue(VMContinuations());
+        assumeTrue(VMContinuations(), "Depends on java.lang.VirtualThread internals");
 
         class InitSignals {
             static volatile boolean started;

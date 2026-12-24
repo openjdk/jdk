@@ -67,6 +67,9 @@ public class SingleStepKlassInit {
             }
         }
 
+        // Need at least two carriers due to pinning when executing class initializer.
+        VThreadRunner.ensureParallelism(2);
+
         setSingleSteppingMode(true);
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
         for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {

@@ -1932,7 +1932,7 @@ class ThreadAPI {
      */
     @Test
     void testGetState12() throws Exception {
-        assumeTrue(VMContinuations());
+        assumeTrue(VMContinuations(), "Depends on java.lang.VirtualThread internals");
 
         class InitSignals {
             static volatile boolean started;
