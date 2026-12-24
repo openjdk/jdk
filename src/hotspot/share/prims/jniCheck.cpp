@@ -115,6 +115,8 @@ static const char * warn_other_function_in_critical = "Warning: Calling other JN
   "Get/ReleasePrimitiveArrayCritical or Get/ReleaseStringCritical";
 static const char * fatal_bad_ref_to_jni = "Bad global or local ref passed to JNI";
 static const char * fatal_received_null_class = "JNI received a null class";
+static const char * fatal_received_null_name = "JNI received a null name";
+static const char * fatal_received_null_sig = "JNI received a null signature";
 static const char * fatal_class_not_a_class = "JNI received a class argument that is not a class";
 static const char * fatal_class_not_a_throwable_class = "JNI Throw or ThrowNew received a class argument that is not a Throwable or Throwable subclass";
 static const char * fatal_wrong_class_or_method = "Wrong object class or methodID passed to JNI call";
@@ -155,6 +157,15 @@ static void NativeReportJNIWarning(JavaThread* thr, const char *msg) {
   IN_VM(
     ReportJNIWarning(thr, msg);
   )
+}
+
+static void checkNameAndSig(JavaThread* thr, const char *name, const char *sig) {
+  if (name == nullptr) {
+    ReportJNIFatalError(thr, fatal_received_null_name);
+  }
+  if (sig == nullptr) {
+    ReportJNIFatalError(thr, fatal_received_null_sig);
+  }
 }
 
 
@@ -963,6 +974,7 @@ JNI_ENTRY_CHECKED(jmethodID,
     functionEnter(thr);
     IN_VM(
       jniCheck::validate_class(thr, clazz, false);
+      checkNameAndSig(thr, name, sig);
     )
     jmethodID result = UNCHECKED()->GetMethodID(env,clazz,name,sig);
     functionExit(thr);
@@ -1206,6 +1218,7 @@ JNI_ENTRY_CHECKED(jfieldID,
     functionEnter(thr);
     IN_VM(
       jniCheck::validate_class(thr, clazz, false);
+      checkNameAndSig(thr, name, sig);
     )
     jfieldID result = UNCHECKED()->GetFieldID(env,clazz,name,sig);
     functionExit(thr);
@@ -1269,6 +1282,7 @@ JNI_ENTRY_CHECKED(jmethodID,
     functionEnter(thr);
     IN_VM(
       jniCheck::validate_class(thr, clazz, false);
+      checkNameAndSig(thr, name, sig);
     )
     jmethodID result = UNCHECKED()->GetStaticMethodID(env,clazz,name,sig);
     functionExit(thr);
@@ -1396,6 +1410,7 @@ JNI_ENTRY_CHECKED(jfieldID,
     functionEnter(thr);
     IN_VM(
       jniCheck::validate_class(thr, clazz, false);
+      checkNameAndSig(thr, name, sig);
     )
     jfieldID result = UNCHECKED()->GetStaticFieldID(env,clazz,name,sig);
     functionExit(thr);
