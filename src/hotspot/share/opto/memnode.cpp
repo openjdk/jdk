@@ -2231,7 +2231,7 @@ Node* LoadNode::Ideal_load_common(PhaseGVN* phase, bool can_reshape) {
           // enforced by PhaseIdealLoop::verify_strip_mined_scheduling.
           if (is<OuterStripMinedLoopEndNode>(ctl)) {
             break;
-	  }
+          }
           if (ctl == use->in(0)) {
             set_req(0, use->in(0));
             return this;
