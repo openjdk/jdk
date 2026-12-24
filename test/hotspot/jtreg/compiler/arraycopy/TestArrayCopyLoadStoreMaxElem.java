@@ -27,9 +27,9 @@
  * @summary limit ArrayCopyLoadStoreMaxElem to avoid live node limit
  * @requires vm.compiler2.enabled
  * @run main/othervm -Xcomp -XX:-TieredCompilation
- *      -XX:CompileOnly=*TestArrayCopyLoadStoreMaxElem1::*
+ *      -XX:CompileOnly=*TestArrayCopyLoadStoreMaxElem::*
  *      -XX:ArrayCopyLoadStoreMaxElem=100
- *      compiler.arraycopy.TestArrayCopyLoadStoreMaxElem1
+ *      compiler.arraycopy.TestArrayCopyLoadStoreMaxElem
  */
 package compiler.arraycopy;
 
