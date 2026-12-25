@@ -407,6 +407,9 @@ class os: AllStatic {
   }
   static void set_processor_count(int count) { _processor_count = count; }
 
+  // Number of physical CPU packages, or one if the topology is unavailable.
+  static uint cpu_socket_count();
+
   // Returns the number of CPUs this process is currently allowed to run on.
   // Note that on some OSes this can change dynamically.
   static int active_processor_count();
