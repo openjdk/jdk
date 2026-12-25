@@ -2772,6 +2772,9 @@ void ThawBase::clear_bitmap_bits(address start, address end) {
 }
 
 intptr_t* ThawBase::handle_preempted_continuation(intptr_t* sp, Continuation::preempt_kind preempt_kind, bool fast_case) {
+  assert(Continuation::continuation_scope(_cont.continuation()) == java_lang_VirtualThread::vthread_scope(), "invalid scope");
+  assert(java_lang_VirtualThread::state(_thread->vthread()) == java_lang_VirtualThread::RUNNING, "wrong state for vthread");
+
   frame top(sp);
   assert(top.pc() == ContinuationHelper::return_address_at(sp - frame::sender_sp_ret_address_offset()), "");
   DEBUG_ONLY(verify_frame_kind(top, preempt_kind);)
@@ -2779,18 +2782,15 @@ intptr_t* ThawBase::handle_preempted_continuation(intptr_t* sp, Continuation::pr
 
   // Finish the VTMS transition.
   assert(_thread->is_in_vthread_transition(), "must be");
-  bool is_vthread = Continuation::continuation_scope(_cont.continuation()) == java_lang_VirtualThread::vthread_scope();
-  if (is_vthread) {
 #if INCLUDE_JVMTI
-    if (MountUnmountDisabler::notify_jvmti_events()) {
-      jvmti_mount_end(_thread, _cont, top, preempt_kind);
-    } else
+  if (MountUnmountDisabler::notify_jvmti_events()) {
+    jvmti_mount_end(_thread, _cont, top, preempt_kind);
+  } else
 #endif
-    { // Faster version of MountUnmountDisabler::end_transition() to avoid
-      // unnecessary extra instructions from jvmti_mount_end().
-      java_lang_Thread::set_is_in_vthread_transition(_thread->vthread(), false);
-      _thread->set_is_in_vthread_transition(false);
-    }
+  { // Faster version of MountUnmountDisabler::end_transition() to avoid
+    // unnecessary extra instructions from jvmti_mount_end().
+    java_lang_Thread::set_is_in_vthread_transition(_thread->vthread(), false);
+    _thread->set_is_in_vthread_transition(false);
   }
 
   if (fast_case) {

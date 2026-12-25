@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2012, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -862,10 +862,12 @@ static OSReturn lookup_perf_index_by_english_name(const char* english_name,
   return OS_ERR;
 }
 
+static const char* enumerate_cpu_instances_by_index(DWORD idx);
+
 // Return the counter index of the 'Processor Information' counter, if
-// available, or else the 'Processor' counter.  The former is aware of the
-// possibility of multiple processor groups and thus provides a more accurate
-// processor count whereas the latter serves as fallback.
+// available and can be enumerated, or else the 'Processor' counter. The
+// former is aware of the possibility of multiple processor groups and thus
+// provides a more accurate processor count whereas the latter serves as fallback.
 static DWORD get_proc_counter() {
   static DWORD pdh_idx = 0;
   if (pdh_idx != 0) {
@@ -882,23 +884,27 @@ static DWORD get_proc_counter() {
     info_idx = PDH_PROCESSOR_IDX;
   }
 
+  if (info_idx != PDH_PROCESSOR_IDX && enumerate_cpu_instances_by_index(info_idx) == nullptr) {
+    info_idx = PDH_PROCESSOR_IDX;
+  }
+
   // Assign to the static variable so that the value persists across calls.
   pdh_idx = info_idx;
   return pdh_idx;
 }
 
 /*
- * Enuerate the Processor PDH object and returns a buffer containing the enumerated instances.
+ * Enumerate the Processor PDH object and returns a buffer containing the enumerated instances.
  * Caller needs ResourceMark;
  *
  * @return  buffer if successful, null on failure.
 */
-static const char* enumerate_cpu_instances() {
+static const char* enumerate_cpu_instances_by_index(DWORD idx) {
   // The `PdhEnumObjectItems()` function accepts a localized name of the perf
   // counter.  To obtain the name that is specific to the user's locale, we
   // perform a reverse lookup from counter index to counter name.
   char* processor;
-  if (lookup_name_by_index(get_proc_counter(), &processor) != OS_OK) {
+  if (lookup_name_by_index(idx, &processor) != OS_OK) {
     return nullptr;
   }
   DWORD c_size = 0;
@@ -928,6 +934,16 @@ static const char* enumerate_cpu_instances() {
                                        PERF_DETAIL_WIZARD, // counter detail level
                                        0);
   return PdhDll::PdhStatusFail(pdhStat) ? nullptr : instances;
+}
+
+/*
+ * Enumerate the Processor PDH object and returns a buffer containing the enumerated instances.
+ * Caller needs ResourceMark;
+ *
+ * @return  buffer if successful, null on failure.
+*/
+static const char* enumerate_cpu_instances() {
+  return enumerate_cpu_instances_by_index(get_proc_counter());
 }
 
 static int count_logical_cpus(const char* instances) {
@@ -1003,6 +1019,9 @@ static int initialize_cpu_query_counters(MultiCounterQueryP query, DWORD pdh_cou
   counter_len += strlen(counter_name);
   counter_len += OBJECT_WITH_INSTANCES_COUNTER_FMT_LEN; // "\\%s(%s)\\%s"
   const char* instances = enumerate_cpu_instances();
+  if (instances == nullptr) {
+    return OS_ERR;
+  }
   DWORD index = 0;
   for (char* tmp = const_cast<char*>(instances); *tmp != '\0'; tmp = &tmp[strlen(tmp) + 1]) {
     // Skip totals for each processor group.
@@ -1035,7 +1054,10 @@ static int initialize_cpu_query(MultiCounterQueryP query) {
   assert(query != nullptr, "invariant");
   assert(!query->initialized, "invariant");
   const int logical_cpu_count = number_of_logical_cpus();
-  assert(logical_cpu_count >= os::processor_count(), "invariant");
+  if (logical_cpu_count == OS_ERR) {
+    return OS_ERR;
+  }
+  assert(logical_cpu_count >= 1, "invalid logical CPU count");
   // we also add another counter for instance "_Total"
   allocate_counters(query, logical_cpu_count + 1);
   assert(query->noOfCounters == logical_cpu_count + 1, "invariant");

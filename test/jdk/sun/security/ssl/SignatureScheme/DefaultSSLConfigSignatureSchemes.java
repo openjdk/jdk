@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 8366364 8381641
+ * @bug 8366364 8381641 8400748
  * @summary Return enabled signature schemes with
  *          SSLConfiguration#getSSLParameters() call
  * @library /javax/net/ssl/templates
@@ -32,6 +32,12 @@
  * @requires os.family != "windows"
  *
  * @run main/othervm DefaultSSLConfigSignatureSchemes
+ * @run main/othervm
+ *          -Djdk.tls.client.SignatureSchemes=ecdsa_secp256r1_sha256,ed448
+ *          DefaultSSLConfigSignatureSchemes
+ * @run main/othervm
+ *          -Djdk.tls.server.SignatureSchemes=ecdsa_secp384r1_sha384,ed25519
+ *          DefaultSSLConfigSignatureSchemes
  * @run main/othervm
  *          -Djdk.tls.server.SignatureSchemes=ecdsa_secp384r1_sha384,ed25519
  *          -Djdk.tls.client.SignatureSchemes=ecdsa_secp256r1_sha256,ed448
@@ -97,11 +103,17 @@ public class DefaultSSLConfigSignatureSchemes extends SSLEngineTemplate {
         // Test jdk.tls.client.SignatureSchemes system property.
         if (propertyClientSS != null) {
             comparePropertySSWithEngineSS(propertyClientSS, test.clientEngine);
+        } else if (propertyServerSS != null) {
+            // setUseClientMode(true) should restore the client defaults.
+            checkEngineDefaultSS(test.clientEngine);
         }
 
         // Test jdk.tls.server.SignatureSchemes system property.
         if (propertyServerSS != null) {
             comparePropertySSWithEngineSS(propertyServerSS, test.serverEngine);
+        } else if (propertyClientSS != null) {
+            // The client property should not affect the server defaults.
+            checkEngineDefaultSS(test.serverEngine);
         }
 
         // Test default signature schemes and custom values if no system

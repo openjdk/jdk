@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -19,38 +19,40 @@
  * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
  * or visit www.oracle.com if you need additional information or have any
  * questions.
- *
  */
 
-#ifndef SHARE_GC_G1_G1HEAPREGIONTRACETYPE_HPP
-#define SHARE_GC_G1_G1HEAPREGIONTRACETYPE_HPP
+/**
+ * @test
+ * @bug 8398753
+ * @summary C2: Wrong result with conditional-add
+ * @library /test/lib
+ * @run main/othervm -Xbatch -XX:-TieredCompilation
+ *                   -XX:CompileCommand=compileonly,${test.main.class}::test
+ *                   ${test.main.class}
+ */
 
-#include "memory/allStatic.hpp"
-#include "utilities/debug.hpp"
+package compiler.c2;
 
-class G1HeapRegionTraceType : AllStatic {
- public:
-  enum Type {
-    Free,
-    Eden,
-    Survivor,
-    StartsHumongous,
-    ContinuesHumongous,
-    Old,
-    G1HeapRegionTypeEndSentinel
-  };
+import jdk.test.lib.Asserts;
 
-  static const char* to_string(G1HeapRegionTraceType::Type type) {
-    switch (type) {
-      case Free:               return "Free";
-      case Eden:               return "Eden";
-      case Survivor:           return "Survivor";
-      case StartsHumongous:    return "Starts Humongous";
-      case ContinuesHumongous: return "Continues Humongous";
-      case Old:                return "Old";
-      default: ShouldNotReachHere(); return nullptr;
+public class TestCaddCmpLTMaskSameInput {
+    static int field;
+
+    static int test(int q) {
+        int p = field;
+        int result = p - q;
+        if (p < q) {
+            result += p;
+        }
+        return result;
     }
-  }
-};
 
-#endif // SHARE_GC_G1_G1HEAPREGIONTRACETYPE_HPP
+    public static void main(String[] args) {
+        for (int i = 0; i < 100_000; i++) {
+            field = 1;
+            Asserts.assertEQ(test(2), 0);
+            field = 3;
+            Asserts.assertEQ(test(2), 1);
+        }
+    }
+}

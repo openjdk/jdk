@@ -738,6 +738,9 @@ header extends java/lang/Object flags 31
 innerclass innerClass java/lang/ref/Cleaner$Cleanable outerClass java/lang/ref/Cleaner innerClassName Cleanable flags 609
 innerclass innerClass java/lang/invoke/MethodHandles$Lookup outerClass java/lang/invoke/MethodHandles innerClassName Lookup flags 19
 
+class name java/security/SecureClassLoader
+header extends java/lang/ClassLoader flags 21 runtimeAnnotations @Ljdk/internal/vm/annotation/AOTSafeClassInitializer;
+
 class name java/security/Signature
 -method name getInstance descriptor (Ljava/lang/String;)Ljava/security/Signature;
 -method name getInstance descriptor (Ljava/lang/String;Ljava/lang/String;)Ljava/security/Signature;

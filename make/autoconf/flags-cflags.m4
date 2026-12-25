@@ -507,7 +507,7 @@ AC_DEFUN([FLAGS_SETUP_CFLAGS_HELPER],
     fi
 
     if test "x$TOOLCHAIN_TYPE" = xclang && test "x$OPENJDK_TARGET_OS" = xaix; then
-      DEBUG_CFLAGS_JVM="-fpic -mcmodel=large"
+      DEBUG_CFLAGS_JVM="$DEBUG_CFLAGS_JVM -fpic -mcmodel=large"
     fi
   fi
 
