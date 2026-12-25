@@ -461,7 +461,9 @@ class SerializeClosure;
   template(getProperty_name,                          "getProperty")                              \
   template(wait_name,                                 "wait0")                                    \
   template(forName_name,                              "forName")                                  \
-  template(forName0_name,                             "forName0")                                 \
+  template(implForName_name,                          "implForName")                              \
+  template(implForName0_name,                         "implForName0")                             \
+  template(tryInitClass_name,                         "tryInitClass")                             \
   template(isJavaIdentifierStart_name,                "isJavaIdentifierStart")                    \
   template(isJavaIdentifierPart_name,                 "isJavaIdentifierPart")                     \
   template(cache_field_name,                          "cache")                                    \

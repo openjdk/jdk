@@ -483,7 +483,7 @@ public final class Class<T> implements java.io.Serializable,
         validateClassNameLength(className);
         ClassLoader loader = (caller == null) ? ClassLoader.getSystemClassLoader()
                                               : ClassLoader.getClassLoader(caller);
-        return forName0(className, true, loader);
+        return implForName(className, true, loader);
     }
 
     /**
@@ -565,12 +565,57 @@ public final class Class<T> implements java.io.Serializable,
         throws ClassNotFoundException
     {
         validateClassNameLength(name);
-        return forName0(name, initialize, loader);
+        return implForName(name, initialize, loader);
     }
 
-    /** Called after security check for system loader access checks have been made. */
-    private static native Class<?> forName0(String name, boolean initialize,
-                                            ClassLoader loader)
+    /**
+     * If {@code initialize} is {@code true} and the caller is a virtual thread,
+     * class lookup and initialization are performed separately. This allows
+     * the virtual thread to unmount while waiting for another thread to
+     * initialize the class.
+     */
+    private static Class<?> implForName(String name, boolean initialize, ClassLoader loader)
+        throws ClassNotFoundException
+    {
+        if (initialize && Thread.currentThread() instanceof VirtualThread) {
+            Class<?> clazz = implForName0(name, false, loader);
+            while (clazz.shouldTryInitClass()) {
+                clazz.tryInitClass();
+            }
+            return clazz;
+        } else {
+            return implForName0(name, initialize, loader);
+        }
+    }
+
+    /**
+     * Returns whether the current thread should call {@link #tryInitClass()}.
+     *
+     * @return true if the class has not been initialized, another thread is
+     *         initializing the class or the class initializer failed.
+     *         Returns false if the class is initialized or the current thread
+     *         is initializing the class.
+     */
+    private native boolean shouldTryInitClass();
+
+    /**
+     * Try to initialize this class. The method may run the class initializer,
+     * wait for another thread to initialize the class, or throw. If a virtual
+     * thread is preempted while waiting then it will return when the thread
+     * continues execution after being notified. The caller must invoke
+     * {@link #shouldTryInitClass()} to check if the method needs to be
+     * invoked again.
+     */
+    private native void tryInitClass();
+
+    /**
+     * Called from implForName to locate and load the class or interface with the
+     * given binary name using the given initiating class loader. If {@code initialize}
+     * is {@code true} then the class will be initialized, if not already initialized.
+     * For an array class, the {@code initialize} has no effect.
+     */
+    private static native Class<?> implForName0(String name, boolean initialize,
+                                                ClassLoader loader)
         throws ClassNotFoundException;
 
 

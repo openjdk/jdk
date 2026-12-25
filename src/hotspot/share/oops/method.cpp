@@ -993,6 +993,20 @@ bool Method::is_object_wait0() const {
          && name() == vmSymbols::wait_name();
 }
 
+bool Method::is_try_init_class() const {
+  return klass_name() == vmSymbols::java_lang_Class()
+         && name() == vmSymbols::tryInitClass_name();
+}
+
+bool Method::is_preemptable_native() const {
+  if (is_object_wait0() || is_try_init_class()) {
+    assert(is_native(), "must be");
+    return true;
+  } else {
+    return false;
+  }
+}
+
 objArrayHandle Method::resolved_checked_exceptions_impl(Method* method, TRAPS) {
   int length = method->checked_exceptions_length();
   if (length == 0) {  // common case

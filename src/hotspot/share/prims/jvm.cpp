@@ -178,17 +178,18 @@ extern void trace_class_resolution(Klass* to_class) {
       last_caller = m;
       vfst.next();
     }
-    // if this is called from Class.forName0 and that is called from Class.forName,
-    // then print the caller of Class.forName.  If this is Class.loadClass, then print
-    // that caller, otherwise keep quiet since this should be picked up elsewhere.
+    // If Class.implForName0, skip the Class.forName wrappers to report the
+    // caller of Class.forName. For ClassLoader.loadClass, report its caller.
     bool found_it = false;
     if (!vfst.at_end() &&
         vfst.method()->method_holder()->name() == vmSymbols::java_lang_Class() &&
-        vfst.method()->name() == vmSymbols::forName0_name()) {
+        vfst.method()->name() == vmSymbols::implForName0_name()) {
       vfst.next();
-      if (!vfst.at_end() &&
+
+      while (!vfst.at_end() &&
           vfst.method()->method_holder()->name() == vmSymbols::java_lang_Class() &&
-          vfst.method()->name() == vmSymbols::forName_name()) {
+          (vfst.method()->name() == vmSymbols::forName_name() ||
+           vfst.method()->name() == vmSymbols::implForName_name())) {
         vfst.next();
         found_it = true;
       }
@@ -1302,6 +1303,29 @@ JVM_ENTRY(jclass, JVM_FindLoadedClass(JNIEnv *env, jobject loader, jstring name)
 #endif
   return (k == nullptr) ? nullptr :
             (jclass) JNIHandles::make_local(THREAD, k->java_mirror());
+JVM_END
+
+JVM_ENTRY(jboolean, JVM_ShouldTryInitClass(JNIEnv* env, jclass cls))
+  oop mirror = JNIHandles::resolve_non_null(cls);
+  Klass* klass = java_lang_Class::as_Klass(mirror);
+  assert(klass != nullptr, "Class.forName must return a mirror with a Klass");
+  if (klass->should_be_initialized()) {
+    InstanceKlass* ik = InstanceKlass::cast(klass);
+    return !ik->is_being_initialized() || !ik->is_reentrant_initialization(thread);
+  }
+  return false;
+JVM_END
+
+JVM_ENTRY(void, JVM_TryInitClass(JNIEnv* env, jclass cls))
+  oop mirror = JNIHandles::resolve_non_null(cls);
+  Klass* klass = java_lang_Class::as_Klass(mirror);
+  assert(klass != nullptr, "Class.forName must return a mirror with a Klass");
+  if (klass->is_instance_klass()) {
+    klass->initialize_preemptable(thread);
+    if (thread->preempting()) {
+      thread->clear_pending_preempted_exception();
+    }
+  }
 JVM_END
 
 // Module support //////////////////////////////////////////////////////////////////////////////
