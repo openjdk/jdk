@@ -328,7 +328,11 @@ void VM_Version::common_initialize() {
     FLAG_SET_DEFAULT(UseCRC32Intrinsics, false);
   }
 
+#ifdef COMPILER2
+  if (UseZbc || UseZvbc) {
+#else
   if (UseZbc) {
+#endif
     if (FLAG_IS_DEFAULT(UseCRC32CIntrinsics)) {
       FLAG_SET_DEFAULT(UseCRC32CIntrinsics, true);
     }
