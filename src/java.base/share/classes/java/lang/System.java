@@ -489,8 +489,10 @@ public final class System {
      *
      * <div class="preview-block">
      *      <div class="preview-comment">
-     *          The "identity hash code" of a {@linkplain Class#isValue() value object}
+     *          The "identity hash code" of a {@linkplain Object##value-objects value object}
      *          is computed by combining the identity hash codes of the value object's fields recursively.
+     *          {@linkplain Object##comparing-objects Indistinguishable}
+     *          value objects have the same identity hash code.
      *      </div>
      * </div>
      * @apiNote

@@ -639,6 +639,7 @@ public final class Class<T> implements java.io.Serializable,
      * {@code false} when preview features are disabled.
      *
      * @jls value-objects-8.1.1.5 {@code value} Classes
+     * @see Object##value-objects Value objects
      * @see AccessFlag#IDENTITY
      * @since 28
      */
