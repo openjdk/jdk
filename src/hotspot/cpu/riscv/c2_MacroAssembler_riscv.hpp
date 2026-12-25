@@ -195,9 +195,15 @@
 
   void spill_copy_vector_stack_to_stack(int src_offset, int dst_offset, uint vector_length_in_bytes) {
     assert(vector_length_in_bytes % 16 == 0, "unexpected vector reg size");
-    for (int i = 0; i < (int)vector_length_in_bytes / 8; i++) {
-      unspill(t0, true, src_offset + (i * 8));
-      spill(t0, true, dst_offset + (i * 8));
+    const int size = checked_cast<int>(vector_length_in_bytes);
+    // Scalable vector stack slots are 16-byte aligned (SlotsPerVecA), so
+    // slots wider than 16 bytes can partially overlap. Copy backwards when dst starts inside src.
+    // Vector mask spill slots are aligned to their full size, so they cannot partially overlap.
+    const bool backwards = dst_offset > src_offset && dst_offset - src_offset < size;
+    for (int i = 0; i < size; i += wordSize) {
+      const int offset = backwards ? size - wordSize - i : i;
+      unspill(t0, true, src_offset + offset);
+      spill(t0, true, dst_offset + offset);
     }
   }
 
