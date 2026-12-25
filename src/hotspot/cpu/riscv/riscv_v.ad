@@ -316,16 +316,6 @@ instruct vloadmask(vRegMask dst, vReg src) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vloadmask_masked(vRegMask dst, vReg src, vRegMask_V0 v0) %{
-  match(Set dst (VectorLoadMask src v0));
-  format %{ "vloadmask_masked $dst, $src, $v0" %}
-  ins_encode %{
-    __ vsetvli_helper(T_BOOLEAN, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
-    __ vmsne_vx(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg), zr, Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
 // vector store mask
 
 instruct vstoremask(vReg dst, vRegMask_V0 v0, immI size) %{
