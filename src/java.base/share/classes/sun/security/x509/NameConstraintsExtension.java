@@ -319,7 +319,11 @@ public class NameConstraintsExtension extends Extension
         } else {
             if (newPermitted != null) {
                 // Merge new permitted with current permitted (intersection)
-                newExcluded = permitted.intersect(newPermitted);
+                try {
+                    newExcluded = permitted.intersect(newPermitted);
+                } catch (RuntimeException re) {
+                    throw new IOException(re.getMessage(), re);
+                }
 
                 // Merge new excluded subtrees to current excluded (union)
                 if (newExcluded != null) {
