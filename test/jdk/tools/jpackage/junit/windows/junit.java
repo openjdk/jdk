@@ -30,6 +30,17 @@
  */
 
 /* @test
+ * @summary Test app launchers have the same application manifest as java.exe
+ * @requires (os.family == "windows")
+ * @library /test/jdk/tools/jpackage/helpers
+ * @library /test/jdk/tools/jpackage/junit/tools
+ * @build jdk.jpackage.test.*
+ * @compile/module=jdk.jpackage -Xlint:all -Werror
+ *    jdk/jpackage/internal/LauncherManifestTest.java
+ * @run junit jdk.jpackage/jdk.jpackage.internal.LauncherManifestTest
+ */
+
+/* @test
  * @summary WixVariables unit tests
  * @requires (os.family == "windows")
  * @compile/module=jdk.jpackage -Xlint:all -Werror
