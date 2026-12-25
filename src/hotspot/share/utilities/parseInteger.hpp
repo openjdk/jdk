@@ -29,6 +29,7 @@
 #include "cppstdlib/cstdlib.hpp"
 #include "cppstdlib/limits.hpp"
 #include "metaprogramming/enableIf.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/macros.hpp"
@@ -117,7 +118,7 @@ inline bool multiply_by_1k(T& n) {
 template<typename T>
 inline bool parse_integer(const char *s, char **endptr, T* result) {
 
-  if (!isdigit(s[0]) && s[0] != '-') {
+  if (!Characters::isdigit(s[0]) && s[0] != '-') {
     // strtoll/strtoull may allow leading spaces. Forbid it.
     return false;
   }

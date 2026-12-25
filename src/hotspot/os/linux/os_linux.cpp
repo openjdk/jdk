@@ -66,6 +66,7 @@
 #include "services/runtimeService.hpp"
 #include "signals_posix.hpp"
 #include "utilities/align.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/checkedCast.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/decoder.hpp"
@@ -1440,7 +1441,7 @@ void os::Linux::capture_initial_stack(size_t max_size) {
       i = 0;
       if (s) {
         // Skip blank chars
-        do { s++; } while (s && isspace((unsigned char) *s));
+        do { s++; } while (s && Characters::isspace(*s));
 
         //                                     1   1   1   1   1   1   1   1   1   1   2   2  2    2   2   2   2   2   2
         //              3  4  5  6  7  8   9   0   1   2   3   4   5   6   7   8   9   0   1  2    3   4   5   6   7   8
@@ -5582,7 +5583,7 @@ void os::print_open_file_descriptors(outputStream* st) {
   jlong start = os::javaTimeNanos();
   assert(dirp != nullptr, "No proc fs?");
   while ((dentp = readdir(dirp)) != nullptr && !timed_out) {
-    if (isdigit(dentp->d_name[0])) fds++;
+    if (Characters::isdigit(dentp->d_name[0])) fds++;
     if (fds % 100 == 0) {
       jlong now = os::javaTimeNanos();
       if ((now - start) > TIMEOUT_NS) {

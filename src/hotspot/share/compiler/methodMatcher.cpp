@@ -30,6 +30,7 @@
 #include "memory/resourceArea.hpp"
 #include "oops/method.hpp"
 #include "oops/oop.inline.hpp"
+#include "utilities/characters.hpp"
 
 // The JVM specification defines the allowed characters.
 // Tokens that are disallowed by the JVM specification can have
@@ -176,7 +177,7 @@ bool MethodMatcher::canonicalize(char * line, const char *& error_msg) {
 #ifdef _WINDOWS
     // It seems hard to get Non-ASCII characters to work in all circumstances due
     // to limitations in Windows. So only ASCII characters are supported on Windows.
-    if (!isascii(*lp)) {
+    if (!Characters::is_ascii(*lp)) {
       error_msg = "Non-ASCII characters are not supported on Windows.";
       return false;
     }

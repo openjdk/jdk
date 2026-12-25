@@ -34,6 +34,7 @@
 #include "runtime/handles.inline.hpp"
 #include "runtime/os.hpp"
 #include "runtime/perfMemory.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/exceptions.hpp"
 #include "utilities/formatBuffer.hpp"
 
@@ -166,7 +167,7 @@ static int filename_to_pid(const char* filename) {
   // a filename that doesn't begin with a digit is not a
   // candidate for conversion.
   //
-  if (!isdigit(*filename)) {
+  if (!Characters::isdigit(*filename)) {
     return 0;
   }
 

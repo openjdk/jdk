@@ -25,6 +25,7 @@
 #include "jvm_io.h"
 #include "memory/allocation.hpp"
 #include "runtime/os.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/ostream.hpp"
 #include "utilities/stringUtils.hpp"
@@ -310,7 +311,7 @@ const char* StringUtils::strstr_nocase(const char* haystack, const char* needle)
       if (haystack[i + j] == '\0') {
         return nullptr; // hit end of haystack, abort
       }
-      if (tolower(haystack[i + j]) != tolower(needle[j])) {
+      if (Characters::tolower(haystack[i + j]) != Characters::tolower(needle[j])) {
         matches = false;
         break; // abort, try next i
       }

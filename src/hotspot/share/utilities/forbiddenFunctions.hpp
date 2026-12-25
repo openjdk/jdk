@@ -63,6 +63,21 @@ PRAGMA_DIAG_POP
 FORBID_IMPORTED_C_FUNCTION(char* strdup(const char *s), noexcept, "use os::strdup");
 FORBID_IMPORTED_C_FUNCTION(wchar_t* wcsdup(const wchar_t *s), noexcept, "don't use");
 
+FORBID_IMPORTED_C_FUNCTION(int isalnum(int ch),  noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int isalpha(int ch),  noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int isblank(int ch),  noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int iscntrl(int ch),  noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int isdigit(int ch),  noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int isgraph(int ch),  noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int islower(int ch),  noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int isprint(int ch),  noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int ispunct(int ch),  noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int isspace(int ch),  noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int isupper(int ch),  noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int isxdigit(int ch), noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int tolower(int ch),  noexcept, "use Characters");
+FORBID_IMPORTED_C_FUNCTION(int toupper(int ch),  noexcept, "use Characters");
+
 // Disallow non-wrapped raw library function.
 MACOS_AARCH64_ONLY(FORBID_C_FUNCTION(void pthread_jit_write_protect_np(int enabled), noexcept, \
                                      "use os::current_thread_enable_wx");)

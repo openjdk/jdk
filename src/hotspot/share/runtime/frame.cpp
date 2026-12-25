@@ -57,6 +57,7 @@
 #include "runtime/stackValue.hpp"
 #include "runtime/stubCodeGenerator.hpp"
 #include "runtime/stubRoutines.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/decoder.hpp"
 #include "utilities/formatBuffer.hpp"
@@ -1660,7 +1661,7 @@ void FrameValues::print_on(outputStream* st, int min_index, int max_index, intpt
       const char* spacer = "          " LP64_ONLY("        ");
       st->print_cr(" %s  %s %s", spacer, spacer, fv.description);
     } else {
-      if (*fv.description == '#' && isdigit(fv.description[1])) {
+      if (*fv.description == '#' && Characters::isdigit(fv.description[1])) {
         // The fv.description string starting with a '#' is the line for the
         // saved frame pointer eg. "#10 method java.lang.invoke.LambdaForm..."
         // basicaly means frame 10.
