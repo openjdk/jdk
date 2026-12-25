@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2005, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2005, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -330,6 +330,7 @@ public abstract class LayoutPathImpl extends LayoutPath {
         // LayoutPath API
         //
 
+        @Override
         public void pathToPoint(Point2D location, boolean preceding, Point2D point) {
             locateAndGetIndex(location, preceding, point);
         }
@@ -393,6 +394,7 @@ public abstract class LayoutPathImpl extends LayoutPath {
         // junction (which is necessary when projecting such a
         // location back to a point).
 
+        @Override
         public boolean pointToPath(Point2D pt, Point2D result) {
             double x = pt.getX();               // test point
             double y = pt.getY();
@@ -546,18 +548,22 @@ public abstract class LayoutPathImpl extends LayoutPath {
         // LayoutPathImpl API
         //
 
+        @Override
         public Shape mapShape(Shape s) {
             return new Mapper().mapShape(s);
         }
 
+        @Override
         public double start() {
             return data[2];
         }
 
+        @Override
         public double end() {
             return data[data.length - 1];
         }
 
+        @Override
         public double length() {
             return data[data.length-1] - data[2];
         }
@@ -929,6 +935,7 @@ public abstract class LayoutPathImpl extends LayoutPath {
         // for debugging
         //
 
+        @Override
         public String toString() {
             StringBuilder b = new StringBuilder();
             b.append("{");
@@ -962,6 +969,7 @@ public abstract class LayoutPathImpl extends LayoutPath {
             this.tx = tx;
         }
 
+        @Override
         public void pathToPoint(Point2D location, boolean preceding, Point2D point) {
             if (tx != null) {
                 tx.transform(location, point);
@@ -970,6 +978,7 @@ public abstract class LayoutPathImpl extends LayoutPath {
             }
         }
 
+        @Override
         public boolean pointToPath(Point2D pt, Point2D result) {
             result.setLocation(pt);
             if (tx != null) {
@@ -982,12 +991,16 @@ public abstract class LayoutPathImpl extends LayoutPath {
             return result.getX() > 0;
         }
 
+        @Override
         public double start() { return 0; }
 
+        @Override
         public double end() { return 0; }
 
+        @Override
         public double length() { return 0; }
 
+        @Override
         public Shape mapShape(Shape s) {
             if (tx != null) {
                 return tx.createTransformedShape(s);

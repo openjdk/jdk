@@ -353,6 +353,7 @@ public final class CompositeFont extends Font2D {
         return false;
     }
 
+    @Override
     public void getStyleMetrics(float pointSize, float[] metrics, int offset) {
         PhysicalFont font = getSlotFont(0);
         if (font == null) { // possible?
@@ -395,6 +396,7 @@ public final class CompositeFont extends Font2D {
         }
     }
 
+    @Override
     FontStrike createStrike(FontStrikeDesc desc) {
         return new CompositeStrike(this, desc);
     }
@@ -413,6 +415,7 @@ public final class CompositeFont extends Font2D {
      * These may not be valid. This validates them substituting the missing
      * glyph elsewhere.
      */
+    @Override
     protected int getValidatedGlyphCode(int glyphCode) {
         int slot = glyphCode >>> 24;
         if (slot >= numSlots) {
@@ -429,6 +432,7 @@ public final class CompositeFont extends Font2D {
         }
     }
 
+    @Override
     public CharToGlyphMapper getMapper() {
         if (mapper == null) {
             mapper = new CompositeGlyphMapper(this);
@@ -436,6 +440,7 @@ public final class CompositeFont extends Font2D {
         return mapper;
     }
 
+    @Override
     public boolean hasSupplementaryChars() {
         for (int i=0; i<numSlots; i++) {
             if (getSlotFont(i).hasSupplementaryChars()) {
@@ -445,6 +450,7 @@ public final class CompositeFont extends Font2D {
         return false;
     }
 
+    @Override
     public int getNumGlyphs() {
         if (numGlyphs == 0) {
             numGlyphs = getMapper().getNumGlyphs();
@@ -452,14 +458,17 @@ public final class CompositeFont extends Font2D {
         return numGlyphs;
     }
 
+    @Override
     public int getMissingGlyphCode() {
         return getMapper().getMissingGlyphCode();
     }
 
+    @Override
     public boolean canDisplay(char c) {
         return getMapper().canDisplay(c);
     }
 
+    @Override
     public boolean useAAForPtSize(int ptsize) {
         /* Find the first slot that supports the default encoding and use
          * that to decide the "gasp" behaviour of the composite font.
@@ -489,6 +498,7 @@ public final class CompositeFont extends Font2D {
         return getSlotFont(localeSlot).useAAForPtSize(ptsize);
     }
 
+    @Override
     public String toString() {
         String ls = System.lineSeparator();
         String componentsStr = "";

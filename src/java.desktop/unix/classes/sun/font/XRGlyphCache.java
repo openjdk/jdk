@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2010, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -248,6 +248,7 @@ public final class XRGlyphCache implements GlyphDisposedListener {
          */
         ArrayList<XRGlyphCacheEntry> cacheList = new ArrayList<XRGlyphCacheEntry>(cacheMap.values());
         cacheList.sort(new Comparator<XRGlyphCacheEntry>() {
+            @Override
             public int compare(XRGlyphCacheEntry e1, XRGlyphCacheEntry e2) {
                 return e2.getLastUsed() - e1.getLastUsed();
             }

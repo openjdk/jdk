@@ -173,10 +173,12 @@ public final class GlyphLayout {
                 this.hash = font.hashCode() ^ frc.hashCode();
             }
 
+            @Override
             public int hashCode() {
                 return hash;
             }
 
+            @Override
             public boolean equals(Object o) {
                 if (o == this) {
                     return true;

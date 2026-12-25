@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -83,6 +83,7 @@ public abstract class FileFont extends PhysicalFont {
         super(platname, nativeNames);
     }
 
+    @Override
     FontStrike createStrike(FontStrikeDesc desc) {
         return new FileFontStrike(this, desc);
     }
@@ -99,6 +100,7 @@ public abstract class FileFont extends PhysicalFont {
      */
     abstract ByteBuffer readBlock(int offset, int length);
 
+    @Override
     public boolean canDoStyle(int style) {
         return true;
     }
@@ -162,6 +164,7 @@ public abstract class FileFont extends PhysicalFont {
         scaler = FontScaler.getNullScaler();
     }
 
+    @Override
     StrikeMetrics getFontMetrics(long pScalerContext) {
         try {
             return getScaler().getFontMetrics(pScalerContext);
@@ -171,6 +174,7 @@ public abstract class FileFont extends PhysicalFont {
         }
     }
 
+    @Override
     float getGlyphAdvance(long pScalerContext, int glyphCode) {
         try {
             return getScaler().getGlyphAdvance(pScalerContext, glyphCode);
@@ -180,6 +184,7 @@ public abstract class FileFont extends PhysicalFont {
         }
     }
 
+    @Override
     void getGlyphMetrics(long pScalerContext, int glyphCode, Point2D.Float metrics) {
         try {
             getScaler().getGlyphMetrics(pScalerContext, glyphCode, metrics);
@@ -189,6 +194,7 @@ public abstract class FileFont extends PhysicalFont {
         }
     }
 
+    @Override
     long getGlyphImage(long pScalerContext, int glyphCode) {
         try {
             return getScaler().getGlyphImage(pScalerContext, glyphCode);
@@ -198,6 +204,7 @@ public abstract class FileFont extends PhysicalFont {
         }
     }
 
+    @Override
     Rectangle2D.Float getGlyphOutlineBounds(long pScalerContext, int glyphCode) {
         try {
             return getScaler().getGlyphOutlineBounds(pScalerContext, glyphCode);
@@ -207,6 +214,7 @@ public abstract class FileFont extends PhysicalFont {
         }
     }
 
+    @Override
     GeneralPath getGlyphOutline(long pScalerContext, int glyphCode, float x, float y) {
         try {
             return getScaler().getGlyphOutline(pScalerContext, glyphCode, x, y);
@@ -216,6 +224,7 @@ public abstract class FileFont extends PhysicalFont {
         }
     }
 
+    @Override
     GeneralPath getGlyphVectorOutline(long pScalerContext, int[] glyphs, int numGlyphs, float x, float y) {
         try {
             return getScaler().getGlyphVectorOutline(pScalerContext, glyphs, numGlyphs, x, y);
@@ -229,6 +238,7 @@ public abstract class FileFont extends PhysicalFont {
        NB: null should not be returned here! */
     protected abstract FontScaler getScaler();
 
+    @Override
     protected long getUnitsPerEm() {
         return getScaler().getUnitsPerEm();
     }
@@ -244,6 +254,7 @@ public abstract class FileFont extends PhysicalFont {
             count = (cnt > 0) ? cnt : 1;
         }
 
+        @Override
         public void dispose() {
               synchronized (fontFile) {
                   count--;

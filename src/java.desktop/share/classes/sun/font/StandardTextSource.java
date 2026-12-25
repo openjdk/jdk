@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1998, 2015, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1998, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -118,46 +118,57 @@ final class StandardTextSource extends TextSource {
 
   // TextSource API
 
+  @Override
   public char[] getChars() {
     return chars;
   }
 
+  @Override
   public int getStart() {
     return start;
   }
 
+  @Override
   public int getLength() {
     return len;
   }
 
+  @Override
   public int getContextStart() {
     return cstart;
   }
 
+  @Override
   public int getContextLength() {
     return clen;
   }
 
+  @Override
   public int getLayoutFlags() {
     return flags;
   }
 
+  @Override
   public int getBidiLevel() {
     return level;
   }
 
+  @Override
   public Font getFont() {
     return font;
   }
 
+  @Override
   public FontRenderContext getFRC() {
     return frc;
   }
 
+  @Override
   public CoreMetrics getCoreMetrics() {
     return cm;
   }
 
+  @Override
   public TextSource getSubSource(int start, int length, int dir) {
     if (start < 0 || length < 0 || (start + length) > len) {
       throw new IllegalArgumentException("bad start (" + start + ") or length (" + length + ")");
@@ -176,10 +187,12 @@ final class StandardTextSource extends TextSource {
     return new StandardTextSource(chars, this.start + start, length, cstart, clen, level, flags, font, frc, cm);
   }
 
+  @Override
   public String toString() {
     return toString(WITH_CONTEXT);
   }
 
+  @Override
   public String toString(boolean withContext) {
     StringBuilder sb = new StringBuilder(super.toString());
     sb.append("[start:");

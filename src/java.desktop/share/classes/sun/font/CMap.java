@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -540,6 +540,7 @@ abstract class CMap {
 */
         }
 
+        @Override
         char getGlyph(int charCode) {
 
             final int origCharCode = charCode;
@@ -630,6 +631,7 @@ abstract class CMap {
             buffer.get(cmap);
         }
 
+        @Override
         char getGlyph(int charCode) {
             if (charCode < 256) {
                 return (char)(0xff & cmap[charCode]);
@@ -769,6 +771,7 @@ abstract class CMap {
             }
         }
 
+        @Override
         char getGlyph(int charCode) {
             if (isSurrogate(charCode)) {
                 return 0;
@@ -847,6 +850,7 @@ abstract class CMap {
              }
          }
 
+         @Override
          char getGlyph(int charCode) {
              if (isSurrogate(charCode)) {
                  return 0;
@@ -890,6 +894,7 @@ abstract class CMap {
              startGlyphID  = new int[nGroups];
          }
 
+        @Override
         char getGlyph(int charCode) {
             if (xlat != null) {
                 throw new RuntimeException("xlat array for cmap fmt=8");
@@ -926,6 +931,7 @@ abstract class CMap {
              }
          }
 
+         @Override
          char getGlyph(int charCode) {
 
              if (xlat != null) {
@@ -1007,6 +1013,7 @@ abstract class CMap {
             extra = numGroups - power;
         }
 
+        @Override
         char getGlyph(int charCode) {
             int probe = power;
             int range = 0;
@@ -1036,6 +1043,7 @@ abstract class CMap {
     /* Used to substitute for bad Cmaps. */
     static class NullCMapClass extends CMap {
 
+        @Override
         char getGlyph(int charCode) {
             return 0;
         }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2007, 2011, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2007, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -35,60 +35,73 @@ class NullFontScaler extends FontScaler {
     public NullFontScaler(Font2D font, int indexInCollection,
         boolean supportsCJK, int filesize) {}
 
+    @Override
     StrikeMetrics getFontMetrics(long pScalerContext) {
         return new StrikeMetrics(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                  0.0f, 0.0f, 0.0f, 0.0f);
     }
 
+    @Override
     float getGlyphAdvance(long pScalerContext, int glyphCode) {
         return 0.0f;
     }
 
+    @Override
     void getGlyphMetrics(long pScalerContext, int glyphCode,
         Point2D.Float metrics) {
         metrics.x = 0;
         metrics.y = 0;
     }
 
+    @Override
     Rectangle2D.Float getGlyphOutlineBounds(long pContext, int glyphCode) {
         return new Rectangle2D.Float(0, 0, 0, 0);
     }
 
+    @Override
     GeneralPath getGlyphOutline(long pScalerContext, int glyphCode,
         float x, float y) {
         return new GeneralPath();
     }
 
+    @Override
     GeneralPath getGlyphVectorOutline(long pScalerContext, int[] glyphs,
         int numGlyphs, float x, float y) {
         return new GeneralPath();
     }
 
+    @Override
     long createScalerContext(double[] matrix, int aa,
         int fm, float boldness, float italic) {
         return getNullScalerContext();
     }
 
+    @Override
     void invalidateScalerContext(long pScalerContext) {
         //nothing to do
     }
 
+    @Override
     int getNumGlyphs() throws FontScalerException {
         return 1;
     }
 
+    @Override
     int getMissingGlyphCode() throws FontScalerException {
         return 0;
     }
 
+    @Override
     int getGlyphCode(char charCode) throws FontScalerException {
         return 0;
     }
 
+    @Override
     long getUnitsPerEm() {
         return 2048;
     }
 
+    @Override
     Point2D.Float getGlyphPoint(long pScalerContext,
                                 int glyphCode, int ptNumber) {
         return null;
@@ -100,5 +113,6 @@ class NullFontScaler extends FontScaler {
          - FileFontStrike needs native context
     */
     static native long getNullScalerContext();
+    @Override
     native long getGlyphImage(long pScalerContext, int glyphCode);
 }

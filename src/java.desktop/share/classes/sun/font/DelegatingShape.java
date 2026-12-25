@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2004, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -44,42 +44,52 @@ public final class DelegatingShape implements Shape {
         this.delegate = delegate;
     }
 
+    @Override
     public Rectangle getBounds() {
         return delegate.getBounds(); // assumes all delegates are immutable via the returned Rectangle
     }
 
+    @Override
     public Rectangle2D getBounds2D() {
         return delegate.getBounds2D();  // assumes all delegates are immutable via the returned Rectangle2D
     }
 
+    @Override
     public boolean contains(double x, double y) {
         return delegate.contains(x, y);
     }
 
+    @Override
     public boolean contains(Point2D p) {
         return delegate.contains(p);
     }
 
+    @Override
     public boolean intersects(double x, double y, double w, double h) {
         return delegate.intersects(x, y, w, h);
     }
 
+    @Override
     public boolean intersects(Rectangle2D r) {
         return delegate.intersects(r);
     }
 
+    @Override
     public boolean contains(double x, double y, double w, double h) {
         return delegate.contains(x, y, w, h);
     }
 
+    @Override
     public boolean contains(Rectangle2D r) {
         return delegate.contains(r);
     }
 
+    @Override
     public PathIterator getPathIterator(AffineTransform at) {
         return delegate.getPathIterator(at);
     }
 
+    @Override
     public PathIterator getPathIterator(AffineTransform at, double flatness) {
         return delegate.getPathIterator(at, flatness);
     }

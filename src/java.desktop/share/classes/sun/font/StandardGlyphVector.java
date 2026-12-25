@@ -288,14 +288,17 @@ public class StandardGlyphVector extends GlyphVector {
     // GlyphVector API
     /////////////////////////////
 
+    @Override
     public Font getFont() {
         return this.font;
     }
 
+    @Override
     public FontRenderContext getFontRenderContext() {
         return this.frc;
     }
 
+    @Override
     public void performDefaultLayout() {
         positions = null;
         if (getTracking(font) == 0) {
@@ -303,14 +306,17 @@ public class StandardGlyphVector extends GlyphVector {
         }
     }
 
+    @Override
     public int getNumGlyphs() {
         return glyphs.length;
     }
 
+    @Override
     public int getGlyphCode(int glyphIndex) {
         return userGlyphs[glyphIndex];
     }
 
+    @Override
     public int[] getGlyphCodes(int start, int count, int[] result) {
         if (count < 0) {
             throw new IllegalArgumentException("count = " + count);
@@ -334,6 +340,7 @@ public class StandardGlyphVector extends GlyphVector {
         return result;
     }
 
+    @Override
     public int getGlyphCharIndex(int ix) {
         if (ix < 0 && ix >= glyphs.length) {
             throw new IndexOutOfBoundsException("" + ix);
@@ -347,6 +354,7 @@ public class StandardGlyphVector extends GlyphVector {
         return charIndices[ix];
     }
 
+    @Override
     public int[] getGlyphCharIndices(int start, int count, int[] result) {
         if (start < 0 || count < 0 || (count > glyphs.length - start)) {
             throw new IndexOutOfBoundsException("" + start + ", " + count);
@@ -376,6 +384,7 @@ public class StandardGlyphVector extends GlyphVector {
     // !!! not cached, assume TextLayout will cache if necessary
     // !!! reexamine for per-glyph-transforms
     // !!! revisit for text-on-a-path, vertical
+    @Override
     public Rectangle2D getLogicalBounds() {
         setFRCTX();
         initPositions();
@@ -396,6 +405,7 @@ public class StandardGlyphVector extends GlyphVector {
     }
 
     // !!! not cached, assume TextLayout will cache if necessary
+    @Override
     public Rectangle2D getVisualBounds() {
         Rectangle2D result = null;
         for (int i = 0; i < glyphs.length; ++i) {
@@ -416,19 +426,23 @@ public class StandardGlyphVector extends GlyphVector {
 
     // !!! not cached, assume TextLayout will cache if necessary
     // !!! fontStrike needs a method for this
+    @Override
     public Rectangle getPixelBounds(FontRenderContext renderFRC, float x, float y) {
       return getGlyphsPixelBounds(renderFRC, x, y, 0, glyphs.length);
     }
 
+    @Override
     public Shape getOutline() {
         return getGlyphsOutline(0, glyphs.length, 0, 0);
     }
 
+    @Override
     public Shape getOutline(float x, float y) {
         return getGlyphsOutline(0, glyphs.length, x, y);
     }
 
     // relative to gv origin
+    @Override
     public Shape getGlyphOutline(int ix) {
         if (ix < 0 || ix >= glyphs.length) {
             throw new IndexOutOfBoundsException("ix = " + ix);
@@ -438,6 +452,7 @@ public class StandardGlyphVector extends GlyphVector {
     }
 
     // relative to gv origin offset by x, y
+    @Override
     public Shape getGlyphOutline(int ix, float x, float y) {
         if (ix < 0 || ix >= glyphs.length) {
             throw new IndexOutOfBoundsException("ix = " + ix);
@@ -446,6 +461,7 @@ public class StandardGlyphVector extends GlyphVector {
         return getGlyphsOutline(ix, 1, x, y);
     }
 
+    @Override
     public Point2D getGlyphPosition(int ix) {
         if (ix < 0 || ix > glyphs.length) {
             throw new IndexOutOfBoundsException("ix = " + ix);
@@ -457,6 +473,7 @@ public class StandardGlyphVector extends GlyphVector {
         return new Point2D.Float(positions[ix], positions[ix + 1]);
     }
 
+    @Override
     public void setGlyphPosition(int ix, Point2D pos) {
         if (ix < 0 || ix > glyphs.length) {
             throw new IndexOutOfBoundsException("ix = " + ix);
@@ -474,6 +491,7 @@ public class StandardGlyphVector extends GlyphVector {
         addFlags(FLAG_HAS_POSITION_ADJUSTMENTS);
     }
 
+    @Override
     public AffineTransform getGlyphTransform(int ix) {
         if (ix < 0 || ix >= glyphs.length) {
             throw new IndexOutOfBoundsException("ix = " + ix);
@@ -484,6 +502,7 @@ public class StandardGlyphVector extends GlyphVector {
         return null; // spec'd as returning null
     }
 
+    @Override
     public void setGlyphTransform(int ix, AffineTransform newTX) {
         if (ix < 0 || ix >= glyphs.length) {
             throw new IndexOutOfBoundsException("ix = " + ix);
@@ -501,6 +520,7 @@ public class StandardGlyphVector extends GlyphVector {
         }
     }
 
+    @Override
     public int getLayoutFlags() {
         if (flags == UNINITIALIZED_FLAGS) {
             flags = 0;
@@ -525,6 +545,7 @@ public class StandardGlyphVector extends GlyphVector {
         return flags;
     }
 
+    @Override
     public float[] getGlyphPositions(int start, int count, float[] result) {
         if (count < 0) {
             throw new IllegalArgumentException("count = " + count);
@@ -539,6 +560,7 @@ public class StandardGlyphVector extends GlyphVector {
         return internalGetGlyphPositions(start, count, 0, result);
     }
 
+    @Override
     public Shape getGlyphLogicalBounds(int ix) {
         if (ix < 0 || ix >= glyphs.length) {
             throw new IndexOutOfBoundsException("ix = " + ix);
@@ -589,6 +611,7 @@ public class StandardGlyphVector extends GlyphVector {
     }
     private SoftReference<Shape[]> lbcacheRef;
 
+    @Override
     public Shape getGlyphVisualBounds(int ix) {
         if (ix < 0 || ix >= glyphs.length) {
             throw new IndexOutOfBoundsException("ix = " + ix);
@@ -610,10 +633,12 @@ public class StandardGlyphVector extends GlyphVector {
     }
     private SoftReference<Shape[]> vbcacheRef;
 
+    @Override
     public Rectangle getGlyphPixelBounds(int index, FontRenderContext renderFRC, float x, float y) {
       return getGlyphsPixelBounds(renderFRC, x, y, index, 1);
     }
 
+    @Override
     public GlyphMetrics getGlyphMetrics(int ix) {
         if (ix < 0 || ix >= glyphs.length) {
             throw new IndexOutOfBoundsException("ix = " + ix);
@@ -635,6 +660,7 @@ public class StandardGlyphVector extends GlyphVector {
         return gm;
     }
 
+    @Override
     public GlyphJustificationInfo getGlyphJustificationInfo(int ix) {
         if (ix < 0 || ix >= glyphs.length) {
             throw new IndexOutOfBoundsException("ix = " + ix);
@@ -648,6 +674,7 @@ public class StandardGlyphVector extends GlyphVector {
         return null;
     }
 
+    @Override
     public boolean equals(GlyphVector gv) {
 
         if (gv == this) {
@@ -703,6 +730,7 @@ public class StandardGlyphVector extends GlyphVector {
      * As a concrete subclass of Object that implements equality, this must
      * implement hashCode.
      */
+    @Override
     public int hashCode() {
         return font.hashCode() ^ glyphs.length;
     }
@@ -712,6 +740,7 @@ public class StandardGlyphVector extends GlyphVector {
      * the inherited Object.equals(Object) as well.  GlyphVector should do
      * this, and define two glyphvectors as not equal if the classes differ.
      */
+    @Override
     public boolean equals(Object o) {
         if (this == o) {
             return true;
@@ -729,6 +758,7 @@ public class StandardGlyphVector extends GlyphVector {
     /**
      * As a concrete subclass of GlyphVector, this must implement clone.
      */
+    @Override
     public Object clone() {
         // positions, gti are mutable so we have to clone them
         // font2d can be shared
@@ -1823,6 +1853,7 @@ public class StandardGlyphVector extends GlyphVector {
         }
     }
 
+    @Override
     public String toString() {
         return appendString(null).toString();
     }
@@ -1906,6 +1937,7 @@ public class StandardGlyphVector extends GlyphVector {
         public float leadingX;
         public float leadingY;
 
+        @Override
         public String toString() {
             return toStringBuffer(null).toString();
         }

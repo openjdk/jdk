@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -82,14 +82,17 @@ final class CharArrayCodePointIterator extends CodePointIterator {
         this.limit = limit;
     }
 
+    @Override
     public void setToStart() {
         index = start;
     }
 
+    @Override
     public void setToLimit() {
         index = limit;
     }
 
+    @Override
     public int next() {
         if (index < limit) {
             char cp1 = text[index++];
@@ -105,6 +108,7 @@ final class CharArrayCodePointIterator extends CodePointIterator {
         return DONE;
     }
 
+    @Override
     public int prev() {
         if (index > start) {
             char cp2 = text[--index];
@@ -120,6 +124,7 @@ final class CharArrayCodePointIterator extends CodePointIterator {
         return DONE;
     }
 
+    @Override
     public int charIndex() {
         return index;
     }
@@ -133,14 +138,17 @@ final class CharacterIteratorCodePointIterator extends CodePointIterator {
         this.iter = iter;
     }
 
+    @Override
     public void setToStart() {
         iter.setIndex(iter.getBeginIndex());
     }
 
+    @Override
     public void setToLimit() {
         iter.setIndex(iter.getEndIndex());
     }
 
+    @Override
     public int next() {
         char cp1 = iter.current();
         if (cp1 != CharacterIterator.DONE) {
@@ -156,6 +164,7 @@ final class CharacterIteratorCodePointIterator extends CodePointIterator {
         return DONE;
     }
 
+    @Override
     public int prev() {
         char cp2 = iter.previous();
         if (cp2 != CharacterIterator.DONE) {
@@ -171,6 +180,7 @@ final class CharacterIteratorCodePointIterator extends CodePointIterator {
         return DONE;
     }
 
+    @Override
     public int charIndex() {
         return iter.getIndex();
     }

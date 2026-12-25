@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1998, 2005, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1998, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -150,14 +150,17 @@ public final class GraphicComponent implements TextLineComponent,
         }
     }
 
+    @Override
     public boolean isSimple() {
         return false;
     }
 
+    @Override
     public Rectangle getPixelBounds(FontRenderContext frc, float x, float y) {
         throw new InternalError("do not call if isSimple returns false");
     }
 
+    @Override
     public Rectangle2D handleGetVisualBounds() {
 
         Rectangle2D bounds = graphic.getBounds();
@@ -171,6 +174,7 @@ public final class GraphicComponent implements TextLineComponent,
                                      (float) bounds.getHeight());
     }
 
+    @Override
     public CoreMetrics getCoreMetrics() {
         return cm;
     }
@@ -195,6 +199,7 @@ public final class GraphicComponent implements TextLineComponent,
         return 0;
     }
 
+    @Override
     public Rectangle2D getVisualBounds() {
 
         if (visualBounds == null) {
@@ -205,6 +210,7 @@ public final class GraphicComponent implements TextLineComponent,
         return bounds;
     }
 
+    @Override
     public Shape handleGetOutline(float x, float y) {
         double[] matrix = { 1, 0, 0, 1, x, y };
 
@@ -223,15 +229,18 @@ public final class GraphicComponent implements TextLineComponent,
         return gp;
     }
 
+    @Override
     public AffineTransform getBaselineTransform() {
         return baseTx;
     }
 
+    @Override
     public Shape getOutline(float x, float y) {
 
         return decorator.getOutline(this, x, y);
     }
 
+    @Override
     public void handleDraw(Graphics2D g2d, float x, float y) {
 
         for (int i=0; i < graphicCount; i++) {
@@ -241,42 +250,50 @@ public final class GraphicComponent implements TextLineComponent,
         }
     }
 
+    @Override
     public void draw(Graphics2D g2d, float x, float y) {
 
         decorator.drawTextAndDecorations(this, g2d, x, y);
     }
 
+    @Override
     public Rectangle2D getCharVisualBounds(int index) {
 
         return decorator.getCharVisualBounds(this, index);
     }
 
+    @Override
     public int getNumCharacters() {
 
         return graphicCount;
     }
 
+    @Override
     public float getCharX(int index) {
 
         int visIndex = charsLtoV==null? index : charsLtoV[index];
         return graphicAdvance * visIndex;
     }
 
+    @Override
     public float getCharY(int index) {
 
         return 0;
     }
 
+    @Override
     public float getCharAdvance(int index) {
 
         return graphicAdvance;
     }
 
+    @Override
     public boolean caretAtOffsetIsValid(int index) {
 
         return true;
     }
 
+    @Override
     public Rectangle2D handleGetCharVisualBounds(int index) {
 
         Rectangle2D bounds = graphic.getBounds();
@@ -290,6 +307,7 @@ public final class GraphicComponent implements TextLineComponent,
     }
 
     // measures characters in context, in logical order
+    @Override
     public int getLineBreakIndex(int start, float width) {
 
         int index = (int) (width / graphicAdvance);
@@ -300,11 +318,13 @@ public final class GraphicComponent implements TextLineComponent,
     }
 
     // measures characters in context, in logical order
+    @Override
     public float getAdvanceBetween(int start, int limit) {
 
         return graphicAdvance * (limit - start);
     }
 
+    @Override
     public Rectangle2D getLogicalBounds() {
 
         float left = 0;
@@ -315,14 +335,17 @@ public final class GraphicComponent implements TextLineComponent,
         return new Rectangle2D.Float(left, top, width, height);
     }
 
+    @Override
     public float getAdvance() {
         return graphicAdvance * graphicCount;
     }
 
+    @Override
     public Rectangle2D getItalicBounds() {
         return getLogicalBounds();
     }
 
+    @Override
     public TextLineComponent getSubset(int start, int limit, int dir) {
 
         if (start < 0 || limit > graphicCount || start >= limit) {
@@ -337,6 +360,7 @@ public final class GraphicComponent implements TextLineComponent,
         return new GraphicComponent(this, start, limit, dir);
     }
 
+    @Override
     public String toString() {
 
         return "[graphic=" + graphic + ":count=" + getNumCharacters() + "]";
@@ -345,6 +369,7 @@ public final class GraphicComponent implements TextLineComponent,
   /**
    * Return the number of justification records this uses.
    */
+  @Override
   public int getNumJustificationInfos() {
     return 0;
   }
@@ -356,6 +381,7 @@ public final class GraphicComponent implements TextLineComponent,
    * getNumJustificationInfos will be set.  If a position corresponds
    * to a character outside the provided range, it is set to null.
    */
+  @Override
   public void getJustificationInfos(GlyphJustificationInfo[] infos, int infoStart, int charStart, int charLimit) {
   }
 
@@ -370,6 +396,7 @@ public final class GraphicComponent implements TextLineComponent,
    * the new component requires rejustification (ligatures were
    * formed or split), flags[0] will be set on exit.
    */
+  @Override
   public TextLineComponent applyJustificationDeltas(float[] deltas, int deltaStart, boolean[] flags) {
     return this;
   }

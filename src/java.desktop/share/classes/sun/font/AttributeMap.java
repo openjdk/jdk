@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004, 2005, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2004, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -62,10 +62,12 @@ public final class AttributeMap extends AbstractMap<TextAttribute, Object> {
         this.values = values;
     }
 
+    @Override
     public Set<Entry<TextAttribute, Object>> entrySet() {
         return delegate().entrySet();
     }
 
+    @Override
     public Object put(TextAttribute key, Object value) {
         return delegate().put(key, value);
     }
@@ -92,6 +94,7 @@ public final class AttributeMap extends AbstractMap<TextAttribute, Object> {
         return delegateMap;
     }
 
+    @Override
     public String toString() {
         if (values != null) {
             return "map of " + values.toString();

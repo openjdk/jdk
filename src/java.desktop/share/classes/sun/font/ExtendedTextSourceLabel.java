@@ -121,6 +121,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
                                  (float)lb.getHeight());
   }
 
+  @Override
   public float getAdvance() {
     if (lb == null) {
       lb = createLogicalBounds();
@@ -173,19 +174,23 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
 
   }
 
+  @Override
   public Rectangle getPixelBounds(FontRenderContext frc, float x, float y) {
       return getGV().getPixelBounds(frc, x, y);
   }
 
+  @Override
   public boolean isSimple() {
       return decorator == Decoration.getPlainDecoration() &&
              baseTX == null;
   }
 
+  @Override
   public AffineTransform getBaselineTransform() {
       return baseTX; // passing internal object, caller must not modify!
   }
 
+  @Override
   public Shape handleGetOutline(float x, float y) {
     return getGV().getOutline(x, y);
   }
@@ -193,10 +198,12 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
   /**
    * Return an outline of the characters in the label when rendered at x, y.
    */
+  @Override
   public Shape getOutline(float x, float y) {
     return decorator.getOutline(this, x, y);
   }
 
+  @Override
   public void handleDraw(Graphics2D g, float x, float y) {
     g.drawGlyphVector(getGV(), x, y);
   }
@@ -204,6 +211,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
   /**
    * Render the label at x, y in the graphics.
    */
+  @Override
   public void draw(Graphics2D g, float x, float y) {
     decorator.drawTextAndDecorations(this, g, x, y);
   }
@@ -211,6 +219,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
   /**
    * A convenience method that returns the visual bounds when rendered at 0, 0.
    */
+  @Override
   public Rectangle2D getVisualBounds() {
     return getVisualBounds(0f, 0f);
   }
@@ -218,6 +227,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
   /**
    * A convenience method that returns the logical bounds when rendered at 0, 0.
    */
+  @Override
   public Rectangle2D getLogicalBounds() {
     return getLogicalBounds(0f, 0f);
   }
@@ -232,6 +242,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
   /**
    * A convenience method that returns the italic bounds when rendered at 0, 0.
    */
+  @Override
   public Rectangle2D getItalicBounds() {
     return getItalicBounds(0f, 0f);
   }
@@ -254,6 +265,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
    * A convenience overload of getCharVisualBounds that defaults the label origin
    * to 0, 0.
    */
+  @Override
   public Rectangle2D getCharVisualBounds(int logicalIndex) {
     return getCharVisualBounds(logicalIndex, 0, 0);
   }
@@ -286,6 +298,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
     return getGV().getLogicalBounds();
   }
 
+  @Override
   public Rectangle2D handleGetVisualBounds() {
     return getGV().getVisualBounds();
   }
@@ -406,6 +419,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
   /**
    * Return the number of characters represented by this label.
    */
+  @Override
   public int getNumCharacters() {
     return source.getLength();
   }
@@ -413,6 +427,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
   /**
    * Return the line metrics for all text in this label.
    */
+  @Override
   public CoreMetrics getCoreMetrics() {
     return cm;
   }
@@ -420,6 +435,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
   /**
    * Return the x location of the character at the given logical index.
    */
+  @Override
   public float getCharX(int index) {
     validate(index);
     float[] charinfo = getCharinfo();
@@ -434,6 +450,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
   /**
    * Return the y location of the character at the given logical index.
    */
+  @Override
   public float getCharY(int index) {
     validate(index);
     float[] charinfo = getCharinfo();
@@ -448,6 +465,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
   /**
    * Return the advance of the character at the given logical index.
    */
+  @Override
   public float getCharAdvance(int index) {
     validate(index);
     float[] charinfo = getCharinfo();
@@ -459,6 +477,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
     }
   }
 
+  @Override
   public Rectangle2D handleGetCharVisualBounds(int index) {
     validate(index);
     float[] charinfo = getCharinfo();
@@ -567,6 +586,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
    * all characters do not exceed width, return getNumCharacters.  If width is
    * less than zero, return logicalStart - 1.
    */
+  @Override
   public int getLineBreakIndex(int start, float width) {
     final float epsilon = 0.005f;
 
@@ -595,6 +615,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
    * Return the accumulated advances of all characters between logicalStart and
    * logicalLimit.
    */
+  @Override
   public float getAdvanceBetween(int start, int limit) {
     float a = 0f;
 
@@ -619,6 +640,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
    * character at offset.  If the character is part of a ligature
    * (for example) a caret may not be appropriate at offset.
    */
+  @Override
   public boolean caretAtOffsetIsValid(int offset) {
       // REMIND: improve this implementation
 
@@ -966,6 +988,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
     return (source.getLayoutFlags() & 0x1) == 0 ? index : source.getLength() - 1 - index;
   }
 
+  @Override
   public TextLineComponent getSubset(int start, int limit, int dir) {
     if (start == 0 &&
         limit == source.getLength() &&
@@ -977,6 +1000,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
     }
   }
 
+  @Override
   public String toString() {
     if (true) {
         return source.toString(TextSource.WITHOUT_CONTEXT);
@@ -1011,6 +1035,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
   /**
    * Return the number of justification records this uses.
    */
+  @Override
   public int getNumJustificationInfos() {
     return getGV().getNumGlyphs();
   }
@@ -1022,6 +1047,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
    * getNumJustificationInfos will be set.  If a position corresponds
    * to a character outside the provided range, it is set to null.
    */
+  @Override
   public void getJustificationInfos(GlyphJustificationInfo[] infos, int infoStart, int charStart, int charLimit) {
     // This simple implementation only uses spaces for justification.
     // Since regular characters aren't justified, we don't need to deal with
@@ -1104,6 +1130,7 @@ final class ExtendedTextSourceLabel implements TextLineComponent, Decoration.Lab
    * the new component requires rejustification (ligatures were
    * formed or split), flags[0] will be set on exit.
    */
+  @Override
   public TextLineComponent applyJustificationDeltas(float[] deltas, int deltaStart, boolean[] flags) {
 
     // when we justify, we need to adjust the charinfo since spaces
