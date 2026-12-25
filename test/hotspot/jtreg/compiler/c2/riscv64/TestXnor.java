@@ -27,7 +27,8 @@
  * @key randomness
  * @summary Test that C2 selects the Zbb xnor instruction for ~(a ^ b)
  * @library /test/lib /
- * @requires os.arch == "riscv64" & vm.cpu.features ~= ".*zbb.*"
+ * @requires os.arch == "riscv64" & vm.compiler2.enabled
+ * @requires vm.cpu.features ~= ".*zbb.*"
  * @run driver compiler.c2.riscv64.TestXnor
  */
 
