@@ -35,7 +35,7 @@ package compiler.arraycopy;
 
 import java.nio.charset.StandardCharsets;
 
-public class TestArrayCopyLoadStoreMaxElem1 {
+public class TestArrayCopyLoadStoreMaxElem {
     private static final int N = 100;
     private static final int[] src = new int[N];
     private static final int[] dst = new int[N];
