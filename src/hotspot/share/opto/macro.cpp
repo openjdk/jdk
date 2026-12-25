@@ -2128,7 +2128,6 @@ void PhaseMacroExpand::expand_initialize_membar(AllocateNode* alloc, InitializeN
         }
       };
       init->for_each_proj(find_raw_mem, TypeFunc::Memory);
-      assert(old_raw_mem_proj != nullptr, "should have found raw mem Proj");
       Node* raw_mem_proj = new ProjNode(init, TypeFunc::Memory);
       transform_later(raw_mem_proj);
 
@@ -2148,7 +2147,13 @@ void PhaseMacroExpand::expand_initialize_membar(AllocateNode* alloc, InitializeN
       if (init_ctrl != nullptr) {
         _igvn.replace_node(init_ctrl, ctrl);
       }
-      _igvn.replace_node(old_raw_mem_proj, mem);
+      // Eliminating another allocation can make the raw memory projection
+      // unused and removed while control and narrow memory projections remain.
+      // The MemBar already references new `raw_mem_proj`, so only replace
+      // the old raw memory projection if it still exists.
+      if (old_raw_mem_proj != nullptr) {
+        _igvn.replace_node(old_raw_mem_proj, mem);
+      }
     }
   }
 }
