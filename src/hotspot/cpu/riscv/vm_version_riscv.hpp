@@ -225,6 +225,7 @@ class VM_Version : public Abstract_VM_Version {
   decl(Zvkn        ,  RV_NO_FLAG_BIT,  true , FLAG_MEMBER_ENUM(UseZvkn),       &ext_v, nullptr)              \
   /* Zvkg crypto extension for ghash and gcm */                                                              \
   decl(Zvkg        ,  RV_NO_FLAG_BIT,  true , FLAG_MEMBER_ENUM(UseZvkg),       &ext_v, nullptr)              \
+  decl(rva23u64    ,  RV_NO_FLAG_BIT,  true , FLAG_MEMBER_ENUM(UseRVA23U64),   &ext_v, nullptr)              \
 
   #define DECLARE_RV_EXT_FEATURE(PRETTY, LINUX_BIT, FSTRING, FLAG, ...) \
   static RVExtFeatureValue ext_##PRETTY;
