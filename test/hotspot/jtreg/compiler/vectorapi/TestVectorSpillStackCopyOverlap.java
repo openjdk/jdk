@@ -27,6 +27,8 @@
  * @bug 8400864
  * @summary Verify C2 stack-to-stack scalable vector spill copy does not corrupt
  *          data when source and destination stack slots partially overlap.
+ *          RVV vector spill slots are 16-byte aligned, so partial overlap is
+ *          only possible when VLEN >= 256 bits.
  * @requires vm.compiler2.enabled
  * @requires os.arch == "riscv64" & vm.cpu.features ~= ".*rvv.*"
  * @modules jdk.incubator.vector

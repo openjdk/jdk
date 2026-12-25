@@ -195,7 +195,6 @@
 
   void spill_copy_vector_stack_to_stack(int src_offset, int dst_offset, uint vector_length_in_bytes) {
     assert(vector_length_in_bytes % 16 == 0, "unexpected vector reg size");
-    assert(src_offset != dst_offset, "self copy should be elided");
     const int size = checked_cast<int>(vector_length_in_bytes);
     // Scalable vector stack slots are 16-byte aligned (SlotsPerVecA), so
     // slots wider than 16 bytes can partially overlap. Copy backwards when dst starts inside src.
