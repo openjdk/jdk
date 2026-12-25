@@ -35,6 +35,7 @@
 #include "logging/log.hpp"
 #include "logging/logStream.hpp"
 #include "memory/allocation.inline.hpp"
+#include "memory/resourceArea.hpp"
 #include "nmt/memTracker.hpp"
 #include "oops/oop.inline.hpp"
 #include "os_linux.inline.hpp"
@@ -72,6 +73,7 @@
 #include "utilities/defaultStream.hpp"
 #include "utilities/elfFile.hpp"
 #include "utilities/events.hpp"
+#include "utilities/formatBuffer.hpp"
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/growableArray.hpp"
 #include "utilities/macros.hpp"
@@ -90,6 +92,7 @@
 # include <fcntl.h>
 # include <fenv.h>
 # include <inttypes.h>
+# include <limits.h>
 # include <link.h>
 # include <linux/elf-em.h>
 # include <poll.h>
@@ -2661,6 +2664,7 @@ bool os::Linux::print_container_info(outputStream* st) {
   return true;
 }
 
+#define SYS_DEVICES_CPU "/sys/devices/system/cpu"
 #define SYS_DEVICES_NODE "/sys/devices/system/node"
 
 static size_t read_sysfs_file(const char* path, char* buf, size_t sz) {
@@ -4925,6 +4929,64 @@ static int get_active_processor_count() {
 
 int os::Linux::active_processor_count() {
   return get_active_processor_count();
+}
+
+// Return the physical package ID, or -1 if it is unavailable or invalid.
+static int read_package_id(const char* name) {
+  static constexpr char format[] = SYS_DEVICES_CPU "/%s/topology/physical_package_id";
+  FormatBuffer<NAME_MAX + sizeof(format)> path(format, name);
+  char buf[32];
+  const size_t n = read_sysfs_file(path, buf, sizeof(buf));
+  if (n == 0 || n == sizeof(buf) - 1 || buf[0] < '0' || buf[0] > '9') {
+    return -1;
+  }
+  char* end;
+  const long long id = strtoll(buf, &end, 10);
+  if (end != buf + n || id > max_jint) {
+    return -1;
+  }
+  return checked_cast<int>(id);
+}
+
+// Count distinct valid package IDs, including CPUs outside the process affinity mask.
+static uint count_cpu_packages(DIR* dir) {
+  ResourceMark rm;
+  GrowableArray<int> packages;
+  for (;;) {
+    errno = 0;
+    const dirent* entry = os::readdir(dir);
+    if (entry == nullptr) {
+      return errno == 0 ? packages.length() : 0;
+    }
+    // CPU numbers may have gaps. Ignore unrelated entries such as cpufreq.
+    const char* name = entry->d_name;
+    if ((entry->d_type != DT_DIR && entry->d_type != DT_UNKNOWN) ||
+        strncmp(name, "cpu", 3) != 0 || name[3] == '\0' ||
+        strspn(name + 3, "0123456789") != strlen(name + 3)) {
+      continue;
+    }
+
+    const int package_id = read_package_id(name);
+    if (package_id >= 0) {
+      packages.append_if_missing(package_id);
+    }
+  }
+}
+
+uint os::cpu_socket_count() {
+  DIR* dir = os::opendir(SYS_DEVICES_CPU);
+  if (dir == nullptr) {
+    log_debug(os, cpu)("Cannot open CPU sysfs directory, assuming one socket");
+    return 1;
+  }
+  const uint count = count_cpu_packages(dir);
+  os::closedir(dir);
+  if (count == 0) {
+    log_debug(os, cpu)("CPU package topology unavailable, assuming one socket");
+    return 1;
+  }
+  log_debug(os, cpu)("Detected %u physical CPU package(s) from sysfs", count);
+  return count;
 }
 
 // Determine the active processor count from one of
