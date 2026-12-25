@@ -3411,6 +3411,9 @@ bool LibraryCallKit::inline_index_partially_in_upper_range() {
   // We assume "offset > 0 && limit >= offset && limit - offset < num_elem".
   // So directly get indexLimit with "indexLimit = limit - offset".
   Node* indexLimit = gvn().transform(new SubLNode(limit, offset));
+  // VectorMaskGen's length must be in [0, num_elem].
+  indexLimit = gvn().transform(new MaxLNode(C, indexLimit, gvn().makecon(TypeLong::make(0))));
+  indexLimit = gvn().transform(new MinLNode(C, indexLimit, gvn().makecon(TypeLong::make(num_elem))));
   Node* mask = nullptr;
   if (supports_mask_gen) {
     mask = gvn().transform(VectorMaskGenNode::make(indexLimit, elem_bt, num_elem));
