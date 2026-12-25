@@ -27,11 +27,13 @@ import java.util.List;
 
 import jdk.jfr.Recording;
 import jdk.jfr.consumer.RecordedEvent;
+import jdk.test.lib.Asserts;
 import jdk.test.lib.jfr.EventNames;
 import jdk.test.lib.jfr.Events;
 
 /**
  * @test
+ * @bug 8401045
  * @requires vm.flagless
  * @requires vm.hasJFR
  * @library /test/lib
@@ -53,6 +55,8 @@ public class TestCPUInformation {
             Events.assertField(event, "cores").atLeast(1);
             Events.assertField(event, "sockets").atLeast(1);
             Events.assertField(event, "cpu").containsAny("Intel", "AMD", "Unknown x86", "ARM", "PPC", "PowerPC", "AArch64", "RISCV64", "s390");
+            String cpu = event.getString("cpu");
+            Asserts.assertFalse(cpu.contains("(null)"), "Unexpected (null) in CPU name: " + cpu);
             Events.assertField(event, "description").containsAny("Intel", "AMD", "Unknown x86", "ARM", "PPC", "PowerPC", "AArch64", "RISCV64", "s390");
         }
     }

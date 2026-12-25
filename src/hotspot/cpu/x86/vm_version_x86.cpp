@@ -2713,9 +2713,17 @@ int VM_Version::cpu_type_description(char* const buf, size_t buf_len) {
     x64 = cpu_is_em64t() ? " x86_64" : "";
   }
 
+  const char* family = cpu_family_description();
+  char family_and_model[64];
+  if (family == nullptr || family[0] == '\0') {
+    jio_snprintf(family_and_model, sizeof(family_and_model), "family %u model 0x%x",
+                 extended_cpu_family(), extended_cpu_model());
+    family = family_and_model;
+  }
+
   jio_snprintf(buf, buf_len, "%s %s%s SSE SSE2%s%s%s%s%s%s%s%s",
     cpu_type,
-    cpu_family_description(),
+    family,
     supports_ht() ? " (HT)" : "",
     supports_sse3() ? " SSE3" : "",
     supports_ssse3() ? " SSSE3" : "",
