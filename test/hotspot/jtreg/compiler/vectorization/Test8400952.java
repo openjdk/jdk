@@ -45,7 +45,7 @@ public class Test8400952 {
 
     public static void main(String[] args) {
         for (int i = 0; i < 100_000; i++) {
-            long p = S.indexInRange(i, i + 3).toLong(); 
+            long p = S.indexInRange(i, i + 3).toLong();
             long q = test(i);
             if (p != 7 || q != 0) {
                 throw new RuntimeException("WRONG: " + p + " and " + q + ", expected 7 and 0");
