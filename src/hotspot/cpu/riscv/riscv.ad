@@ -2436,19 +2436,6 @@ encode %{
     __ j(*L);
   %}
 
-  enc_class riscv_enc_far_cmpULtGe_imm0_branch(cmpOpULtGe cmp, iRegIorL op1, label lbl) %{
-    Label* L = $lbl$$label;
-    switch ($cmp$$cmpcode) {
-      case(BoolTest::ge):
-        __ j(*L);
-        break;
-      case(BoolTest::lt):
-        break;
-      default:
-        Unimplemented();
-    }
-  %}
-
   // call instruction encodings
 
   enc_class riscv_enc_partial_subtype_check(iRegP sub, iRegP super, iRegP temp, iRegP result) %{
@@ -3910,26 +3897,6 @@ operand cmpOpEqNe()
     less_equal(0x5, "le");
     no_overflow(0x6, "no_overflow");
     greater_equal(0x7, "ge");
-  %}
-%}
-
-operand cmpOpULtGe()
-%{
-  match(Bool);
-  op_cost(0);
-  predicate(n->as_Bool()->_test._test == BoolTest::lt ||
-            n->as_Bool()->_test._test == BoolTest::ge);
-
-  format %{ "" %}
-  interface(COND_INTER) %{
-    equal(0x0, "eq");
-    greater(0x1, "gtu");
-    overflow(0x2, "overflow");
-    less(0x3, "ltu");
-    not_equal(0x4, "ne");
-    less_equal(0x5, "leu");
-    no_overflow(0x6, "no_overflow");
-    greater_equal(0x7, "geu");
   %}
 %}
 
@@ -10723,22 +10690,6 @@ instruct far_cmpUEqNeLeGt_imm0_branch(cmpOpUEqNeLeGt cmp, iRegI op1, immI_0 zero
   ins_pipe(pipe_cmpz_branch);
 %}
 
-// compare lt/ge unsigned instructs has no short instruct with same match
-instruct far_cmpULtGe_reg_imm0_branch(cmpOpULtGe cmp, iRegI op1, immI_0 zero, label lbl)
-%{
-  match(If cmp (CmpU op1 zero));
-
-  effect(USE op1, USE lbl);
-
-  ins_cost(BRANCH_COST);
-
-  format %{ "j  $lbl if $cmp == ge\t#@far_cmpULtGe_reg_imm0_branch" %}
-
-  ins_encode(riscv_enc_far_cmpULtGe_imm0_branch(cmp, op1, lbl));
-
-  ins_pipe(pipe_cmpz_branch);
-%}
-
 instruct far_cmpL_reg_imm0_branch(cmpOp cmp, iRegL op1, immL_0 zero, label lbl)
 %{
   match(If cmp (CmpL op1 zero));
@@ -10787,22 +10738,6 @@ instruct far_cmpULEqNeLeGt_reg_imm0_branch(cmpOpUEqNeLeGt cmp, iRegL op1, immL_0
     __ cmp_branch($cmp$$cmpcode | C2_MacroAssembler::unsigned_branch_mask, as_Register($op1$$reg),
                   zr, *($lbl$$label), /* is_far */ true);
   %}
-
-  ins_pipe(pipe_cmpz_branch);
-%}
-
-// compare lt/ge unsigned instructs has no short instruct with same match
-instruct far_cmpULLtGe_reg_imm0_branch(cmpOpULtGe cmp, iRegL op1, immL_0 zero, label lbl)
-%{
-  match(If cmp (CmpUL op1 zero));
-
-  effect(USE op1, USE lbl);
-
-  ins_cost(BRANCH_COST);
-
-  format %{ "j  $lbl if $cmp == ge\t#@far_cmpULLtGe_reg_imm0_branch" %}
-
-  ins_encode(riscv_enc_far_cmpULtGe_imm0_branch(cmp, op1, lbl));
 
   ins_pipe(pipe_cmpz_branch);
 %}
