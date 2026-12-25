@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -91,7 +91,7 @@ public class RowFilter {
                          int bytesPerPixel) {
 
         // Use type 0 for palette images
-        if (colorType != PNGImageReader.PNG_COLOR_PALETTE) {
+        if (colorType == PNGImageReader.PNG_COLOR_PALETTE) {
             System.arraycopy(currRow, bytesPerPixel,
                              scratchRows[0], bytesPerPixel,
                              bytesPerRow);
