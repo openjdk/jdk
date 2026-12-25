@@ -581,6 +581,20 @@ bool VectorNode::is_vector_rotate_supported(int vopc, uint vlen, BasicType bt) {
   }
 }
 
+bool VectorNode::should_degenerate_vector_rotate(VectorNode* rotate) {
+  const int vopc = rotate->Opcode();
+  assert(VectorNode::is_vector_rotate(vopc), "wrong opcode");
+
+  const uint vlen = rotate->length();
+  const BasicType bt = rotate->vect_type()->element_basic_type();
+  const bool rotate_supported = rotate->is_predicated_vector() ?
+                                (Matcher::has_predicated_vectors() &&
+                                 Matcher::match_rule_supported_vector_masked(vopc, vlen, bt)) :
+                                Matcher::match_rule_supported_vector(vopc, vlen, bt);
+  return (!rotate->in(2)->is_Con() && !Matcher::supports_vector_variable_rotates()) ||
+         !rotate_supported;
+}
+
 // Check whether the architecture supports the vector negate instructions. If not, then check
 // whether the alternative vector nodes used to implement vector negation are supported.
 // Return false if neither of them is supported.
@@ -2243,7 +2257,7 @@ MacroLogicVNode* MacroLogicVNode::make(PhaseGVN& gvn, Node* in1, Node* in2, Node
 }
 
 Node* VectorNode::degenerate_vector_rotate(Node* src, Node* cnt, bool is_rotate_left,
-                                           int vlen, BasicType bt, PhaseGVN* phase) {
+                                           int vlen, BasicType bt, PhaseGVN* phase, Node* mask) {
   assert(is_integral_type(bt), "sanity");
   const TypeVect* vt = TypeVect::make(bt, vlen);
 
@@ -2321,27 +2335,157 @@ Node* VectorNode::degenerate_vector_rotate(Node* src, Node* cnt, bool is_rotate_
     shiftRCnt = phase->transform(new RShiftCntVNode(shiftRCnt, vt));
   }
 
-  return new OrVNode(phase->transform(VectorNode::make(shiftLOpc, src, shiftLCnt, vlen, bt, is_binary_vector_op)),
-                     phase->transform(VectorNode::make(shiftROpc, src, shiftRCnt, vlen, bt, is_binary_vector_op)),
-                     vt);
-}
-
-Node* RotateLeftVNode::Ideal(PhaseGVN* phase, bool can_reshape) {
-  int vlen = length();
-  BasicType bt = vect_type()->element_basic_type();
-  if ((!in(2)->is_Con() && !Matcher::supports_vector_variable_rotates()) ||
-       !Matcher::match_rule_supported_vector(Op_RotateLeftV, vlen, bt)) {
-    return VectorNode::degenerate_vector_rotate(in(1), in(2), true, vlen, bt, phase);
+  VectorNode* lshift = VectorNode::make(shiftLOpc, src, shiftLCnt, vlen, bt, is_binary_vector_op);
+  VectorNode* rshift = VectorNode::make(shiftROpc, src, shiftRCnt, vlen, bt, is_binary_vector_op);
+  if (mask != nullptr) {
+    lshift->add_req(mask);
+    lshift->add_flag(Node::Flag_is_predicated_vector);
+    rshift->add_req(mask);
+    rshift->add_flag(Node::Flag_is_predicated_vector);
   }
-  return nullptr;
+
+  // If the shifts are predicated, inactive lanes in both results keep src.
+  // An unpredicated OrV is correct because src | src is src.
+  return new OrVNode(phase->transform(lshift), phase->transform(rshift), vt);
 }
 
-Node* RotateRightVNode::Ideal(PhaseGVN* phase, bool can_reshape) {
-  int vlen = length();
-  BasicType bt = vect_type()->element_basic_type();
-  if ((!in(2)->is_Con() && !Matcher::supports_vector_variable_rotates()) ||
-       !Matcher::match_rule_supported_vector(Op_RotateRightV, vlen, bt)) {
-    return VectorNode::degenerate_vector_rotate(in(1), in(2), false, vlen, bt, phase);
+Node* RotateVNode::get_or_make_vector_rotate_count(Node* count, const TypeVect* vt, PhaseGVN* phase) {
+  BasicType bt = vt->element_basic_type();
+  const Type* count_type = count->bottom_type();
+  const TypeVect* count_vt = count_type->isa_vect();
+  if (count_vt != nullptr) {
+    return Type::equals(vt, count_vt) ? count : nullptr;
+  }
+
+  // Scalar counts are replicated as vector counts.
+  if (bt == T_LONG) {
+    if (count_type->isa_int() != nullptr) {
+      count = phase->transform(new ConvI2LNode(count));
+    } else if (count_type->isa_long() == nullptr) {
+      return nullptr;
+    }
+  } else {
+    assert(bt == T_BYTE || bt == T_SHORT || bt == T_INT, "rotate count must be byte, short, or int");
+    if (count_type->isa_long() != nullptr) {
+      count = phase->transform(new ConvL2INode(count));
+    } else if (count_type->isa_int() == nullptr) {
+      return nullptr;
+    }
+  }
+  if (!Matcher::match_rule_supported_vector(Op_Replicate, vt->length(), bt)) {
+    return nullptr;
+  }
+  return phase->transform(new ReplicateNode(count, vt));
+}
+
+bool RotateVNode::rotate_count_is_con(Node* count, jint& value) {
+  const TypeInt* int_type = count->bottom_type()->isa_int();
+  if (int_type != nullptr) {
+    if (!int_type->is_con()) {
+      return false;
+    }
+    value = int_type->get_con();
+    return true;
+  }
+
+  const TypeLong* long_type = count->bottom_type()->isa_long();
+  if (long_type == nullptr || !long_type->is_con()) {
+    return false;
+  }
+  value = (jint)long_type->get_con();
+  return true;
+}
+
+// Fold consecutive vector rotates:
+// RotateLeftV  (RotateLeftV  src cnt1) cnt2  => RotateLeftV  src (cnt1 + cnt2)
+// RotateRightV (RotateRightV src cnt1) cnt2  => RotateRightV src (cnt1 + cnt2)
+// RotateLeftV  (RotateRightV src cnt1) cnt2  => RotateLeftV  src (cnt2 - cnt1)
+// RotateRightV (RotateLeftV  src cnt1) cnt2  => RotateRightV src (cnt2 - cnt1)
+Node* RotateVNode::fold_vector_rotates(PhaseGVN* phase) {
+  if (is_predicated_vector()) {
+    return nullptr;
+  }
+  Node* src = in(1);
+  if (!VectorNode::is_vector_rotate(src->Opcode())) {
+    return nullptr;
+  }
+  VectorNode* src_rotate = src->as_Vector();
+  if (src_rotate->is_predicated_vector() ||
+      !Type::equals(vect_type(), src_rotate->vect_type())) {
+    return nullptr;
+  }
+
+  const TypeVect* vt = vect_type();
+  const bool is_rotate_left = Opcode() == Op_RotateLeftV;
+  const bool src_is_rotate_left = src_rotate->Opcode() == Op_RotateLeftV;
+  const bool same_direction = is_rotate_left == src_is_rotate_left;
+  Node* rotate_count = in(2);
+  Node* src_count = src_rotate->in(2);
+  BasicType bt = vt->element_basic_type();
+
+  Node* folded_count = nullptr;
+  const TypeVect* src_count_vt = src_count->bottom_type()->isa_vect();
+  const TypeVect* rotate_count_vt = rotate_count->bottom_type()->isa_vect();
+  if (src_count_vt != nullptr || rotate_count_vt != nullptr) {
+    Node* src_count_vector = get_or_make_vector_rotate_count(src_count, vt, phase);
+    Node* rotate_count_vector = get_or_make_vector_rotate_count(rotate_count, vt, phase);
+    if (src_count_vector == nullptr || rotate_count_vector == nullptr) {
+      return nullptr;
+    }
+    int addvopc = VectorNode::opcode(bt == T_LONG ? Op_AddL : Op_AddI, bt);
+    int subvopc = VectorNode::opcode(bt == T_LONG ? Op_SubL : Op_SubI, bt);
+    int folded_count_opc = same_direction ? addvopc : subvopc;
+    if (!Matcher::match_rule_supported_vector(folded_count_opc, vt->length(), bt)) {
+      return nullptr;
+    }
+    folded_count = phase->transform(VectorNode::make(folded_count_opc, rotate_count_vector, src_count_vector, vt));
+  } else {
+    jint src_count_value = 0;
+    jint rotate_count_value = 0;
+    if (!rotate_count_is_con(src_count, src_count_value) ||
+        !rotate_count_is_con(rotate_count, rotate_count_value)) {
+      return nullptr;
+    }
+
+    const jint shift_mask = (type2aelembytes(bt) * BitsPerByte) - 1;
+    const jint folded_count_value = same_direction ?
+                                    (java_add(src_count_value, rotate_count_value) & shift_mask) :
+                                    (java_subtract(rotate_count_value, src_count_value) & shift_mask);
+    folded_count = phase->intcon(folded_count_value);
+    if (!Matcher::supports_vector_constant_rotates(folded_count_value)) {
+      folded_count = get_or_make_vector_rotate_count(folded_count, vt, phase);
+      if (folded_count == nullptr) {
+        return nullptr;
+      }
+    }
+  }
+
+  if (is_rotate_left) {
+    return new RotateLeftVNode(src_rotate->in(1), folded_count, vt);
+  }
+  return new RotateRightVNode(src_rotate->in(1), folded_count, vt);
+}
+
+Node* RotateVNode::Ideal(PhaseGVN* phase, bool can_reshape) {
+  const int rotate_opc = Opcode();
+  const bool is_rotate_left = rotate_opc == Op_RotateLeftV;
+  assert(is_rotate_left || rotate_opc == Op_RotateRightV, "unexpected rotate opcode");
+
+  Node* folded_rotate = fold_vector_rotates(phase);
+  if (folded_rotate != nullptr) {
+    return folded_rotate;
+  }
+
+  if (!phase->C->post_loop_opts_phase()) {
+    phase->C->record_for_post_loop_opts_igvn(this);
+    return nullptr;
+  }
+
+  const int vlen = length();
+  const BasicType bt = vect_type()->element_basic_type();
+  if (VectorNode::should_degenerate_vector_rotate(this)) {
+    Node* mask = is_predicated_vector() ? in(3) : nullptr;
+    return VectorNode::degenerate_vector_rotate(in(1), in(2), is_rotate_left, vlen, bt, phase, mask);
   }
   return nullptr;
 }

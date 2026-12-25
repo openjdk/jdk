@@ -86,30 +86,28 @@ bool LibraryCallKit::arch_supports_vector_rotate(int opc, int num_elem, BasicTyp
   // has_scalar_args flag is true only for non-constant scalar shift count,
   // since in this case shift needs to be broadcasted.
   if (!Matcher::match_rule_supported_vector(opc, num_elem, elem_bt) ||
-       (has_scalar_args && !arch_supports_vector(Op_Replicate, num_elem, elem_bt, VecMaskNotUsed))) {
+      (has_scalar_args &&
+       (!Matcher::supports_vector_variable_rotates() ||
+        !arch_supports_vector(Op_Replicate, num_elem, elem_bt, VecMaskNotUsed)))) {
     is_supported = false;
   }
 
-  if (is_supported) {
-    // Check if mask unboxing is supported, this is a two step process which first loads the contents
-    // of boolean array into vector followed by either lane expansion to match the lane size of masked
-    // vector operation or populate the predicate register.
-    if ((mask_use_type & VecMaskUseLoad) != 0) {
-      if (!Matcher::match_rule_supported_vector(Op_VectorLoadMask, num_elem, elem_bt) ||
-          !Matcher::match_rule_supported_vector(Op_LoadVector, num_elem, T_BOOLEAN)) {
-        non_product_log_if_needed("  ** Rejected vector mask loading (%s,%s,%d) because architecture does not support it",
-                                  NodeClassNames[Op_VectorLoadMask], type2name(elem_bt), num_elem);
-        return false;
-      }
+  // Check if mask unboxing is supported, this is a two step process which first loads the contents
+  // of boolean array into vector followed by either lane expansion to match the lane size of masked
+  // vector operation or populate the predicate register.
+  if ((mask_use_type & VecMaskUseLoad) != 0) {
+    if (!Matcher::match_rule_supported_vector(Op_VectorLoadMask, num_elem, elem_bt) ||
+        !Matcher::match_rule_supported_vector(Op_LoadVector, num_elem, T_BOOLEAN)) {
+      non_product_log_if_needed("  ** Rejected vector mask loading (%s,%s,%d) because architecture does not support it",
+                                NodeClassNames[Op_VectorLoadMask], type2name(elem_bt), num_elem);
+      return false;
     }
+  }
 
-    if ((mask_use_type & VecMaskUsePred) != 0) {
-      if (!Matcher::has_predicated_vectors() ||
-          !Matcher::match_rule_supported_vector_masked(opc, num_elem, elem_bt)) {
-        non_product_log_if_needed("Rejected vector mask predicate using (%s,%s,%d) because architecture does not support it",
-                                  NodeClassNames[opc], type2name(elem_bt), num_elem);
-        return false;
-      }
+  if (is_supported && (mask_use_type & VecMaskUsePred) != 0) {
+    if (!Matcher::has_predicated_vectors() ||
+        !Matcher::match_rule_supported_vector_masked(opc, num_elem, elem_bt)) {
+      is_supported = false;
     }
   }
 
@@ -136,8 +134,8 @@ bool LibraryCallKit::arch_supports_vector_rotate(int opc, int num_elem, BasicTyp
   int lshiftvopc = VectorNode::opcode(lshiftopc, elem_bt);
   int rshiftvopc = VectorNode::opcode(rshiftopc, elem_bt);
   if (!is_supported &&
-      arch_supports_vector(lshiftvopc, num_elem, elem_bt, VecMaskNotUsed, has_scalar_args) &&
-      arch_supports_vector(rshiftvopc, num_elem, elem_bt, VecMaskNotUsed, has_scalar_args) &&
+      arch_supports_vector(lshiftvopc, num_elem, elem_bt, mask_use_type, has_scalar_args) &&
+      arch_supports_vector(rshiftvopc, num_elem, elem_bt, mask_use_type, has_scalar_args) &&
       arch_supports_vector(Op_OrV, num_elem, elem_bt, VecMaskNotUsed)) {
     is_supported = true;
   }
@@ -270,7 +268,8 @@ bool LibraryCallKit::arch_supports_vector(int sopc, int num_elem, BasicType type
     }
   }
 
-  if ((mask_use_type & VecMaskUsePred) != 0) {
+  // Masked rotate support is checked in arch_supports_vector_rotate().
+  if ((mask_use_type & VecMaskUsePred) != 0 && !VectorNode::is_vector_rotate(sopc)) {
     bool is_supported = false;
     if (Matcher::has_predicated_vectors()) {
       if (VectorNode::is_vector_integral_negate(sopc)) {

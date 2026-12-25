@@ -180,6 +180,7 @@ class VectorNode : public TypeNode {
   static bool is_roundopD(Node* n);
   static bool is_scalar_rotate(Node* n);
   static bool is_vector_rotate_supported(int opc, uint vlen, BasicType bt);
+  static bool should_degenerate_vector_rotate(VectorNode* rotate);
   static bool is_vector_integral_negate_supported(int opc, uint vlen, BasicType bt, bool use_predicate);
   static bool is_populate_index_supported(BasicType bt);
   // Return true if every bit in this vector is 1.
@@ -189,7 +190,7 @@ class VectorNode : public TypeNode {
   static bool is_vector_bitwise_not_pattern(Node* n);
   static bool is_vectormask_bitwise_not_pattern(Node* n);
   static Node* degenerate_vector_rotate(Node* n1, Node* n2, bool is_rotate_left, int vlen,
-                                        BasicType bt, PhaseGVN* phase);
+                                        BasicType bt, PhaseGVN* phase, Node* mask = nullptr);
 
   // [Start, end) half-open range defining which operands are vectors
   static void vector_operands(Node* n, uint* start, uint* end);
@@ -2243,24 +2244,35 @@ private:
   const TypePtr* in_adr_type_impl() const final { return TypePtr::BOTTOM; }
 };
 
+class RotateVNode : public VectorNode {
+private:
+  static Node* get_or_make_vector_rotate_count(Node* count, const TypeVect* vt, PhaseGVN* phase);
+  static bool rotate_count_is_con(Node* count, jint& value);
+  Node* fold_vector_rotates(PhaseGVN* phase);
+
+public:
+  RotateVNode(Node* in1, Node* in2, const TypeVect* vt)
+    : VectorNode(in1, in2, vt) {}
+
+  virtual Node* Ideal(PhaseGVN* phase, bool can_reshape);
+};
+
 // Lane-wise right rotation of the first input by the second input.
-class RotateRightVNode : public VectorNode {
+class RotateRightVNode : public RotateVNode {
 public:
   RotateRightVNode(Node* in1, Node* in2, const TypeVect* vt)
-  : VectorNode(in1, in2, vt) {}
+    : RotateVNode(in1, in2, vt) {}
 
   virtual int Opcode() const;
-  Node* Ideal(PhaseGVN* phase, bool can_reshape);
 };
 
 // Lane-wise left rotation of the first input by the second input.
-class RotateLeftVNode : public VectorNode {
+class RotateLeftVNode : public RotateVNode {
 public:
   RotateLeftVNode(Node* in1, Node* in2, const TypeVect* vt)
-  : VectorNode(in1, in2, vt) {}
+    : RotateVNode(in1, in2, vt) {}
 
   virtual int Opcode() const;
-  Node* Ideal(PhaseGVN* phase, bool can_reshape);
 };
 
 // Count the number of leading zeros in each lane of the input.
