@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2009, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2009, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -59,6 +59,7 @@ public final class AlgorithmChecker extends PKIXCertPathChecker {
     private final AlgorithmConstraints constraints;
     private final Date date;
     private final String variant;
+    private final X509Certificate targetCert;
     private PublicKey trustedPubKey;
     private PublicKey prevPubKey;
     private TrustAnchor anchor;
@@ -118,6 +119,12 @@ public final class AlgorithmChecker extends PKIXCertPathChecker {
      */
     public AlgorithmChecker(TrustAnchor anchor,
             AlgorithmConstraints constraints, Date date, String variant) {
+        this(anchor, constraints, date, variant, null);
+    }
+
+    private AlgorithmChecker(TrustAnchor anchor,
+            AlgorithmConstraints constraints, Date date, String variant,
+            X509Certificate targetCert) {
 
         if (anchor != null) {
             setTrustAnchorAndKeys(anchor);
@@ -126,6 +133,7 @@ public final class AlgorithmChecker extends PKIXCertPathChecker {
         this.constraints = constraints == null ?
             DisabledAlgorithmConstraints.certPathConstraints() : constraints;
         this.date = date;
+        this.targetCert = targetCert;
         this.variant = (variant == null ? Validator.VAR_GENERIC : variant);
     }
 
@@ -144,6 +152,26 @@ public final class AlgorithmChecker extends PKIXCertPathChecker {
      */
     public AlgorithmChecker(TrustAnchor anchor, Date date, String variant) {
         this(anchor, null, date, variant);
+    }
+
+    // The target certificate is last in validation order.
+    AlgorithmChecker(TrustAnchor anchor, Date date, String variant,
+            List<X509Certificate> certs) {
+        this(anchor, null, date, variant,
+                certs.isEmpty() ? null : certs.getLast());
+    }
+
+    // Check the trust anchor's public key against CA-qualified restrictions.
+    public static void checkAnchorKey(TrustAnchor anchor, Date date,
+            String variant) throws CertPathValidatorException {
+        X509Certificate cert = anchor.getTrustedCert();
+        PublicKey key = cert != null
+                ? cert.getPublicKey()
+                : anchor.getCAPublicKey();
+
+        DisabledAlgorithmConstraints.certPathConstraints().permitsCAKey(
+                CertPathConstraintsParameters.forTrustAnchor(
+                        key, variant, anchor, date));
     }
 
     @Override
@@ -205,15 +233,19 @@ public final class AlgorithmChecker extends PKIXCertPathChecker {
                 // check constraints of trusted public key (make sure
                 // algorithm and size is not restricted)
                 CertPathConstraintsParameters cp =
-                    new CertPathConstraintsParameters(trustedPubKey, variant,
-                        anchor, date);
+                    CertPathConstraintsParameters.forTrustAnchor(
+                        trustedPubKey, variant, anchor, date);
                 dac.permits(KeyUtil.getAlgorithm(trustedPubKey),
                     cp, true);
             }
+            // X.509 v1/v2 certificates have no BasicConstraints extension.
+            // Use their position in the path to identify intermediate CAs.
+            boolean isExplicitCA = targetCert != null && targetCert != cert
+                    && x509Cert.getVersion() < 3;
             // Check the signature algorithm and parameters against constraints
             CertPathConstraintsParameters cp =
                 new CertPathConstraintsParameters(x509Cert, variant,
-                    anchor, date);
+                    anchor, date, isExplicitCA);
             dac.permits(currSigAlg, currSigAlgParams, cp, true);
         } else {
             if (prevPubKey != null) {
