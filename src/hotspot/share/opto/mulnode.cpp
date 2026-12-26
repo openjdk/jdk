@@ -847,6 +847,15 @@ Node *AndLNode::Ideal(PhaseGVN *phase, bool can_reshape) {
     return new ConvI2LNode(andi);
   }
 
+  // The 32-bit AND above is preferred: it keeps the mask in the int range,
+  // which is easier to materialize on some backends. Otherwise drop the
+  // conversions when the mask clears the high 32 bits:
+  //   AndL(ConvI2L(ConvL2I(v)), mask) => AndL(v, mask)
+  if (op == Op_ConvI2L && in1->in(1)->Opcode() == Op_ConvL2I &&
+      static_cast<uint64_t>(mask) <= UINT32_MAX) {
+    return new AndLNode(in1->in(1)->in(1), in(2));
+  }
+
   // Masking off sign bits?  Dont make them!
   if (op == Op_RShiftL) {
     const TypeInt* t12 = phase->type(in1->in(2))->isa_int();
