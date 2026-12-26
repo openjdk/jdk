@@ -127,6 +127,12 @@ AWT_ASSERT_APPKIT_THREAD;
     NSDictionary * noOpenDict = [NSDictionary dictionaryWithObject:@"NO" forKey:@"NSTreatUnknownArgumentsAsOpen"];
     [defs registerDefaults:noOpenDict];
 
+    // Stop macOS logging a state-restoration line to stderr for unbundled (CLI) java.
+    if ([[NSBundle mainBundle] bundleIdentifier] == nil) {
+        NSDictionary * ignoreStateDict = [NSDictionary dictionaryWithObject:@"YES" forKey:@"ApplePersistenceIgnoreState"];
+        [defs registerDefaults:ignoreStateDict];
+    }
+
     // Fix up the dock icon now that we are registered with CAS and the Dock.
     [self setDockIconWithEnv:env];
 
