@@ -1181,6 +1181,10 @@ public interface List<E> extends SequencedCollection<E> {
      * the given Collection, in its iteration order. The given Collection must not be null,
      * and it must not contain any null elements. If the given Collection is subsequently
      * modified, the returned List will not reflect such modifications.
+     * <p>
+     * If the given collection is a {@linkplain List#ofLazy(int, IntFunction)
+     * lazy list}, the returned list may also be lazy and, in that case,
+     * is not {@linkplain Serializable}.
      *
      * @implNote
      * If the given Collection is an <a href="#unmodifiable">unmodifiable List</a>,
