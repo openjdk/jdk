@@ -60,7 +60,8 @@ class ThreadClosure;
 class ThreadsList;
 class ThreadsSMRSupport;
 class VMErrorCallback;
-
+class DiagnosticThread;
+class RevivalDiagnostic;
 
 DEBUG_ONLY(class ResourceMark;)
 
@@ -112,6 +113,7 @@ class Thread: public ThreadShadow {
   friend class VMErrorCallbackMark;
   friend class VMStructs;
   friend class JavaThread;
+  friend class RevivalDiagnostic;
  private:
 
   // Current thread is maintained as a thread-local variable

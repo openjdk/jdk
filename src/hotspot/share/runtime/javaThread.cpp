@@ -76,6 +76,7 @@
 #include "runtime/orderAccess.hpp"
 #include "runtime/os.inline.hpp"
 #include "runtime/osThread.hpp"
+#include "runtime/revivalDiagnostic.hpp"
 #include "runtime/safepoint.hpp"
 #include "runtime/safepointMechanism.inline.hpp"
 #include "runtime/safepointVerifiers.hpp"
@@ -1259,7 +1260,9 @@ void JavaThread::oops_do_frames(OopClosure* f, NMethodClosure* cf) {
     return;
   }
   // Finish any pending lazy GC activity for the frames
-  StackWatermarkSet::finish_processing(this, nullptr /* context */, StackWatermarkKind::gc);
+  if (!RevivalDiagnostic::is_revived()) {
+    StackWatermarkSet::finish_processing(this, nullptr /* context */, StackWatermarkKind::gc);
+  }
   // Traverse the execution stack
   for (StackFrameStream fst(this, true /* update */, false /* process_frames */); !fst.is_done(); fst.next()) {
     fst.current()->oops_do(f, cf, fst.register_map());

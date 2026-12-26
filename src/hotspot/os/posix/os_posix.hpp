@@ -50,8 +50,11 @@
   return _result; \
 } while(false)
 
+class RevivalDiagnostic;
+
 class os::Posix {
   friend class os;
+  friend class RevivalDiagnostic;
 
 protected:
   static void print_distro_info(outputStream* st);

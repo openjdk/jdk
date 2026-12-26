@@ -29,8 +29,10 @@
 #include "runtime/mutex.hpp"
 #include "runtime/os.inline.hpp"
 #include "runtime/osThread.hpp"
+#include "runtime/revivalDiagnostic.hpp"
 #include "runtime/safepointMechanism.inline.hpp"
 #include "runtime/semaphore.inline.hpp"
+#include "runtime/thread.hpp"
 #include "runtime/threadCrashProtection.hpp"
 #include "utilities/events.hpp"
 #include "utilities/macros.hpp"
@@ -51,7 +53,7 @@ class InFlightMutexRelease {
 
 #ifdef ASSERT
 void Mutex::check_block_state(Thread* thread) {
-  if (!_allow_vm_block && thread->is_VM_thread()) {
+  if (!_allow_vm_block && thread->is_VM_thread() && !RevivalDiagnostic::is_revived()) {
     // JavaThreads are checked to make sure that they do not hold _allow_vm_block locks during operations
     // that could safepoint.  Make sure the vm thread never uses locks with _allow_vm_block == false.
     fatal("VM thread could block on lock that may be held by a JavaThread during safepoint: %s", name());

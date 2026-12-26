@@ -58,12 +58,14 @@
 #include "runtime/osThread.hpp"
 #include "runtime/park.hpp"
 #include "runtime/perfMemory.hpp"
+#include "runtime/revivalDiagnostic.hpp"
 #include "runtime/safefetch.hpp"
 #include "runtime/safepointMechanism.hpp"
 #include "runtime/semaphore.inline.hpp"
 #include "runtime/sharedRuntime.hpp"
 #include "runtime/stubRoutines.hpp"
 #include "runtime/suspendedThreadTask.hpp"
+#include "runtime/thread.hpp"
 #include "runtime/threads.hpp"
 #include "runtime/timer.hpp"
 #include "runtime/vm_version.hpp"
@@ -1433,6 +1435,14 @@ void os::javaTimeNanos_info(jvmtiTimerInfo *info_ptr) {
   info_ptr->may_skip_forward = false;
 
   info_ptr->kind = JVMTI_TIMER_ELAPSED;                // elapsed not CPU time
+}
+
+jlong os::initial_time_count() {
+  return 0;
+}
+
+uint64_t os::initial_time_date() {
+  return 0;
 }
 
 char* os::local_time_string(char *buf, size_t buflen) {
@@ -4372,7 +4382,7 @@ OSReturn os::get_native_priority(const Thread* const thread,
   }
   int os_prio = GetThreadPriority(thread->osthread()->thread_handle());
   if (os_prio == THREAD_PRIORITY_ERROR_RETURN) {
-    assert(false, "GetThreadPriority failed");
+    assert(RevivalDiagnostic::is_revived(), "GetThreadPriority failed"); // Always assert, unless revived.
     return OS_ERR;
   }
   *priority_ptr = os_prio;
@@ -5486,7 +5496,11 @@ void os::exit(int num) {
 }
 
 void os::_exit(int num) {
-  exit_process_or_thread(EPT_PROCESS_DIE, num);
+  if (!RevivalDiagnostic::is_revived()) {
+    exit_process_or_thread(EPT_PROCESS_DIE, num);
+  } else {
+    TerminateProcess(GetCurrentProcess(), num);
+  }
 }
 
 // Is a (classpath) directory empty?

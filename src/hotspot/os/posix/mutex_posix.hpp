@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -47,7 +47,10 @@
 // locking is not supported, which matches the expected semantics of the
 // VM Mutex class.
 
+class RevivalDiagnostic;
+
 class PlatformMutex : public CHeapObj<mtSynchronizer> {
+  friend class RevivalDiagnostic;
 #if PLATFORM_MONITOR_IMPL_INDIRECT
   class Mutex : public CHeapObj<mtSynchronizer> {
    public:
