@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -24,7 +24,7 @@
 
 /*
  * @test
- * @bug 8294609
+ * @bug 8294609 8399063
  * @requires vm.compiler2.enabled & vm.flagless
  *
  * @library /test/lib
@@ -36,12 +36,14 @@
  *                  compiler.c2.unloaded.TestInlineUnloaded$Launcher
  * @run driver jdk.test.lib.helpers.ClassFileInstaller -jar parent.jar
  *                  compiler.c2.unloaded.TestInlineUnloaded$Parent
- *                  compiler.c2.unloaded.TestInlineUnloaded$Parent$U
  *                  compiler.c2.unloaded.TestInlineUnloaded$Parent$TestCase
  *                  compiler.c2.unloaded.TestInlineUnloaded$Parent$Invoker
  *                  compiler.c2.unloaded.TestInlineUnloaded$Parent$TestNull
  *                  compiler.c2.unloaded.TestInlineUnloaded$Parent$TestLoadedRemotely
  *                  compiler.c2.unloaded.TestInlineUnloaded$Parent$TestUnloaded
+ *                  compiler.c2.unloaded.TestInlineUnloaded$Parent$TestUnknown
+ * @run driver jdk.test.lib.helpers.ClassFileInstaller -jar argument.jar
+ *                  compiler.c2.unloaded.TestInlineUnloaded$Parent$U
  * @run driver jdk.test.lib.helpers.ClassFileInstaller -jar caller.jar
  *                  compiler.c2.unloaded.TestInlineUnloaded$Caller
  *                  compiler.c2.unloaded.TestInlineUnloaded$Caller$TestNull
@@ -83,6 +85,8 @@ public class TestInlineUnloaded {
         public interface Invoker {
             void invokeArg(U obj);
 
+            void testUnknown(U obj);
+
             U invokeRet();
 
             U invoke(U obj);
@@ -117,6 +121,17 @@ public class TestInlineUnloaded {
                 super(test, recv);
             }
         }
+
+        public static class TestUnknown extends TestNull {
+            public TestUnknown(TestCase test, Invoker recv) {
+                super(test, recv);
+            }
+
+            @Override
+            public void run() {
+                recv.testUnknown(null);
+            }
+        }
     }
 
     public static class Caller {
@@ -143,7 +158,17 @@ public class TestInlineUnloaded {
 
     public static class Callee {
         public static class TestNull implements Parent.Invoker {
-            public void invokeArg(Parent.U obj) {}
+            public void invokeArg(Parent.U obj) {
+                invokeStatic(0L, 0.0, obj);
+            }
+
+            // Include two-slot parameters before the unloaded type.
+            public static void invokeStatic(long l, double d, Parent.U obj) {}
+
+            public void testUnknown(Parent.U obj) {
+                // Compile this method as a root so C2 does not see the caller's null constant.
+                invokeStatic(0L, 0.0, obj);
+            }
 
             public Parent.U invokeRet() {
                 return null;
@@ -159,7 +184,12 @@ public class TestInlineUnloaded {
         public static void main(String... args) throws Exception {
             final String testName = args[0];
 
-            URLClassLoader parentCL = new URLClassLoader("parent", new URL[] { new URL("file:parent.jar") }, ClassLoader.getSystemClassLoader());
+            // C2 tries to load signature classes of the compilation root.
+            // Keep U unavailable when compiling testUnknown as a root.
+            URL[] parentUrls = testName.equals("TestUnknown")
+                    ? new URL[] { new URL("file:parent.jar") }
+                    : new URL[] { new URL("file:parent.jar"), new URL("file:argument.jar") };
+            URLClassLoader parentCL = new URLClassLoader("parent", parentUrls, ClassLoader.getSystemClassLoader());
             URLClassLoader callerCL = new URLClassLoader("caller", new URL[] { new URL("file:caller.jar") }, parentCL);
             URLClassLoader calleeCL = new URLClassLoader("callee", new URL[] { new URL("file:callee.jar") }, parentCL);
 
@@ -180,7 +210,7 @@ public class TestInlineUnloaded {
         }
     }
 
-    static void run(String testCaseName, Consumer<OutputAnalyzer> processor) throws Exception {
+    static void run(String testCaseName, String compileMethod, Consumer<OutputAnalyzer> processor) throws Exception {
         ProcessBuilder pb = new ProcessBuilder();
 
         pb.command(JDKToolFinder.getJDKTool("java"),
@@ -188,7 +218,7 @@ public class TestInlineUnloaded {
             "-XX:+IgnoreUnrecognizedVMOptions", "-showversion",
             "-XX:-TieredCompilation", "-Xbatch",
             "-XX:+PrintCompilation", "-XX:+UnlockDiagnosticVMOptions", "-XX:+PrintInlining",
-            "-XX:CompileCommand=quiet", "-XX:CompileCommand=compileonly,*TestNull::run",
+            "-XX:CompileCommand=quiet", "-XX:CompileCommand=compileonly,*TestNull::" + compileMethod,
             Launcher.class.getName(), testCaseName);
 
         System.out.println("Command line: [" + pb.command() + "]");
@@ -200,29 +230,30 @@ public class TestInlineUnloaded {
         // The test is applicable only to C2 (present in Server VM).
         analyzer.stderrShouldContain("Server VM");
 
-        analyzer.shouldContain("TestNull::run"); // ensure that relevant method is compiled
+        analyzer.shouldMatch("(?m)^\\h*\\d+\\h+\\d+.*TestNull::" + compileMethod + " \\(\\d+ bytes\\)$");
 
         processor.accept(analyzer); // test-specific checks
     }
 
     public static void main(String[] args) throws Exception {
-        run("TestUnloaded", output -> {
-            output.shouldMatch("TestNull::testArg .* unloaded signature classes");
-            output.shouldMatch("TestNull::testRet .* unloaded signature classes");
-            output.shouldMatch("TestNull::test .* unloaded signature classes");
+        String inline = " \\(\\d+ bytes\\)\\h+(?:inline|force inline)";
+        String unloaded = " \\(\\d+ bytes\\)\\h+failed to inline: unloaded signature classes";
 
-            output.shouldMatch("TestNull::testArg .* failed to inline");
-            output.shouldMatch("TestNull::testRet .* failed to inline");
-            output.shouldMatch("TestNull::test .* failed to inline");
+        run("TestUnloaded", "run", output -> {
+            output.shouldMatch("TestNull::testArg" + inline);
+            output.shouldMatch("TestNull::invokeStatic" + inline);
+            output.shouldMatch("TestNull::testRet" + unloaded);
+            output.shouldMatch("TestNull::test" + unloaded);
         });
-        run("TestLoadedRemotely", output -> {
-            output.shouldMatch("TestNull::testArg .* inline");
-            output.shouldMatch("TestNull::testRet .* inline");
-            output.shouldMatch("TestNull::test .* inline");
-
-            output.shouldNotMatch("TestNull::testArg .* unloaded signature classes");
-            output.shouldNotMatch("TestNull::testRet .* unloaded signature classes");
-            output.shouldNotMatch("TestNull::test .* unloaded signature classes");
+        run("TestLoadedRemotely", "run", output -> {
+            for (String method : new String[] { "testArg", "testRet", "test", "invokeStatic" }) {
+                output.shouldMatch("TestNull::" + method + inline);
+                output.shouldNotMatch("TestNull::" + method + unloaded);
+            }
+        });
+        run("TestUnknown", "testUnknown", output -> {
+            output.shouldMatch("TestNull::invokeStatic" + unloaded);
+            output.shouldNotMatch("TestNull::invokeStatic" + inline);
         });
     }
 }
