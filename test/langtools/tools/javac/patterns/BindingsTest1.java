@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2017, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -28,6 +28,13 @@
  * @compile BindingsTest1.java
  * @run main BindingsTest1
  */
+
+import java.net.URI;
+import java.util.List;
+import java.util.function.IntFunction;
+import javax.tools.JavaFileObject;
+import javax.tools.SimpleJavaFileObject;
+import javax.tools.ToolProvider;
 
 public class BindingsTest1 {
     public static boolean Ktrue() { return true; }
@@ -297,12 +304,247 @@ public class BindingsTest1 {
             throw new AssertionError();
         }
 
+        testAddressReuse1(1);
+        testAddressReuse1r(1);
+        testAddressReuse2(1);
+        testAddressReuse2r(1);
+        testAddressReuse3(1);
+        testAddressReuse3r(1);
+        testAddressReuse4(1);
+        testAddressReuse4r(1);
+        testAddressReuse5(1);
+        testAddressReuse5r(1);
+
+        deeplyNestedLoopTestPerformance();
+
+        {
+            do {
+                while (true) break;
+                break;
+            } while (!(o1 instanceof String s1));
+
+            String s1 = ""; //the do-while does not introduce s1 into the scope
+        }
+
+        {
+            Function l = obj -> {
+                if (!(obj instanceof String str)) {
+                    return "not String";
+                }
+                return str;
+            };
+            if (!"not String".equals(l.apply(1))) {
+                throw new AssertionError();
+            }
+            if (!"String".equals(l.apply("String"))) {
+                throw new AssertionError();
+            }
+        }
+
         System.out.println("BindingsTest1 complete");
+    }
+
+    private static void testAddressReuse1(Object o) {
+        for (; !(o instanceof String s) || s.isEmpty(); o = "x") {
+        }
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAddressReuse1r(Object o) {
+        for (; !(o instanceof R(String s)) || s.isEmpty(); o = new R("x")) {
+        }
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAddressReuse2(Object o) {
+        for (int temp = 0; !(o instanceof String s) || s.isEmpty(); o = "x") {
+        }
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAddressReuse2r(Object o) {
+        for (int temp = 0; !(o instanceof R(String s)) || s.isEmpty(); o = new R("x")) {
+        }
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAddressReuse3(Object o) {
+        int x;
+        for (int temp = 0; !(o instanceof String s) || s.isEmpty(); o = "x") {
+            x = 0;
+        }
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAddressReuse3r(Object o) {
+        int x;
+        for (int temp = 0; !(o instanceof R(String s)) || s.isEmpty(); o = new R("x")) {
+            x = 0;
+        }
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAddressReuse4(Object o) {
+        int x;
+        while (!(o instanceof String s) || s.isEmpty()) {
+            x = 0;
+            o = "x";
+        }
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAddressReuse4r(Object o) {
+        int x;
+        while (!(o instanceof R(String s)) || s.isEmpty()) {
+            x = 0;
+            o = new R("x");
+        }
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAddressReuse5(Object o) {
+        int x;
+        do {
+            x = 0;
+            o = "x";
+        } while (!(o instanceof String s) || s.isEmpty());
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAddressReuse5r(Object o) {
+        int x;
+        do {
+            x = 0;
+            o = new R("x");
+        } while (!(o instanceof R(String s)) || s.isEmpty());
+
+        int result1; //intentionally uninitialized variable
+        int result2; //intentionally uninitialized variable
+
+        s.length();
+    }
+
+    private static void testAssingBlankInForLoopInit(Object o) {
+        final int x;
+        for (int temp = x = 0; temp < 10 ; temp++) {
+        }
+    }
+
+    private static void deeplyNestedLoopTestPerformance() {
+        deeplyNestedLoopTestPerformance(_ -> "do {",
+                                        _ -> """
+                                             o = "";
+                                             } while (!(o instanceof String s));
+                                             """);
+        deeplyNestedLoopTestPerformance(_ -> "while (!(o instanceof String s)) {",
+                                        _ -> """
+                                             o = "";
+                                             }
+                                             """);
+        deeplyNestedLoopTestPerformance(_ -> "for (;!(o instanceof String s);) {",
+                                        _ -> """
+                                             o = "";
+                                             }
+                                             """);
+        deeplyNestedLoopTestPerformance("""
+                                        void test() {
+                                            doRun(o -> {
+                                        """,
+                                        idx -> "if (o instanceof String s" + idx + ") do {",
+                                        idx -> "s" + idx + " = null;} while (o != null);",
+                                        """
+                                            });
+                                        }
+                                        <E extends Throwable> void doRun(I<E> i) throws E {}
+                                        interface I<E extends Throwable> {
+                                            public void run(Object o) throws E;
+                                        }
+                                        """);
+    }
+
+    private static void deeplyNestedLoopTestPerformance(IntFunction<CharSequence> start,
+                                                        IntFunction<CharSequence> end) {
+        deeplyNestedLoopTestPerformance("void test(Object o) {\n",
+                                        start,
+                                        end,
+                                        "}");
+    }
+    private static void deeplyNestedLoopTestPerformance(String prefix,
+                                                        IntFunction<CharSequence> start,
+                                                        IntFunction<CharSequence> end,
+                                                        String suffix) {
+        final int depth = 50;
+        StringBuilder code = new StringBuilder();
+        code.append("""
+                    class Test {
+                    """);
+        code.append(prefix);
+        for (int i = 0; i < depth; i++) {
+            code.append(start.apply(i));
+        }
+        for (int i = depth - 1; i >= 0; i--) {
+            code.append(end.apply(i));
+        }
+        code.append(suffix);
+        code.append("""
+                    }
+                    """);
+        JavaFileObject sourceFile =
+                SimpleJavaFileObject.forSource(URI.create("mem://Test.java"), code.toString());
+
+        Boolean result =
+            ToolProvider.getSystemJavaCompiler()
+                        .getTask(null, null, null, null, null, List.of(sourceFile))
+                        .call();
+
+        if (!result) {
+            throw new AssertionError("Incorrect compilation result.");
+        }
     }
 
     interface VoidPredicate {
         public boolean get();
     }
+    interface Function {
+        public Object apply(Object o);
+    }
+    record R(String s) {}
     static boolean id(boolean b) {
         return b;
     }
