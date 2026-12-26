@@ -954,8 +954,7 @@ class BreakpointInfo : public CHeapObj<mtClass> {
  private:
   Bytecodes::Code  _orig_bytecode;
   int              _bci;
-  u2               _name_index;       // of method
-  u2               _signature_index;  // of method
+  Method*          _method;           // method version of the breakpoint
   BreakpointInfo*  _next;             // simple storage allocation
 
  public:
@@ -975,8 +974,7 @@ class BreakpointInfo : public CHeapObj<mtClass> {
   }
 
   bool match(const Method* m) {
-    return _name_index == m->name_index() &&
-      _signature_index == m->signature_index();
+    return _method == m;
   }
 
   void set(Method* method);
