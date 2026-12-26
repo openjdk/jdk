@@ -28,11 +28,11 @@
 
 /*
  * @test
- * @bug 6956398 8301700
+ * @bug 6956398 8301700 8399044
  * @summary make ephemeral DH key match the length of the certificate key
  * @library /javax/net/ssl/templates
  * @run main/othervm -Dtest.debug=true -Djdk.tls.client.enableSessionTicketExtension=false
- *      DHEKeySizing TLS_DHE_RSA_WITH_AES_128_CBC_SHA 1643 267 TLSv1
+ *      DHEKeySizing TLS_DHE_RSA_WITH_AES_128_CBC_SHA 1899 395 TLSv1
  * @run main/othervm -Dtest.debug=true -Djsse.enableFFDHE=false
  *      -Djdk.tls.client.enableSessionTicketExtension=false
  *      DHEKeySizing SSL_DHE_RSA_EXPORT_WITH_DES40_CBC_SHA 1259 75 TLSv1.1
@@ -116,6 +116,7 @@
  *   768-bit  |          1323 bytes  |          107 bytes |        297 bytes
  *  1024-bit  |          1387 bytes  |          139 bytes |        361 bytes
  *  2048-bit  |          1643 bytes  |          267 bytes |        617 bytes
+ *  3072-bit  |          1899 bytes  |          395 bytes |        873 bytes
  */
 
 import javax.net.ssl.*;
