@@ -64,17 +64,14 @@ void G1HeapRegionRemSet::print_static_mem_size(outputStream* out) {
 
 // Code roots support
 
-void G1HeapRegionRemSet::add_code_root(nmethod* nm) {
+void G1HeapRegionRemSet::add_code_root(nmethod* nm, size_t num_new_code_roots) {
   assert(nm != nullptr, "sanity");
-  _code_roots.add(nm);
+  _code_roots.add(nm, num_new_code_roots);
 }
 
-void G1HeapRegionRemSet::bulk_remove_code_roots() {
-  _code_roots.bulk_remove();
-}
-
-void G1HeapRegionRemSet::prepare_for_adding_code_roots(size_t num_code_roots) {
-  _code_roots.prepare_for_adding_code_roots(num_code_roots);
+void G1HeapRegionRemSet::bulk_remove_code_roots(GrowableArrayCHeap<G1CodeRootSetTable*, mtGC>* deferred,
+                                                uint num_workers) {
+  _code_roots.bulk_remove_or_defer(deferred, num_workers);
 }
 
 void G1HeapRegionRemSet::code_roots_do(NMethodClosure* blk) const {
