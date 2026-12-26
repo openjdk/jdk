@@ -79,6 +79,7 @@
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Phaser;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -124,18 +125,19 @@ class KlassInit {
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
         try {
+            var started = new Phaser(MAX_VTHREAD_COUNT + 1);
             for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-                var vthreadStarted = new Semaphore(0);
                 vthreads[i] = Thread.ofVirtual().start(() -> {
-                    vthreadStarted.release();
+                    started.arrive();
                     TestClass.m();
                 });
-                vthreadStarted.acquire();
                 if (i == 0) {
                     InitSignals.started.acquire();
-                } else {
-                    VThreadRunner.awaitClassInitWait(vthreads[i]);
                 }
+            }
+            started.arriveAndAwaitAdvance();
+            for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
             }
         } finally {
             InitSignals.done.release();
@@ -170,21 +172,23 @@ class KlassInit {
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
         ArrayList<String>[] lists = new ArrayList[MAX_VTHREAD_COUNT];
         try {
+            var started = new Phaser(MAX_VTHREAD_COUNT + 1);
             for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
                 final int id = i;
-                var vthreadStarted = new Semaphore(0);
                 lists[i] = new ArrayList<>(List.of("VThread#" + i));
                 vthreads[i] = Thread.ofVirtual().start(() -> {
-                    vthreadStarted.release();
+                    started.arrive();
                     TestClass.m(lists[id], id);
                 });
-                vthreadStarted.acquire();
                 if (i == 0) {
                     InitSignals.started.acquire();
-                } else {
-                    VThreadRunner.awaitClassInitWait(vthreads[i]);
                 }
             }
+            started.arriveAndAwaitAdvance();
+            for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
+            }
+
             System.gc();
         } finally {
             InitSignals.done.release();
@@ -228,13 +232,15 @@ class KlassInit {
             });
             InitSignals.started.acquire();
 
+            var started = new Phaser(MAX_VTHREAD_COUNT);
             for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
-                var vthreadStarted = new Semaphore(0);
                 vthreads[i] = Thread.ofVirtual().start(() -> {
-                    vthreadStarted.release();
+                    started.arrive();
                     Driver.foo();
                 });
-                vthreadStarted.acquire();
+            }
+            started.arriveAndAwaitAdvance();
+            for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
                 VThreadRunner.awaitClassInitWait(vthreads[i]);
             }
         } finally {
@@ -266,19 +272,20 @@ class KlassInit {
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
         try {
+            var started = new Phaser(MAX_VTHREAD_COUNT + 1);
             for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-                var vthreadStarted = new Semaphore(0);
                 vthreads[i] = Thread.ofVirtual().start(() -> {
-                    vthreadStarted.release();
+                    started.arrive();
                     TestClass x = new TestClass();
                     x.m();
                 });
-                vthreadStarted.acquire();
                 if (i == 0) {
                     InitSignals.started.acquire();
-                } else {
-                    VThreadRunner.awaitClassInitWait(vthreads[i]);
                 }
+            }
+            started.arriveAndAwaitAdvance();
+            for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
             }
         } finally {
             InitSignals.done.release();
@@ -309,20 +316,22 @@ class KlassInit {
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
         AtomicInteger[] result = new AtomicInteger[MAX_VTHREAD_COUNT];
         try {
+            var started = new Phaser(MAX_VTHREAD_COUNT + 1);
             for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
                 final int id = i;
                 var vthreadStarted = new Semaphore(0);
                 result[i] = new AtomicInteger();
                 vthreads[i] = Thread.ofVirtual().start(() -> {
-                    vthreadStarted.release();
+                    started.arrive();
                     result[id].set(TestClass.NUMBER);
                 });
-                vthreadStarted.acquire();
                 if (i == 0) {
                     InitSignals.started.acquire();
-                } else {
-                    VThreadRunner.awaitClassInitWait(vthreads[i]);
                 }
+            }
+            started.arriveAndAwaitAdvance();
+            for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
             }
         } finally {
             InitSignals.done.release();
@@ -355,20 +364,21 @@ class KlassInit {
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
+        var started = new Phaser(MAX_VTHREAD_COUNT + 1);
         try {
             for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
                 final int id = i;
-                var vthreadStarted = new Semaphore(0);
                 vthreads[i] = Thread.ofVirtual().start(() -> {
-                    vthreadStarted.release();
+                    started.arrive();
                     TestClass.NUMBER = id;
                 });
-                vthreadStarted.acquire();
                 if (i == 0) {
                     InitSignals.started.acquire();
-                } else {
-                    VThreadRunner.awaitClassInitWait(vthreads[i]);
                 }
+            }
+            started.arriveAndAwaitAdvance();
+            for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
             }
         } finally {
             InitSignals.done.release();
@@ -507,10 +517,10 @@ class KlassInit {
         var eiiErrorCount = new AtomicInteger();
         var ncdfeCount = new AtomicInteger();
         try {
+            var started = new Phaser(MAX_VTHREAD_COUNT + 1);
             for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-                var vthreadStarted = new Semaphore(0);
                 vthreads[i] = Thread.ofVirtual().start(() -> {
-                    vthreadStarted.release();
+                    started.arrive();
                     try {
                         TestClass.m();
                     } catch (ExceptionInInitializerError _) {
@@ -519,12 +529,13 @@ class KlassInit {
                         ncdfeCount.getAndIncrement();
                     }
                 });
-                vthreadStarted.acquire();
                 if (i == 0) {
                     InitSignals.started.acquire();
-                } else {
-                    VThreadRunner.awaitClassInitWait(vthreads[i]);
                 }
+            }
+            started.arriveAndAwaitAdvance();
+            for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
             }
         } finally {
             InitSignals.done.release();

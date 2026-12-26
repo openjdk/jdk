@@ -60,10 +60,8 @@ class GetThreadStateTest {
         System.loadLibrary("GetThreadStateTest");
         init();
 
-        // need >=2 carriers for testing pinning when main thread is a virtual thread
-        if (Thread.currentThread().isVirtual()) {
-            VThreadRunner.ensureParallelism(2);
-        }
+        // need >=2 carriers for tests that pin carriers during class initialization
+        VThreadRunner.ensureParallelism(2);
     }
 
     /**
