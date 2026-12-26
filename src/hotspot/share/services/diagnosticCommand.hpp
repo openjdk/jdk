@@ -410,6 +410,28 @@ public:
   virtual void execute(DCmdSource source, TRAPS);
 };
 
+class SystemLoggingLevelDCmd: public DCmdWithParser {
+private:
+  void setLevel(const char* logger, const char* level, const char* log_output, TRAPS);
+protected:
+  DCmdArgument<char*> _loggername;
+  DCmdArgument<char*> _levelvalue;
+  DCmdArgument<char*> _outputvalue;
+public:
+  static int num_arguments() { return 3; }
+  SystemLoggingLevelDCmd(outputStream* output, bool heap);
+  static const char* name() {
+    return "System.logging_level";
+  }
+  static const char* description() {
+    return "Adjust the logging level for internal JDK System Loggers";
+  }
+  static const char* impact() {
+    return "Medium: Depends on the data output from logger level";
+  }
+  virtual void execute(DCmdSource source, TRAPS);
+};
+
 // Enhanced JMX Agent support
 
 class JMXStartRemoteDCmd : public DCmdWithParser {
