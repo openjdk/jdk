@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2017, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -27,6 +27,7 @@
 #include "jfr/jni/jfrJavaCall.hpp"
 #include "jfr/jni/jfrJavaSupport.hpp"
 #include "memory/resourceArea.hpp"
+#include "oops/symbolHandle.hpp"
 #include "runtime/handles.inline.hpp"
 #include "runtime/javaCalls.hpp"
 #include "utilities/globalDefinitions.hpp"
@@ -200,6 +201,7 @@ JfrJavaArguments::JfrJavaArguments(JavaValue* result, const char* klass_name, co
   }
 }
 
+// Caller owns name and signature symbol reference counts, is responsible for adjusting the counts
 JfrJavaArguments::JfrJavaArguments(JavaValue* result, const Klass* klass, const Symbol* name, const Symbol* signature) : _result(result),
   _klass(nullptr),
   _name(nullptr),
@@ -216,6 +218,11 @@ JfrJavaArguments::JfrJavaArguments(JavaValue* result, const Klass* klass, const 
   }
 }
 
+JfrJavaArguments::~JfrJavaArguments() {
+  Symbol::maybe_decrement_refcount(const_cast<Symbol*>(_name));
+  Symbol::maybe_decrement_refcount(const_cast<Symbol*>(_signature));
+}
+
 Klass* JfrJavaArguments::klass() const {
   assert(_klass != nullptr, "invariant");
   return const_cast<Klass*>(_klass);
@@ -223,7 +230,7 @@ Klass* JfrJavaArguments::klass() const {
 
 void JfrJavaArguments::set_klass(const char* klass_name, TRAPS) {
   assert(klass_name != nullptr, "invariant");
-  Symbol* const k_sym = resolve(klass_name);
+  const TempNewSymbol k_sym = TempNewSymbol(resolve(klass_name));
   assert(k_sym != nullptr, "invariant");
   const Klass* const klass = resolve(k_sym, CHECK);
   set_klass(klass);
@@ -241,13 +248,16 @@ Symbol* JfrJavaArguments::name() const {
 
 void JfrJavaArguments::set_name(const char* name) {
   assert(name != nullptr, "invariant");
-  const Symbol* const sym = resolve(name);
+  const TempNewSymbol sym = resolve(name);
   set_name(sym);
 }
 
 void JfrJavaArguments::set_name(const Symbol* name) {
   assert(name != nullptr, "invariant");
-  _name = name;
+  Symbol* const sym = const_cast<Symbol*>(name);
+  sym->increment_refcount();
+  Symbol::maybe_decrement_refcount(const_cast<Symbol*>(_name));
+  _name = sym;
 }
 
 Symbol* JfrJavaArguments::signature() const {
@@ -257,13 +267,16 @@ Symbol* JfrJavaArguments::signature() const {
 
 void JfrJavaArguments::set_signature(const char* signature) {
   assert(signature != nullptr, "invariant");
-  const Symbol* const sym = resolve(signature);
+  const TempNewSymbol sym = resolve(signature);
   set_signature(sym);
 }
 
 void JfrJavaArguments::set_signature(const Symbol* signature) {
   assert(signature != nullptr, "invariant");
-  _signature = signature;
+  Symbol* const sym = const_cast<Symbol*>(signature);
+  sym->increment_refcount();
+  Symbol::maybe_decrement_refcount(const_cast<Symbol*>(_signature));
+  _signature = sym;
 }
 
 JavaValue* JfrJavaArguments::result() const {

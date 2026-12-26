@@ -42,6 +42,7 @@ class JfrJavaArguments : public StackObj {
   JfrJavaArguments(JavaValue* result);
   JfrJavaArguments(JavaValue* result, const char* klass_name, const char* name, const char* signature, TRAPS);
   JfrJavaArguments(JavaValue* result, const Klass* klass, const Symbol* name, const Symbol* signature);
+  ~JfrJavaArguments();
 
   Klass* klass() const;
   void set_klass(const char* klass_name, TRAPS);
