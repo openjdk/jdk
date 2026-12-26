@@ -1801,56 +1801,65 @@ void C2_MacroAssembler::sve_vmaskcast_narrow(PRegister dst, PRegister src, PRegi
   }
 }
 
+// Vector lane reduction for integral add with ASIMD instructions.
+void C2_MacroAssembler::neon_reduce_add_integral_lanes(Register dst, BasicType bt, FloatRegister vsrc,
+                                                       unsigned vector_length_in_bytes, FloatRegister vtmp) {
+  assert(vector_length_in_bytes == 8 || vector_length_in_bytes == 16, "unsupported");
+  bool isQ = vector_length_in_bytes == 16;
+
+  BLOCK_COMMENT("neon_reduce_add_integral_lanes {");
+  switch (bt) {
+    case T_BYTE:
+      addv(vtmp, isQ ? T16B : T8B, vsrc);
+      smov(dst, vtmp, B, 0);
+      break;
+    case T_SHORT:
+      addv(vtmp, isQ ? T8H : T4H, vsrc);
+      smov(dst, vtmp, H, 0);
+      break;
+    case T_INT:
+      isQ ? addv(vtmp, T4S, vsrc) : addpv(vtmp, T2S, vsrc, vsrc);
+      umov(dst, vtmp, S, 0);
+      break;
+    case T_LONG:
+      assert(isQ, "unsupported");
+      addpd(vtmp, vsrc);
+      umov(dst, vtmp, D, 0);
+      break;
+    default:
+      ShouldNotReachHere();
+  }
+  BLOCK_COMMENT("} neon_reduce_add_integral_lanes");
+}
+
 // Vector reduction add for integral type with ASIMD instructions.
 void C2_MacroAssembler::neon_reduce_add_integral(Register dst, BasicType bt,
                                                  Register isrc, FloatRegister vsrc,
                                                  unsigned vector_length_in_bytes,
                                                  FloatRegister vtmp) {
-  assert(vector_length_in_bytes == 8 || vector_length_in_bytes == 16, "unsupported");
   assert_different_registers(dst, isrc);
-  bool isQ = vector_length_in_bytes == 16;
-
   BLOCK_COMMENT("neon_reduce_add_integral {");
-    switch(bt) {
-      case T_BYTE:
-        addv(vtmp, isQ ? T16B : T8B, vsrc);
-        smov(dst, vtmp, B, 0);
-        addw(dst, dst, isrc, ext::sxtb);
-        break;
-      case T_SHORT:
-        addv(vtmp, isQ ? T8H : T4H, vsrc);
-        smov(dst, vtmp, H, 0);
-        addw(dst, dst, isrc, ext::sxth);
-        break;
-      case T_INT:
-        isQ ? addv(vtmp, T4S, vsrc) : addpv(vtmp, T2S, vsrc, vsrc);
-        umov(dst, vtmp, S, 0);
-        addw(dst, dst, isrc);
-        break;
-      case T_LONG:
-        assert(isQ, "unsupported");
-        addpd(vtmp, vsrc);
-        umov(dst, vtmp, D, 0);
-        add(dst, dst, isrc);
-        break;
-      default:
-        assert(false, "unsupported");
-        ShouldNotReachHere();
-    }
+  neon_reduce_add_integral_lanes(dst, bt, vsrc, vector_length_in_bytes, vtmp);
+  if (bt == T_LONG) {
+    add(dst, dst, isrc);
+  } else if (bt == T_BYTE || bt == T_SHORT) {
+    addw(dst, dst, isrc, bt == T_BYTE ? ext::sxtb : ext::sxth);
+  } else {
+    addw(dst, dst, isrc);
+  }
   BLOCK_COMMENT("} neon_reduce_add_integral");
 }
 
-// Vector reduction multiply for integral type with ASIMD instructions.
+// Helper for ASIMD integral multiply reductions.
 // Note: temporary registers vtmp1 and vtmp2 are not used in some cases.
 // Clobbers: rscratch1
-void C2_MacroAssembler::neon_reduce_mul_integral(Register dst, BasicType bt,
-                                                 Register isrc, FloatRegister vsrc,
-                                                 unsigned vector_length_in_bytes,
-                                                 FloatRegister vtmp1, FloatRegister vtmp2) {
+void C2_MacroAssembler::neon_reduce_mul_integral_lanes_helper(
+    Register dst, BasicType bt, FloatRegister vsrc, unsigned vector_length_in_bytes,
+    FloatRegister vtmp1, FloatRegister vtmp2) {
   assert(vector_length_in_bytes == 8 || vector_length_in_bytes == 16, "unsupported");
   bool isQ = vector_length_in_bytes == 16;
+  FloatRegister lanes = vsrc;
 
-  BLOCK_COMMENT("neon_reduce_mul_integral {");
     switch(bt) {
       case T_BYTE:
         if (isQ) {
@@ -1871,13 +1880,7 @@ void C2_MacroAssembler::neon_reduce_mul_integral(Register dst, BasicType bt,
         ext(vtmp2, T8B, vtmp1, vtmp1, 2);
         // vtmp2[n] = vtmp1[n] * vtmp1[n + 2], where n=[0, 1]
         mulv(vtmp2, T8B, vtmp2, vtmp1);
-        // dst = vtmp2[0] * isrc * vtmp2[1]
-        umov(rscratch1, vtmp2, B, 0);
-        mulw(dst, rscratch1, isrc);
-        sxtb(dst, dst);
-        umov(rscratch1, vtmp2, B, 1);
-        mulw(dst, rscratch1, dst);
-        sxtb(dst, dst);
+        lanes = vtmp2;
         break;
       case T_SHORT:
         if (isQ) {
@@ -1889,35 +1892,65 @@ void C2_MacroAssembler::neon_reduce_mul_integral(Register dst, BasicType bt,
           ext(vtmp1, T8B, vsrc, vsrc, 4);
           mulv(vtmp1, T4H, vtmp1, vsrc);
         }
-        umov(rscratch1, vtmp1, H, 0);
-        mulw(dst, rscratch1, isrc);
-        sxth(dst, dst);
-        umov(rscratch1, vtmp1, H, 1);
-        mulw(dst, rscratch1, dst);
-        sxth(dst, dst);
+        lanes = vtmp1;
         break;
       case T_INT:
         if (isQ) {
           ext(vtmp1, T16B, vsrc, vsrc, 8);
           mulv(vtmp1, T2S, vtmp1, vsrc);
-        } else {
-          vtmp1 = vsrc;
+          lanes = vtmp1;
         }
-        umov(rscratch1, vtmp1, S, 0);
-        mul(dst, rscratch1, isrc);
-        umov(rscratch1, vtmp1, S, 1);
-        mul(dst, rscratch1, dst);
         break;
       case T_LONG:
-        umov(rscratch1, vsrc, D, 0);
-        mul(dst, isrc, rscratch1);
-        umov(rscratch1, vsrc, D, 1);
-        mul(dst, dst, rscratch1);
+        assert(isQ, "unsupported");
         break;
       default:
         assert(false, "unsupported");
         ShouldNotReachHere();
     }
+    SIMD_RegVariant size = elemType_to_regVariant(bt);
+    umov(dst, lanes, size, 0);
+    umov(rscratch1, lanes, size, 1);
+    if (bt == T_LONG) {
+      mul(dst, dst, rscratch1);
+    } else {
+      mulw(dst, dst, rscratch1);
+    }
+}
+
+// Vector lane reduction for integral multiply with ASIMD instructions.
+void C2_MacroAssembler::neon_reduce_mul_integral_lanes(Register dst, BasicType bt, FloatRegister vsrc,
+                                                       unsigned vector_length_in_bytes,
+                                                       FloatRegister vtmp1, FloatRegister vtmp2) {
+  BLOCK_COMMENT("neon_reduce_mul_integral_lanes {");
+  neon_reduce_mul_integral_lanes_helper(dst, bt, vsrc, vector_length_in_bytes, vtmp1, vtmp2);
+  if (bt == T_BYTE) {
+    sxtb(dst, dst);
+  } else if (bt == T_SHORT) {
+    sxth(dst, dst);
+  }
+  BLOCK_COMMENT("} neon_reduce_mul_integral_lanes");
+}
+
+// Vector reduction multiply for integral type with ASIMD instructions.
+// Clobbers: rscratch1
+void C2_MacroAssembler::neon_reduce_mul_integral(Register dst, BasicType bt,
+                                                 Register isrc, FloatRegister vsrc,
+                                                 unsigned vector_length_in_bytes,
+                                                 FloatRegister vtmp1, FloatRegister vtmp2) {
+  assert_different_registers(dst, isrc);
+  BLOCK_COMMENT("neon_reduce_mul_integral {");
+  neon_reduce_mul_integral_lanes_helper(dst, bt, vsrc, vector_length_in_bytes, vtmp1, vtmp2);
+  if (bt == T_LONG) {
+    mul(dst, dst, isrc);
+  } else {
+    mulw(dst, dst, isrc);
+    if (bt == T_BYTE) {
+      sxtb(dst, dst);
+    } else if (bt == T_SHORT) {
+      sxth(dst, dst);
+    }
+  }
   BLOCK_COMMENT("} neon_reduce_mul_integral");
 }
 
@@ -2004,9 +2037,9 @@ void C2_MacroAssembler::neon_reduce_add_fp16(FloatRegister dst, FloatRegister fs
 }
 
 // Helper to select logical instruction
-void C2_MacroAssembler::neon_reduce_logical_helper(int opc, bool is64, Register Rd,
-                                                   Register Rn, Register Rm,
-                                                   enum shift_kind kind, unsigned shift) {
+void C2_MacroAssembler::reduce_logical_helper(int opc, bool is64, Register Rd,
+                                              Register Rn, Register Rm,
+                                              enum shift_kind kind, unsigned shift) {
   switch(opc) {
     case Op_AndReductionV:
       is64 ? andr(Rd, Rn, Rm, kind, shift) : andw(Rd, Rn, Rm, kind, shift);
@@ -2023,54 +2056,77 @@ void C2_MacroAssembler::neon_reduce_logical_helper(int opc, bool is64, Register 
   }
 }
 
+// Helper for ASIMD logical reductions.
+// Clobbers: rscratch1
+void C2_MacroAssembler::neon_reduce_logical_lanes_helper(
+    int opc, Register dst, BasicType bt, FloatRegister vsrc, unsigned vector_length_in_bytes) {
+  assert(opc == Op_AndReductionV || opc == Op_OrReductionV || opc == Op_XorReductionV,
+         "unsupported");
+  assert(vector_length_in_bytes == 8 || vector_length_in_bytes == 16, "unsupported");
+  bool isQ = vector_length_in_bytes == 16;
+
+  umov(rscratch1, vsrc, isQ ? D : S, 0);
+  umov(dst, vsrc, isQ ? D : S, 1);
+  reduce_logical_helper(opc, /* is64 */ true, dst, dst, rscratch1);
+  switch (bt) {
+    case T_BYTE:
+      if (isQ) {
+        reduce_logical_helper(opc, /* is64 */ true, dst, dst, dst, Assembler::LSR, 32);
+      }
+      reduce_logical_helper(opc, /* is64 */ false, dst, dst, dst, Assembler::LSR, 16);
+      reduce_logical_helper(opc, /* is64 */ false, dst, dst, dst, Assembler::LSR, 8);
+      break;
+    case T_SHORT:
+      if (isQ) {
+        reduce_logical_helper(opc, /* is64 */ true, dst, dst, dst, Assembler::LSR, 32);
+      }
+      reduce_logical_helper(opc, /* is64 */ false, dst, dst, dst, Assembler::LSR, 16);
+      break;
+    case T_INT:
+      if (isQ) {
+        reduce_logical_helper(opc, /* is64 */ true, dst, dst, dst, Assembler::LSR, 32);
+      }
+      break;
+    case T_LONG:
+      assert(isQ, "unsupported");
+      break;
+    default:
+      assert(false, "unsupported");
+      ShouldNotReachHere();
+  }
+}
+
 // Vector reduction logical operations And, Or, Xor
 // Clobbers: rscratch1
 void C2_MacroAssembler::neon_reduce_logical(int opc, Register dst, BasicType bt,
                                             Register isrc, FloatRegister vsrc,
                                             unsigned vector_length_in_bytes) {
-  assert(opc == Op_AndReductionV || opc == Op_OrReductionV || opc == Op_XorReductionV,
-         "unsupported");
-  assert(vector_length_in_bytes == 8 || vector_length_in_bytes == 16, "unsupported");
   assert_different_registers(dst, isrc);
-  bool isQ = vector_length_in_bytes == 16;
-
   BLOCK_COMMENT("neon_reduce_logical {");
-    umov(rscratch1, vsrc, isQ ? D : S, 0);
-    umov(dst, vsrc, isQ ? D : S, 1);
-    neon_reduce_logical_helper(opc, /* is64 */ true, dst, dst, rscratch1);
-    switch(bt) {
-      case T_BYTE:
-        if (isQ) {
-          neon_reduce_logical_helper(opc, /* is64 */ true, dst, dst, dst, Assembler::LSR, 32);
-        }
-        neon_reduce_logical_helper(opc, /* is64 */ false, dst, dst, dst, Assembler::LSR, 16);
-        neon_reduce_logical_helper(opc, /* is64 */ false, dst, dst, dst, Assembler::LSR, 8);
-        neon_reduce_logical_helper(opc, /* is64 */ false, dst, isrc, dst);
-        sxtb(dst, dst);
-        break;
-      case T_SHORT:
-        if (isQ) {
-          neon_reduce_logical_helper(opc, /* is64 */ true, dst, dst, dst, Assembler::LSR, 32);
-        }
-        neon_reduce_logical_helper(opc, /* is64 */ false, dst, dst, dst, Assembler::LSR, 16);
-        neon_reduce_logical_helper(opc, /* is64 */ false, dst, isrc, dst);
-        sxth(dst, dst);
-        break;
-      case T_INT:
-        if (isQ) {
-          neon_reduce_logical_helper(opc, /* is64 */ true, dst, dst, dst, Assembler::LSR, 32);
-        }
-        neon_reduce_logical_helper(opc, /* is64 */ false, dst, isrc, dst);
-        break;
-      case T_LONG:
-        assert(isQ, "unsupported");
-        neon_reduce_logical_helper(opc, /* is64 */ true, dst, isrc, dst);
-        break;
-      default:
-        assert(false, "unsupported");
-        ShouldNotReachHere();
-    }
+  neon_reduce_logical_lanes_helper(opc, dst, bt, vsrc, vector_length_in_bytes);
+  reduce_logical_helper(opc, bt == T_LONG, dst, isrc, dst);
+  if (bt == T_BYTE) {
+    sxtb(dst, dst);
+  } else if (bt == T_SHORT) {
+    sxth(dst, dst);
+  }
   BLOCK_COMMENT("} neon_reduce_logical");
+}
+
+// Vector lane reduction for integral AND/OR/XOR with ASIMD instructions.
+void C2_MacroAssembler::neon_reduce_logical_lanes(int opc, Register dst, BasicType bt, FloatRegister vsrc,
+                                                  unsigned vector_length_in_bytes) {
+  BLOCK_COMMENT("neon_reduce_logical_lanes {");
+  neon_reduce_logical_lanes_helper(opc, dst, bt, vsrc, vector_length_in_bytes);
+  if (bt == T_BYTE) {
+    sxtb(dst, dst);
+  } else if (bt == T_SHORT) {
+    sxth(dst, dst);
+  } else if (bt == T_INT && vector_length_in_bytes == 16 && opc != Op_AndReductionV) {
+    // The last 64-bit fold can leave bits set above the int result.
+    movw(dst, dst);
+  }
+  BLOCK_COMMENT("} neon_reduce_logical_lanes");
 }
 
 // Helper function to decode min/max reduction operation properties
@@ -2091,6 +2147,47 @@ void C2_MacroAssembler::decode_minmax_reduction_opc(int opc, bool* is_min,
   }
 }
 
+// Vector lane reduction for integral min/max/umin/umax with ASIMD instructions.
+// Return the condition.
+// Clobbers rscratch1 and rflags for T_LONG.
+Assembler::Condition C2_MacroAssembler::neon_reduce_minmax_integral_lanes(
+    int opc, Register dst, BasicType bt, FloatRegister vsrc, unsigned vector_length_in_bytes, FloatRegister vtmp) {
+  assert(vector_length_in_bytes == 8 || vector_length_in_bytes == 16, "unsupported");
+  assert(bt == T_BYTE || bt == T_SHORT || bt == T_INT || bt == T_LONG, "unsupported");
+  bool is_min;
+  bool is_unsigned;
+  Condition cond;
+  decode_minmax_reduction_opc(opc, &is_min, &is_unsigned, &cond);
+
+  BLOCK_COMMENT("neon_reduce_minmax_integral_lanes {");
+  if (bt == T_LONG) {
+    assert(vector_length_in_bytes == 16 && vtmp == fnoreg, "unsupported");
+    umov(dst, vsrc, D, 0);
+    umov(rscratch1, vsrc, D, 1);
+    cmp(dst, rscratch1);
+    csel(dst, dst, rscratch1, cond);
+    BLOCK_COMMENT("} neon_reduce_minmax_integral_lanes");
+    return cond;
+  }
+
+  SIMD_Arrangement size = esize2arrangement(type2aelembytes(bt), vector_length_in_bytes == 16);
+  if (size == T2S) {
+    // For T2S (2x32-bit elements), use pairwise instructions because
+    // uminv/umaxv/sminv/smaxv don't support arrangement 2S.
+    neon_minmaxp(is_unsigned, is_min, vtmp, size, vsrc, vsrc);
+  } else {
+    neon_minmaxv(is_unsigned, is_min, vtmp, size, vsrc);
+  }
+  SIMD_RegVariant lane = elemType_to_regVariant(bt);
+  if (bt == T_INT || is_unsigned) {
+    umov(dst, vtmp, lane, 0);
+  } else {
+    smov(dst, vtmp, lane, 0);
+  }
+  BLOCK_COMMENT("} neon_reduce_minmax_integral_lanes");
+  return cond;
+}
+
 // Vector reduction min/max/umin/umax for integral type with ASIMD instructions.
 // Note: vtmp is not used and expected to be fnoreg for T_LONG case.
 // Clobbers: rscratch1, rflags
@@ -2098,47 +2195,79 @@ void C2_MacroAssembler::neon_reduce_minmax_integral(int opc, Register dst, Basic
                                                     Register isrc, FloatRegister vsrc,
                                                     unsigned vector_length_in_bytes,
                                                     FloatRegister vtmp) {
-  assert(opc == Op_MinReductionV || opc == Op_MaxReductionV ||
-         opc == Op_UMinReductionV || opc == Op_UMaxReductionV, "unsupported");
-  assert(vector_length_in_bytes == 8 || vector_length_in_bytes == 16, "unsupported");
-  assert(bt == T_BYTE || bt == T_SHORT || bt == T_INT || bt == T_LONG, "unsupported");
   assert_different_registers(dst, isrc);
-  bool isQ = vector_length_in_bytes == 16;
+  BLOCK_COMMENT("neon_reduce_minmax_integral {");
+  Condition cond = neon_reduce_minmax_integral_lanes(opc, dst, bt, vsrc, vector_length_in_bytes, vtmp);
+  if (bt == T_LONG) {
+    cmp(dst, isrc);
+    csel(dst, dst, isrc, cond);
+  } else {
+    cmpw(dst, isrc);
+    cselw(dst, dst, isrc, cond);
+  }
+  BLOCK_COMMENT("} neon_reduce_minmax_integral");
+}
+
+// Vector lane reduction for integral min/max/umin/umax with SVE instructions.
+// Return the condition.
+// Preserves rflags.
+Assembler::Condition C2_MacroAssembler::sve_reduce_minmax_integral_lanes(
+    int opc, Register dst, BasicType bt, FloatRegister vsrc, PRegister pg, FloatRegister vtmp) {
+  assert(bt == T_BYTE || bt == T_SHORT || bt == T_INT || bt == T_LONG, "unsupported");
+  assert(pg->is_governing(), "This register has to be a governing predicate register");
   bool is_min;
   bool is_unsigned;
   Condition cond;
   decode_minmax_reduction_opc(opc, &is_min, &is_unsigned, &cond);
-  BLOCK_COMMENT("neon_reduce_minmax_integral {");
-    if (bt == T_LONG) {
-      assert(vtmp == fnoreg, "should be");
-      assert(isQ, "should be");
-      umov(rscratch1, vsrc, D, 0);
-      cmp(isrc, rscratch1);
-      csel(dst, isrc, rscratch1, cond);
-      umov(rscratch1, vsrc, D, 1);
-      cmp(dst, rscratch1);
-      csel(dst, dst, rscratch1, cond);
-    } else {
-      SIMD_Arrangement size = esize2arrangement((unsigned)type2aelembytes(bt), isQ);
-      if (size == T2S) {
-        // For T2S (2x32-bit elements), use pairwise instructions because
-        // uminv/umaxv/sminv/smaxv don't support arrangement 2S.
-        neon_minmaxp(is_unsigned, is_min, vtmp, size, vsrc, vsrc);
-      } else {
-        // For other sizes, use reduction to scalar instructions.
-        neon_minmaxv(is_unsigned, is_min, vtmp, size, vsrc);
-      }
-      if (bt == T_INT) {
-        umov(dst, vtmp, S, 0);
-      } else if (is_unsigned) {
-        umov(dst, vtmp, elemType_to_regVariant(bt), 0);
-      } else {
-        smov(dst, vtmp, elemType_to_regVariant(bt), 0);
-      }
-      cmpw(dst, isrc);
-      cselw(dst, dst, isrc, cond);
-    }
-  BLOCK_COMMENT("} neon_reduce_minmax_integral");
+
+  SIMD_RegVariant size = elemType_to_regVariant(bt);
+  sve_minmaxv(is_unsigned, is_min, vtmp, size, pg, vsrc);
+  if (is_unsigned || bt == T_INT || bt == T_LONG) {
+    umov(dst, vtmp, size, 0);
+  } else {
+    smov(dst, vtmp, size, 0);
+  }
+  return cond;
+}
+
+// Vector lane reduction for integral add with SVE instructions.
+void C2_MacroAssembler::sve_reduce_add_integral_lanes(Register dst, BasicType bt, FloatRegister vsrc,
+                                                      PRegister pg, FloatRegister vtmp) {
+  assert(bt == T_BYTE || bt == T_SHORT || bt == T_INT || bt == T_LONG, "unsupported");
+  assert(pg->is_governing(), "This register has to be a governing predicate register");
+  SIMD_RegVariant size = elemType_to_regVariant(bt);
+  sve_uaddv(vtmp, size, pg, vsrc);
+  if (bt == T_BYTE || bt == T_SHORT) {
+    smov(dst, vtmp, size, 0);
+  } else {
+    umov(dst, vtmp, size, 0);
+  }
+}
+
+// Vector lane reduction for integral AND/OR/XOR with SVE instructions.
+void C2_MacroAssembler::sve_reduce_logical_lanes(int opc, Register dst, BasicType bt,
+                                                 FloatRegister vsrc, PRegister pg, FloatRegister vtmp) {
+  assert(bt == T_BYTE || bt == T_SHORT || bt == T_INT || bt == T_LONG, "unsupported");
+  assert(pg->is_governing(), "This register has to be a governing predicate register");
+  SIMD_RegVariant size = elemType_to_regVariant(bt);
+  switch (opc) {
+    case Op_AndReductionV:
+      sve_andv(vtmp, size, pg, vsrc);
+      break;
+    case Op_OrReductionV:
+      sve_orv(vtmp, size, pg, vsrc);
+      break;
+    case Op_XorReductionV:
+      sve_eorv(vtmp, size, pg, vsrc);
+      break;
+    default:
+      ShouldNotReachHere();
+  }
+  if (bt == T_BYTE || bt == T_SHORT) {
+    smov(dst, vtmp, size, 0);
+  } else {
+    umov(dst, vtmp, size, 0);
+  }
 }
 
 // Vector reduction for integral type with SVE instruction.
@@ -2150,67 +2279,30 @@ void C2_MacroAssembler::sve_reduce_integral(int opc, Register dst, BasicType bt,
   assert(pg->is_governing(), "This register has to be a governing predicate register");
   assert_different_registers(src1, dst);
   // Register "dst" and "tmp" are to be clobbered, and "src1" and "src2" should be preserved.
-  Assembler::SIMD_RegVariant size = elemType_to_regVariant(bt);
   switch (opc) {
-    case Op_AddReductionVI: {
-      sve_uaddv(tmp, size, pg, src2);
+    case Op_AddReductionVI:
+    case Op_AddReductionVL: {
+      sve_reduce_add_integral_lanes(dst, bt, src2, pg, tmp);
       if (bt == T_BYTE) {
-        smov(dst, tmp, size, 0);
         addw(dst, src1, dst, ext::sxtb);
       } else if (bt == T_SHORT) {
-        smov(dst, tmp, size, 0);
         addw(dst, src1, dst, ext::sxth);
+      } else if (bt == T_LONG) {
+        add(dst, dst, src1);
       } else {
-        umov(dst, tmp, size, 0);
         addw(dst, dst, src1);
       }
       break;
     }
-    case Op_AddReductionVL: {
-      sve_uaddv(tmp, size, pg, src2);
-      umov(dst, tmp, size, 0);
-      add(dst, dst, src1);
-      break;
-    }
-    case Op_AndReductionV: {
-      sve_andv(tmp, size, pg, src2);
-      if (bt == T_INT || bt == T_LONG) {
-        umov(dst, tmp, size, 0);
-      } else {
-        smov(dst, tmp, size, 0);
-      }
-      if (bt == T_LONG) {
-        andr(dst, dst, src1);
-      } else {
-        andw(dst, dst, src1);
-      }
-      break;
-    }
-    case Op_OrReductionV: {
-      sve_orv(tmp, size, pg, src2);
-      if (bt == T_INT || bt == T_LONG) {
-        umov(dst, tmp, size, 0);
-      } else {
-        smov(dst, tmp, size, 0);
-      }
-      if (bt == T_LONG) {
-        orr(dst, dst, src1);
-      } else {
-        orrw(dst, dst, src1);
-      }
-      break;
-    }
+    case Op_AndReductionV:
+    case Op_OrReductionV:
     case Op_XorReductionV: {
-      sve_eorv(tmp, size, pg, src2);
-      if (bt == T_INT || bt == T_LONG) {
-        umov(dst, tmp, size, 0);
-      } else {
-        smov(dst, tmp, size, 0);
-      }
-      if (bt == T_LONG) {
-        eor(dst, dst, src1);
-      } else {
-        eorw(dst, dst, src1);
+      sve_reduce_logical_lanes(opc, dst, bt, src2, pg, tmp);
+      reduce_logical_helper(opc, bt == T_LONG, dst, dst, src1);
+      if (bt == T_BYTE) {
+        sxtb(dst, dst);
+      } else if (bt == T_SHORT) {
+        sxth(dst, dst);
       }
       break;
     }
@@ -2218,17 +2310,7 @@ void C2_MacroAssembler::sve_reduce_integral(int opc, Register dst, BasicType bt,
     case Op_MinReductionV:
     case Op_UMaxReductionV:
     case Op_UMinReductionV: {
-      bool is_min;
-      bool is_unsigned;
-      Condition cond;
-      decode_minmax_reduction_opc(opc, &is_min, &is_unsigned, &cond);
-      sve_minmaxv(is_unsigned, is_min, tmp, size, pg, src2);
-      // Move result from vector to general register
-      if (is_unsigned || bt == T_INT || bt == T_LONG) {
-        umov(dst, tmp, size, 0);
-      } else {
-        smov(dst, tmp, size, 0);
-      }
+      Condition cond = sve_reduce_minmax_integral_lanes(opc, dst, bt, src2, pg, tmp);
       if (bt == T_LONG) {
         cmp(dst, src1);
         csel(dst, dst, src1, cond);
@@ -2241,14 +2323,6 @@ void C2_MacroAssembler::sve_reduce_integral(int opc, Register dst, BasicType bt,
     default:
       assert(false, "unsupported");
       ShouldNotReachHere();
-  }
-
-  if (opc == Op_AndReductionV || opc == Op_OrReductionV || opc == Op_XorReductionV) {
-    if (bt == T_BYTE) {
-      sxtb(dst, dst);
-    } else if (bt == T_SHORT) {
-      sxth(dst, dst);
-    }
   }
 }
 
