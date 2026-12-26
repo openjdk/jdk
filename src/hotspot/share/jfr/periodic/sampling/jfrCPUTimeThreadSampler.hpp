@@ -38,12 +38,25 @@ class JavaThread;
 struct JfrCPUTimeSampleRequest {
   JfrSampleRequest _request;
   Tickspan _cpu_time_period;
+  u4 _native_pc_count;
+  // unused array elements are not stored in JfrCPUTimeTraceQueue
+  address _native_pcs[MAX_NATIVE_STACK_DEPTH];
 
-  JfrCPUTimeSampleRequest() {}
+  JfrCPUTimeSampleRequest() : _native_pc_count(0) {}
+
+  // minimum size of the request, excluding native PCs
+  static constexpr u4 fixed_size() {
+    return offsetof(JfrCPUTimeSampleRequest, _native_pcs);
+  }
+
+  // total size in bytes, including variable part of _native_pcs array
+  u4 size() const {
+    return fixed_size() + _native_pc_count * sizeof(_native_pcs[0]);
+  }
 };
 
-// Per-thread state of the CPU-Time sampler. Includes a CPU timer
-// and an async-signal-safe SPSC request queue backed by an array.
+// Per-thread state of the CPU-Time sampler. Includes a CPU timer and an
+// async-signal-safe SPSC queue backed by a byte buffer holding variable-size requests.
 // All accesses to the state, with the exception of the atomic
 // lost-samples counters, are guarded by a tri-state lock:
 // - ENQUEUE: locked for enqueuing by a signal handler
@@ -62,16 +75,15 @@ class JfrCPUSamplerState {
   bool _has_cpu_timer;
   timer_t _cpu_timer;
 
-  JfrCPUTimeSampleRequest* _queue;
+  u1* _queue;
   u4 _capacity;
-  // next unfilled index
-  u4 _head;
+  u4 _head;  // byte offset of the next empty slot
 
   volatile u4 _lost_samples;
   volatile u4 _lost_samples_due_to_queue_full;
 
-  static const u4 CPU_TIME_QUEUE_INITIAL_CAPACITY = 20;
-  static const u4 CPU_TIME_QUEUE_MAX_CAPACITY     = 2000;
+  static const u4 CPU_TIME_QUEUE_INITIAL_CAPACITY = 1 * K;
+  static const u4 CPU_TIME_QUEUE_MAX_CAPACITY     = 256 * K;
 
   LockState lock_state() const;
 
@@ -83,9 +95,10 @@ class JfrCPUSamplerState {
   // signal safe, but can't be interleaved with dequeue
   bool enqueue(JfrCPUTimeSampleRequest& request);
 
-  JfrCPUTimeSampleRequest& request_at(u4 index);
+  // request at the given byte offset
+  JfrCPUTimeSampleRequest& request_at(u4 offset);
 
-  u4 request_count() const;
+  u4 queue_size() const;
 
   // deletes all samples in the queue
   void set_capacity(u4 capacity);

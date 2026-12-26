@@ -81,6 +81,8 @@ void JNICALL jfr_set_output(JNIEnv* env, jclass jvm, jstring path);
 
 void JNICALL jfr_set_stack_depth(JNIEnv* env, jclass jvm, jint depth);
 
+void JNICALL jfr_set_native_stack_depth(JNIEnv* env, jclass jvm, jint depth);
+
 void JNICALL jfr_set_stacktrace_enabled(JNIEnv* env, jclass jvm, jlong event_type_id, jboolean enabled);
 
 void JNICALL jfr_set_thread_buffer_size(JNIEnv* env, jclass jvm, jlong size);
