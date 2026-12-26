@@ -35,8 +35,10 @@ package gc;
 
 /*
  * @test TestAgeOutputG1
- * @bug 8164936
- * @summary Check that collectors using age table based aging print an age table even for the first garbage collection
+ * @bug 8164936 8145535
+ * @summary Check that collectors using age table based aging print an age table
+ *          even for the first garbage collection.
+ *          Check that G1 prints an empty age table for a full GC.
  * @requires vm.gc.G1
  * @library /test/lib
  * @build jdk.test.whitebox.WhiteBox
@@ -64,6 +66,7 @@ public class TestAgeOutput {
     }
 
     public static void runTest(String gcArg) throws Exception {
+        boolean testFullGC = gcArg.equals("UseG1GC");
         OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
             "-Xbootclasspath/a:.",
             "-XX:+UnlockExperimentalVMOptions",
@@ -72,7 +75,8 @@ public class TestAgeOutput {
             "-XX:+" + gcArg,
             "-Xmx10M",
             "-Xlog:gc+age=trace",
-            GCTest.class.getName());
+            GCTest.class.getName(),
+            Boolean.toString(testFullGC));
 
         output.shouldHaveExitValue(0);
 
@@ -83,6 +87,11 @@ public class TestAgeOutput {
         checkPattern(".*GC\\(0\\) .*Desired survivor size.*", stdout);
         checkPattern(".*GC\\(0\\) .*Age table:.*", stdout);
         checkPattern(".*GC\\(0\\) .*- age   1:.*", stdout);
+
+        if (testFullGC) {
+            output.stdoutShouldMatch("GC\\(1\\) Age table:")
+                  .stdoutShouldNotMatch("GC\\(1\\) - age ");
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -97,6 +106,9 @@ public class TestAgeOutput {
         public static void main(String [] args) {
             holder = new byte[100];
             WB.youngGC();
+            if (Boolean.parseBoolean(args[0])) {
+                WB.fullGC();
+            }
             System.out.println(holder);
         }
     }
