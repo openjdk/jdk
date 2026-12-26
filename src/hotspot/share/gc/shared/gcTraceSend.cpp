@@ -57,9 +57,9 @@ void GCTracer::send_cpu_time_event(double user_time, double system_time, double 
   EventGCCPUTime e;
   if (e.should_commit()) {
       e.set_gcId(GCId::current());
-      e.set_userTime((size_t)(user_time * NANOUNITS));
-      e.set_systemTime((size_t)(system_time * NANOUNITS));
-      e.set_realTime((size_t)(real_time * NANOUNITS));
+      e.set_userTime((u8)(user_time * NANOUNITS));
+      e.set_systemTime((u8)(system_time * NANOUNITS));
+      e.set_realTime((u8)(real_time * NANOUNITS));
       e.commit();
   }
 }
