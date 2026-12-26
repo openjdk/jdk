@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 6251738 8226279 8297802 8305407 8309748
+ * @bug 6251738 8226279 8297802 8305407 8309748 8395948
  * @summary JDK-8226279 javadoc should support a new at-spec tag
  * @library /tools/lib ../../lib
  * @modules jdk.javadoc/jdk.javadoc.internal.tool
@@ -36,6 +36,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import builder.ClassBuilder;
 import javadoc.tester.JavadocTester;
 import toolbox.ToolBox;
 
@@ -573,5 +574,55 @@ public class TestSpecTag extends JavadocTester {
                 "package p;\n" + comment + "public class C { }");
 
         return src;
+    }
+
+
+    @Test
+    public void testRichDescription(Path base) throws Exception {
+        Path srcDir = base.resolve("src");
+        Path outDir = base.resolve("out");
+
+        new ClassBuilder(tb, "pkg.A")
+                .setModifiers("public", "class")
+                .setComments("""
+                        A class with a spec tag.
+
+                        @spec https://example.org/spec before &lt; {@literal &} {@code &gt;} after
+                        """)
+                .write(srcDir);
+
+        javadoc("-d", outDir.toString(),
+                "-sourcepath", srcDir.toString(),
+                "pkg");
+
+        checkExit(Exit.OK);
+
+        checkOutput("pkg/A.html", true,
+                """
+                        <dl class="notes">
+                        <dt>External Specifications</dt>
+                        <dd>
+                        <ul class="tag-list">
+                        <li><a href="https://example.org/spec"><span id="before&lt;&amp;&amp;gt;after" class="search-tag-result">before &lt; &amp; <code>&amp;gt;</code> after</span></a></li>
+                        </ul>
+                        </dd>
+                        </dl>
+                        """);
+
+        checkOutput("index-all.html", true,
+                """
+                        <dt><a href="pkg/A.html#before%3C&amp;&amp;gt;after" class="search-tag-link">before &lt; &amp; \
+                        &amp;gt; after</a> - External specification in class pkg.A</dt>
+                        """);
+
+        checkOutput("tag-search-index.js", true,
+                """
+                        {"l":"before < & &gt; after","h":"class pkg.A","k":"17","u":"pkg/A.html#before<&&gt;after"}""");
+
+        checkOrder("external-specs.html",
+                """
+                        <div class="col-first even-row-color"><a href="https://example.org/spec">before &lt; &amp; &amp\
+                        ;gt; after</a></div>
+                        """);
     }
 }
