@@ -22,7 +22,7 @@
  */
 
 /* @test
-   @bug 4241361 4842702 4985614 6646605 5032358 6923692 6233323 8144977 8186464 4401122 8322830
+   @bug 4241361 4842702 4985614 6646605 5032358 6923692 6233323 8144977 8186464 4401122 8322830 8401092
    @summary Make sure we can read a zip file.
    @modules jdk.zipfs
    @run junit ReadZip
@@ -213,6 +213,7 @@ public class ReadZip {
                     zf.getEntry("META-INF/").getName());
 
             assertEquals("GydZFz/", zf.getEntry("GydZFz").getName());
+            assertNull(zf.getEntry("GydZFzx/"));
             assertNull(zf.getEntry("GydZFzx"));
         }
     }
