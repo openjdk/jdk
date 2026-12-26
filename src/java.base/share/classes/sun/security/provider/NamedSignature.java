@@ -26,13 +26,14 @@
 package sun.security.provider;
 
 import sun.security.pkcs.NamedPKCS8Key;
+import sun.security.util.InternalSignatureParameterSpec;
 import sun.security.x509.NamedX509Key;
 
-import java.io.ByteArrayOutputStream;
 import java.security.AlgorithmParameters;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
 import java.security.InvalidParameterException;
+import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.ProviderException;
 import java.security.PublicKey;
@@ -45,13 +46,17 @@ import java.security.spec.AlgorithmParameterSpec;
 /// configured with a named parameter set. See [NamedKeyPairGenerator]
 /// for more details.
 ///
-/// This class does not work with preHash signatures.
+/// This class does not work with pre-hash signatures.
 public abstract class NamedSignature extends SignatureSpi {
 
     private final String fname; // family name
     private final NamedKeyFactory fac;
 
-    private final ByteArrayOutputStream bout = new ByteArrayOutputStream();
+    // Default value; never null
+    protected InternalSignatureParameterSpec sps = InternalSignatureParameterSpec.PURE;
+
+    // Default no pre-hash
+    private SignatureMessageAccumulator accu = new SignatureMessageAccumulator();
 
     // init with...
     private String pname;
@@ -85,7 +90,7 @@ public abstract class NamedSignature extends SignatureSpi {
         pubKey = newKey;
         pk2 = newCheckedKey;
         secKey = null;
-        bout.reset();
+        accu.reset();
     }
 
     @Override
@@ -99,24 +104,23 @@ public abstract class NamedSignature extends SignatureSpi {
         secKey = newKey;
         sk2 = newCheckedKey;
         pubKey = null;
-        bout.reset();
+        accu.reset();
     }
 
     @Override
     protected void engineUpdate(byte b) throws SignatureException {
-        bout.write(b);
+        accu.write(b);
     }
 
     @Override
     protected void engineUpdate(byte[] b, int off, int len) throws SignatureException {
-        bout.write(b, off, len);
+        accu.write(b, off, len);
     }
 
     @Override
     protected byte[] engineSign() throws SignatureException {
         if (secKey != null) {
-            var msg = bout.toByteArray();
-            bout.reset();
+            var msg = accu.toByteArray();
             return implSign(pname, secKey, sk2, msg, appRandom);
         } else {
             throw new SignatureException("No private key");
@@ -126,8 +130,7 @@ public abstract class NamedSignature extends SignatureSpi {
     @Override
     protected boolean engineVerify(byte[] sig) throws SignatureException {
         if (pubKey != null) {
-            var msg = bout.toByteArray();
-            bout.reset();
+            var msg = accu.toByteArray();
             return implVerify(pname, pubKey, pk2, msg, sig);
         } else {
             throw new SignatureException("No public key");
@@ -150,9 +153,24 @@ public abstract class NamedSignature extends SignatureSpi {
     @Override
     protected void engineSetParameter(AlgorithmParameterSpec params)
             throws InvalidAlgorithmParameterException {
-        if (params != null) {
-            throw new InvalidAlgorithmParameterException(
-                    "The " + fname + " algorithm does not take any parameters");
+        if (params instanceof InternalSignatureParameterSpec sps) {
+            var hash = sps.preHash();
+            if (hash == null) {
+                accu = new SignatureMessageAccumulator();
+            } else {
+                try {
+                    accu = new SignatureMessageAccumulator(hash);
+                } catch (NoSuchAlgorithmException e) {
+                    throw new InvalidAlgorithmParameterException(e);
+                }
+            }
+            this.sps = sps;
+        } else if (params != null) {
+            throw new InvalidAlgorithmParameterException("The " + fname
+                    + " algorithm does not take parameters of " + params.getClass());
+        } else {
+            accu = new SignatureMessageAccumulator();
+            sps = InternalSignatureParameterSpec.PURE;
         }
     }
 
@@ -166,7 +184,7 @@ public abstract class NamedSignature extends SignatureSpi {
     /// @param pname parameter name
     /// @param sk private key in raw bytes
     /// @param sk2 parsed private key, `null` if none. See [#implCheckPrivateKey].
-    /// @param msg the message
+    /// @param msg the message; might be pre-hashed
     /// @param sr SecureRandom object, `null` if not initialized
     /// @return the signature
     /// @throws ProviderException if there is an internal error
@@ -179,7 +197,7 @@ public abstract class NamedSignature extends SignatureSpi {
     /// @param pname parameter name
     /// @param pk public key in raw bytes
     /// @param pk2 parsed public key, `null` if none. See [#implCheckPublicKey].
-    /// @param msg the message
+    /// @param msg the message; might be pre-hashed
     /// @param sig the signature
     /// @return true if verified
     /// @throws ProviderException if there is an internal error
