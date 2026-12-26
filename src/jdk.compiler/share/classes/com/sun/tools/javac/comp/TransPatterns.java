@@ -925,7 +925,7 @@ public class TransPatterns extends TreeTranslator {
                     result.add(c.head);
                 }
             } else if (currentBinding != null &&
-                       commonBinding.type.tsym == currentBinding.type.tsym &&
+                       types.isSameType(types.erasure(commonBinding.type), types.erasure(currentBinding.type)) &&
                        commonBinding.isUnnamedVariable() == currentBinding.isUnnamedVariable() &&
                        !previousNullable &&
                        !currentNullable &&
