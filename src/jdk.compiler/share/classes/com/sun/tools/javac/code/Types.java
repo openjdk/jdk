@@ -565,30 +565,20 @@ public class Types {
                 } catch (AdaptFailure ex) {
                     return null;
                 }
+                // check which type variables actually got a replacement.
+                // Unreplaced vars will be replaced with a fresh wildcard.
+                for (List<Type> l = sym.type.allparams(); l.nonEmpty(); l = l.tail) {
+                    if (!from.contains(l.head)) {
+                        Type newType = new WildcardType(syms.objectType, BoundKind.UNBOUND, syms.boundClass);
+                        from.add(l.head);
+                        to.add(newType);
+                    }
+                }
                 Type res = subst(sym.type, from.toList(), to.toList());
                 if (!isSubtype(res, t))
                     return null;
-                ListBuffer<Type> openVars = new ListBuffer<>();
-                for (List<Type> l = sym.type.allparams();
-                     l.nonEmpty(); l = l.tail)
-                    if (res.contains(l.head) && !t.contains(l.head))
-                        openVars.append(l.head);
-                if (openVars.nonEmpty()) {
-                    if (t.isRaw()) {
-                        // The subtype of a raw type is raw
-                        res = erasure(res);
-                    } else {
-                        // Unbound type arguments default to ?
-                        List<Type> opens = openVars.toList();
-                        ListBuffer<Type> qs = new ListBuffer<>();
-                        for (List<Type> iter = opens; iter.nonEmpty(); iter = iter.tail) {
-                            qs.append(new WildcardType(syms.objectType, BoundKind.UNBOUND,
-                                                       syms.boundClass, (TypeVar) iter.head));
-                        }
-                        res = subst(res, opens, qs.toList());
-                    }
-                }
-                return res;
+                return t.isRaw() ?
+                        erasure(res) : res;
             }
 
             @Override
