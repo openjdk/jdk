@@ -1275,15 +1275,16 @@ public class ArrayList<E> extends AbstractList<E>
         public boolean addAll(int index, Collection<? extends E> c) {
             rangeCheckForAdd(index);
             int cSize = c.size();
+            checkForComodification();
             if (cSize==0)
                 return false;
-            checkForComodification();
             root.addAll(offset + index, c);
             updateSizeAndModCount(cSize);
             return true;
         }
 
         public void replaceAll(UnaryOperator<E> operator) {
+            checkForComodification();
             root.replaceAllRange(operator, offset, offset + size);
         }
 
@@ -1332,6 +1333,7 @@ public class ArrayList<E> extends AbstractList<E>
         }
 
         public boolean equals(Object o) {
+            checkForComodification();
             if (o == this) {
                 return true;
             }
@@ -1489,6 +1491,7 @@ public class ArrayList<E> extends AbstractList<E>
 
         public List<E> subList(int fromIndex, int toIndex) {
             subListRangeCheck(fromIndex, toIndex, size);
+            checkForComodification();
             return new SubList<>(this, fromIndex, toIndex);
         }
 
