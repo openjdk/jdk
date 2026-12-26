@@ -2166,6 +2166,10 @@ void java_lang_VirtualThread::set_notified(oop vthread, jboolean value) {
   vthread->bool_field_put_volatile(_notified_offset, value);
 }
 
+bool java_lang_VirtualThread::is_interruptible_wait(oop vthread) {
+  return vthread->bool_field_volatile(_interruptible_wait_offset);
+}
+
 void java_lang_VirtualThread::set_interruptible_wait(oop vthread, jboolean value) {
   vthread->bool_field_put_volatile(_interruptible_wait_offset, value);
 }
@@ -2211,7 +2215,7 @@ JavaThreadStatus java_lang_VirtualThread::get_thread_status(oop vthread) {
       status = JavaThreadStatus::BLOCKED_ON_MONITOR_ENTER;
       break;
     case WAIT:
-      status = JavaThreadStatus::IN_OBJECT_WAIT;
+      status = is_interruptible_wait(vthread) ? JavaThreadStatus::IN_OBJECT_WAIT : JavaThreadStatus::RUNNABLE;
       break;
     case TIMED_WAIT:
       status = JavaThreadStatus::IN_OBJECT_WAIT_TIMED;

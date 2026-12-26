@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -24,48 +24,69 @@
 /*
  * @test id=default
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.continuations
  * @run main/othervm/native -agentlib:SingleStepKlassInit -XX:CompileCommand=exclude,SingleStepKlassInit::lambda$main*
  *      -XX:CompileCommand=exclude,SingleStepKlassInit$$Lambda*::run SingleStepKlassInit
  */
 
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
+
+import jdk.test.lib.thread.VThreadRunner;
 
 public class SingleStepKlassInit {
     private static final int MAX_VTHREAD_COUNT = 8 * Runtime.getRuntime().availableProcessors();
-    private static final CountDownLatch finishInvokeStatic = new CountDownLatch(1);
 
     private static native void setSingleSteppingMode(boolean enable);
     private static native boolean didSingleStep();
 
     public static void main(String args[]) throws Exception {
+        class InitSignals {
+            static final Semaphore started = new Semaphore(0);
+            static final Semaphore done = new Semaphore(0);
+            static void awaitStarted() {
+                started.acquireUninterruptibly();
+            }
+            static void signalStarted() {
+                started.release();
+            }
+            static void awaitDone() {
+                done.acquireUninterruptibly();
+            }
+            static void signalDone() {
+                done.release();
+            }
+        }
+
         class TestClass {
             static {
-                try {
-                    finishInvokeStatic.await();
-                } catch (InterruptedException e) {}
+                InitSignals.signalStarted();
+                InitSignals.awaitDone();
             }
             static void m() {
             }
         }
 
+        // Need at least two carriers due to pinning when executing class initializer.
+        VThreadRunner.ensureParallelism(2);
+
         setSingleSteppingMode(true);
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
         for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
+            var started = new Semaphore(0);
             vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
+                started.release();
                 TestClass.m();
             });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
+            started.acquire();
+            if (i == 0) {
+                InitSignals.awaitStarted();
+            } else {
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
+            }
         }
 
-        finishInvokeStatic.countDown();
+        InitSignals.signalDone();
         for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
             vthreads[i].join();
         }
@@ -73,18 +94,6 @@ public class SingleStepKlassInit {
 
         if (!didSingleStep()) {
             throw new RuntimeException("No SingleStep events");
-        }
-    }
-
-    /**
-     * Waits for the given thread to reach a given state.
-     */
-    private static void await(Thread thread, Thread.State expectedState) throws InterruptedException {
-        Thread.State state = thread.getState();
-        while (state != expectedState) {
-            assert state != Thread.State.TERMINATED : "Thread has terminated";
-            Thread.sleep(10);
-            state = thread.getState();
         }
     }
 }

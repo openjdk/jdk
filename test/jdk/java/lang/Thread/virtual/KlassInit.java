@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -24,6 +24,7 @@
 /*
  * @test id=default
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.continuations
  * @run junit/othervm/timeout=480 -XX:CompileCommand=exclude,KlassInit::lambda$testReleaseAtKlassInit*
  *      -XX:CompileCommand=exclude,KlassInit$$Lambda*::run -XX:CompileCommand=exclude,KlassInit$1Driver::foo KlassInit
@@ -32,6 +33,7 @@
 /*
  * @test id=Xint
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.continuations
  * @run junit/othervm/timeout=480 -Xint -XX:CompileCommand=exclude,KlassInit::lambda$testReleaseAtKlassInit*
  *      -XX:CompileCommand=exclude,KlassInit$$Lambda*::run -XX:CompileCommand=exclude,KlassInit$1Driver::foo KlassInit
@@ -40,6 +42,7 @@
 /*
  * @test id=Xcomp
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.continuations
  * @run junit/othervm/timeout=480 -Xcomp -XX:CompileCommand=exclude,KlassInit::lambda$testReleaseAtKlassInit*
  *      -XX:CompileCommand=exclude,KlassInit$$Lambda*::run -XX:CompileCommand=exclude,KlassInit$1Driver::foo KlassInit
@@ -48,6 +51,7 @@
 /*
  * @test id=Xcomp-TieredStopAtLevel1
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.continuations
  * @run junit/othervm/timeout=480 -Xcomp -XX:TieredStopAtLevel=1 -XX:CompileCommand=exclude,KlassInit::lambda$testReleaseAtKlassInit*
  *      -XX:CompileCommand=exclude,KlassInit$$Lambda*::run -XX:CompileCommand=exclude,KlassInit$1Driver::foo KlassInit
@@ -56,6 +60,7 @@
 /*
  * @test id=Xcomp-noTieredCompilation
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.continuations
  * @run junit/othervm/timeout=480 -Xcomp -XX:-TieredCompilation -XX:CompileCommand=exclude,KlassInit::lambda$testReleaseAtKlassInit*
  *      -XX:CompileCommand=exclude,KlassInit$$Lambda*::run -XX:CompileCommand=exclude,KlassInit$1Driver::foo KlassInit
@@ -64,6 +69,7 @@
 /*
  * @test id=gc
  * @library /test/lib
+ * @modules java.base/java.lang:+open jdk.management
  * @requires vm.debug == true & vm.continuations
  * @run junit/othervm/timeout=480 -XX:+UnlockDiagnosticVMOptions -XX:+FullGCALot -XX:FullGCALotInterval=1000
  *      -XX:CompileCommand=exclude,KlassInit::lambda$testReleaseAtKlassInit* -XX:CompileCommand=exclude,KlassInit$$Lambda*::run
@@ -73,13 +79,13 @@
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.CountDownLatch;
-import java.util.stream.Stream;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
-import jdk.test.lib.thread.VThreadRunner;
+import jdk.test.lib.thread.VThreadRunner;  // ensureParallelism requires jdk.management
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeAll;
@@ -90,14 +96,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class KlassInit {
     private static final int MAX_VTHREAD_COUNT = 8 * Runtime.getRuntime().availableProcessors();
-
-    private static final CountDownLatch finishInvokeStatic1 = new CountDownLatch(1);
-    private static final CountDownLatch finishInvokeStatic2 = new CountDownLatch(1);
-    private static final CountDownLatch finishInvokeStatic3 = new CountDownLatch(1);
-    private static final CountDownLatch finishNew = new CountDownLatch(1);
-    private static final CountDownLatch finishGetStatic = new CountDownLatch(1);
-    private static final CountDownLatch finishPutStatic = new CountDownLatch(1);
-    private static final CountDownLatch finishFailedInit = new CountDownLatch(1);
 
     @BeforeAll
     static void setup() {
@@ -111,34 +109,39 @@ class KlassInit {
      */
     @Test
     void testReleaseAtKlassInitInvokeStatic1() throws Exception {
+        class InitSignals {
+            static final Semaphore started = new Semaphore(0);
+            static final Semaphore done = new Semaphore(0);
+        }
         class TestClass {
             static {
-                try {
-                    finishInvokeStatic1.await();
-                } catch (InterruptedException e) {}
+                InitSignals.started.release();
+                InitSignals.done.acquireUninterruptibly();
             }
             static void m() {
             }
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
-            vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
-                TestClass.m();
-            });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
-        }
-
-        finishInvokeStatic1.countDown();
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            vthreads[i].join();
+        try {
+            for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
+                var vthreadStarted = new Semaphore(0);
+                vthreads[i] = Thread.ofVirtual().start(() -> {
+                    vthreadStarted.release();
+                    TestClass.m();
+                });
+                vthreadStarted.acquire();
+                if (i == 0) {
+                    InitSignals.started.acquire();
+                } else {
+                    VThreadRunner.awaitClassInitWait(vthreads[i]);
+                }
+            }
+        } finally {
+            InitSignals.done.release();
+            for (Thread t : vthreads) {
+                if (t != null) t.join();
+            }
         }
     }
 
@@ -147,11 +150,14 @@ class KlassInit {
      */
     @Test
     void testReleaseAtKlassInitInvokeStatic2() throws Exception {
+        class InitSignals {
+            static final Semaphore started = new Semaphore(0);
+            static final Semaphore done = new Semaphore(0);
+        }
         class TestClass {
             static {
-                try {
-                    finishInvokeStatic2.await();
-                } catch (InterruptedException e) {}
+                InitSignals.started.release();
+                InitSignals.done.acquireUninterruptibly();
             }
             static void m(ArrayList<String> list, int id) {
                 String str = list.get(0);
@@ -162,26 +168,32 @@ class KlassInit {
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
         ArrayList<String>[] lists = new ArrayList[MAX_VTHREAD_COUNT];
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
-            lists[i] = new ArrayList<>(List.of("VThread#" + i));
-            vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
-                TestClass.m(lists[id], id);
-            });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
+        try {
+            for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
+                final int id = i;
+                var vthreadStarted = new Semaphore(0);
+                lists[i] = new ArrayList<>(List.of("VThread#" + i));
+                vthreads[i] = Thread.ofVirtual().start(() -> {
+                    vthreadStarted.release();
+                    TestClass.m(lists[id], id);
+                });
+                vthreadStarted.acquire();
+                if (i == 0) {
+                    InitSignals.started.acquire();
+                } else {
+                    VThreadRunner.awaitClassInitWait(vthreads[i]);
+                }
+            }
+            System.gc();
+        } finally {
+            InitSignals.done.release();
+            for (Thread t : vthreads) {
+                if (t != null) t.join();
+            }
         }
 
-        System.gc();
-        finishInvokeStatic2.countDown();
         for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            vthreads[i].join();
             assertEquals(lists[i].get(1), "Success");
         }
     }
@@ -191,11 +203,14 @@ class KlassInit {
      */
     @Test
     void testReleaseAtKlassInitInvokeStatic3() throws Exception {
+        class InitSignals {
+            static final Semaphore started = new Semaphore(0);
+            static final Semaphore done = new Semaphore(0);
+        }
         class TestClass {
             static {
-                try {
-                    finishInvokeStatic3.await();
-                } catch (InterruptedException e) {}
+                InitSignals.started.release();
+                InitSignals.done.acquireUninterruptibly();
             }
             static void m() {
             }
@@ -207,31 +222,26 @@ class KlassInit {
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
-        started[0] = new CountDownLatch(1);
-        vthreads[0] = Thread.ofVirtual().start(() -> {
-            started[0].countDown();
-            TestClass.m();
-        });
-        started[0].await();
-        await(vthreads[0], Thread.State.WAITING);
-
-        for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
-            vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
-                Driver.foo();
+        try {
+            vthreads[0] = Thread.ofVirtual().start(() -> {
+                TestClass.m();
             });
-        }
-        for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
-        }
+            InitSignals.started.acquire();
 
-        finishInvokeStatic3.countDown();
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            vthreads[i].join();
+            for (int i = 1; i < MAX_VTHREAD_COUNT; i++) {
+                var vthreadStarted = new Semaphore(0);
+                vthreads[i] = Thread.ofVirtual().start(() -> {
+                    vthreadStarted.release();
+                    Driver.foo();
+                });
+                vthreadStarted.acquire();
+                VThreadRunner.awaitClassInitWait(vthreads[i]);
+            }
+        } finally {
+            InitSignals.done.release();
+            for (Thread t : vthreads) {
+                if (t != null) t.join();
+            }
         }
     }
 
@@ -241,35 +251,40 @@ class KlassInit {
      */
     @Test
     void testReleaseAtKlassInitNew() throws Exception {
+        class InitSignals {
+            static final Semaphore started = new Semaphore(0);
+            static final Semaphore done = new Semaphore(0);
+        }
         class TestClass {
             static {
-                try {
-                    finishNew.await();
-                } catch (InterruptedException e) {}
+                InitSignals.started.release();
+                InitSignals.done.acquireUninterruptibly();
             }
             void m() {
             }
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
-            vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
-                TestClass x = new TestClass();
-                x.m();
-            });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
-        }
-
-        finishNew.countDown();
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            vthreads[i].join();
+        try {
+            for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
+                var vthreadStarted = new Semaphore(0);
+                vthreads[i] = Thread.ofVirtual().start(() -> {
+                    vthreadStarted.release();
+                    TestClass x = new TestClass();
+                    x.m();
+                });
+                vthreadStarted.acquire();
+                if (i == 0) {
+                    InitSignals.started.acquire();
+                } else {
+                    VThreadRunner.awaitClassInitWait(vthreads[i]);
+                }
+            }
+        } finally {
+            InitSignals.done.release();
+            for (Thread t : vthreads) {
+                if (t != null) t.join();
+            }
         }
     }
 
@@ -279,35 +294,44 @@ class KlassInit {
      */
     @Test
     void testReleaseAtKlassInitGetStatic() throws Exception {
+        class InitSignals {
+            static final Semaphore started = new Semaphore(0);
+            static final Semaphore done = new Semaphore(0);
+        }
         class TestClass {
             static {
-                try {
-                    finishGetStatic.await();
-                } catch (InterruptedException e) {}
+                InitSignals.started.release();
+                InitSignals.done.acquireUninterruptibly();
             }
             public static int NUMBER = 150;
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
         AtomicInteger[] result = new AtomicInteger[MAX_VTHREAD_COUNT];
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
-            result[i] = new AtomicInteger();
-            vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
-                result[id].set(TestClass.NUMBER);
-            });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
+        try {
+            for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
+                final int id = i;
+                var vthreadStarted = new Semaphore(0);
+                result[i] = new AtomicInteger();
+                vthreads[i] = Thread.ofVirtual().start(() -> {
+                    vthreadStarted.release();
+                    result[id].set(TestClass.NUMBER);
+                });
+                vthreadStarted.acquire();
+                if (i == 0) {
+                    InitSignals.started.acquire();
+                } else {
+                    VThreadRunner.awaitClassInitWait(vthreads[i]);
+                }
+            }
+        } finally {
+            InitSignals.done.release();
+            for (Thread t : vthreads) {
+                if (t != null) t.join();
+            }
         }
 
-        finishGetStatic.countDown();
         for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            vthreads[i].join();
             assertEquals(result[i].get(), TestClass.NUMBER);
         }
     }
@@ -318,124 +342,144 @@ class KlassInit {
      */
     @Test
     void testReleaseAtKlassInitPutStatic() throws Exception {
+        class InitSignals {
+            static final Semaphore started = new Semaphore(0);
+            static final Semaphore done = new Semaphore(0);
+        }
         class TestClass {
             static {
-                try {
-                    finishPutStatic.await();
-                } catch (InterruptedException e) {}
+                InitSignals.started.release();
+                InitSignals.done.acquireUninterruptibly();
             }
             public static int NUMBER;
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
-            vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
-                TestClass.NUMBER = id;
-            });
-        }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
-        }
-
-        finishPutStatic.countDown();
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            vthreads[i].join();
+        try {
+            for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
+                final int id = i;
+                var vthreadStarted = new Semaphore(0);
+                vthreads[i] = Thread.ofVirtual().start(() -> {
+                    vthreadStarted.release();
+                    TestClass.NUMBER = id;
+                });
+                vthreadStarted.acquire();
+                if (i == 0) {
+                    InitSignals.started.acquire();
+                } else {
+                    VThreadRunner.awaitClassInitWait(vthreads[i]);
+                }
+            }
+        } finally {
+            InitSignals.done.release();
+            for (Thread t : vthreads) {
+                if (t != null) t.join();
+            }
         }
     }
 
     /**
-     * Test that interruptions during preemption on klass init
-     * are preserved.
+     * Test interrupting a virtual thread waiting for class initialization
+     * preserves the interrupted status.
      */
     @ParameterizedTest
     @MethodSource("interruptTestCases")
-    void testReleaseAtKlassInitPreserverInterrupt(int timeout, Runnable m, CountDownLatch finish) throws Exception {
-        // Start vthread1 and wait until it blocks in TestClassX initializer
-        var vthread1_started = new CountDownLatch(1);
-        var vthread1 = Thread.ofVirtual().start(() -> {
-                vthread1_started.countDown();
-                m.run();
-            });
-        vthread1_started.await();
-        await(vthread1, Thread.State.WAITING);
+    void testReleaseAtKlassInitPreserveInterrupt(ClassInitControl control,
+                                                 Runnable action) throws Exception {
 
-        // Start vthread2 and wait until it gets preempted on TestClassX initialization
+        var exception = new AtomicReference<Throwable>();
         var lock = new Object();
-        var interruptedException = new AtomicBoolean();
-        var vthread2_started = new CountDownLatch(1);
-        var vthread2 = Thread.ofVirtual().start(() -> {
-                vthread2_started.countDown();
-                m.run();
-                synchronized (lock) {
-                    try {
-                        if (timeout > 0) {
-                            lock.wait(timeout);
-                        } else {
-                            lock.wait();
+
+        Thread initializerThread = Thread.ofVirtual().start(action);
+        Thread waiterThread = null;
+        try {
+            // waits for initializer thread to start executing class initializer
+            control.awaitStarted();
+
+            waiterThread = Thread.ofVirtual().start(() -> {
+                action.run();
+
+                if (Thread.currentThread().isInterrupted()) {
+                    synchronized (lock) {
+                        try {
+                            if (control.timeout == 0) {
+                                lock.wait();
+                            } else {
+                                lock.wait(control.timeout);
+                            }
+                        } catch (Throwable e) {
+                            exception.set(e);
                         }
-                    } catch (InterruptedException e) {
-                        // check stack trace has the expected frames
-                        Set<String> expected = Set.of("wait0", "wait", "run");
-                        Set<String> methods = Stream.of(e.getStackTrace())
-                                .map(StackTraceElement::getMethodName)
-                                .collect(Collectors.toSet());
-                        assertTrue(methods.containsAll(expected));
-                        interruptedException.set(true);
                     }
                 }
             });
-        vthread2_started.await();
-        await(vthread2, Thread.State.WAITING);
+            VThreadRunner.awaitClassInitWait(waiterThread);
+            waiterThread.interrupt();
+        } finally {
+            control.signalDone();
+            initializerThread.join();
+            if (waiterThread != null) {
+                waiterThread.join();
+            }
+        }
 
-        // Interrupt vthread2 and let initialization of TestClassX finish
-        vthread2.interrupt();
-        finish.countDown();
-        vthread1.join();
-        vthread2.join();
-        assertTrue(interruptedException.get());
+        // waiter thread should have thrown InterruptedException, check stack trace
+        var ie = assertInstanceOf(InterruptedException.class, exception.get(),
+                "Object.wait should throw InterruptedException");
+        Set<String> methods = Stream.of(ie.getStackTrace())
+                .map(StackTraceElement::getMethodName)
+                .collect(Collectors.toSet());
+        assertTrue(methods.containsAll(Set.of("wait0", "wait", "run")),
+                () -> "Unexpected stack trace methods: " + methods);
     }
 
-    static CountDownLatch finishInterrupt0 = new CountDownLatch(1);
-    class TestClass0 {
-        static {
-            try {
-                finishInterrupt0.await();
-            } catch (InterruptedException e) {}
+    private static class ClassInitControl {
+        final Semaphore started = new Semaphore(0);
+        final Semaphore done = new Semaphore(0);
+        final int timeout;
+        ClassInitControl(int timeout) {
+            this.timeout = timeout;
         }
-        static void m() {}
-    }
-
-    static CountDownLatch finishInterrupt30000 = new CountDownLatch(1);
-    class TestClass30000 {
-        static {
-            try {
-                finishInterrupt30000.await();
-            } catch (InterruptedException e) {}
+        void awaitStarted() {
+            started.acquireUninterruptibly();
         }
-        static void m() {}
-    }
-
-    static CountDownLatch finishInterruptMax = new CountDownLatch(1);
-    class TestClassMax {
-        static {
-            try {
-                finishInterruptMax.await();
-            } catch (InterruptedException e) {}
+        void signalDone() {
+            done.release();
         }
-        static void m() {}
+        void signalStartedAndAwaitDone() {
+            started.release();
+            done.acquireUninterruptibly();
+        }
     }
 
     static Stream<Arguments> interruptTestCases() {
+        class Controls {
+            static final ClassInitControl NO_TIMEOUT = new ClassInitControl(0);
+            static final ClassInitControl TIMEOUT = new ClassInitControl(30_000);
+            static final ClassInitControl MAX_TIMEOUT = new ClassInitControl(Integer.MAX_VALUE);
+        }
+        class TestClass0 {
+            static {
+                Controls.NO_TIMEOUT.signalStartedAndAwaitDone();
+            }
+            static void m() {}
+        }
+        class TestClass30000 {
+            static {
+                Controls.TIMEOUT.signalStartedAndAwaitDone();
+            }
+            static void m() {}
+        }
+        class TestClassMax {
+            static {
+                Controls.MAX_TIMEOUT.signalStartedAndAwaitDone();
+            }
+            static void m() {}
+        }
         return Stream.of(
-            Arguments.of(0, (Runnable) TestClass0::m, finishInterrupt0),
-            Arguments.of(30000, (Runnable) TestClass30000::m, finishInterrupt30000),
-            Arguments.of(Integer.MAX_VALUE, (Runnable) TestClassMax::m, finishInterruptMax)
-        );
+                Arguments.of(Controls.NO_TIMEOUT, (Runnable) TestClass0::m),
+                Arguments.of(Controls.TIMEOUT, (Runnable) TestClass30000::m),
+                Arguments.of(Controls.MAX_TIMEOUT, (Runnable) TestClassMax::m));
     }
 
     /**
@@ -444,56 +488,51 @@ class KlassInit {
      */
     @Test
     void testReleaseAtKlassInitFailedInit() throws Exception {
+        class InitSignals {
+            static final Semaphore started = new Semaphore(0);
+            static final Semaphore done = new Semaphore(0);
+        }
         class TestClass {
             static int[] a = {1, 2, 3};
             static {
-                try {
-                    finishFailedInit.await();
-                    a[3] = 4;
-                } catch (InterruptedException e) {}
+                InitSignals.started.release();
+                InitSignals.done.acquireUninterruptibly();
+                a[3] = 4;
             }
             static void m() {
             }
         }
 
         Thread[] vthreads = new Thread[MAX_VTHREAD_COUNT];
-        CountDownLatch[] started = new CountDownLatch[MAX_VTHREAD_COUNT];
-        AtomicInteger failedCount = new AtomicInteger();
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            final int id = i;
-            started[i] = new CountDownLatch(1);
-            vthreads[i] = Thread.ofVirtual().start(() -> {
-                started[id].countDown();
-                try {
-                    TestClass.m();
-                } catch (NoClassDefFoundError e) {
-                    failedCount.getAndIncrement();
-                } catch (ExceptionInInitializerError e) {
-                    failedCount.getAndIncrement();
+        var eiiErrorCount = new AtomicInteger();
+        var ncdfeCount = new AtomicInteger();
+        try {
+            for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
+                var vthreadStarted = new Semaphore(0);
+                vthreads[i] = Thread.ofVirtual().start(() -> {
+                    vthreadStarted.release();
+                    try {
+                        TestClass.m();
+                    } catch (ExceptionInInitializerError _) {
+                        eiiErrorCount.getAndIncrement();
+                    } catch (NoClassDefFoundError _) {
+                        ncdfeCount.getAndIncrement();
+                    }
+                });
+                vthreadStarted.acquire();
+                if (i == 0) {
+                    InitSignals.started.acquire();
+                } else {
+                    VThreadRunner.awaitClassInitWait(vthreads[i]);
                 }
-            });
+            }
+        } finally {
+            InitSignals.done.release();
+            for (Thread t : vthreads) {
+                if (t != null) t.join();
+            }
         }
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            started[i].await();
-            await(vthreads[i], Thread.State.WAITING);
-        }
-
-        finishFailedInit.countDown();
-        for (int i = 0; i < MAX_VTHREAD_COUNT; i++) {
-            vthreads[i].join();
-        }
-        assertEquals(MAX_VTHREAD_COUNT, failedCount.get());
-    }
-
-    /**
-     * Waits for the given thread to reach a given state.
-     */
-    private void await(Thread thread, Thread.State expectedState) throws InterruptedException {
-        Thread.State state = thread.getState();
-        while (state != expectedState) {
-            assertTrue(state != Thread.State.TERMINATED, "Thread has terminated");
-            Thread.sleep(10);
-            state = thread.getState();
-        }
+        assertEquals(1, eiiErrorCount.get());
+        assertEquals(MAX_VTHREAD_COUNT - 1, ncdfeCount.get());
     }
 }
