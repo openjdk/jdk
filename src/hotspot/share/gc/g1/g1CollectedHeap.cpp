@@ -107,6 +107,7 @@
 #include "runtime/init.hpp"
 #include "runtime/java.hpp"
 #include "runtime/orderAccess.hpp"
+#include "runtime/os.hpp"
 #include "runtime/threads.hpp"
 #include "runtime/threadSMR.hpp"
 #include "runtime/vmThread.hpp"
@@ -919,12 +920,53 @@ void G1CollectedHeap::verify_after_full_collection() {
   _ref_processor_cm->verify_no_references_recorded();
 }
 
+static GCCause::Cause format_full_gc_pause_title(char* pause_title,
+                                                 size_t pause_title_size,
+                                                 GCCause::Cause log_cause,
+                                                 size_t allocation_word_size,
+                                                 bool do_maximal_compaction) {
+  char compaction_string[48];
+  compaction_string[0] = '\0';
+  const char* no_available_regions = "";
+
+  if (log_cause == GCCause::_g1_compaction_pause) {
+    const bool has_allocation_request = allocation_word_size > 0;
+    os::snprintf_checked(compaction_string,
+                         ARRAY_SIZE(compaction_string),
+                         " (G1 %sCompaction Pause)",
+                         has_allocation_request && do_maximal_compaction ? "Maximal " : "");
+
+    if (has_allocation_request) {
+      log_cause = G1CollectedHeap::is_humongous(allocation_word_size)
+          ? GCCause::_g1_humongous_allocation
+          : GCCause::_allocation_failure;
+    } else {
+      no_available_regions = " (No Available Regions)";
+      log_cause = GCCause::_no_gc;
+    }
+  }
+
+  os::snprintf_checked(pause_title,
+                       pause_title_size,
+                       "Pause Full%s%s",
+                       compaction_string,
+                       no_available_regions);
+  return log_cause;
+}
+
 void G1CollectedHeap::do_full_collection(size_t allocation_word_size,
                                          bool clear_all_soft_refs,
                                          bool do_maximal_compaction) {
   G1FullGCTracer tracer;
   G1GCMark gc_mark(&tracer, true /* is_full_gc */);
-  GCTraceTime(Info, gc) tm("Pause Full", nullptr, gc_cause(), true);
+
+  char pause_title[128];
+  const GCCause::Cause log_cause = format_full_gc_pause_title(pause_title,
+                                                              ARRAY_SIZE(pause_title),
+                                                              gc_cause(),
+                                                              allocation_word_size,
+                                                              do_maximal_compaction);
+  GCTraceTime(Info, gc) tm(pause_title, nullptr, log_cause, true);
 
   G1FullCollector collector(this, clear_all_soft_refs, do_maximal_compaction, &tracer);
   collector.prepare_collection();
