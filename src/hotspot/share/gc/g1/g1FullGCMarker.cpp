@@ -38,12 +38,15 @@ G1FullGCMarker::G1FullGCMarker(G1FullCollector* collector,
     _collector(collector),
     _worker_id(worker_id),
     _bitmap(collector->mark_bitmap()),
-    _task_queue(),
+    _task_queue(G1CollectedHeap::heap()->task_queue(worker_id)),
     _partial_array_splitter(collector->workers()),
     _mark_closure(this, ClassLoaderData::_claim_stw_fullgc_mark, G1CollectedHeap::heap()->ref_processor_stw()),
     _stack_closure(this),
     _cld_closure(mark_closure(), ClassLoaderData::_claim_stw_fullgc_mark),
     _mark_stats_cache(mark_stats, G1RegionMarkStatsCache::RegionMarkStatsCacheSize) {
+
+  assert(is_task_queue_empty(), "Reused queue must be empty before full GC");
+  _task_queue->invalidate_last_stolen_queue_id();
   ClassLoaderDataGraph::verify_claimed_marks_cleared(ClassLoaderData::_claim_stw_fullgc_mark);
   _mark_stats_cache.reset();
 }
@@ -84,7 +87,7 @@ void G1FullGCMarker::start_partial_array_processing(objArrayOop obj) {
   process_array_chunk(chunk._array, chunk._start, chunk._end);
 }
 
-void G1FullGCMarker::complete_marking(G1ScannerTasksQueueSet* task_queues,
+void G1FullGCMarker::complete_marking(G1ScannerTaskQueueSet* task_queues,
                                       TaskTerminator* terminator) {
   do {
     process_marking_stacks();

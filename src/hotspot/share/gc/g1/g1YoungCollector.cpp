@@ -219,7 +219,7 @@ G1RemSet* G1YoungCollector::rem_set() const {
   return _g1h->rem_set();
 }
 
-G1ScannerTasksQueueSet* G1YoungCollector::task_queues() const {
+G1ScannerTaskQueueSet* G1YoungCollector::task_queues() const {
   return _g1h->task_queues();
 }
 
@@ -583,12 +583,12 @@ class G1ParEvacuateFollowersClosure : public VoidClosure {
   void end_term_time() { _term_time += (os::elapsedTime() - _start_term); }
 
   G1ParScanThreadState*         _par_scan_state;
-  G1ScannerTasksQueueSet*       _queues;
+  G1ScannerTaskQueueSet*        _queues;
   TaskTerminator*               _terminator;
   G1GCPhaseTimes::GCParPhases   _phase;
 
   G1ParScanThreadState*   par_scan_state() { return _par_scan_state; }
-  G1ScannerTasksQueueSet* queues()         { return _queues; }
+  G1ScannerTaskQueueSet*  queues()         { return _queues; }
   TaskTerminator*         terminator()     { return _terminator; }
 
   inline bool offer_termination() {
@@ -602,7 +602,7 @@ class G1ParEvacuateFollowersClosure : public VoidClosure {
 
 public:
   G1ParEvacuateFollowersClosure(G1ParScanThreadState* par_scan_state,
-                                G1ScannerTasksQueueSet* queues,
+                                G1ScannerTaskQueueSet* queues,
                                 TaskTerminator* terminator,
                                 G1GCPhaseTimes::GCParPhases phase)
     : _start_term(0.0), _term_time(0.0), _term_attempts(0),
@@ -653,7 +653,7 @@ protected:
   G1CollectedHeap* _g1h;
   G1ParScanThreadStateSet* _per_thread_states;
 
-  G1ScannerTasksQueueSet* _task_queues;
+  G1ScannerTaskQueueSet* _task_queues;
   TaskTerminator _terminator;
 
   void evacuate_live_objects(G1ParScanThreadState* pss,
@@ -697,7 +697,7 @@ private:
 public:
   G1EvacuateRegionsBaseTask(const char* name,
                             G1ParScanThreadStateSet* per_thread_states,
-                            G1ScannerTasksQueueSet* task_queues,
+                            G1ScannerTaskQueueSet* task_queues,
                             uint num_workers) :
     WorkerTask(name),
     _g1h(G1CollectedHeap::heap()),
@@ -763,7 +763,7 @@ class G1EvacuateRegionsTask : public G1EvacuateRegionsBaseTask {
 
 public:
   G1EvacuateRegionsTask(G1ParScanThreadStateSet* per_thread_states,
-                        G1ScannerTasksQueueSet* task_queues,
+                        G1ScannerTaskQueueSet* task_queues,
                         G1RootProcessor* root_processor,
                         uint num_workers,
                         bool has_optional_evacuation_work) :
@@ -819,7 +819,7 @@ class G1EvacuateOptionalRegionsTask : public G1EvacuateRegionsBaseTask {
 
 public:
   G1EvacuateOptionalRegionsTask(G1ParScanThreadStateSet* per_thread_states,
-                                G1ScannerTasksQueueSet* queues,
+                                G1ScannerTaskQueueSet* queues,
                                 uint num_workers) :
     G1EvacuateRegionsBaseTask("G1 Evacuate Optional Regions", per_thread_states, queues, num_workers) {
   }
@@ -935,7 +935,7 @@ class G1STWRefProcProxyTask : public RefProcProxyTask {
   G1CollectedHeap& _g1h;
   G1ParScanThreadStateSet& _pss;
   TaskTerminator _terminator;
-  G1ScannerTasksQueueSet& _task_queues;
+  G1ScannerTaskQueueSet& _task_queues;
 
   // G1 specific closure for marking discovered fields. Need to mark the card in the
   // refinement table as the card table is in use by garbage collection.
@@ -958,7 +958,7 @@ class G1STWRefProcProxyTask : public RefProcProxyTask {
   };
 
 public:
-  G1STWRefProcProxyTask(uint max_workers, G1CollectedHeap& g1h, G1ParScanThreadStateSet& pss, G1ScannerTasksQueueSet& task_queues)
+  G1STWRefProcProxyTask(uint max_workers, G1CollectedHeap& g1h, G1ParScanThreadStateSet& pss, G1ScannerTaskQueueSet& task_queues)
     : RefProcProxyTask("G1STWRefProcProxyTask", max_workers),
       _g1h(g1h),
       _pss(pss),
