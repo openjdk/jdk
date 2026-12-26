@@ -48,7 +48,7 @@ void C2SafepointPollStub::emit(C2_MacroAssembler& masm) {
     __ la(t0, safepoint_pc.target());
   });
   __ sd(t0, Address(xthread, JavaThread::saved_exception_pc_offset()));
-  // emits auipc + jr for address inside code cache
+  // far_jump emits two instructions for both direct (auipc + jal) and indirect (auipc + jalr) jumps.
   __ far_jump(callback_addr);
 }
 
