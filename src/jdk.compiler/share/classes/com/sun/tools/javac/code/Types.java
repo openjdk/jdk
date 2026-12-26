@@ -266,7 +266,7 @@ public class Types {
                 ListBuffer<Type> typarams1 = new ListBuffer<>();
                 boolean changed = false;
                 for (Type actual : typarams) {
-                    Type t2 = mapTypeArgument(t, formals.head.getUpperBound(), actual, pkind);
+                    Type t2 = mapTypeArgument(t, (TypeVar)formals.head, actual, pkind);
                     if (t2.hasTag(BOT)) {
                         //not defined
                         return syms.botType;
@@ -337,20 +337,20 @@ public class Types {
             }
         }
 
-        private Type mapTypeArgument(Type site, Type declaredBound, Type t, ProjectionKind pkind) {
+        private Type mapTypeArgument(Type site, TypeVar tvar, Type t, ProjectionKind pkind) {
             return t.containsAny(vars) ?
-                    t.map(new TypeArgumentProjection(site, declaredBound), pkind) :
+                    t.map(new TypeArgumentProjection(site, tvar), pkind) :
                     t;
         }
 
         class TypeArgumentProjection extends TypeMapping<ProjectionKind> {
 
             Type site;
-            Type declaredBound;
+            TypeVar tvar;
 
-            TypeArgumentProjection(Type site, Type declaredBound) {
+            TypeArgumentProjection(Type site, TypeVar tvar) {
                 this.site = site;
-                this.declaredBound = declaredBound;
+                this.tvar = tvar;
             }
 
             @Override
@@ -365,6 +365,7 @@ public class Types {
                 List<Type> formals = site.tsym.type.getTypeArguments();
                 BoundKind bk;
                 Type bound;
+                Type declaredBound = tvar.getUpperBound();
                 if (!isSameType(upper, syms.objectType) &&
                         (declaredBound.containsAny(formals) ||
                          !isSubtype(declaredBound, upper))) {
@@ -404,7 +405,7 @@ public class Types {
             }
 
             private Type makeWildcard(Type bound, BoundKind bk) {
-                return new WildcardType(bound, bk, syms.boundClass) {
+                return new WildcardType(bound, bk, syms.boundClass, tvar) {
                     @Override
                     protected boolean needsStripping() {
                         return true;
