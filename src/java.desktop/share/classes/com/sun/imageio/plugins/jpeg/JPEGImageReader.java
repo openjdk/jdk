@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -1324,7 +1324,8 @@ public class JPEGImageReader extends ImageReader {
          */
 
         // Check for update listeners (don't call back if none)
-        boolean callbackUpdates = ((updateListeners != null)
+        boolean wantPixUpdates = updateListeners != null;
+        boolean callbackUpdates = (wantPixUpdates
                                    || (progressListeners != null));
 
         // Set up progression data
@@ -1340,10 +1341,12 @@ public class JPEGImageReader extends ImageReader {
             }
         }
         progInterval = Math.max((target.getHeight()-1) / 20, 1);
-        if (knownPassCount > 0) {
-            progInterval *= knownPassCount;
-        } else if (maxProgressivePass != Integer.MAX_VALUE) {
-            progInterval *= (maxProgressivePass - minProgressivePass + 1);
+        if (wantPixUpdates) {
+            if (knownPassCount > 0) {
+                progInterval *= knownPassCount;
+            } else if (maxProgressivePass != Integer.MAX_VALUE) {
+                progInterval *= (maxProgressivePass - minProgressivePass + 1);
+            }
         }
 
         if (debug) {
@@ -1395,7 +1398,8 @@ public class JPEGImageReader extends ImageReader {
                                     abbrevDCHuffmanTables,
                                     abbrevACHuffmanTables,
                                     minProgressivePass, maxProgressivePass,
-                                    callbackUpdates);
+                                    callbackUpdates,
+                                    wantPixUpdates);
 
         if (aborted) {
             processReadAborted();
@@ -1574,7 +1578,8 @@ public class JPEGImageReader extends ImageReader {
                                      JPEGHuffmanTable [] abbrevACHuffmanTables,
                                      int minProgressivePass,
                                      int maxProgressivePass,
-                                     boolean wantUpdates);
+                                     boolean wantUpdates,
+                                     boolean wantPixUpdates);
 
     /*
      * We should call clearNativeReadAbortFlag() before we start reading
