@@ -55,10 +55,14 @@ private:
   CardValue* _read_byte_map_base;
   CardValue* _write_byte_map_base;
 
+  size_t _regions_per_slice;
+  size_t _bytes_per_slice;
+
 public:
   explicit ShenandoahCardTable(MemRegion whole_heap) : CardTable(whole_heap),
     _read_byte_map(nullptr), _write_byte_map(nullptr),
-    _read_byte_map_base(nullptr), _write_byte_map_base(nullptr) {}
+    _read_byte_map_base(nullptr), _write_byte_map_base(nullptr),
+    _regions_per_slice(0), _bytes_per_slice(0) {}
 
   void initialize();
 
@@ -93,6 +97,19 @@ public:
   CardValue* write_byte_map_base() {
     return _write_byte_map_base;
   }
+
+  size_t regions_per_slice() const {
+    return _regions_per_slice;
+  }
+
+  size_t bytes_per_slice() const {
+    return _bytes_per_slice;
+  }
+
+  void do_commit(const size_t card_index);
+  void do_uncommit(const size_t card_index);
+
+  void clean_card_range(CardValue* start, const size_t count);
 
 private:
   void initialize(const ReservedSpace& card_table);

@@ -804,6 +804,9 @@ void ShenandoahHeapRegion::do_commit() {
   if (ZapUnusedHeapArea) {
     SpaceMangler::mangle_region(MemRegion(bottom(), end()));
   }
+  if (ShenandoahCardBarrier) {
+    heap->old_generation()->card_scan()->commit_remembered_set_for_region(this);
+  }
   heap->increase_committed(ShenandoahHeapRegion::region_size_bytes());
 }
 
@@ -814,6 +817,9 @@ void ShenandoahHeapRegion::do_uncommit() {
   }
   if (!heap->is_bitmap_region_special()) {
     heap->uncommit_bitmap_slice(this);
+  }
+  if (ShenandoahCardBarrier) {
+    heap->old_generation()->card_scan()->uncommit_remembered_set_for_region(this);
   }
   heap->decrease_committed(ShenandoahHeapRegion::region_size_bytes());
 }

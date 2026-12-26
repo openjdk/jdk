@@ -151,6 +151,7 @@
 #include "gc/shenandoah/shenandoahNumberSeq.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.hpp"
 #include "memory/iterator.hpp"
+#include "memory/reservedSpace.hpp"
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/powerOfTwo.hpp"
 
@@ -190,6 +191,8 @@ private:
   CardValue* _byte_map;         // Points to first entry within the card table
   CardValue* _byte_map_base;    // Points to byte_map minus the bias computed from address of heap memory
 
+  size_t slice_start_index(ShenandoahHeapRegion* r) const;
+
 public:
 
   // count is the number of cards represented by the card table.
@@ -199,6 +202,7 @@ public:
   size_t last_valid_index() const;
   size_t total_cards() const;
   size_t card_index_for_addr(HeapWord* p) const;
+  size_t cards_per_region() const;
   HeapWord* addr_for_card_index(size_t card_index) const;
   inline const CardValue* get_card_table_byte_map(bool use_write_table) const {
     return use_write_table ? _card_table->write_byte_map() : _card_table->read_byte_map();
@@ -218,10 +222,14 @@ public:
   // See comment in ShenandoahScanRemembered
   inline void mark_read_table_as_clean();
 
-  inline void mark_write_table_as_clean();
-
   // See comment in ShenandoahScanRemembered
   void swap_card_tables();
+
+  void commit_cards(ShenandoahHeapRegion* r);
+  void uncommit_cards(ShenandoahHeapRegion* r);
+
+  // Returns true if any region other than r in r's slice is committed.
+  bool has_committed_neighbor(ShenandoahHeapRegion* r, size_t regions_per_slice) const;
 };
 
 // A ShenandoahCardCluster represents the minimal unit of work
@@ -343,7 +351,17 @@ private:
 
   crossing_info* _object_starts;
 
+  ReservedSpace _object_starts_space;
+
+  size_t _bytes_per_slice;
+  size_t _regions_per_slice;
+
+  char* slice_start_addr(ShenandoahHeapRegion* r) const;
+
 public:
+  ShenandoahCardCluster(ShenandoahDirectCardMarkRememberedSet* rs);
+  ~ShenandoahCardCluster();
+
   // If we're setting first_start, assume the card has an object.
   inline void set_first_start(size_t card_index, uint8_t value) {
     _object_starts[card_index].offsets.first = ObjectStartsInCardRegion | value;
@@ -373,19 +391,8 @@ public:
       _object_starts[card_index++].short_word = 0;
   }
 
-  ShenandoahCardCluster(ShenandoahDirectCardMarkRememberedSet* rs) {
-    _rs = rs;
-    _end_of_heap = ShenandoahHeap::heap()->end();
-    _object_starts = NEW_C_HEAP_ARRAY(crossing_info, rs->total_cards() + 1, mtGC); // the +1 is to account for card table guarding entry
-    for (size_t i = 0; i < rs->total_cards(); i++) {
-      _object_starts[i].short_word = 0;
-    }
-  }
-
-  ~ShenandoahCardCluster() {
-    FREE_C_HEAP_ARRAY(_object_starts);
-    _object_starts = nullptr;
-  }
+  void commit_object_starts(ShenandoahHeapRegion* r);
+  void uncommit_object_starts(ShenandoahHeapRegion* r);
 
   // There is one entry within the object_starts array for each card entry.
   //
@@ -772,8 +779,6 @@ public:
   // the "write" table.
   void mark_read_table_as_clean();
 
-  void mark_write_table_as_clean();
-
   // Swaps read and write card tables pointers in effect setting a clean card
   // table for the next GC cycle.
   void swap_card_tables() { _rs->swap_card_tables(); }
@@ -875,6 +880,9 @@ public:
 
   // Log stats related to card/RS stats for given phase t
   void log_card_stats(uint nworkers, CardStatLogType t) PRODUCT_RETURN;
+
+  void commit_remembered_set_for_region(ShenandoahHeapRegion* r);
+  void uncommit_remembered_set_for_region(ShenandoahHeapRegion* r);
 private:
   // Log stats for given worker id related into given summary card/RS stats
   void log_worker_card_stats(uint worker_id, HdrSeq* sum_stats) PRODUCT_RETURN;
