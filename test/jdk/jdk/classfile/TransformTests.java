@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 8335935 8336588 8372047
+ * @bug 8335935 8336588 8372047 8400912
  * @summary Testing ClassFile transformations.
  * @run junit TransformTests
  */
@@ -31,7 +31,6 @@
 import java.lang.classfile.*;
 import java.lang.classfile.attribute.AnnotationDefaultAttribute;
 import java.lang.classfile.attribute.ConstantValueAttribute;
-import java.lang.classfile.attribute.SourceDebugExtensionAttribute;
 import java.lang.classfile.instruction.BranchInstruction;
 import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.LabelTarget;
@@ -45,6 +44,8 @@ import java.nio.file.Paths;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 
 import helpers.ByteArrayClassLoader;
 import jdk.internal.classfile.impl.TransformImpl;
@@ -375,5 +376,34 @@ class TransformTests {
         cf.transformClass(clazz, oneMethodTransform.andThen(twoMethodTransform));
         assertTrue(oneMethodCalled.get(), "Method one not transformed");
         assertTrue(twoMethodCalled.get(), "Method two not transformed");
+    }
+
+    @Test
+    void testSharedMethodBodyFilterChaining() {
+        var executions = new AtomicInteger(0);
+        Predicate<MethodModel> sharedFilter = _ -> executions.get() == 0;
+        CodeTransform transform = CodeTransform.endHandler(_ -> executions.incrementAndGet());
+        var cf = ClassFile.of();
+        cf.transformClass(
+                cf.parse(cf.build(ClassDesc.of("Test"), clb ->
+                        clb.withMethodBody("m", MTD_void, ACC_STATIC, CodeBuilder::return_))),
+                ClassTransform.transformingMethodBodies(sharedFilter, transform)
+                        .andThen(ClassTransform.transformingMethodBodies(sharedFilter, transform)));
+        assertEquals(1, executions.get());
+    }
+
+    @Test
+    void testSharedFieldFilterChaining() {
+        var executions = new AtomicInteger(0);
+        Predicate<FieldModel> sharedFilter = _ -> executions.get() == 0;
+        FieldTransform transform = FieldTransform.endHandler(_ -> executions.incrementAndGet());
+        var cf = ClassFile.of();
+        cf.transformClass(
+                cf.parse(cf.build(ClassDesc.of("Test"), clb ->
+                        clb.withField("v", CD_int, ACC_STATIC))),
+                // testing implementation, even there is no public API entry
+                new TransformImpl.ClassFieldTransform(transform, sharedFilter)
+                        .andThen(new TransformImpl.ClassFieldTransform(transform, sharedFilter)));
+        assertEquals(1, executions.get());
     }
 }
