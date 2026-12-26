@@ -223,88 +223,130 @@ static char* build_id_to_debug_filename (size_t size, unsigned char* data) {
 
 #define ROUNDUP(x, y)  ((((x)+((y)-1))/(y))*(y))
 
-static bool get_build_id(const char *filename, int fd, ELF_EHDR* ehdr, unsigned char **buildid, size_t *buildid_sz) {
-#ifdef NT_GNU_BUILD_ID
-  ELF_PHDR *phbuf, *php;
+bool get_desc_from_note_segment(const char *filename, int fd, ELF_EHDR* ehdr, int target_type, bool (*callback)(void *desc, size_t desc_sz, void *data), void *data) {
+  ELF_PHDR *phdr, *ph;
   int i;
+  bool loop_exit = false;
+  bool succeeded = false;
 
-  *buildid = NULL;
-  *buildid_sz = 0;
-
-  if ((phbuf = read_program_header_table(fd, ehdr)) == NULL) {
+  if ((phdr = read_program_header_table(fd, ehdr)) == NULL) {
     print_error("failed to read program header table from %s\n", filename);
     return false;
   }
 
-  bool loop_exit = false;
-  for (php = phbuf, i = 0; i < ehdr->e_phnum && !loop_exit; i++, php++) {
-    if (php->p_type == PT_NOTE) {
-      unsigned char *buf, *p;
-      if (lseek(fd, php->p_offset, SEEK_SET) == (off_t)-1) {
-        print_error("failed to lseek to PT_NOTE data in %s\n", filename);
-        break;
-      }
-      if ((buf = (unsigned char*)malloc(php->p_filesz)) == NULL) {
-        print_error("failed to allocate memory for PT_NOTE data in %s\n", filename);
-        break;
-      }
-      if (read(fd, buf, php->p_filesz) != php->p_filesz) {
-        print_error("failed to read PT_NOTE data in %s\n", filename);
-        free(buf);
-        break;
-      }
+  for (ph = phdr, i = 0; i < ehdr->e_phnum && !loop_exit; i++, ph++) {
+    if (ph->p_type == PT_NOTE) {
+      off_t ofs = ph->p_offset;
+      off_t end = ph->p_offset + ph->p_filesz;
+      while (ofs < end - sizeof(ELF_NHDR) /* Needs to read ELF_NHDR */ ) {
+        ELF_NHDR nhdr;
+        if (pread(fd, &nhdr, sizeof(ELF_NHDR), ofs) != sizeof(ELF_NHDR)) {
+          print_error("failed to read note header in %s\n", filename);
+          break;
+        }
 
-      p = buf;
-      unsigned char *end = buf + php->p_filesz;
-      while (p < end - sizeof(ELF_NHDR) /* Needs to read ELF_NHDR */ ) {
-        ELF_NHDR *notep = (ELF_NHDR*)p;
-        unsigned char *descdata = p + sizeof(ELF_NHDR) + ROUNDUP(notep->n_namesz, 4);
-        if (descdata + notep->n_descsz > end) {
-          print_error("Build ID of %s: out of range\n", filename);
+        /*
+         * https://github.com/gnutools/binutils-gdb/blob/binutils-2_47/gold/layout.cc#L3179-L3198
+         *
+         *   We can assume alignment in PT_NOTE is 4 bytes even if runs on
+         *   LP64 system. But NT_GNU_PROPERTY_TYPE_0 is aligned with 8 bytes.
+         */
+#ifdef _LP64
+        const int alignment = nhdr.n_type == NT_GNU_PROPERTY_TYPE_0 ? 8 : 4;
+#else
+        const int alignment = 4;
+#endif
+
+        ofs += ROUNDUP(sizeof(ELF_NHDR) + nhdr.n_namesz, alignment);
+        if (ofs + nhdr.n_descsz > end) {
+          print_error("note in %s: out of range (type=%d)\n", filename, nhdr.n_type);
           loop_exit = true;
           break;
         }
 
-        if (notep->n_type == NT_GNU_BUILD_ID) {
-          *buildid_sz = notep->n_descsz;
-          *buildid = (unsigned char*)malloc(*buildid_sz);
-          if (*buildid != NULL) {
-            memcpy(*buildid, descdata, *buildid_sz);
-          } else {
-            print_error("failed to allocate memory for Build ID of %s\n", filename);
+        if (nhdr.n_type == target_type) {
+          size_t desc_sz = nhdr.n_descsz;
+          void *desc = NULL;
+          if (desc_sz > 0) {
+            desc = malloc(desc_sz);
+            if (desc == NULL) {
+              print_error("failed to allocate memory for desc in note segment of %s (type=%d)\n", filename, nhdr.n_type);
+              loop_exit = true;
+              break;
+            } else {
+              succeeded = pread(fd, desc, desc_sz, ofs) == desc_sz; // set true if desc reading succeeded.
+              if (!succeeded) {
+                print_error("failed to process read desc in note segment of %s (type=%d)\n", filename, nhdr.n_type);
+                loop_exit = true;
+                break;
+              }
+            }
           }
-          loop_exit = true;
-          break;
+          succeeded = callback(desc, desc_sz, data);
+          if (desc != NULL) {
+            free(desc);
+          }
+          if (!succeeded) {
+            // Exit silently: expects to show error message in callback if needs.
+            loop_exit = true;
+            break;
+          }
         }
-        p = descdata + ROUNDUP(notep->n_descsz, 4);
+        ofs += ROUNDUP(nhdr.n_descsz, alignment);
       }
-      free(buf);
     }
   }
 
-  free(phbuf);
-  return *buildid != NULL;
-#else
+  free(phdr);
+  return succeeded;
+}
+
+struct buildid_info {
+  unsigned char *buildid;
+  size_t length;
+};
+
+static bool buildid_callback(void *desc, size_t desc_sz, void *data) {
+  struct buildid_info *info = (struct buildid_info *)data;
+  if (info->buildid != NULL) {
+    print_error("NT_GNU_BUILD_ID appeared in twice.\n");
+    return false;
+  }
+
+  if (desc != NULL) {
+    info->buildid = (unsigned char *)malloc(desc_sz);
+    if (info->buildid == NULL) {
+      print_error("Failed to allocate memory for Bulid ID.\n");
+      return false;
+    }
+    memcpy(info->buildid, desc, desc_sz);
+    info->length = desc_sz;
+    return true;
+  }
+
+  print_error("Empty Bulid ID.\n");
   return false;
-#endif
 }
 
 static int open_debuginfo_from_build_id(const char *filename, int fd, ELF_EHDR* ehdr) {
-  unsigned char *buildid = NULL;
-  size_t buildid_sz;
-  if (!get_build_id(filename, fd, ehdr, &buildid, &buildid_sz)) {
+#ifdef NT_GNU_BUILD_ID
+  struct buildid_info binfo = { 0 };
+  if (!get_desc_from_note_segment(filename, fd, ehdr, NT_GNU_BUILD_ID, buildid_callback, &binfo)) {
     return -1;
   }
 
-  char *debug_filename = build_id_to_debug_filename(buildid_sz, buildid);
+  char *debug_filename = build_id_to_debug_filename(binfo.length, binfo.buildid);
   int debug_fd = -1;
   if (debug_filename != NULL) {
     debug_fd = pathmap_open(debug_filename);
     free(debug_filename);
   }
 
-  free(buildid);
+  free(binfo.buildid);
   return debug_fd;
+#else
+  return -1;
+#endif
 }
 
 int open_debuginfo(const char* filename, int fd) {
