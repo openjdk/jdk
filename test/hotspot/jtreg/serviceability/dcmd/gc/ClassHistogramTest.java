@@ -34,7 +34,7 @@ import jdk.test.lib.dcmd.JMXExecutor;
  * @test
  * @summary Test of diagnostic command GC.class_histogram
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @run testng ClassHistogramTest
  */
 public class ClassHistogramTest {

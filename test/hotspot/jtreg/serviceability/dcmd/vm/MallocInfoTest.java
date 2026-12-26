@@ -32,7 +32,7 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @summary Test of diagnostic command System.native_heap_info
  * @library /test/lib
  * @requires (os.family=="linux")
- * @modules java.management
+ * @modules jdk.management
  * @run testng MallocInfoTest
  */
 public class MallocInfoTest {

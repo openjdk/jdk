@@ -26,6 +26,7 @@
  * @test
  * @summary Test of diagnostic command VM.classloaders
  * @library /test/lib
+ * @modules jdk.management
  * @run testng ClassLoaderHierarchyTest
  */
 

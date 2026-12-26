@@ -26,7 +26,7 @@
  * @bug 8054889
  * @key intermittent
  * @library /test/lib /
- * @modules java.management
+ * @modules jdk.management
  * @summary Test of diagnostic command Compiler.queue
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox

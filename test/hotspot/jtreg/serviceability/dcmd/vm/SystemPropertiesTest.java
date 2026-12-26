@@ -31,7 +31,7 @@ import jdk.test.lib.dcmd.JMXExecutor;
  * @test
  * @summary Test of diagnostic command VM.system_properties
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @run testng SystemPropertiesTest
  */
 public class SystemPropertiesTest {

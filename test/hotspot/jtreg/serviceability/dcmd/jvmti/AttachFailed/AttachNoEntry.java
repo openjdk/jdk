@@ -27,6 +27,7 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @test
  * @bug 8165736
  * @library /test/lib
+ * @modules jdk.management
  * @run testng/othervm -XX:+EnableDynamicAgentLoading AttachNoEntry
  */
 public class AttachNoEntry extends AttachFailedTestBase {

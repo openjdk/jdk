@@ -35,7 +35,7 @@ import org.testng.annotations.Test;
  * @bug 8221730
  * @summary Test of diagnostic command VM.version (tests all DCMD executors)
  * @modules java.base/jdk.internal.module
- *          java.management
+ *          jdk.management
  * @library /test/lib
  *          /vmTestbase
  * @requires vm.flagless

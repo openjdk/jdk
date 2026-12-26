@@ -39,7 +39,7 @@ import java.util.regex.Pattern;
  * @test
  * @summary Test of diagnostic command Thread.print
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @run testng PrintTest
  */
 public class PrintTest {
