@@ -802,6 +802,18 @@ public final class OutputAnalyzer {
     }
 
     /**
+     * Returns the contents of the stderr output buffer, without those JVM
+     * warning msgs, as list of strings. Output is split by newlines.
+     *
+     * @return Contents of the stderr output buffer as list of strings
+     */
+    public List<String> stderrAsLinesWithoutVMWarnings() {
+        return Arrays.stream(getStderr().split("\\R"))
+                     .filter(Pattern.compile(jvmwarningmsg).asPredicate().negate())
+                     .collect(Collectors.toList());
+    }
+
+    /**
      * @see #shouldMatchByLine(String, String, String)
      */
     public OutputAnalyzer shouldMatchByLine(String pattern) {

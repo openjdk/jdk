@@ -24,7 +24,7 @@
 /*
  * @test
  * @summary test binary compatibility rules for record classes
- * @library /tools/lib
+ * @library /tools/lib /test/lib
  * @modules jdk.compiler/com.sun.tools.javac.api
  *          jdk.compiler/com.sun.tools.javac.main
  *          jdk.compiler/com.sun.tools.javac.util
@@ -43,6 +43,7 @@ import java.util.stream.IntStream;
 
 import com.sun.tools.javac.code.Flags;
 import com.sun.tools.javac.util.Assert;
+import jdk.test.lib.process.OutputAnalyzer;
 import toolbox.TestRunner;
 import toolbox.ToolBox;
 import toolbox.JavaTask;
@@ -286,13 +287,16 @@ public class RecordsBinaryCompatibilityTests extends TestRunner {
 
         if (shouldFail) {
             // let's now check that we get the expected error
-            output = new JavaTask(tb)
+            Task.Result errResult = new JavaTask(tb)
                     .classpath(out.toString())
                     .classArgs("pkg.Client")
                     .run(Task.Expect.FAIL)
-                    .writeAll()
-                    .getOutput(Task.OutputKind.STDERR);
-            if (!output.startsWith("Exception in thread \"main\" " + expectedError.getName())) {
+                    .write(Task.OutputKind.STDERR);
+            String stderr = errResult.getOutput(Task.OutputKind.STDERR);
+            OutputAnalyzer analyzer = new OutputAnalyzer(/* stdout */ "", stderr);
+            List<String> log = analyzer.stderrAsLinesWithoutVMWarnings();
+            if (log.isEmpty() ||
+                    !log.get(0).startsWith("Exception in thread \"main\" " + expectedError.getName())) {
                 throw new AssertionError(expectedError.getName() + " expected");
             }
         } else {

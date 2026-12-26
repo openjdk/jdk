@@ -24,7 +24,7 @@
 /*
  * @test
  * @summary test binary compatibility rules for sealed classes
- * @library /tools/lib
+ * @library /tools/lib /test/lib
  * @modules jdk.compiler/com.sun.tools.javac.api
  *          jdk.compiler/com.sun.tools.javac.main
  *          jdk.compiler/com.sun.tools.javac.util
@@ -43,6 +43,7 @@ import java.util.stream.IntStream;
 
 import com.sun.tools.javac.code.Flags;
 import com.sun.tools.javac.util.Assert;
+import jdk.test.lib.process.OutputAnalyzer;
 import toolbox.TestRunner;
 import toolbox.ToolBox;
 import toolbox.JavaTask;
@@ -192,13 +193,16 @@ public class BinaryCompatibilityTests extends TestRunner {
 
         if (shouldFail) {
             // let's now check that there is an IncompatibleClassChangeError
-            output = new JavaTask(tb)
+            String stderr = new JavaTask(tb)
                     .classpath(out.toString())
                     .classArgs("pkg.Super")
                     .run(Task.Expect.FAIL)
-                    .writeAll()
+                    .write(Task.OutputKind.STDERR)
                     .getOutput(Task.OutputKind.STDERR);
-            if (!output.startsWith("Exception in thread \"main\" java.lang.IncompatibleClassChangeError")) {
+            OutputAnalyzer analyzer = new OutputAnalyzer(/* stdout */ "", stderr);
+            List<String> log = analyzer.stderrAsLinesWithoutVMWarnings();
+            if (log.isEmpty() ||
+                    !log.get(0).startsWith("Exception in thread \"main\" java.lang.IncompatibleClassChangeError")) {
                 throw new AssertionError("java.lang.IncompatibleClassChangeError expected");
             }
         } else {

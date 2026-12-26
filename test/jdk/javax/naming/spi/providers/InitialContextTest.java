@@ -305,7 +305,10 @@ public class InitialContextTest {
 
         try {
             OutputAnalyzer outputAnalyzer = ProcessTools.executeProcess(pb);
-            return new Result(outputAnalyzer.getExitValue(), outputAnalyzer.getOutput());
+            String output = outputAnalyzer.getStdout() +
+                    String.join(System.lineSeparator(),
+                                outputAnalyzer.stderrAsLinesWithoutVMWarnings());
+            return new Result(outputAnalyzer.getExitValue(), output);
         } catch (Exception ex) {
             throw new RuntimeException(ex);
         }

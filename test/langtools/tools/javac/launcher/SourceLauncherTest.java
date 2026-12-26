@@ -26,7 +26,7 @@
  * @bug 8192920 8204588 8246774 8248843 8268869 8235876 8328339 8335896 8344706
  *      8362237 8376534 8379083
  * @summary Test source launcher
- * @library /tools/lib
+ * @library /tools/lib /test/lib
  * @modules jdk.compiler/com.sun.tools.javac.api
  *          jdk.compiler/com.sun.tools.javac.launcher
  *          jdk.compiler/com.sun.tools.javac.main
@@ -57,6 +57,7 @@ import java.util.regex.Pattern;
 import com.sun.tools.javac.launcher.SourceLauncher;
 import com.sun.tools.javac.launcher.Fault;
 
+import jdk.test.lib.process.OutputAnalyzer;
 import toolbox.JavaTask;
 import toolbox.JavacTask;
 import toolbox.Task;
@@ -758,17 +759,22 @@ public class SourceLauncherTest extends TestRunner {
                 .writeAll();
         markModuleAsIncubator(moduleClasses.resolve("module-info.class"));
         tb.writeJavaFiles(base, "public class Main { public static void main(String... args) {}}");
-        String log = new JavaTask(tb)
+        String stderr = new JavaTask(tb)
                 .vmOptions("--module-path", moduleClasses.toString(),
                            "--add-modules", "test")
                 .className(base.resolve("Main.java").toString())
                 .run(Task.Expect.SUCCESS)
-                .writeAll()
+                .write(Task.OutputKind.STDERR)
                 .getOutput(Task.OutputKind.STDERR);
 
-        int numberOfWarnings = log.split("WARNING").length - 1;
+        OutputAnalyzer analyzer = new OutputAnalyzer(/* stdout */ "", stderr);
+        List<String> log = analyzer.stderrAsLinesWithoutVMWarnings();
+        int numberOfWarnings = (int) log.stream()
+                .filter(line -> line.contains("WARNING"))
+                .count();
 
-        if (log.contains("warning:") || numberOfWarnings != 1) {
+        if (log.stream().anyMatch(line -> line.contains("warning:")) ||
+                numberOfWarnings != 1) {
             error("Unexpected warning in error output: " + log);
         }
 
