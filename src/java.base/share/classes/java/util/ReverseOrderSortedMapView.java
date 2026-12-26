@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2021, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -96,7 +96,7 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
     }
 
     public Set<K> keySet() {
-        return new AbstractSet<>() {
+        return new AbstractOrderedSet<>() {
             // inherit add(), which throws UOE
             public Iterator<K> iterator() { return descendingKeyIterator(base); }
             public int size() { return base.size(); }
@@ -107,7 +107,7 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
     }
 
     public Collection<V> values() {
-        return new AbstractCollection<>() {
+        return new AbstractOrderedCollection<>() {
             // inherit add(), which throws UOE
             public Iterator<V> iterator() { return descendingValueIterator(base); }
             public int size() { return base.size(); }
@@ -118,7 +118,7 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
     }
 
     public Set<Entry<K, V>> entrySet() {
-        return new AbstractSet<>() {
+        return new AbstractOrderedSet<>() {
             // inherit add(), which throws UOE
             public Iterator<Entry<K, V>> iterator() { return descendingEntryIterator(base); }
             public int size() { return base.size(); }
@@ -306,6 +306,18 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
         }
     }
 
+    private abstract static class AbstractOrderedSet<E> extends AbstractSet<E> {
+        public Spliterator<E> spliterator() {
+            return Spliterators.spliterator(this, Spliterator.DISTINCT | Spliterator.ORDERED);
+        }
+    }
+
+    private abstract static class AbstractOrderedCollection<E> extends AbstractCollection<E> {
+        public Spliterator<E> spliterator() {
+            return Spliterators.spliterator(this, Spliterator.ORDERED);
+        }
+    }
+
     /**
      * Used for various submap views. We can't use the base SortedMap's subMap,
      * because of the asymmetry between from-inclusive and to-exclusive.
@@ -327,6 +339,42 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
         // returns whether e is below the tail, exclusive
         boolean belowTail(K k) {
             return tail == null || cmp.compare(k, tail) < 0;
+        }
+
+        @Override
+        public Set<K> keySet() {
+            Set<K> ks = keySet;
+            if (ks == null) {
+                ks = new AbstractOrderedSet<>() {
+                    public Iterator<K> iterator() {
+                        return new KeyIterator();
+                    }
+
+                    public int size() {
+                        return Submap.this.size();
+                    }
+                };
+                keySet = ks;
+            }
+            return ks;
+        }
+
+        @Override
+        public Collection<V> values() {
+            Collection<V> vs = values;
+            if (vs == null) {
+                vs = new AbstractOrderedCollection<>() {
+                    public Iterator<V> iterator() {
+                        return new ValueIterator();
+                    }
+
+                    public int size() {
+                        return Submap.this.size();
+                    }
+                };
+                values = vs;
+            }
+            return vs;
         }
 
         Iterator<Entry<K, V>> entryIterator() {
@@ -391,7 +439,7 @@ class ReverseOrderSortedMapView<K, V> extends AbstractMap<K, V> implements Sorte
         }
 
         public Set<Entry<K, V>> entrySet() {
-            return new AbstractSet<>() {
+            return new AbstractOrderedSet<>() {
                 public Iterator<Entry<K, V>> iterator() {
                     return entryIterator();
                 }
