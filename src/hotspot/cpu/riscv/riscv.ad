@@ -8923,12 +8923,23 @@ instruct convP2Bool(iRegINoSp dst, iRegP src)
 
 // int <-> long
 
-instruct convI2L_reg_reg(iRegLNoSp dst, iRegIorL2I src)
+instruct convI2L_reg_reg(iRegLNoSp dst, iRegI src)
 %{
   match(Set dst (ConvI2L src));
 
   ins_cost(ALU_COST);
-  format %{ "addw  $dst, $src, zr\t#@convI2L_reg_reg" %}
+  format %{ "mv  $dst, $src\t#@convI2L_reg_reg" %}
+  ins_encode %{
+    __ mv(as_Register($dst$$reg), as_Register($src$$reg));
+  %}
+  ins_pipe(ialu_reg);
+%}
+
+instruct convI2L_l2i_reg_reg(iRegLNoSp dst, iRegL src) %{
+  match(Set dst (ConvI2L (ConvL2I src)));
+
+  ins_cost(ALU_COST);
+  format %{ "sext $dst, $src, 32\t#@convI2L_l2i_reg_reg" %}
   ins_encode %{
     __ sext(as_Register($dst$$reg), as_Register($src$$reg), 32);
   %}
@@ -9459,11 +9470,11 @@ instruct convL2D_reg_reg(fRegD dst, iRegL src) %{
 instruct convP2I(iRegINoSp dst, iRegP src) %{
   match(Set dst (ConvL2I (CastP2X src)));
 
-  ins_cost(ALU_COST * 2);
-  format %{ "zext $dst, $src, 32\t# ptr -> int, #@convP2I" %}
+  ins_cost(ALU_COST);
+  format %{ "sext $dst, $src, 32\t# ptr -> int, #@convP2I" %}
 
   ins_encode %{
-    __ zext($dst$$Register, $src$$Register, 32);
+    __ sext($dst$$Register, $src$$Register, 32);
   %}
 
   ins_pipe(ialu_reg);
@@ -9477,10 +9488,10 @@ instruct convN2I(iRegINoSp dst, iRegN src)
   match(Set dst (ConvL2I (CastP2X (DecodeN src))));
 
   ins_cost(ALU_COST);
-  format %{ "mv  $dst, $src\t# compressed ptr -> int, #@convN2I" %}
+  format %{ "sext $dst, $src, 32\t# compressed ptr -> int, #@convN2I" %}
 
   ins_encode %{
-    __ mv($dst$$Register, $src$$Register);
+    __ sext($dst$$Register, $src$$Register, 32);
   %}
 
   ins_pipe(ialu_reg);
