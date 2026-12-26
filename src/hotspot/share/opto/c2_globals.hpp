@@ -697,6 +697,9 @@
   develop(bool, MonomorphicArrayCheck, true,                                \
           "Uncommon-trap array store checks that require full type check")  \
                                                                             \
+  develop(bool, UncommonNullCast, true,                                     \
+          "track occurrences of null in casts; adjust compiler tactics")    \
+                                                                            \
   develop(bool, TracePhaseCCP, false,                                       \
           "Print progress during Conditional Constant Propagation")         \
                                                                             \
