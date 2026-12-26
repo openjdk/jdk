@@ -933,15 +933,59 @@ void VM_Version::initialize_cpu_information(void) {
     return;
   }
 
-  _no_of_cores  = os::processor_count();
-  _no_of_threads = _no_of_cores;
-  _no_of_sockets = _no_of_cores;
-  os::snprintf_checked(_cpu_name, CPU_TYPE_DESC_BUF_SIZE - 1, "AArch64");
+  int sockets = 0;
+  int cores = 0;
+  int threads = 0;
+  get_os_cpu_topology(sockets, cores, threads);
 
+  if (threads <= 0) {
+    threads = os::processor_count();
+  }
+  if (cores <= 0 || cores > threads) {
+    cores = threads;
+  }
+  if (sockets <= 0 || sockets > cores) {
+    sockets = 1;
+  }
+
+  _no_of_sockets = sockets;
+  _no_of_cores   = cores;
+  _no_of_threads = threads;
+
+  os::snprintf_checked(_cpu_name, CPU_TYPE_DESC_BUF_SIZE, "AArch64");
+
+  const size_t info_len = strlen(_cpu_info_string);
   int desc_len = os::snprintf(_cpu_desc, CPU_DETAILED_DESC_BUF_SIZE, "AArch64 ");
-  get_compatible_board(_cpu_desc + desc_len, CPU_DETAILED_DESC_BUF_SIZE - desc_len);
-  desc_len = (int)strlen(_cpu_desc);
-  os::snprintf_checked(_cpu_desc + desc_len, CPU_DETAILED_DESC_BUF_SIZE - desc_len, " %s", _cpu_info_string);
+  assert(desc_len > 0 && (size_t)desc_len < CPU_DETAILED_DESC_BUF_SIZE, "buffer too small");
+
+  // Reserve space for the separator, _cpu_info_string and NUL terminator.
+  const size_t reserved = (size_t)desc_len + 1 + info_len + 1;
+  size_t board_len = 0;
+  if (reserved < CPU_DETAILED_DESC_BUF_SIZE) {
+    char* board = _cpu_desc + desc_len;
+    int board_cap = (int)(CPU_DETAILED_DESC_BUF_SIZE - reserved + 1);
+    get_compatible_board(board, board_cap);
+    board[board_cap - 1] = '\0';
+
+    // Trim leading and trailing spaces so we never emit double spaces.
+    size_t lead = 0;
+    while (board[lead] == ' ') {
+      lead++;
+    }
+    board_len = strlen(board + lead);
+    while (board_len > 0 && board[lead + board_len - 1] == ' ') {
+      board_len--;
+    }
+    if (lead > 0 && board_len > 0) {
+      memmove(board, board + lead, board_len);
+    }
+    board[board_len] = '\0';
+  }
+
+  size_t total_len = (size_t)desc_len + board_len;
+  const char* sep = (board_len > 0) ? " " : "";
+  os::snprintf_checked(_cpu_desc + total_len, CPU_DETAILED_DESC_BUF_SIZE - total_len,
+                       "%s%s", sep, _cpu_info_string);
 
   _initialized = true;
 }

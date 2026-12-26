@@ -132,9 +132,35 @@ void VM_Version::get_os_cpu_info() {
   _cpu = CPU_APPLE;
 }
 
+#ifdef __APPLE__
+static int sysctl_int(const char* name) {
+  int val = 0;
+  size_t len = sizeof(val);
+  if (sysctlbyname(name, &val, &len, nullptr, 0) == 0 && len == sizeof(val)) {
+    return val;
+  }
+  return 0;
+}
+#endif
+
+void VM_Version::get_os_cpu_topology(int& sockets, int& cores, int& threads) {
+#ifdef __APPLE__
+  sockets = sysctl_int("hw.packages");
+  cores   = sysctl_int("hw.physicalcpu");
+  threads = sysctl_int("hw.logicalcpu");
+#endif
+}
+
 void VM_Version::get_compatible_board(char *buf, int buflen) {
   assert(buf != nullptr, "invalid argument");
   assert(buflen >= 1, "invalid argument");
+#ifdef __APPLE__
+  size_t len = (size_t)buflen;
+  if (sysctlbyname("machdep.cpu.brand_string", buf, &len, nullptr, 0) == 0 && len > 1) {
+    buf[buflen - 1] = '\0';
+    return;
+  }
+#endif
   *buf = '\0';
 }
 
