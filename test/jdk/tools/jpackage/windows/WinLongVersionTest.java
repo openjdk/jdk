@@ -29,7 +29,6 @@ import java.util.function.Supplier;
 import javax.xml.transform.Result;
 import javax.xml.transform.Source;
 import javax.xml.transform.Transformer;
-import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.xpath.XPath;
@@ -191,7 +190,7 @@ public class WinLongVersionTest {
             Result result = new StreamResult(Files.newOutputStream(
                     resourceDir.resolve("main.wxs")));
 
-            Transformer trans = TransformerFactory.newInstance().newTransformer();
+            Transformer trans = XmlUtils.initTransformerFactory().newTransformer();
             trans.transform(source, result);
         }).run();
     }

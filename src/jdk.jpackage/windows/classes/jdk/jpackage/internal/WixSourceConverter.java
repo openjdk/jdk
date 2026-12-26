@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -42,13 +42,13 @@ import java.util.TreeMap;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import javax.xml.XMLConstants;
+import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.stream.XMLOutputFactory;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamWriter;
 import javax.xml.transform.Source;
 import javax.xml.transform.Transformer;
 import javax.xml.transform.TransformerException;
-import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stax.StAXResult;
 import javax.xml.transform.stream.StreamSource;
@@ -80,7 +80,7 @@ final class WixSourceConverter {
 
         var xslt = new StreamSource(new ByteArrayInputStream(buf.toByteArray()));
 
-        var tf = TransformerFactory.newInstance();
+        var tf = XmlUtils.initTransformerFactory();
         try {
             this.transformer = tf.newTransformer(xslt);
         } catch (TransformerException ex) {
@@ -101,16 +101,21 @@ final class WixSourceConverter {
 
         Document inputXmlDom;
         try {
-            inputXmlDom = XmlUtils.initDocumentBuilder().parse(new ByteArrayInputStream(buf));
+            var dfb = XmlUtils.initDocumentBuilderFactory();
+            dfb.setNamespaceAware(true);
+            inputXmlDom = XmlUtils.configure(dfb.newDocumentBuilder()).parse(new ByteArrayInputStream(buf));
         } catch (SAXException ex) {
             // Malformed XML, don't run converter, save as is.
             resource.saveToFile(resourceSaveAsFile);
             return Status.SavedAsIsMalfromedXml;
+        } catch (ParserConfigurationException ex) {
+            // Should never happen
+            throw new RuntimeException(ex);
         }
 
         try {
             var nc = new NamespaceCollector();
-            TransformerFactory.newInstance().newTransformer().
+            XmlUtils.initTransformerFactory().newTransformer().
                     transform(new DOMSource(inputXmlDom), new StAXResult((XMLStreamWriter) Proxy.
                             newProxyInstance(XMLStreamWriter.class.getClassLoader(),
                                     new Class<?>[]{XMLStreamWriter.class}, nc)));
@@ -125,13 +130,12 @@ final class WixSourceConverter {
         }
 
         Supplier<Source> inputXml = () -> {
-            // Should be "new DOMSource(inputXmlDom)", but no transfromation is applied in this case!
-            return new StreamSource(new ByteArrayInputStream(buf));
+            return new DOMSource(inputXmlDom);
         };
 
         var nc = new NamespaceCollector();
         try {
-            // Run transfomation to collect namespaces from the output XML.
+            // Run transformation to collect namespaces from the output XML.
             transformer.transform(inputXml.get(), new StAXResult((XMLStreamWriter) Proxy.
                     newProxyInstance(XMLStreamWriter.class.getClassLoader(),
                             new Class<?>[]{XMLStreamWriter.class}, nc)));
@@ -233,7 +237,7 @@ final class WixSourceConverter {
     //      <String Value="Open with [ProductName]" Id="ContextMenuCommandLabel"/>
     //    </WixLocalization>
     //
-    //    To workaround default JDK's XSLT processor limitations we do additionl postprocessing of output XML with NamespaceCleaner class.
+    //    To workaround default JDK's XSLT processor limitations we do addition postprocessing of output XML with NamespaceCleaner class.
     //
     private static class NamespaceCleaner implements InvocationHandler {
 
