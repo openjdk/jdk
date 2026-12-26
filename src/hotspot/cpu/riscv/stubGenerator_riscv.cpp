@@ -4513,6 +4513,162 @@ class StubGenerator: public StubCodeGenerator {
     return start;
   }
 
+  // At LMUL=4, seven rows leave one register group for compare-exchange.
+  void sort_int_columns(Register base, Register size, Register stride, Register p) {
+    VectorRegister row[] = {v0, v4, v8, v12, v16, v20, v24};
+    VectorRegister tmp = v28;
+    const int rows = ARRAY_SIZE(row);
+
+    // Use the actual VL as the row width to keep all accesses in bounds.
+    __ mv(p, rows);
+    __ divuw(stride, size, p);
+    __ vsetvli(stride, stride, Assembler::e32, Assembler::m4);
+    __ slli(stride, stride, LogBytesPerInt);
+    __ mv(p, base);
+    for (int i = 0; i < rows; i++) {
+      __ vle32_v(row[i], p);
+      if (i < rows - 1) {
+        __ add(p, p, stride);
+      }
+    }
+
+    // Swap register assignments in the sorting network to avoid vector moves.
+    const int pairs[][2] = {
+      {0, 6}, {2, 3}, {4, 5},
+      {0, 2}, {1, 4}, {3, 6},
+      {0, 1}, {2, 5}, {3, 4},
+      {1, 2}, {4, 6},
+      {2, 3}, {4, 5},
+      {1, 2}, {3, 4}, {5, 6}
+    };
+    for (const auto& pair : pairs) {
+      VectorRegister& lo = row[pair[0]];
+      VectorRegister hi = row[pair[1]];
+      __ vmin_vv(tmp, lo, hi);
+      __ vmax_vv(hi, lo, hi);
+      swap(lo, tmp);
+    }
+
+    for (int i = rows - 1; i >= 0; i--) {
+      __ vse32_v(row[i], p);
+      if (i > 0) {
+        __ sub(p, p, stride);
+      }
+    }
+  }
+
+  // Sort int elements in [low, high) without assuming a sentinel at low - 1.
+  address generate_array_sort() {
+    StubId stub_id = StubId::stubgen_array_sort_id;
+    assert(StubInfo::entry_count(stub_id) == 1, "sanity check");
+    address start = load_archive_data(stub_id);
+    if (start != nullptr) {
+      return start;
+    }
+    __ align(CodeEntryAlignment);
+    StubCodeMark mark(this, stub_id);
+    address entry = __ pc();
+
+    constexpr int min_sorted_prefix = 4;
+    constexpr int min_presort_size  = 7 * 3;  // At least three full columns.
+
+    const Register base    = c_rarg0;
+    const Register size    = c_rarg1;  // Reuse the type argument (T_INT).
+    const Register low     = c_rarg2;
+    const Register high    = c_rarg3;
+    const Register end     = c_rarg4;
+    const Register pos     = c_rarg5;
+    const Register p       = c_rarg6;
+    const Register value   = c_rarg7;
+    const Register larger  = t2;
+    const Register smaller = t3;
+
+    Label scan_prefix, prefix_end, presort, insert, pair, move, next, done;
+
+    __ subw(size, high, low);
+    __ slti(t0, size, 2);
+    __ bnez(t0, done);
+    __ shift_left_add(end, high, base, LogBytesPerInt, t0);
+    __ shift_left_add(base, low, base, LogBytesPerInt, t0);
+
+    __ lw(value, Address(base));
+    __ addi(p, base, BytesPerInt);
+    __ bind(scan_prefix);
+    __ lw(t0, Address(p));
+    __ bgt(value, t0, prefix_end);
+    __ mv(value, t0);
+    __ addi(p, p, BytesPerInt);
+    __ bltu(p, end, scan_prefix);
+    __ ret();
+
+    __ bind(prefix_end);
+    __ addi(t0, base, min_sorted_prefix * BytesPerInt);
+    __ bltu(p, t0, presort);
+    // Back up one element if needed to leave an even number of keys.
+    __ sub(t0, end, p);
+    __ andi(t0, t0, BytesPerInt);
+    __ sub(pos, p, t0);
+    __ j(pair);
+
+    __ bind(presort);
+    __ slti(t2, size, min_presort_size);
+    __ bnez(t2, insert);
+
+    // Skip vector pre-sorting if the last four elements are ordered.
+    __ lw(t0, Address(end, -BytesPerInt));
+    __ lw(t1, Address(end, -2 * BytesPerInt));
+    __ lw(t2, Address(end, -3 * BytesPerInt));
+    __ lw(t3, Address(end, -4 * BytesPerInt));
+    __ slt(t0, t0, t1);
+    __ slt(t1, t1, t2);
+    __ slt(t2, t2, t3);
+    __ orr(t0, t0, t1);
+    __ orr(t0, t0, t2);
+    __ beqz(t0, insert);
+    sort_int_columns(base, size, t0, p);
+
+    __ bind(insert);
+    __ andi(t0, size, 1);
+    __ shift_left_add(pos, t0, base, LogBytesPerInt);
+
+    __ bind(pair);
+    __ lw(t0, Address(pos));
+    __ lw(t1, Address(pos, BytesPerInt));
+    __ max(larger, t0, t1);
+    __ min(smaller, t0, t1);
+
+    __ beq(pos, base, move);
+    __ lw(value, Address(pos, -BytesPerInt));
+    __ bgt(value, smaller, move);
+    __ sw(smaller, Address(pos));
+    __ sw(larger, Address(pos, BytesPerInt));
+    __ j(next);
+
+    __ bind(move);
+    // Shift by two for the larger key, then by one for the smaller key.
+    __ mv(p, pos);
+    for (int i = 1; i >= 0; i--) {
+      Register key = i == 1 ? larger : smaller;
+      Label shift, put;
+      __ beq(p, base, put);
+      __ bind(shift);
+      __ lw(value, Address(p, -BytesPerInt));
+      __ ble(value, key, put);
+      __ sw(value, Address(p, i * BytesPerInt));
+      __ addi(p, p, -BytesPerInt);
+      __ bne(p, base, shift);
+      __ bind(put);
+      __ sw(key, Address(p, i * BytesPerInt));
+    }
+    __ bind(next);
+    __ addi(pos, pos, 2 * BytesPerInt);
+    __ bltu(pos, end, pair);
+    __ bind(done);
+    __ ret();
+    store_archive_data(stub_id, entry, __ pc());
+    return entry;
+  }
+
   address generate_mulAdd()
   {
     StubId stub_id = StubId::stubgen_mulAdd_id;
@@ -8298,6 +8454,10 @@ static const int64_t right_3_bits = right_n_bits(3);
     if (UseRVV) {
       StubRoutines::_bigIntegerLeftShiftWorker = generate_bigIntegerLeftShift();
       StubRoutines::_bigIntegerRightShiftWorker = generate_bigIntegerRightShift();
+    }
+
+    if (UseRVV && UseZbb) {
+      StubRoutines::_array_sort = generate_array_sort();
     }
 
     if (UseVectorizedHashCodeIntrinsic && UseRVV) {
