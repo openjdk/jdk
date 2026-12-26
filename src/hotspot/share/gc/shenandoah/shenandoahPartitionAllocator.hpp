@@ -29,38 +29,90 @@
 #include "gc/shenandoah/shenandoahFreeSet.hpp"
 #include "gc/shenandoah/shenandoahHeapRegion.hpp"
 #include "memory/allocation.hpp"
+#include "runtime/atomic.hpp"
+#include "utilities/powerOfTwo.hpp"
 
-// ShenandoahPartitionAllocator is the serial (lock-based) partition allocator.
-// It uses ShenandoahFreeSet APIs to find regions and performs allocation within them
-// under the heap lock. Templated on partition ID so that partition-specific behavior
-// (overflow stealing for Collector/OldCollector) is resolved at compile time.
+// One slot of the alloc region stripe, nullptr while it awaits replenishment.
+using ShenandoahAllocRegionSlot = Atomic<ShenandoahHeapRegion*>;
+
+// Per-partition lock-free allocator. It keeps a stripe of cached "alloc regions" that threads
+// bump-allocate from with CAS. When a slot is exhausted the heap-locked slow path replenishes
+// it from the free set.
 template<ShenandoahFreeSetPartitionId PARTITION>
 class ShenandoahPartitionAllocator : public CHeapObj<mtGC> {
+  friend class VMStructs;
+
+public:
+  static constexpr uint32_t MAX_ALLOC_REGIONS = 32;
 
 private:
   ShenandoahFreeSet* const _free_set;
 
-  // Cached allocation region with remaining capacity from the last allocation in
-  // this partition. Checked first on the next request to skip a FreeSet scan.
-  // Cleared when retired by allocate_in or by release_alloc_region.
-  ShenandoahHeapRegion* _alloc_region;
+  // Clamp to [1, MAX_ALLOC_REGIONS] and round down to a power of 2.
+  static uint32_t clamped_alloc_region_count(uint32_t alloc_region_count) {
+    return round_down_power_of_2(MIN2(MAX2(alloc_region_count, 1u), MAX_ALLOC_REGIONS));
+  }
 
-  // Allocate within a single region; the caller must guarantee the region has enough free
-  // capacity for the request. Handles LAB sizing, updates partition accounting via
-  // ShenandoahFreeSet, and retires the region if remaining capacity drops below PLAB::min_size().
-  // boundary_changed is set to true if the region is retired or otherwise mutates the partition
-  // boundary; it is never reset to false.
-  HeapWord* allocate_in(ShenandoahHeapRegion* r, ShenandoahAllocRequest& req, bool& boundary_changed);
+  uint32_t const _alloc_region_count;       // power-of-two slot count
+  uint32_t const _alloc_region_slot_mask;   // _alloc_region_count - 1
+
+  ShenandoahAllocRegionSlot _alloc_regions[MAX_ALLOC_REGIONS];
+
+  uint32_t alloc_region_slot(Thread* thread);
+
+  // Scan slots for remaining capacity starting at start_slot.
+  template<bool HEAP_LOCKED>
+  HeapWord* try_allocate_in_alloc_regions(ShenandoahAllocRequest& req, bool& in_new_region,
+                                          uint32_t start_slot, uint32_t count, uint32_t& slots_ready_to_replenish);
+
+  bool uninstall_alloc_region(uint32_t slot, ShenandoahHeapRegion* occupant);
+
+  HeapWord* allocate_in(ShenandoahHeapRegion* r,
+                        ShenandoahAllocRequest& req,
+                        bool& retired_after_alloc);
+
+  HeapWord* try_atomic_allocate_in(ShenandoahHeapRegion* r, ShenandoahAllocRequest& req, bool& in_new_region, bool& ready_to_replenish);
+
+  void release_alloc_region(uint32_t slot);
+
+  // Refill the stripe on the way out of a successful allocation. Never blocks.
+  void try_replenish_after_alloc();
 
 public:
-  ShenandoahPartitionAllocator(ShenandoahFreeSet* free_set);
+  ShenandoahPartitionAllocator(ShenandoahFreeSet* free_set, uint32_t alloc_region_count);
 
-  // Allocate from this partition. Returns nullptr if partition cannot satisfy the request.
+  uint32_t alloc_region_count() const { return _alloc_region_count; }
+
   HeapWord* allocate(ShenandoahAllocRequest& req, bool& in_new_region);
 
-  // Drop the cached alloc region. Must be called before the free set is rebuilt,
-  // since rebuild can change region affiliation/membership and invalidate the cache.
-  void release_alloc_region() { _alloc_region = nullptr; }
+  // Must be called before free set rebuild (invalidates cached regions).
+  void release_alloc_regions();
+
+  // Refill empty or exhausted stripe slots from the partition in a single pass, satisfying the
+  // pending request, if any, from the first reserved region that can take it. Returns the number
+  // of slots filled. Caller must hold the heap lock.
+  uint32_t replenish_alloc_regions(ShenandoahAllocRequest* req = nullptr,
+                                   HeapWord** obj = nullptr,
+                                   bool* in_new_region = nullptr);
+
+  // Pre-fill empty stripe slots from the partition. Caller must hold heap lock.
+  void reserve_alloc_regions();
+
+  // Best-effort sum of free bytes across all cached alloc regions (relaxed reads).
+  size_t remnant_bytes() const {
+    const size_t min_free_bytes = ShenandoahHeap::plab_min_size() * HeapWordSize;
+    size_t total = 0;
+    for (uint32_t i = 0; i < _alloc_region_count; i++) {
+      ShenandoahHeapRegion* r = _alloc_regions[i].load_relaxed();
+      if (r != nullptr) {
+        size_t free_bytes = r->free();
+        if (free_bytes >= min_free_bytes) {
+          total += free_bytes;
+        }
+      }
+    }
+    return total;
+  }
 };
 
 #endif // SHARE_GC_SHENANDOAH_SHENANDOAHPARTITIONALLOCATOR_HPP

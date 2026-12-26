@@ -26,7 +26,7 @@
 
 #include "gc/shenandoah/shenandoahAffiliation.hpp"
 #include "gc/shenandoah/shenandoahAllocator.hpp"
-#include "gc/shenandoah/shenandoahFreeSet.hpp"
+#include "gc/shenandoah/shenandoahFreeSet.inline.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahMarkingContext.inline.hpp"
 #include "gc/shenandoah/shenandoahOldGeneration.hpp"
@@ -47,70 +47,6 @@ static const char* partition_name(ShenandoahFreeSetPartitionId t) {
       return "Unrecognized";
   }
 }
-
-class ShenandoahLeftRightIterator {
-private:
-  idx_t _idx;
-  idx_t _end;
-  ShenandoahRegionPartitions* _partitions;
-  ShenandoahFreeSetPartitionId _partition;
-public:
-  explicit ShenandoahLeftRightIterator(ShenandoahRegionPartitions* partitions,
-                                       ShenandoahFreeSetPartitionId partition, bool use_empty = false)
-    : _idx(0), _end(0), _partitions(partitions), _partition(partition) {
-    _idx = use_empty ? _partitions->leftmost_empty(_partition) : _partitions->leftmost(_partition);
-    _end = use_empty ? _partitions->rightmost_empty(_partition) : _partitions->rightmost(_partition);
-  }
-
-  bool has_next() const {
-    if (_idx <= _end) {
-      assert(_partitions->in_free_set(_partition, _idx), "Boundaries or find_last_set_bit failed: %zd", _idx);
-      return true;
-    }
-    return false;
-  }
-
-  idx_t current() const {
-    return _idx;
-  }
-
-  idx_t next() {
-    _idx = _partitions->find_index_of_next_available_region(_partition, _idx + 1);
-    return current();
-  }
-};
-
-class ShenandoahRightLeftIterator {
-private:
-  idx_t _idx;
-  idx_t _end;
-  ShenandoahRegionPartitions* _partitions;
-  ShenandoahFreeSetPartitionId _partition;
-public:
-  explicit ShenandoahRightLeftIterator(ShenandoahRegionPartitions* partitions,
-                                       ShenandoahFreeSetPartitionId partition, bool use_empty = false)
-    : _idx(0), _end(0), _partitions(partitions), _partition(partition) {
-    _idx = use_empty ? _partitions->rightmost_empty(_partition) : _partitions->rightmost(_partition);
-    _end = use_empty ? _partitions->leftmost_empty(_partition) : _partitions->leftmost(_partition);
-  }
-
-  bool has_next() const {
-    if (_idx >= _end) {
-      assert(_partitions->in_free_set(_partition, _idx), "Boundaries or find_last_set_bit failed: %zd", _idx);
-      return true;
-    }
-    return false;
-  }
-
-  idx_t current() const {
-    return _idx;
-  }
-
-  idx_t next() {
-    _idx = _partitions->find_index_of_previous_available_region(_partition, _idx - 1);
-    return current();
-  }
-};
 
 #ifndef PRODUCT
 void ShenandoahRegionPartitions::dump_bitmap() const {
@@ -209,7 +145,7 @@ void ShenandoahFreeSet::account_for_pip_regions(size_t mutator_regions, size_t m
 
 ShenandoahFreeSetPartitionId ShenandoahFreeSet::prepare_to_promote_in_place(size_t idx, size_t bytes) {
   shenandoah_assert_heaplocked();
-  size_t min_remnant_size = PLAB::min_size() * HeapWordSize;
+  size_t min_remnant_size = ShenandoahHeap::plab_min_size() * HeapWordSize;
   ShenandoahFreeSetPartitionId p =  _partitions.membership(idx);
   if (bytes >= min_remnant_size) {
     assert((p == ShenandoahFreeSetPartitionId::Mutator) || (p == ShenandoahFreeSetPartitionId::Collector),
@@ -340,6 +276,121 @@ void ShenandoahFreeSet::mark_region_used(ShenandoahFreeSetPartitionId partition)
 
 size_t ShenandoahFreeSet::retire_region(ShenandoahFreeSetPartitionId partition, size_t idx, size_t used_bytes) {
   return _partitions.retire_from_partition(partition, idx, used_bytes);
+}
+
+// Compensates for the CAS alloc-region pre-charge. Saturates at 0 because the two values are
+// sampled at different times without the heap lock, so a concurrent region swap can make
+// remnant_bytes exceed a stale precharged_used snapshot.
+size_t ShenandoahFreeSet::net_used(size_t precharged_used, size_t remnant_bytes) {
+  return precharged_used > remnant_bytes ? precharged_used - remnant_bytes : 0;
+}
+
+size_t ShenandoahFreeSet::young_used() {
+  return net_used(_total_young_used,
+                  _heap->allocator()->remnant_bytes(ShenandoahFreeSetPartitionId::Mutator) +
+                  _heap->allocator()->remnant_bytes(ShenandoahFreeSetPartitionId::Collector));
+}
+
+size_t ShenandoahFreeSet::old_used() {
+  return net_used(_total_old_used,
+                  _heap->allocator()->remnant_bytes(ShenandoahFreeSetPartitionId::OldCollector));
+}
+
+size_t ShenandoahFreeSet::global_used() {
+  return net_used(_total_global_used,
+                  _heap->allocator()->remnant_bytes(ShenandoahFreeSetPartitionId::Mutator) +
+                  _heap->allocator()->remnant_bytes(ShenandoahFreeSetPartitionId::Collector) +
+                  _heap->allocator()->remnant_bytes(ShenandoahFreeSetPartitionId::OldCollector));
+}
+
+size_t ShenandoahFreeSet::used_holding_lock() const {
+  shenandoah_assert_heaplocked();
+  return net_used(_partitions.used_by(ShenandoahFreeSetPartitionId::Mutator),
+                  _heap->allocator()->remnant_bytes(ShenandoahFreeSetPartitionId::Mutator));
+}
+
+size_t ShenandoahFreeSet::used_not_holding_lock() {
+  shenandoah_assert_not_heaplocked();
+  ShenandoahRebuildLocker locker(rebuild_lock());
+  return net_used(_partitions.used_by(ShenandoahFreeSetPartitionId::Mutator),
+                  _heap->allocator()->remnant_bytes(ShenandoahFreeSetPartitionId::Mutator));
+}
+
+size_t ShenandoahFreeSet::available() {
+  shenandoah_assert_not_heaplocked();
+  ShenandoahRebuildLocker locker(rebuild_lock());
+  return _partitions.available_in_locked_for_rebuild(ShenandoahFreeSetPartitionId::Mutator) +
+         _heap->allocator()->remnant_bytes(ShenandoahFreeSetPartitionId::Mutator);
+}
+
+size_t ShenandoahFreeSet::available_locked() const {
+  return _partitions.available_in(ShenandoahFreeSetPartitionId::Mutator) +
+         _heap->allocator()->remnant_bytes(ShenandoahFreeSetPartitionId::Mutator);
+}
+
+size_t ShenandoahFreeSet::collector_available_locked() const {
+  return _partitions.available_in(ShenandoahFreeSetPartitionId::Collector) +
+         _heap->allocator()->remnant_bytes(ShenandoahFreeSetPartitionId::Collector);
+}
+
+size_t ShenandoahFreeSet::old_collector_available_locked() const {
+  return _partitions.available_in(ShenandoahFreeSetPartitionId::OldCollector) +
+         _heap->allocator()->remnant_bytes(ShenandoahFreeSetPartitionId::OldCollector);
+}
+
+void ShenandoahFreeSet::unretire_alloc_region(ShenandoahFreeSetPartitionId partition, ShenandoahHeapRegion* r) {
+  shenandoah_assert_heaplocked();
+  // Reverse retire_region()'s pre-charge by giving back the unconsumed free capacity.
+  size_t free_bytes = r->free();
+  assert(free_bytes >= ShenandoahHeap::plab_min_size() * HeapWordSize, "Only unretire regions still worth allocating from");
+  _partitions.decrease_used(partition, free_bytes);
+  _partitions.increase_region_counts(partition, 1);
+  const bool became_empty = (free_bytes == _partitions.region_size_bytes());
+  if (became_empty) {
+    _partitions.increase_empty_region_counts(partition, 1);
+    // Reset state to empty so state-based and availability-based emptiness agree.
+    r->make_trash();
+    r->set_affiliation(FREE);
+    r->make_empty();
+  }
+  _partitions.unretire_to_partition(r, partition);
+  switch (partition) {
+    case ShenandoahFreeSetPartitionId::Mutator:
+      recompute_total_used</* UsedByMutatorChanged */ true,
+                           /* UsedByCollectorChanged */ false, /* UsedByOldCollectorChanged */ false>();
+      if (became_empty) {
+        recompute_total_affiliated</* MutatorEmptiesChanged */ true, /* CollectorEmptiesChanged */ false,
+                                   /* OldCollectorEmptiesChanged */ false, /* MutatorSizeChanged */ false,
+                                   /* CollectorSizeChanged */ false, /* OldCollectorSizeChanged */ false,
+                                   /* AffiliatedChangesAreYoungNeutral */ false, /* AffiliatedChangesAreGlobalNeutral */ false,
+                                   /* UnaffiliatedChangesAreYoungNeutral */ false>();
+      }
+      break;
+    case ShenandoahFreeSetPartitionId::Collector:
+      recompute_total_used</* UsedByMutatorChanged */ false,
+                           /* UsedByCollectorChanged */ true, /* UsedByOldCollectorChanged */ false>();
+      if (became_empty) {
+        recompute_total_affiliated</* MutatorEmptiesChanged */ false, /* CollectorEmptiesChanged */ true,
+                                   /* OldCollectorEmptiesChanged */ false, /* MutatorSizeChanged */ false,
+                                   /* CollectorSizeChanged */ false, /* OldCollectorSizeChanged */ false,
+                                   /* AffiliatedChangesAreYoungNeutral */ false, /* AffiliatedChangesAreGlobalNeutral */ false,
+                                   /* UnaffiliatedChangesAreYoungNeutral */ false>();
+      }
+      break;
+    case ShenandoahFreeSetPartitionId::OldCollector:
+      recompute_total_used</* UsedByMutatorChanged */ false,
+                           /* UsedByCollectorChanged */ false, /* UsedByOldCollectorChanged */ true>();
+      if (became_empty) {
+        recompute_total_affiliated</* MutatorEmptiesChanged */ false, /* CollectorEmptiesChanged */ false,
+                                   /* OldCollectorEmptiesChanged */ true, /* MutatorSizeChanged */ false,
+                                   /* CollectorSizeChanged */ false, /* OldCollectorSizeChanged */ false,
+                                   /* AffiliatedChangesAreYoungNeutral */ true, /* AffiliatedChangesAreGlobalNeutral */ false,
+                                   /* UnaffiliatedChangesAreYoungNeutral */ true>();
+      }
+      break;
+    default:
+      ShouldNotReachHere();
+  }
 }
 
 template<ShenandoahFreeSetPartitionId PARTITION>
@@ -667,11 +718,6 @@ void ShenandoahRegionPartitions::decrease_region_counts(ShenandoahFreeSetPartiti
 
 void ShenandoahRegionPartitions::increase_empty_region_counts(ShenandoahFreeSetPartitionId which_partition, size_t regions) {
   _empty_region_counts[int(which_partition)] += regions;
-}
-
-void ShenandoahRegionPartitions::decrease_empty_region_counts(ShenandoahFreeSetPartitionId which_partition, size_t regions) {
-  assert(_empty_region_counts[int(which_partition)] >= regions, "Cannot remove more regions than are present");
-  _empty_region_counts[int(which_partition)] -= regions;
 }
 
 void ShenandoahRegionPartitions::one_region_is_no_longer_empty(ShenandoahFreeSetPartitionId partition) {
@@ -1098,12 +1144,16 @@ void ShenandoahRegionPartitions::assert_bounds() {
 
   for (idx_t i = 0; i < _max; i++) {
     ShenandoahFreeSetPartitionId partition = membership(i);
+    ShenandoahHeapRegion* r = ShenandoahHeap::heap()->get_region(i);
+    // Read the active-alloc flag (acquire) before capacity. An active region is accounted in
+    // full, and otherwise the acquire makes the retired _top visible. The reverse order would
+    // let a concurrent CAS retirement pair stale capacity with the retired flag.
+    const bool is_active_alloc = r->is_atomic_alloc_region();
     size_t capacity = _free_set->alloc_capacity(i);
     switch (partition) {
       case ShenandoahFreeSetPartitionId::NotFree:
       {
-        assert(capacity != _region_size_bytes, "Should not be retired if empty");
-        ShenandoahHeapRegion* r = ShenandoahHeap::heap()->get_region(i);
+        assert(is_active_alloc || (capacity != _region_size_bytes), "Should not be retired if empty");
         if (r->is_humongous()) {
           if (r->is_old()) {
             regions[int(ShenandoahFreeSetPartitionId::OldCollector)]++;
@@ -1119,7 +1169,7 @@ void ShenandoahRegionPartitions::assert_bounds() {
             young_humongous_waste += capacity;
           }
         } else {
-          assert(r->is_cset() || (capacity < PLAB::min_size() * HeapWordSize),
+          assert(r->is_cset() || is_active_alloc || (capacity < ShenandoahHeap::plab_min_size() * HeapWordSize),
                  "Expect retired remnant size to be smaller than min plab size");
           // This region has been retired already or it is in the cset.  In either case, we set capacity to zero
           // so that the entire region will be counted as used.  We count young cset regions as "retired".
@@ -1142,7 +1192,6 @@ void ShenandoahRegionPartitions::assert_bounds() {
       case ShenandoahFreeSetPartitionId::Collector:
       case ShenandoahFreeSetPartitionId::OldCollector:
       {
-        ShenandoahHeapRegion* r = ShenandoahHeap::heap()->get_region(i);
         assert(capacity > 0, "free regions must have allocation capacity");
         bool is_empty = (capacity == _region_size_bytes);
         regions[int(partition)]++;
@@ -1612,7 +1661,7 @@ HeapWord* ShenandoahFreeSet::allocate_contiguous(ShenandoahAllocRequest& req, bo
       }
       r->set_update_watermark(r->bottom());
       total_used += r->used();
-      if  (r->free() < PLAB::min_size() * HeapWordSize) {
+      if  (r->free() < ShenandoahHeap::plab_min_size() * HeapWordSize) {
         // retire_from_partition() will adjust bounds on Mutator free set if appropriate and will recompute affiliated.
         // It also increases used for the waste bytes, which includes bytes filled at retirement and bytes too small
         // to be filled.  Only the last iteration may have non-zero waste_bytes.
@@ -1875,12 +1924,19 @@ size_t ShenandoahFreeSet::find_regions_with_alloc_capacity(size_t &young_trashed
       }
       last_old_region = idx;
     }
-    if (region->is_alloc_allowed() || region->is_trash()) {
+    if (region->is_atomic_alloc_region()) {
+      // Active mutator CAS alloc region, kept live across the rebuild. It stays NotFree with its
+      // full capacity pre-charged to used, and read-time accessors correct for the remnant.
+      assert(region->is_young() && !region->is_trash(), "Active alloc region must be young and non-trash");
+      mutator_used += region_size_bytes;
+      total_mutator_regions++;
+      affiliated_mutator_regions++;
+    } else if (region->is_alloc_allowed() || region->is_trash()) {
       assert(!region->is_cset(), "Shouldn't be adding cset regions to the free set");
 
       // Do not add regions that would almost surely fail allocation
       size_t ac = alloc_capacity(region);
-      if (ac >= PLAB::min_size() * HeapWordSize) {
+      if (ac >= ShenandoahHeap::plab_min_size() * HeapWordSize) {
         if (region->is_trash() || !region->is_old()) {
           // Both young and old (possibly immediately) collected regions (trashed) are placed into the Mutator set
           _partitions.raw_assign_membership(idx, ShenandoahFreeSetPartitionId::Mutator);
@@ -2342,9 +2398,9 @@ void ShenandoahFreeSet::prepare_to_rebuild(size_t &young_trashed_regions, size_t
   shenandoah_assert_heaplocked();
   assert(rebuild_lock() != nullptr, "sanity");
   rebuild_lock()->lock(false);
-  // Drop cached alloc regions before clearing partition state — partition membership
-  // is about to change and would invalidate the cached regions.
-  _heap->allocator()->release_alloc_regions();
+  // Release collector alloc regions. Mutator alloc regions stay live across the rebuild so
+  // application threads keep their lock-free fast path.
+  _heap->allocator()->release_collector_alloc_regions();
   // This resets all state information, removing all regions from all sets.
   clear();
   log_debug(gc, free)("Rebuilding FreeSet");
@@ -2447,10 +2503,11 @@ void ShenandoahFreeSet::compute_young_and_old_reserves(size_t young_trashed_regi
   old_available += old_trashed_regions * region_size_bytes;
   young_unaffiliated_regions += young_trashed_regions;
 
-  assert(young_capacity >= young_generation->used(),
-         "Young capacity (%zu) must exceed used (%zu)", young_capacity, young_generation->used());
+  // Raw used stays stable while mutators CAS allocate, and the remnant cannot be reserved.
+  const size_t young_used = young_used_raw();
+  assert(young_capacity >= young_used, "Young capacity (%zu) must exceed used (%zu)", young_capacity, young_used);
 
-  size_t young_available = young_capacity - young_generation->used();
+  size_t young_available = young_capacity - young_used;
   young_available += young_trashed_regions * region_size_bytes;
 
   assert(young_available >= young_unaffiliated_regions * region_size_bytes, "sanity");
@@ -2546,6 +2603,11 @@ size_t ShenandoahFreeSet::reserve_regions(size_t to_reserve, size_t to_reserve_o
   for (size_t i = _heap->num_regions(); i > 0; i--) {
     idx_t idx = i - 1;
     ShenandoahHeapRegion* r = _heap->get_region(idx);
+    if (r->is_atomic_alloc_region()) {
+      // Skip active mutator CAS alloc regions, which are NotFree and fully pre-charged.
+      assert(_partitions.membership(idx) == ShenandoahFreeSetPartitionId::NotFree, "Active alloc region must be NotFree");
+      continue;
+    }
     if (_partitions.in_free_set(ShenandoahFreeSetPartitionId::Mutator, idx)) {
       // Note: trashed regions have region_size_bytes alloc capacity.
       size_t ac = alloc_capacity(r);
@@ -2940,7 +3002,7 @@ void ShenandoahFreeSet::decrease_humongous_waste_for_regular_bypass(ShenandoahHe
   ShenandoahFreeSetPartitionId p =
     r->is_old()? ShenandoahFreeSetPartitionId::OldCollector: ShenandoahFreeSetPartitionId::Mutator;
   _partitions.decrease_humongous_waste(p, waste);
-  if (waste >= PLAB::min_size() * HeapWordSize) {
+  if (waste >= ShenandoahHeap::plab_min_size() * HeapWordSize) {
     _partitions.decrease_used(p, waste);
     _partitions.unretire_to_partition(r, p);
     if (r->is_old()) {
