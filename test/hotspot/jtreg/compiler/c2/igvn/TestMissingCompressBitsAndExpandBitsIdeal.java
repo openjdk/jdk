@@ -47,7 +47,8 @@ public class TestMissingCompressBitsAndExpandBitsIdeal {
 
     public static void main(String[] args) {
         TestFramework.runWithFlags("-XX:+IgnoreUnrecognizedVMOptions",
-                                   "-XX:VerifyIterativeGVN=100");
+                                   "-XX:VerifyIterativeGVN=100",
+                                   "-XX:+UseParallelBitInstructions");
     }
 
     // compress(x, 1 << n) == (x >> n) & 1
