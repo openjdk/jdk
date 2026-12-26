@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -34,7 +34,7 @@ import static org.testng.Assert.assertTrue;
 
 /*
  * @test
- * @bug     8266571
+ * @bug     8266571 8399750
  * @summary Basic tests for SequencedCollection
  * @modules java.base/java.util:open
  * @build   SimpleDeque SimpleList SimpleSortedSet
@@ -897,5 +897,14 @@ public class Basic {
         // tested by java/util/Collection/MOAT.java but it might not have all these cases.
         assertEquals(sylist(list) instanceof RandomAccess, list instanceof RandomAccess);
         assertEquals(sylist(list).reversed() instanceof RandomAccess, sylist(list) instanceof RandomAccess);
+    }
+
+    @Test(invocationCount = 20)
+    public void testLinkedHashSetParallelReversed() {
+        var lhs = new LinkedHashSet<>(ORIGINAL);
+        var rev = lhs.reversed().parallelStream().findFirst();
+
+        assertTrue(rev.isPresent());
+        assertEquals(rev.get(), ORIGINAL.getLast());
     }
 }
