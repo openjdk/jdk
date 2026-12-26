@@ -3588,20 +3588,22 @@ public:
   INSN(sve_orr, 0b00);
 #undef INSN
 
-// SVE shift immediate - unpredicated
-#define INSN(NAME, opc, isSHR)                                                  \
-  void NAME(FloatRegister Zd, SIMD_RegVariant T, FloatRegister Zn, int shift) { \
-    starti;                                                                     \
-    int tszh, tszl_imm;                                                         \
-    sve_shift_imm_encoding(T, shift, isSHR, tszh, tszl_imm);                    \
-    f(0b00000100, 31, 24);                                                      \
-    f(tszh, 23, 22), f(1,21), f(tszl_imm, 20, 16);                              \
-    f(0b100, 15, 13), f(opc, 12, 10), rf(Zn, 5), rf(Zd, 0);                     \
+// SVE shift and SVE2 XAR by immediate - unpredicated
+#define INSN(NAME, op15_13, opc, isSHR)                                      \
+  void NAME(FloatRegister Zdn_or_Zd, SIMD_RegVariant T,                      \
+            FloatRegister Zm_or_Zn, int shift) {                             \
+    starti;                                                                  \
+    int tszh, tszl_imm;                                                      \
+    sve_shift_imm_encoding(T, shift, isSHR, tszh, tszl_imm);                 \
+    f(0b00000100, 31, 24);                                                   \
+    f(tszh, 23, 22), f(1, 21), f(tszl_imm, 20, 16);                          \
+    f(op15_13, 15, 13), f(opc, 12, 10), rf(Zm_or_Zn, 5), rf(Zdn_or_Zd, 0);   \
   }
 
-  INSN(sve_asr, 0b100, /* isSHR = */ true);
-  INSN(sve_lsl, 0b111, /* isSHR = */ false);
-  INSN(sve_lsr, 0b101, /* isSHR = */ true);
+  INSN(sve_asr, 0b100, 0b100, /* isSHR = */ true);
+  INSN(sve_lsl, 0b100, 0b111, /* isSHR = */ false);
+  INSN(sve_lsr, 0b100, 0b101, /* isSHR = */ true);
+  INSN(sve_xar, 0b001, 0b101, /* isSHR = */ true);
 #undef INSN
 
 // SVE bitwise shift by immediate (predicated)
