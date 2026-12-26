@@ -3150,14 +3150,15 @@ u2 ClassFileParser::parse_classfile_inner_classes_attribute(const ClassFileStrea
       flags = cfs->get_u2_fast() & RECOGNIZED_INNER_CLASS_MODIFIERS;
     }
 
-    if ((flags & JVM_ACC_INTERFACE) && _major_version < JAVA_6_VERSION) {
+    const bool is_interface = (flags & JVM_ACC_INTERFACE) != 0;
+    if (is_interface && _major_version < JAVA_6_VERSION) {
       // Set abstract bit for old class files for backward compatibility
       flags |= JVM_ACC_ABSTRACT;
     }
 
+    // Fixing ACC_SUPER/ACC_IDENTITY for old class files
     if (!supports_value_types()) {
       const bool is_module = (flags & JVM_ACC_MODULE) != 0;
-      const bool is_interface = (flags & JVM_ACC_INTERFACE) != 0;
       if (!is_module && !is_interface) {
         flags |= JVM_ACC_IDENTITY;
       }
@@ -3165,6 +3166,12 @@ u2 ClassFileParser::parse_classfile_inner_classes_attribute(const ClassFileStrea
 
     Symbol* inner_name_symbol = inner_name_index == 0 ? nullptr : cp->symbol_at(inner_name_index);
     verify_legal_class_modifiers(flags, inner_name_symbol, inner_name_index == 0, CHECK_0);
+
+    // Clear ACC_SUPER/ACC_IDENTITY from interfaces that pass the modifier check.
+    if (is_interface) {
+      flags &= ~JVM_ACC_IDENTITY;
+    }
+
     AccessFlags inner_access_flags(flags);
 
     inner_classes->at_put(index++, inner_class_info_index);
@@ -6081,7 +6088,9 @@ void ClassFileParser::parse_stream(const ClassFileStream* const stream,
     flags = stream->get_u2_fast() & JVM_RECOGNIZED_CLASS_MODIFIERS;
   }
 
-  if ((flags & JVM_ACC_INTERFACE) && _major_version < JAVA_6_VERSION) {
+  const bool is_interface = (flags & JVM_ACC_INTERFACE) != 0;
+
+  if (is_interface && _major_version < JAVA_6_VERSION) {
     // Set abstract bit for old class files for backward compatibility
     flags |= JVM_ACC_ABSTRACT;
   }
@@ -6089,13 +6098,17 @@ void ClassFileParser::parse_stream(const ClassFileStream* const stream,
   // Fixing ACC_SUPER/ACC_IDENTITY for old class files
   if (!supports_value_types()) {
     const bool is_module = (flags & JVM_ACC_MODULE) != 0;
-    const bool is_interface = (flags & JVM_ACC_INTERFACE) != 0;
     if (!is_module && !is_interface) {
       flags |= JVM_ACC_IDENTITY;
     }
   }
 
   verify_legal_class_modifiers(flags, nullptr, false, CHECK);
+
+  // Clear ACC_SUPER/ACC_IDENTITY from interfaces that pass the modifier check.
+  if (is_interface) {
+    flags &= ~JVM_ACC_IDENTITY;
+  }
 
   short bad_constant = class_bad_constant_seen();
   if (bad_constant != 0) {
