@@ -141,6 +141,9 @@ public class TestRedundantLea {
             }
             case "Spill" -> {
                 framework = new TestFramework(SpillTest.class);
+                // The compact uncommon trap sequence does not spill the values live across the
+                // trap. This test relies on those spills to check that the peephole removes them.
+                framework.addFlags("-XX:+UnlockExperimentalVMOptions", "-XX:+PreferCallBasedUncommonTraps");
             }
             default -> {
                 throw new IllegalArgumentException("Unknown test name \"" + testName +"\"");
