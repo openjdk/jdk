@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 8356126
+ * @bug 8356126 8400385
  * @library ../ /test/lib
  * @run junit/othervm/native --enable-native-access=ALL-UNNAMED TestCaptureCallState
  */
@@ -38,6 +38,7 @@ import java.lang.foreign.StructLayout;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -52,6 +53,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public class TestCaptureCallState extends NativeTestHelper {
@@ -110,6 +112,47 @@ public class TestCaptureCallState extends NativeTestHelper {
             } else {
                 assertEquals(prevValue, savedErrno);
             }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    public void testManyArguments(boolean critical) throws Throwable {
+        int intRegArgs = 7;
+        int floatRegArgs = 8;
+        int stackArgs = 9;
+
+        List<MemoryLayout> argLayouts = new ArrayList<>();
+        argLayouts.add(JAVA_INT);
+        argLayouts.addAll(Collections.nCopies(intRegArgs, JAVA_LONG));
+        argLayouts.addAll(Collections.nCopies(floatRegArgs, JAVA_DOUBLE));
+        argLayouts.addAll(Collections.nCopies(stackArgs, JAVA_LONG));
+        FunctionDescriptor desc = FunctionDescriptor.of(JAVA_LONG, argLayouts.toArray(MemoryLayout[]::new));
+
+        List<Linker.Option> options = new ArrayList<>();
+        options.add(Linker.Option.captureCallState("errno"));
+        if (critical) {
+            options.add(Linker.Option.critical(false));
+        }
+        MethodHandle handle = downcallHandle("set_errno_many_args", desc, options.toArray(Linker.Option[]::new));
+
+        StructLayout capturedStateLayout = Linker.Option.captureStateLayout();
+        VarHandle errnoHandle = capturedStateLayout.varHandle(groupElement("errno"));
+
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment saveSeg = arena.allocate(capturedStateLayout);
+            int testValue = 42;
+            List<Object> args = new ArrayList<>();
+            args.add(saveSeg);
+            args.add(testValue);
+            long expected = 0;
+            for (int i = 1; i < argLayouts.size(); i++) {
+                args.add(argLayouts.get(i) == JAVA_DOUBLE ? (Object) (double) i : (Object) (long) i);
+                expected += i;
+            }
+            long result = (long) handle.invokeWithArguments(args);
+            assertEquals(expected, result);
+            assertEquals(testValue, (int) errnoHandle.get(saveSeg, 0L));
         }
     }
 

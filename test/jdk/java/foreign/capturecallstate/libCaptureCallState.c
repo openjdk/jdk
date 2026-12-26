@@ -128,3 +128,17 @@ EXPORT struct SDDD set_errno_SDDD(int value) {
     s.z = 42.0;
     return s;
 }
+
+EXPORT long long set_errno_many_args(int value,
+                                     long long i1, long long i2, long long i3, long long i4,
+                                     long long i5, long long i6, long long i7,
+                                     double d0, double d1, double d2, double d3,
+                                     double d4, double d5, double d6, double d7,
+                                     long long s0, long long s1, long long s2, long long s3,
+                                     long long s4, long long s5, long long s6, long long s7,
+                                     long long s8) {
+    errno = value;
+    return i1 + i2 + i3 + i4 + i5 + i6 + i7
+        + (long long) (d0 + d1 + d2 + d3 + d4 + d5 + d6 + d7)
+        + s0 + s1 + s2 + s3 + s4 + s5 + s6 + s7 + s8;
+}
