@@ -35,6 +35,7 @@
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertTrue;
 
 public class Options {
@@ -92,7 +93,9 @@ public class Options {
 
     @Test(dataProvider = "errors")
     public void test(String[] options, String expected) {
-        assertTrue(jdepsError(options).outputContains(expected));
+        var jdepsRunner = jdepsError(options);
+        assertFalse(jdepsRunner.outContains(expected));
+        assertTrue(jdepsRunner.errContains(expected));
     }
 
 
@@ -113,6 +116,6 @@ public class Options {
         // invalid path
         jdeps = new JdepsRunner("--check", "java.base", "--system", "bad");
         assertTrue(jdeps.run(true) != 0);
-        assertTrue(jdeps.outputContains("invalid path: bad"));
+        assertTrue(jdeps.errContains("invalid path: bad"));
     }
 }

@@ -30,6 +30,8 @@
  * @run testng CheckModuleTest
  */
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.lang.module.ModuleDescriptor;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -82,12 +84,14 @@ public class CheckModuleTest {
     @Test(dataProvider = "javaBase")
     public void testJavaBase(String name, ModuleMetaData data) throws Exception {
         String cmd = String.format("jdeps --check %s --module-path %s%n", name, MODS_DIR);
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd, combinedOutput, combinedOutput)) {
             jdeps.appModulePath(MODS_DIR.toString());
 
             ModuleAnalyzer analyzer = jdeps.getModuleAnalyzer(Set.of(name));
             assertTrue(analyzer.run(false));
-            jdeps.dumpOutput(System.err);
+            System.err.println(w);
 
             ModuleDescriptor[] descriptors = analyzer.descriptors(name);
             for (int i = 0; i < 3; i++) {
@@ -146,12 +150,14 @@ public class CheckModuleTest {
     public void modularTest(String name, ModuleMetaData[] data) throws Exception {
         String cmd = String.format("jdeps --check %s --module-path %s%n", name, MODS_DIR);
 
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd, combinedOutput, combinedOutput)) {
             jdeps.appModulePath(MODS_DIR.toString());
 
             ModuleAnalyzer analyzer = jdeps.getModuleAnalyzer(Set.of(name));
             assertTrue(analyzer.run(false));
-            jdeps.dumpOutput(System.err);
+            System.err.println(w);
 
             // compare the module descriptors and the suggested versions
             ModuleDescriptor[] descriptors = analyzer.descriptors(name);

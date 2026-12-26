@@ -30,6 +30,8 @@
  * @run testng SplitPackage
  */
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
@@ -79,7 +81,9 @@ public class SplitPackage {
         String cmd = String.format("jdeps -verbose:class --add-modules %s %s%n",
             root, CLASSES_DIR);
 
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd, combinedOutput, combinedOutput)) {
             jdeps.verbose("-verbose:class")
                 .addRoot(CLASSES_DIR);
             if (root != null)
@@ -103,7 +107,7 @@ public class SplitPackage {
 
             assertTrue(analyzer.run());
 
-            jdeps.dumpOutput(System.err);
+            System.err.println(w);
         }
     }
 }

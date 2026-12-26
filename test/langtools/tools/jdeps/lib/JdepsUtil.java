@@ -32,9 +32,7 @@ import com.sun.tools.jdeps.ModuleAnalyzer;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
-import java.io.PrintStream;
 import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.lang.module.ModuleDescriptor;
 import java.nio.file.Files;
@@ -50,14 +48,14 @@ import java.util.stream.Stream;
  * Utilities to run jdeps command
  */
 public final class JdepsUtil {
-    public static Command newCommand(String cmd) {
-        return new Command(cmd);
+    public static Command newCommand(String cmd, PrintWriter out, PrintWriter err) {
+        return new Command(cmd, out, err);
     }
 
     public static class Command implements Closeable {
 
-        final StringWriter sw = new StringWriter();
-        final PrintWriter pw = new PrintWriter(sw);
+        final PrintWriter out;
+        final PrintWriter err;
         final JdepsFilter.Builder filter = new JdepsFilter.Builder().filter(true, true);
         final JdepsConfiguration.Builder builder =  new JdepsConfiguration.Builder();
         final Set<String> requires = new HashSet<>();
@@ -66,7 +64,9 @@ public final class JdepsUtil {
         Analyzer.Type verbose = Analyzer.Type.PACKAGE;
         boolean apiOnly = false;
 
-        public Command(String cmd) {
+        public Command(String cmd, PrintWriter out, PrintWriter err) {
+            this.out = out;
+            this.err = err;
             System.err.println("============ ");
             System.err.println(cmd);
         }
@@ -164,7 +164,7 @@ public final class JdepsUtil {
         }
 
         private JdepsWriter writer() {
-            return JdepsWriter.newSimpleWriter(pw, verbose);
+            return JdepsWriter.newSimpleWriter(out, verbose);
         }
 
         public DepsAnalyzer getDepsAnalyzer() throws IOException {
@@ -176,16 +176,12 @@ public final class JdepsUtil {
             // if --check is set, add to the root set and all modules are observable
             addmods(mods);
             builder.addmods(Set.of("ALL-SYSTEM", "ALL-MODULE-PATH"));
-            return new ModuleAnalyzer(configuration(), pw, mods);
+            return new ModuleAnalyzer(configuration(), out, err, mods);
         }
 
         public InverseDepsAnalyzer getInverseDepsAnalyzer() throws IOException {
             return new InverseDepsAnalyzer(configuration(), filter.build(), writer(),
                                            verbose, false);
-        }
-
-        public void dumpOutput(PrintStream out) {
-            out.println(sw.toString());
         }
 
         @Override

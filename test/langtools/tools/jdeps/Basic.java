@@ -153,7 +153,7 @@ public class Basic {
         StringWriter sw = new StringWriter();
         PrintWriter pw = new PrintWriter(sw);
         System.err.println("jdeps " + Arrays.stream(args).collect(Collectors.joining(" ")));
-        int rc = com.sun.tools.jdeps.Main.run(args, pw);
+        int rc = com.sun.tools.jdeps.Main.run(args, pw, null);
         pw.close();
         String out = sw.toString();
         if (!out.isEmpty())

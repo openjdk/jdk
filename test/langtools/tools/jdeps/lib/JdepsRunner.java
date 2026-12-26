@@ -74,8 +74,12 @@ public class JdepsRunner {
         }
     }
 
-    public boolean outputContains(String s) {
-        return stdout.toString().contains(s) || stderr.toString().contains(s);
+    public boolean outContains(String s) {
+        return stdout.toString().contains(s);
+    }
+
+    public boolean errContains(String s) {
+        return stderr.toString().contains(s);
     }
 
     public void printStdout(PrintStream stream) {
@@ -86,8 +90,23 @@ public class JdepsRunner {
         stream.println(stderr.toString());
     }
 
-    public String[] output() {
-        String lineSep = System.getProperty("line.separator");
-        return stdout.toString().split(lineSep);
+    public String out() {
+        return stdout.toString();
+    }
+
+    public String outNormalized() {
+        return normalize(stdout.toString());
+    }
+
+    public String err() {
+        return stderr.toString();
+    }
+
+    public String errNormalized() {
+        return normalize(stderr.toString());
+    }
+
+    private String normalize(String s) {
+        return s.lines().collect(Collectors.joining("\n", "", "\n"));
     }
 }
