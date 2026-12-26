@@ -25,7 +25,7 @@
 #include "jvm_io.h"
 #include "memory/allocation.hpp"
 #include "nmt/nmtPreInit.hpp"
-#include "runtime/os.hpp"
+#include "gtestRandom.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/ostream.hpp"
 #include "unittest.hpp"
@@ -36,7 +36,7 @@ static size_t small_random_nonzero_size() {
   // We keep the sizes random but not too random; the more regular the sizes, the
   // more regular the malloc return pointers and the better we see how our hash
   // function copes in the NMT preinit lu table.
-  switch (os::random() % 4) {
+  switch (GtestRandom::random() % 4) {
   case 0: return 0x10;
   case 1: return 0x42;
   case 2: return 0x20;
@@ -83,7 +83,7 @@ TEST_VM(NMTPreInit, stress_test_map) {
 
   // Randomly realloc
   for (int j = 0; j < num_allocs/2; j++) {
-    int pos = os::random() % num_allocs;
+    int pos = GtestRandom::random() % num_allocs;
     NMTPreInitAllocation* a1 = allocations[pos];
     NMTPreInitAllocation* a2 = table.find_and_remove(a1->payload);
     ASSERT_EQ(a1, a2);
