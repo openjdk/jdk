@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -55,14 +55,7 @@ final class KrbTgsRep extends KrbKdcRep {
         } catch (Asn1Exception e) {
             rep = null;
             KRBError err = new KRBError(ref);
-            String errStr = err.getErrorString();
-            String eText = null; // pick up text sent by the server (if any)
-            if (errStr != null && errStr.length() > 0) {
-                if (errStr.charAt(errStr.length() - 1) == 0)
-                    eText = errStr.substring(0, errStr.length() - 1);
-                else
-                    eText = errStr;
-            }
+            String eText = KrbException.errorText(err);
             KrbException ke;
             if (eText == null) {
                 // no text sent from server
