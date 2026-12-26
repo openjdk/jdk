@@ -188,9 +188,8 @@ void LIR_Assembler::osr_entry() {
   // x12: osr buffer
   //
 
-  //build frame
-  ciMethod* m = compilation()->method();
-  __ build_frame(initial_frame_size_in_bytes(), bang_size_in_bytes());
+  // build frame
+  __ build_osr_frame(initial_frame_size_in_bytes(), bang_size_in_bytes());
 
   // OSR buffer is
   //
