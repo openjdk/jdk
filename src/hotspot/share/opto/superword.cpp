@@ -2607,7 +2607,7 @@ void VLoopTypes::compute_vector_element_type() {
               Node* load = in->in(1);
               // For certain operations such as shifts and abs(), use the size of the load if it exists
               if ((VectorNode::is_shift_opcode(op) || op == Op_AbsI) && load->is_Load() &&
-                  _vloop.in_bb(load) &&
+                  _vloop.in_bb(load) && same_velt_type(load, n) &&
                   (velt_type(load)->basic_type() == T_INT)) {
                 // Only Load nodes distinguish signed (LoadS/LoadB) and unsigned
                 // (LoadUS/LoadUB) values. Store nodes only have one version.
