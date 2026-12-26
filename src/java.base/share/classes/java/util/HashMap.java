@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -497,7 +497,7 @@ public class HashMap<K,V> extends AbstractMap<K,V>
     // call sites described in JDK-8368292 by walking the source table.
     // Also reuses pre-computed hash codes, avoiding redundant
     // hashCode() calls.
-    private void putHashMapEntries(HashMap<? extends K, ? extends V> src, boolean evict) {
+    final void putHashMapEntries(HashMap<? extends K, ? extends V> src, boolean evict) {
         Node<? extends K, ? extends V>[] tab;
         if (src.size > 0 && (tab = src.table) != null) {
             for (Node<? extends K, ? extends V> e : tab) {
