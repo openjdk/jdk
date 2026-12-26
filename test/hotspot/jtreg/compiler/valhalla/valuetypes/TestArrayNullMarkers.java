@@ -550,6 +550,17 @@ public class TestArrayNullMarkers {
         return nullableAtomicArray;
     }
 
+    public static TwoBytes[] testReferenceArrayIntrinsic(int size, int idx, TwoBytes val) {
+        TwoBytes[] referenceArray = (TwoBytes[])ValueClass.newReferenceArray(TwoBytes.class, size);
+        Asserts.assertFalse(ValueClass.isFlatArray(referenceArray));
+        Asserts.assertFalse(ValueClass.isNullRestrictedArray(referenceArray));
+        Asserts.assertTrue(ValueClass.isAtomicArray(referenceArray));
+        Asserts.assertEquals(referenceArray[idx], null);
+        testWrite1(referenceArray, idx, val);
+        Asserts.assertEQ(testRead1(referenceArray, idx), val);
+        return referenceArray;
+    }
+
     @LooselyConsistentValue
     static value class MyValueEmpty {
         static final MyValueEmpty DEFAULT = new MyValueEmpty();
@@ -615,7 +626,22 @@ public class TestArrayNullMarkers {
         }
     }
 
-    public static void testScalarReplacement5(TwoBytes val, boolean trap) {
+    public static void testScalarReplacement5(OneByte valNullFree, OneByte val, boolean trap) {
+        OneByte[] referenceArray = (OneByte[])ValueClass.newReferenceArray(OneByte.class, 4);
+        referenceArray[0] = valNullFree;
+        referenceArray[1] = val;
+        referenceArray[2] = new OneByte((byte)42);
+        referenceArray[3] = null;
+        if (trap) {
+            Asserts.assertEQ(referenceArray[0], valNullFree);
+            Asserts.assertEQ(referenceArray[1], val);
+            Asserts.assertEQ(referenceArray[2], new OneByte((byte)42));
+            Asserts.assertEQ(referenceArray[3], null);
+            Asserts.assertFalse(ValueClass.isFlatArray(referenceArray));
+        }
+    }
+
+    public static void testScalarReplacement6(TwoBytes val, boolean trap) {
         ValueHolder1[] nullFreeArray = (ValueHolder1[])ValueClass.newNullRestrictedNonAtomicArray(ValueHolder1.class, 1, ValueHolder1.DEFAULT);
         nullFreeArray[0] = new ValueHolder1(val);
         if (trap) {
@@ -623,7 +649,7 @@ public class TestArrayNullMarkers {
         }
     }
 
-    public static void testScalarReplacement6(TwoBytes val, boolean trap) {
+    public static void testScalarReplacement7(TwoBytes val, boolean trap) {
         ValueHolder1[] nullFreeAtomicArray = (ValueHolder1[])ValueClass.newNullRestrictedAtomicArray(ValueHolder1.class, 1, ValueHolder1.DEFAULT);
         nullFreeAtomicArray[0] = new ValueHolder1(val);
         if (trap) {
@@ -631,7 +657,7 @@ public class TestArrayNullMarkers {
         }
     }
 
-    public static void testScalarReplacement7(TwoBytes val, boolean trap) {
+    public static void testScalarReplacement8(TwoBytes val, boolean trap) {
         ValueHolder1[] nullableAtomicArray = (ValueHolder1[])ValueClass.newNullableAtomicArray(ValueHolder1.class, 2);
         nullableAtomicArray[0] = new ValueHolder1(val);
         nullableAtomicArray[1] = ValueHolder1.DEFAULT;
@@ -641,13 +667,24 @@ public class TestArrayNullMarkers {
         }
     }
 
-    public static void testScalarReplacement8(TwoBytes val, boolean trap) {
+    public static void testScalarReplacement9(TwoBytes val, boolean trap) {
         ValueHolder1[] nullableArray = new ValueHolder1[2];
         nullableArray[0] = new ValueHolder1(val);
         nullableArray[1] = ValueHolder1.DEFAULT;
         if (trap) {
             Asserts.assertEQ(nullableArray[0].val, val);
             Asserts.assertEQ(nullableArray[1].val, null);
+        }
+    }
+
+    public static void testScalarReplacement10(TwoBytes val, boolean trap) {
+        ValueHolder1[] referenceArray = (ValueHolder1[])ValueClass.newReferenceArray(ValueHolder1.class, 2);
+        referenceArray[0] = new ValueHolder1(val);
+        referenceArray[1] = ValueHolder1.DEFAULT;
+        if (trap) {
+            Asserts.assertEQ(referenceArray[0].val, val);
+            Asserts.assertEQ(referenceArray[1].val, null);
+            Asserts.assertFalse(ValueClass.isFlatArray(referenceArray));
         }
     }
 
@@ -667,43 +704,54 @@ public class TestArrayNullMarkers {
         array2[0] = TwoShorts.DEFAULT;
     }
     static TwoShorts[] array3 = new TwoShorts[] { TwoShorts.DEFAULT };
+    static TwoShorts[] array4 = (TwoShorts[])ValueClass.newReferenceArray(TwoShorts.class, 1);
+     static {
+        array4[0] = TwoShorts.DEFAULT;
+    }
 
     // Catches an issue with type speculation based on profiling
     public static void testProfiling() {
         array1[0] = new TwoShorts(array1[0].s1, (short)0);
         array2[0] = new TwoShorts(array2[0].s1, (short)0);
         array3[0] = new TwoShorts(array3[0].s1, (short)0);
+        array4[0] = new TwoShorts(array4[0].s1, (short)0);
     }
 
     static final OneByte[] NULL_FREE_ARRAY_0 = (OneByte[])ValueClass.newNullRestrictedNonAtomicArray(OneByte.class, 2, OneByte.DEFAULT);
     static final OneByte[] NULL_FREE_ATOMIC_ARRAY_0 = (OneByte[])ValueClass.newNullRestrictedAtomicArray(OneByte.class, 2, OneByte.DEFAULT);
     static final OneByte[] NULLABLE_ARRAY_0 = new OneByte[2];
     static final OneByte[] NULLABLE_ATOMIC_ARRAY_0 = (OneByte[])ValueClass.newNullableAtomicArray(OneByte.class, 2);
+    static final OneByte[] REFERENCE_ARRAY_0 = (OneByte[])ValueClass.newReferenceArray(OneByte.class, 2);
 
     static final TwoBytes[] NULL_FREE_ARRAY_1 = (TwoBytes[])ValueClass.newNullRestrictedNonAtomicArray(TwoBytes.class, 2, TwoBytes.DEFAULT);
     static final TwoBytes[] NULL_FREE_ATOMIC_ARRAY_1 = (TwoBytes[])ValueClass.newNullRestrictedAtomicArray(TwoBytes.class, 2, TwoBytes.DEFAULT);
     static final TwoBytes[] NULLABLE_ARRAY_1 = new TwoBytes[2];
     static final TwoBytes[] NULLABLE_ATOMIC_ARRAY_1 = (TwoBytes[])ValueClass.newNullableAtomicArray(TwoBytes.class, 2);
+    static final TwoBytes[] REFERENCE_ARRAY_1 = (TwoBytes[])ValueClass.newReferenceArray(TwoBytes.class, 2);
 
     static final TwoShorts[] NULL_FREE_ARRAY_2 = (TwoShorts[])ValueClass.newNullRestrictedNonAtomicArray(TwoShorts.class, 2, TwoShorts.DEFAULT);
     static final TwoShorts[] NULL_FREE_ATOMIC_ARRAY_2 = (TwoShorts[])ValueClass.newNullRestrictedAtomicArray(TwoShorts.class, 2, TwoShorts.DEFAULT);
     static final TwoShorts[] NULLABLE_ARRAY_2 = new TwoShorts[2];
     static final TwoShorts[] NULLABLE_ATOMIC_ARRAY_2 = (TwoShorts[])ValueClass.newNullableAtomicArray(TwoShorts.class, 2);
+    static final TwoShorts[] REFERENCE_ARRAY_2 = (TwoShorts[])ValueClass.newReferenceArray(TwoShorts.class, 2);
 
     static final TwoInts[] NULL_FREE_ARRAY_3 = (TwoInts[])ValueClass.newNullRestrictedNonAtomicArray(TwoInts.class, 1, TwoInts.DEFAULT);
     static final TwoInts[] NULL_FREE_ATOMIC_ARRAY_3 = (TwoInts[])ValueClass.newNullRestrictedAtomicArray(TwoInts.class, 1, TwoInts.DEFAULT);
     static final TwoInts[] NULLABLE_ARRAY_3 = new TwoInts[1];
     static final TwoInts[] NULLABLE_ATOMIC_ARRAY_3 = (TwoInts[])ValueClass.newNullableAtomicArray(TwoInts.class, 1);
+    static final TwoInts[] REFERENCE_ARRAY_3 = (TwoInts[])ValueClass.newReferenceArray(TwoInts.class, 1);
 
     static final TwoLongs[] NULL_FREE_ARRAY_4 = (TwoLongs[])ValueClass.newNullRestrictedNonAtomicArray(TwoLongs.class, 1, TwoLongs.DEFAULT);
     static final TwoLongs[] NULL_FREE_ATOMIC_ARRAY_4 = (TwoLongs[])ValueClass.newNullRestrictedAtomicArray(TwoLongs.class, 1, TwoLongs.DEFAULT);
     static final TwoLongs[] NULLABLE_ARRAY_4 = new TwoLongs[1];
     static final TwoLongs[] NULLABLE_ATOMIC_ARRAY_4 = (TwoLongs[])ValueClass.newNullableAtomicArray(TwoLongs.class, 1);
+    static final TwoLongs[] REFERENCE_ARRAY_4 = (TwoLongs[])ValueClass.newReferenceArray(TwoLongs.class, 1);
 
     static final ByteAndOop[] NULL_FREE_ARRAY_5 = (ByteAndOop[])ValueClass.newNullRestrictedNonAtomicArray(ByteAndOop.class, 1, ByteAndOop.DEFAULT);
     static final ByteAndOop[] NULL_FREE_ATOMIC_ARRAY_5 = (ByteAndOop[])ValueClass.newNullRestrictedAtomicArray(ByteAndOop.class, 1, ByteAndOop.DEFAULT);
     static final ByteAndOop[] NULLABLE_ARRAY_5 = new ByteAndOop[1];
     static final ByteAndOop[] NULLABLE_ATOMIC_ARRAY_5 = (ByteAndOop[])ValueClass.newNullableAtomicArray(ByteAndOop.class, 1);
+    static final ByteAndOop[] REFERENCE_ARRAY_5 = (ByteAndOop[])ValueClass.newReferenceArray(ByteAndOop.class, 1);
 
     // Test access to constant arrays
     public static void testConstantArrays(int i) {
@@ -712,6 +760,7 @@ public class TestArrayNullMarkers {
         Asserts.assertEQ(NULL_FREE_ATOMIC_ARRAY_0[0], OneByte.DEFAULT);
         Asserts.assertEQ(NULLABLE_ARRAY_0[0], null);
         Asserts.assertEQ(NULLABLE_ATOMIC_ARRAY_0[0], null);
+        Asserts.assertEQ(REFERENCE_ARRAY_0[0], null);
 
         try {
             NULL_FREE_ARRAY_0[0] = null;
@@ -730,22 +779,26 @@ public class TestArrayNullMarkers {
         NULL_FREE_ATOMIC_ARRAY_0[0] = val0;
         NULLABLE_ARRAY_0[0] = val0;
         NULLABLE_ATOMIC_ARRAY_0[0] = val0;
+        REFERENCE_ARRAY_0[0] = val0;
 
         Asserts.assertEQ(NULL_FREE_ARRAY_0[0], val0);
         Asserts.assertEQ(NULL_FREE_ATOMIC_ARRAY_0[0], val0);
         Asserts.assertEQ(NULLABLE_ARRAY_0[0], val0);
         Asserts.assertEQ(NULLABLE_ATOMIC_ARRAY_0[0], val0);
+        Asserts.assertEQ(REFERENCE_ARRAY_0[0], val0);
 
         NULL_FREE_ARRAY_0[0] = OneByte.DEFAULT;
         NULL_FREE_ATOMIC_ARRAY_0[0] = OneByte.DEFAULT;
         NULLABLE_ARRAY_0[0] = null;
         NULLABLE_ATOMIC_ARRAY_0[0] = null;
+        REFERENCE_ARRAY_0[0] = null;
 
         TwoBytes val1 = new TwoBytes((byte)i, (byte)i);
         Asserts.assertEQ(NULL_FREE_ARRAY_1[0], TwoBytes.DEFAULT);
         Asserts.assertEQ(NULL_FREE_ATOMIC_ARRAY_1[0], TwoBytes.DEFAULT);
         Asserts.assertEQ(NULLABLE_ARRAY_1[0], null);
         Asserts.assertEQ(NULLABLE_ATOMIC_ARRAY_1[0], null);
+        Asserts.assertEQ(REFERENCE_ARRAY_1[0], null);
 
         try {
             NULL_FREE_ARRAY_1[0] = null;
@@ -764,22 +817,26 @@ public class TestArrayNullMarkers {
         NULL_FREE_ATOMIC_ARRAY_1[0] = val1;
         NULLABLE_ARRAY_1[0] = val1;
         NULLABLE_ATOMIC_ARRAY_1[0] = val1;
+        REFERENCE_ARRAY_1[0] = val1;
 
         Asserts.assertEQ(NULL_FREE_ARRAY_1[0], val1);
         Asserts.assertEQ(NULL_FREE_ATOMIC_ARRAY_1[0], val1);
         Asserts.assertEQ(NULLABLE_ARRAY_1[0], val1);
         Asserts.assertEQ(NULLABLE_ATOMIC_ARRAY_1[0], val1);
+        Asserts.assertEQ(REFERENCE_ARRAY_1[0], val1);
 
         NULL_FREE_ARRAY_1[0] = TwoBytes.DEFAULT;
         NULL_FREE_ATOMIC_ARRAY_1[0] = TwoBytes.DEFAULT;
         NULLABLE_ARRAY_1[0] = null;
         NULLABLE_ATOMIC_ARRAY_1[0] = null;
+        REFERENCE_ARRAY_1[0] = null;
 
         TwoShorts val2 = new TwoShorts((short)i, (short)i);
         Asserts.assertEQ(NULL_FREE_ARRAY_2[0], TwoShorts.DEFAULT);
         Asserts.assertEQ(NULL_FREE_ATOMIC_ARRAY_2[0], TwoShorts.DEFAULT);
         Asserts.assertEQ(NULLABLE_ARRAY_2[0], null);
         Asserts.assertEQ(NULLABLE_ATOMIC_ARRAY_2[0], null);
+        Asserts.assertEQ(REFERENCE_ARRAY_2[0], null);
 
         try {
             NULL_FREE_ARRAY_2[0] = null;
@@ -798,22 +855,26 @@ public class TestArrayNullMarkers {
         NULL_FREE_ATOMIC_ARRAY_2[0] = val2;
         NULLABLE_ARRAY_2[0] = val2;
         NULLABLE_ATOMIC_ARRAY_2[0] = val2;
+        REFERENCE_ARRAY_2[0] = val2;
 
         Asserts.assertEQ(NULL_FREE_ARRAY_2[0], val2);
         Asserts.assertEQ(NULL_FREE_ATOMIC_ARRAY_2[0], val2);
         Asserts.assertEQ(NULLABLE_ARRAY_2[0], val2);
         Asserts.assertEQ(NULLABLE_ATOMIC_ARRAY_2[0], val2);
+        Asserts.assertEQ(REFERENCE_ARRAY_2[0], val2);
 
         NULL_FREE_ARRAY_2[0] = TwoShorts.DEFAULT;
         NULL_FREE_ATOMIC_ARRAY_2[0] = TwoShorts.DEFAULT;
         NULLABLE_ARRAY_2[0] = null;
         NULLABLE_ATOMIC_ARRAY_2[0] = null;
+        REFERENCE_ARRAY_2[0] = null;
 
         TwoInts val3 = new TwoInts(i, i);
         Asserts.assertEQ(NULL_FREE_ARRAY_3[0], TwoInts.DEFAULT);
         Asserts.assertEQ(NULL_FREE_ATOMIC_ARRAY_3[0], TwoInts.DEFAULT);
         Asserts.assertEQ(NULLABLE_ARRAY_3[0], null);
         Asserts.assertEQ(NULLABLE_ATOMIC_ARRAY_3[0], null);
+        Asserts.assertEQ(REFERENCE_ARRAY_3[0], null);
 
         try {
             NULL_FREE_ARRAY_3[0] = null;
@@ -832,22 +893,26 @@ public class TestArrayNullMarkers {
         NULL_FREE_ATOMIC_ARRAY_3[0] = val3;
         NULLABLE_ARRAY_3[0] = val3;
         NULLABLE_ATOMIC_ARRAY_3[0] = val3;
+        REFERENCE_ARRAY_3[0] = val3;
 
         Asserts.assertEQ(NULL_FREE_ARRAY_3[0], val3);
         Asserts.assertEQ(NULL_FREE_ATOMIC_ARRAY_3[0], val3);
         Asserts.assertEQ(NULLABLE_ARRAY_3[0], val3);
         Asserts.assertEQ(NULLABLE_ATOMIC_ARRAY_3[0], val3);
+        Asserts.assertEQ(REFERENCE_ARRAY_3[0], val3);
 
         NULL_FREE_ARRAY_3[0] = TwoInts.DEFAULT;
         NULL_FREE_ATOMIC_ARRAY_3[0] = TwoInts.DEFAULT;
         NULLABLE_ARRAY_3[0] = null;
         NULLABLE_ATOMIC_ARRAY_3[0] = null;
+        REFERENCE_ARRAY_3[0] = null;
 
         TwoLongs val4 = new TwoLongs(i, i);
         Asserts.assertEQ(NULL_FREE_ARRAY_4[0], TwoLongs.DEFAULT);
         Asserts.assertEQ(NULL_FREE_ATOMIC_ARRAY_4[0], TwoLongs.DEFAULT);
         Asserts.assertEQ(NULLABLE_ARRAY_4[0], null);
         Asserts.assertEQ(NULLABLE_ATOMIC_ARRAY_4[0], null);
+        Asserts.assertEQ(REFERENCE_ARRAY_4[0], null);
 
         try {
             NULL_FREE_ARRAY_4[0] = null;
@@ -866,22 +931,26 @@ public class TestArrayNullMarkers {
         NULL_FREE_ATOMIC_ARRAY_4[0] = val4;
         NULLABLE_ARRAY_4[0] = val4;
         NULLABLE_ATOMIC_ARRAY_4[0] = val4;
+        REFERENCE_ARRAY_4[0] = val4;
 
         Asserts.assertEQ(NULL_FREE_ARRAY_4[0], val4);
         Asserts.assertEQ(NULL_FREE_ATOMIC_ARRAY_4[0], val4);
         Asserts.assertEQ(NULLABLE_ARRAY_4[0], val4);
         Asserts.assertEQ(NULLABLE_ATOMIC_ARRAY_4[0], val4);
+        Asserts.assertEQ(REFERENCE_ARRAY_4[0], val4);
 
         NULL_FREE_ARRAY_4[0] = TwoLongs.DEFAULT;
         NULL_FREE_ATOMIC_ARRAY_4[0] = TwoLongs.DEFAULT;
         NULLABLE_ARRAY_4[0] = null;
         NULLABLE_ATOMIC_ARRAY_4[0] = null;
+        REFERENCE_ARRAY_4[0] = null;
 
         ByteAndOop val5 = new ByteAndOop((byte)i, new MyClass(i));
         Asserts.assertEQ(NULL_FREE_ARRAY_5[0], ByteAndOop.DEFAULT);
         Asserts.assertEQ(NULL_FREE_ATOMIC_ARRAY_5[0], ByteAndOop.DEFAULT);
         Asserts.assertEQ(NULLABLE_ARRAY_5[0], null);
         Asserts.assertEQ(NULLABLE_ATOMIC_ARRAY_5[0], null);
+        Asserts.assertEQ(REFERENCE_ARRAY_5[0], null);
 
         try {
             NULL_FREE_ARRAY_5[0] = null;
@@ -900,16 +969,19 @@ public class TestArrayNullMarkers {
         NULL_FREE_ATOMIC_ARRAY_5[0] = val5;
         NULLABLE_ARRAY_5[0] = val5;
         NULLABLE_ATOMIC_ARRAY_5[0] = val5;
+        REFERENCE_ARRAY_5[0] = val5;
 
         Asserts.assertEQ(NULL_FREE_ARRAY_5[0], val5);
         Asserts.assertEQ(NULL_FREE_ATOMIC_ARRAY_5[0], val5);
         Asserts.assertEQ(NULLABLE_ARRAY_5[0], val5);
         Asserts.assertEQ(NULLABLE_ATOMIC_ARRAY_5[0], val5);
+        Asserts.assertEQ(REFERENCE_ARRAY_5[0], val5);
 
         NULL_FREE_ARRAY_5[0] = ByteAndOop.DEFAULT;
         NULL_FREE_ATOMIC_ARRAY_5[0] = ByteAndOop.DEFAULT;
         NULLABLE_ARRAY_5[0] = null;
         NULLABLE_ATOMIC_ARRAY_5[0] = null;
+        REFERENCE_ARRAY_5[0] = null;
     }
 
     // Test correct wiring of memory for flat accesses
@@ -936,41 +1008,49 @@ public class TestArrayNullMarkers {
         OneByte[] nullFreeAtomicArray0 = (OneByte[])ValueClass.newNullRestrictedAtomicArray(OneByte.class, 3, OneByte.DEFAULT);
         OneByte[] nullableArray0 = new OneByte[3];
         OneByte[] nullableAtomicArray0 = (OneByte[])ValueClass.newNullableAtomicArray(OneByte.class, 3);
+        OneByte[] referenceArray0 = (OneByte[])ValueClass.newReferenceArray(OneByte.class, 3);
 
         TwoBytes[] nullFreeArray1 = (TwoBytes[])ValueClass.newNullRestrictedNonAtomicArray(TwoBytes.class, 3, TwoBytes.DEFAULT);
         TwoBytes[] nullFreeAtomicArray1 = (TwoBytes[])ValueClass.newNullRestrictedAtomicArray(TwoBytes.class, 3, TwoBytes.DEFAULT);
         TwoBytes[] nullableArray1 = new TwoBytes[3];
         TwoBytes[] nullableAtomicArray1 = (TwoBytes[])ValueClass.newNullableAtomicArray(TwoBytes.class, 3);
+        TwoBytes[] referenceArray1 = (TwoBytes[])ValueClass.newReferenceArray(TwoBytes.class, 3);
 
         TwoShorts[] nullFreeArray2 = (TwoShorts[])ValueClass.newNullRestrictedNonAtomicArray(TwoShorts.class, 3, TwoShorts.DEFAULT);
         TwoShorts[] nullFreeAtomicArray2 = (TwoShorts[])ValueClass.newNullRestrictedAtomicArray(TwoShorts.class, 3, TwoShorts.DEFAULT);
         TwoShorts[] nullableArray2 = new TwoShorts[3];
         TwoShorts[] nullableAtomicArray2 = (TwoShorts[])ValueClass.newNullableAtomicArray(TwoShorts.class, 3);
+        TwoShorts[] referenceArray2 = (TwoShorts[])ValueClass.newReferenceArray(TwoShorts.class, 3);
 
         TwoInts[] nullFreeArray3 = (TwoInts[])ValueClass.newNullRestrictedNonAtomicArray(TwoInts.class, 3, TwoInts.DEFAULT);
         TwoInts[] nullFreeAtomicArray3 = (TwoInts[])ValueClass.newNullRestrictedAtomicArray(TwoInts.class, 3, TwoInts.DEFAULT);
         TwoInts[] nullableArray3 = new TwoInts[3];
         TwoInts[] nullableAtomicArray3 = (TwoInts[])ValueClass.newNullableAtomicArray(TwoInts.class, 3);
+        TwoInts[] referenceArray3 = (TwoInts[])ValueClass.newReferenceArray(TwoInts.class, 3);
 
         TwoLongs[] nullFreeArray4 = (TwoLongs[])ValueClass.newNullRestrictedNonAtomicArray(TwoLongs.class, 3, TwoLongs.DEFAULT);
         TwoLongs[] nullFreeAtomicArray4 = (TwoLongs[])ValueClass.newNullRestrictedAtomicArray(TwoLongs.class, 3, TwoLongs.DEFAULT);
         TwoLongs[] nullableArray4 = new TwoLongs[3];
         TwoLongs[] nullableAtomicArray4 = (TwoLongs[])ValueClass.newNullableAtomicArray(TwoLongs.class, 3);
+        TwoLongs[] referenceArray4 = (TwoLongs[])ValueClass.newReferenceArray(TwoLongs.class, 3);
 
         ByteAndOop[] nullFreeArray5 = (ByteAndOop[])ValueClass.newNullRestrictedNonAtomicArray(ByteAndOop.class, 3, ByteAndOop.DEFAULT);
         ByteAndOop[] nullFreeAtomicArray5 = (ByteAndOop[])ValueClass.newNullRestrictedAtomicArray(ByteAndOop.class, 3, ByteAndOop.DEFAULT);
         ByteAndOop[] nullableArray5 = new ByteAndOop[3];
         ByteAndOop[] nullableAtomicArray5 = (ByteAndOop[])ValueClass.newNullableAtomicArray(ByteAndOop.class, 3);
+        ByteAndOop[] referenceArray5 = (ByteAndOop[])ValueClass.newReferenceArray(ByteAndOop.class, 3);
 
         IntAndArrayOop[] nullFreeArray6 = (IntAndArrayOop[])ValueClass.newNullRestrictedNonAtomicArray(IntAndArrayOop.class, 3, IntAndArrayOop.DEFAULT);
         IntAndArrayOop[] nullFreeAtomicArray6 = (IntAndArrayOop[])ValueClass.newNullRestrictedAtomicArray(IntAndArrayOop.class, 3, IntAndArrayOop.DEFAULT);
         IntAndArrayOop[] nullableArray6 = new IntAndArrayOop[3];
         IntAndArrayOop[] nullableAtomicArray6 = (IntAndArrayOop[])ValueClass.newNullableAtomicArray(IntAndArrayOop.class, 3);
+        IntAndArrayOop[] referenceArray6 = (IntAndArrayOop[])ValueClass.newReferenceArray(IntAndArrayOop.class, 3);
 
         MyValueEmpty[] nullFreeArrayEmpty = (MyValueEmpty[])ValueClass.newNullRestrictedNonAtomicArray(MyValueEmpty.class, 3, MyValueEmpty.DEFAULT);
         MyValueEmpty[] nullFreeAtomicArrayEmpty = (MyValueEmpty[])ValueClass.newNullRestrictedAtomicArray(MyValueEmpty.class, 3, MyValueEmpty.DEFAULT);
         MyValueEmpty[] nullableArrayEmpty = new MyValueEmpty[3];
         MyValueEmpty[] nullableAtomicArrayEmpty = (MyValueEmpty[])ValueClass.newNullableAtomicArray(MyValueEmpty.class, 3);
+        MyValueEmpty[] referenceArrayEmpty = (MyValueEmpty[])ValueClass.newReferenceArray(MyValueEmpty.class, 3);
 
         // Write canary values to detect out of bound writes
         nullFreeArray0[0] = CANARY0;
@@ -981,6 +1061,8 @@ public class TestArrayNullMarkers {
         nullableArray0[2] = CANARY0;
         nullableAtomicArray0[0] = CANARY0;
         nullableAtomicArray0[2] = CANARY0;
+        referenceArray0[0] = CANARY0;
+        referenceArray0[2] = CANARY0;
 
         nullFreeArray1[0] = CANARY1;
         nullFreeArray1[2] = CANARY1;
@@ -990,6 +1072,8 @@ public class TestArrayNullMarkers {
         nullableArray1[2] = CANARY1;
         nullableAtomicArray1[0] = CANARY1;
         nullableAtomicArray1[2] = CANARY1;
+        referenceArray1[0] = CANARY1;
+        referenceArray1[2] = CANARY1;
 
         nullFreeArray2[0] = CANARY2;
         nullFreeArray2[2] = CANARY2;
@@ -999,6 +1083,8 @@ public class TestArrayNullMarkers {
         nullableArray2[2] = CANARY2;
         nullableAtomicArray2[0] = CANARY2;
         nullableAtomicArray2[2] = CANARY2;
+        referenceArray2[0] = CANARY2;
+        referenceArray2[2] = CANARY2;
 
         nullFreeArray3[0] = CANARY3;
         nullFreeArray3[2] = CANARY3;
@@ -1008,6 +1094,9 @@ public class TestArrayNullMarkers {
         nullableArray3[2] = CANARY3;
         nullableAtomicArray3[0] = CANARY3;
         nullableAtomicArray3[2] = CANARY3;
+        referenceArray3[0] = CANARY3;
+        referenceArray3[2] = CANARY3;
+
 
         nullFreeArray4[0] = CANARY4;
         nullFreeArray4[2] = CANARY4;
@@ -1017,6 +1106,8 @@ public class TestArrayNullMarkers {
         nullableArray4[2] = CANARY4;
         nullableAtomicArray4[0] = CANARY4;
         nullableAtomicArray4[2] = CANARY4;
+        referenceArray4[0] = CANARY4;
+        referenceArray4[2] = CANARY4;
 
         nullFreeArray5[0] = CANARY5;
         nullFreeArray5[2] = CANARY5;
@@ -1026,6 +1117,8 @@ public class TestArrayNullMarkers {
         nullableArray5[2] = CANARY5;
         nullableAtomicArray5[0] = CANARY5;
         nullableAtomicArray5[2] = CANARY5;
+        referenceArray5[0] = CANARY5;
+        referenceArray5[2] = CANARY5;
 
         final int LIMIT = 50_000;
         for (int i = -50_000; i < LIMIT; ++i) {
@@ -1057,6 +1150,13 @@ public class TestArrayNullMarkers {
             Asserts.assertEQ(testRead0(nullableAtomicArray0, 1), null);
             checkCanary0(nullableAtomicArray0);
 
+            testWrite0(referenceArray0, 1, val0);
+            Asserts.assertEQ(testRead0(referenceArray0, 1), val0);
+            checkCanary0(referenceArray0);
+            testWrite0(referenceArray0, 1, null);
+            Asserts.assertEQ(testRead0(referenceArray0, 1), null);
+            checkCanary0(referenceArray0);
+
             testWrite1(nullFreeArray1, 1, val1);
             Asserts.assertEQ(testRead1(nullFreeArray1, 1), val1);
             checkCanary1(nullFreeArray1);
@@ -1078,6 +1178,13 @@ public class TestArrayNullMarkers {
             testWrite1(nullableAtomicArray1, 1, null);
             Asserts.assertEQ(testRead1(nullableAtomicArray1, 1), null);
             checkCanary1(nullableAtomicArray1);
+
+            testWrite1(referenceArray1, 1, val1);
+            Asserts.assertEQ(testRead1(referenceArray1, 1), val1);
+            checkCanary1(referenceArray1);
+            testWrite1(referenceArray1, 1, null);
+            Asserts.assertEQ(testRead1(referenceArray1, 1), null);
+            checkCanary1(referenceArray1);
 
             testWrite2(nullFreeArray2, 1, val2);
             Asserts.assertEQ(testRead2(nullFreeArray2, 1), val2);
@@ -1101,6 +1208,13 @@ public class TestArrayNullMarkers {
             Asserts.assertEQ(testRead2(nullableAtomicArray2, 1), null);
             checkCanary2(nullableAtomicArray2);
 
+            testWrite2(referenceArray2, 1, val2);
+            Asserts.assertEQ(testRead2(referenceArray2, 1), val2);
+            checkCanary2(referenceArray2);
+            testWrite2(referenceArray2, 1, null);
+            Asserts.assertEQ(testRead2(referenceArray2, 1), null);
+            checkCanary2(referenceArray2);
+
             testWrite3(nullFreeArray3, 1, val3);
             Asserts.assertEQ(testRead3(nullFreeArray3, 1), val3);
             checkCanary3(nullFreeArray3);
@@ -1122,6 +1236,13 @@ public class TestArrayNullMarkers {
             testWrite3(nullableAtomicArray3, 1, null);
             Asserts.assertEQ(testRead3(nullableAtomicArray3, 1), null);
             checkCanary3(nullableAtomicArray3);
+
+            testWrite3(referenceArray3, 1, val3);
+            Asserts.assertEQ(testRead3(referenceArray3, 1), val3);
+            checkCanary3(referenceArray3);
+            testWrite3(referenceArray3, 1, null);
+            Asserts.assertEQ(testRead3(referenceArray3, 1), null);
+            checkCanary3(referenceArray3);
 
             testWrite4(nullFreeArray4, 1, val4);
             Asserts.assertEQ(testRead4(nullFreeArray4, 1), val4);
@@ -1145,11 +1266,19 @@ public class TestArrayNullMarkers {
             Asserts.assertEQ(testRead4(nullableAtomicArray4, 1), null);
             checkCanary4(nullableAtomicArray4);
 
+            testWrite4(referenceArray4, 1, val4);
+            Asserts.assertEQ(testRead4(referenceArray4, 1), val4);
+            checkCanary4(referenceArray4);
+            testWrite4(referenceArray4, 1, null);
+            Asserts.assertEQ(testRead4(referenceArray4, 1), null);
+            checkCanary4(referenceArray4);
+
             ByteAndOop val5 = new ByteAndOop((byte)i, new MyClass(i));
             testWrite5(nullFreeArray5, 1, val5);
             testWrite5(nullFreeAtomicArray5, 1, val5);
             testWrite5(nullableArray5, 1, val5);
             testWrite5(nullableAtomicArray5, 1, val5);
+            testWrite5(referenceArray5, 1, val5);
 
             IntAndArrayOop val6 = new IntAndArrayOop(i, new MyClass[1]);
             nullFreeArray6[1] = val6;
@@ -1160,18 +1289,23 @@ public class TestArrayNullMarkers {
             nullableArray6[2] = nullableArray6[1];
             nullableAtomicArray6[1] = val6;
             nullableAtomicArray6[2] = nullableAtomicArray6[1];
+            referenceArray6[1] = val6;
+            referenceArray6[2] = referenceArray6[1];
             Asserts.assertEQ(nullFreeArray6[0], new IntAndArrayOop(0, null));
             Asserts.assertEQ(nullFreeAtomicArray6[0], new IntAndArrayOop(0, null));
             Asserts.assertEQ(nullableArray6[0], null);
             Asserts.assertEQ(nullableAtomicArray6[0], null);
+            Asserts.assertEQ(referenceArray6[0], null);
             Asserts.assertEQ(nullFreeArray6[1], val6);
             Asserts.assertEQ(nullFreeAtomicArray6[1], val6);
             Asserts.assertEQ(nullableArray6[1], val6);
             Asserts.assertEQ(nullableAtomicArray6[1], val6);
+            Asserts.assertEQ(referenceArray6[1], val6);
             Asserts.assertEQ(nullFreeArray6[2], val6);
             Asserts.assertEQ(nullFreeAtomicArray6[2], val6);
             Asserts.assertEQ(nullableArray6[2], val6);
             Asserts.assertEQ(nullableAtomicArray6[2], val6);
+            Asserts.assertEQ(referenceArray6[2], val6);
 
             // Test empty arrays
             MyValueEmpty valEmpty = new MyValueEmpty();
@@ -1183,18 +1317,23 @@ public class TestArrayNullMarkers {
             nullableArrayEmpty[2] = nullableArrayEmpty[1];
             nullableAtomicArrayEmpty[1] = valEmpty;
             nullableAtomicArrayEmpty[2] = nullableAtomicArrayEmpty[1];
+            referenceArrayEmpty[1] = valEmpty;
+            referenceArrayEmpty[2] = referenceArrayEmpty[1];
             Asserts.assertEQ(nullFreeArrayEmpty[0], new MyValueEmpty());
             Asserts.assertEQ(nullFreeAtomicArrayEmpty[0], new MyValueEmpty());
             Asserts.assertEQ(nullableArrayEmpty[0], null);
             Asserts.assertEQ(nullableAtomicArrayEmpty[0], null);
+            Asserts.assertEQ(referenceArrayEmpty[0], null);
             Asserts.assertEQ(nullFreeArrayEmpty[1], valEmpty);
             Asserts.assertEQ(nullFreeAtomicArrayEmpty[1], valEmpty);
             Asserts.assertEQ(nullableArrayEmpty[1], valEmpty);
             Asserts.assertEQ(nullableAtomicArrayEmpty[1], valEmpty);
+            Asserts.assertEQ(referenceArrayEmpty[1], valEmpty);
             Asserts.assertEQ(nullFreeArrayEmpty[2], valEmpty);
             Asserts.assertEQ(nullFreeAtomicArrayEmpty[2], valEmpty);
             Asserts.assertEQ(nullableArrayEmpty[2], valEmpty);
             Asserts.assertEQ(nullableAtomicArrayEmpty[2], valEmpty);
+            Asserts.assertEQ(referenceArrayEmpty[2], valEmpty);
 
             if (i > (LIMIT - 50)) {
                 // After warmup, produce some garbage to trigger GC
@@ -1221,6 +1360,13 @@ public class TestArrayNullMarkers {
             Asserts.assertEQ(testRead5(nullableAtomicArray5, 1), null);
             checkCanary5(nullableAtomicArray5);
 
+            Asserts.assertEQ(testRead5(referenceArray5, 1), val5);
+            checkCanary5(referenceArray5);
+
+            testWrite5(referenceArray5, 1, null);
+            Asserts.assertEQ(testRead5(referenceArray5, 1), null);
+            checkCanary5(referenceArray5);
+
             // Test intrinsics
             TwoBytes[] res = testNullRestrictedArrayIntrinsic(3, 1, val1);
             Asserts.assertEQ(testRead1(res, 1), val1);
@@ -1241,6 +1387,10 @@ public class TestArrayNullMarkers {
             res = testNullableAtomicArrayIntrinsic(3, 1, val1);
             Asserts.assertEQ(testRead1(res, 1), val1);
             res = testNullableAtomicArrayIntrinsic(3, 2, null);
+            Asserts.assertEQ(testRead1(res, 2), null);
+            res = testReferenceArrayIntrinsic(3, 1, val1);
+            Asserts.assertEQ(testRead1(res, 1), val1);
+            res = testReferenceArrayIntrinsic(3, 2, null);
             Asserts.assertEQ(testRead1(res, 2), null);
 
             testProfiling();
@@ -1272,15 +1422,24 @@ public class TestArrayNullMarkers {
             Asserts.assertEQ(testRead6(nullableAtomicArray1, 1), null);
             checkCanary1(nullableAtomicArray1);
 
+            testWrite6(referenceArray1, 1, val1);
+            Asserts.assertEQ(testRead6(referenceArray1, 1), val1);
+            checkCanary1(referenceArray1);
+            testWrite6(referenceArray1, 1, null);
+            Asserts.assertEQ(testRead6(referenceArray1, 1), null);
+            checkCanary1(referenceArray1);
+
             // Test scalar replacement of array allocations
             testScalarReplacement1(val0, null, false);
             testScalarReplacement2(val0, null, false);
             testScalarReplacement3(val0, null, false);
             testScalarReplacement4(val0, null, false);
-            testScalarReplacement5(val1, false);
+            testScalarReplacement5(val0, null, false);
             testScalarReplacement6(val1, false);
             testScalarReplacement7(val1, false);
             testScalarReplacement8(val1, false);
+            testScalarReplacement9(val1, false);
+            testScalarReplacement10(val1, false);
 
             // Test access to constant arrays
             testConstantArrays(i);
@@ -1435,9 +1594,11 @@ public class TestArrayNullMarkers {
         testScalarReplacement2(CANARY0, null, true);
         testScalarReplacement3(CANARY0, null, true);
         testScalarReplacement4(CANARY0, null, true);
-        testScalarReplacement5(CANARY1, true);
+        testScalarReplacement5(CANARY0, null, true);
         testScalarReplacement6(CANARY1, true);
         testScalarReplacement7(CANARY1, true);
         testScalarReplacement8(CANARY1, true);
+        testScalarReplacement9(CANARY1, true);
+        testScalarReplacement10(CANARY1, true);
     }
 }
