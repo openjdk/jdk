@@ -2605,7 +2605,7 @@ JRT_END
 const TypeFunc* OptoRuntime::store_unknown_value_Type() {
   // create input type (domain)
   const Type** fields = TypeTuple::fields(3);
-  fields[TypeFunc::Parms] = TypeInstPtr::NOTNULL;
+  fields[TypeFunc::Parms] = TypeInstPtr::BOTTOM;
   fields[TypeFunc::Parms+1] = TypeOopPtr::NOTNULL;
   fields[TypeFunc::Parms+2] = TypeInt::POS;
 
