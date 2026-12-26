@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiFunction;
+import java.util.function.Supplier;
 import javax.net.ssl.HandshakeCompletedListener;
 import javax.net.ssl.SSLException;
 import javax.net.ssl.SSLHandshakeException;
@@ -84,6 +85,8 @@ public final class SSLSocketImpl
      * - do not throw IOExceptions, throw SSLExceptions (or a subclass)
      */
 
+    private static final String UNAVAILABLE = "<unavailable>";
+
     final SSLContextImpl            sslContext;
     final TransportContext          conContext;
 
@@ -91,6 +94,8 @@ public final class SSLSocketImpl
     private final AppOutputStream   appOutput = new AppOutputStream();
 
     private String                  peerHost;
+    private volatile InetSocketAddress debugRemoteEndpoint;
+    private volatile InetSocketAddress debugLocalEndpoint;
     private boolean                 autoClose;
     private boolean                 isConnected;
     private volatile boolean        tlsIsClosed;
@@ -289,6 +294,14 @@ public final class SSLSocketImpl
     }
 
     @Override
+    public void bind(SocketAddress bindpoint) throws IOException {
+        super.bind(bindpoint);
+        if (SSLLogger.isOn()) {
+            debugLocalEndpoint = debugEndpoint(this::getLocalSocketAddress);
+        }
+    }
+
+    @Override
     public void connect(SocketAddress endpoint,
             int timeout) throws IOException {
 
@@ -371,7 +384,7 @@ public final class SSLSocketImpl
             ensureNegotiated(false);
         } catch (IOException ioe) {
             if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.HANDSHAKE)) {
-                SSLLogger.severe("handshake failed", ioe);
+                SSLLogger.severe("handshake failed", debugInfo(), ioe);
             }
 
             return new SSLSessionImpl();
@@ -445,6 +458,14 @@ public final class SSLSocketImpl
             }
 
             try {
+                if (SSLLogger.isOn() &&
+                        SSLLogger.isOn(SSLLogger.Opt.HANDSHAKE)) {
+                    // TLS 1.3 uses this path for post-handshake key updates.
+                    boolean keyUpdate = conContext.isNegotiated &&
+                            conContext.protocolVersion.useTLS13PlusSpec();
+                    SSLLogger.fine(keyUpdate ? "Starting SSL key update" :
+                            "Starting SSL handshake", debugInfo());
+                }
                 conContext.kickstart();
 
                 // All initial handshaking goes through this operation until we
@@ -574,7 +595,7 @@ public final class SSLSocketImpl
         }
 
         if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.SSL)) {
-            SSLLogger.fine("duplex close of SSLSocket");
+            SSLLogger.fine("duplex close of SSLSocket", debugInfo());
         }
 
         try {
@@ -592,7 +613,9 @@ public final class SSLSocketImpl
         } catch (IOException ioe) {
             // ignore the exception
             if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.SSL)) {
-                SSLLogger.warning("SSLSocket duplex close failed. Debug info only. Exception details:", ioe);
+                SSLLogger.warning("SSLSocket duplex close failed. " +
+                        "Debug info only. Exception details:",
+                        debugInfo(), ioe);
             }
         } finally {
             if (!isClosed()) {
@@ -602,7 +625,9 @@ public final class SSLSocketImpl
                 } catch (IOException ioe) {
                     // ignore the exception
                     if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.SSL)) {
-                        SSLLogger.warning("SSLSocket close failed. Debug info only. Exception details:", ioe);
+                        SSLLogger.warning("SSLSocket close failed. " +
+                                "Debug info only. Exception details:",
+                                debugInfo(), ioe);
                     }
                 } finally {
                     tlsIsClosed = true;
@@ -835,7 +860,7 @@ public final class SSLSocketImpl
         }
 
         if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.SSL)) {
-            SSLLogger.fine("close inbound of SSLSocket");
+            SSLLogger.fine("close inbound of SSLSocket", debugInfo());
         }
 
         // Is it ready to close inbound?
@@ -871,7 +896,7 @@ public final class SSLSocketImpl
         }
 
         if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.SSL)) {
-            SSLLogger.fine("close outbound of SSLSocket");
+            SSLLogger.fine("close outbound of SSLSocket", debugInfo());
         }
         conContext.closeOutbound();
 
@@ -1146,7 +1171,9 @@ public final class SSLSocketImpl
             } catch (IOException ioe) {
                 // ignore the exception
                 if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.SSL)) {
-                    SSLLogger.warning("input stream close failed. Debug info only. Exception details:", ioe);
+                    SSLLogger.warning("input stream close failed. " +
+                            "Debug info only. Exception details:",
+                            debugInfo(), ioe);
                 }
             }
         }
@@ -1339,7 +1366,9 @@ public final class SSLSocketImpl
             } catch (IOException ioe) {
                 // ignore the exception
                 if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.SSL)) {
-                    SSLLogger.warning("output stream close failed. Debug info only. Exception details:", ioe);
+                    SSLLogger.warning("output stream close failed. " +
+                            "Debug info only. Exception details:",
+                            debugInfo(), ioe);
                 }
             }
         }
@@ -1608,6 +1637,14 @@ public final class SSLSocketImpl
             conContext.outputRecord.setDeliverStream(sockOutput);
 
             this.isConnected = true;
+            if (SSLLogger.isOn()) {
+                debugRemoteEndpoint =
+                        debugEndpoint(this::getRemoteSocketAddress);
+                debugLocalEndpoint = debugEndpoint(this::getLocalSocketAddress);
+                if (SSLLogger.isOn(SSLLogger.Opt.SSL)) {
+                    SSLLogger.fine("SSLSocket connected", debugInfo());
+                }
+            }
         } finally {
             socketLock.unlock();
         }
@@ -1679,7 +1716,7 @@ public final class SSLSocketImpl
      */
     private void handleException(Exception cause) throws IOException {
         if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.SSL)) {
-            SSLLogger.warning("handling exception", cause);
+            SSLLogger.warning("handling exception", debugInfo(), cause);
         }
 
         throw switch (cause) {
@@ -1754,6 +1791,43 @@ public final class SSLSocketImpl
         }
     }
 
+    private static InetSocketAddress debugEndpoint(
+            Supplier<SocketAddress> getter) {
+        try {
+            if (getter.get() instanceof InetSocketAddress endpoint &&
+                    !endpoint.isUnresolved()) {
+                return endpoint;
+            }
+        } catch (RuntimeException ignored) {
+            // Layered sockets can provide their own endpoint accessors.
+        }
+        return null;
+    }
+
+    // SSLLogger evaluates this parameter only when the message is loggable.
+    Supplier<String> debugInfo() {
+        return this::formatDebugInfo;
+    }
+
+    // Use cached endpoints so close and failure logging never calls the
+    // underlying socket, whose local address can also change after closure.
+    private String formatDebugInfo() {
+        InetSocketAddress remote = debugRemoteEndpoint;
+        InetSocketAddress local = debugLocalEndpoint;
+        return "SSLSocket[peerHost=" +
+                (peerHost == null ? UNAVAILABLE : peerHost) +
+                ", remoteAddress=" + (remote == null ?
+                        UNAVAILABLE : remote.getAddress().getHostAddress()) +
+                ", remotePort=" + (remote == null ?
+                        UNAVAILABLE : Integer.toString(remote.getPort())) +
+                ", localAddress=" + (local == null ?
+                        UNAVAILABLE : local.getAddress().getHostAddress()) +
+                ", localPort=" + (local == null ?
+                        UNAVAILABLE : Integer.toString(local.getPort())) +
+                ", mode=" + (conContext.sslConfig.isClientMode ?
+                        "client" : "server") + "]";
+    }
+
     @Override
     public String toString() {
         return "SSLSocket[" +
@@ -1766,7 +1840,8 @@ public final class SSLSocketImpl
     private void closeSocket(boolean selfInitiated) throws IOException {
         if (SSLLogger.isOn() && SSLLogger.isOn(SSLLogger.Opt.SSL)) {
             SSLLogger.fine("close the SSL connection " +
-                (selfInitiated ? "(initiative)" : "(passive)"));
+                    (selfInitiated ? "(initiative)" : "(passive)"),
+                    debugInfo());
         }
 
         if (autoClose || !isLayered()) {
