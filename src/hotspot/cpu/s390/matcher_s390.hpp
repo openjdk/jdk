@@ -200,4 +200,7 @@
     return false;
   }
 
+  // AvoidLosableStateAtTraps is not supported (see NoTrapPlatform).
+  static const NoTrapPlatform* no_trap() { return nullptr; }
+
 #endif // CPU_S390_MATCHER_S390_HPP

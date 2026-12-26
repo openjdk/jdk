@@ -46,6 +46,17 @@ static bool is_valid_gp(Register reg) {
   return reg->is_valid() && (reg->encoding() < (UseAPX ? 32 : 16));
 }
 
+// Whether the stub saves the caller's MXCSR and runs Java code with the standard one. On Windows
+// it is needed only with AvoidLosableStateAtTraps, where Java code must not run with FP exceptions
+// unmasked.
+static bool saves_mxcsr() {
+#ifdef _WIN64
+  return AvoidLosableStateAtTraps;
+#else
+  return true;
+#endif
+}
+
 // for callee saved regs, according to the caller's ABI
 static int compute_reg_save_area_size(const ABIDescriptor& abi) {
   int size = 0;
@@ -68,10 +79,9 @@ static int compute_reg_save_area_size(const ABIDescriptor& abi) {
     }
   }
 
-#ifndef _WIN64
-  // for mxcsr
-  size += 8;
-#endif
+  if (saves_mxcsr()) {
+    size += 8; // for mxcsr
+  }
 
   return size;
 }
@@ -80,7 +90,7 @@ static void preserve_callee_saved_registers(MacroAssembler* _masm, const ABIDesc
   // 1. iterate all registers in the architecture
   //     - check if they are volatile or not for the given abi
   //     - if NOT, we need to save it here
-  // 2. save mxcsr on non-windows platforms
+  // 2. save mxcsr where saves_mxcsr()
 
   int offset = reg_save_area_offset;
 
@@ -108,8 +118,7 @@ static void preserve_callee_saved_registers(MacroAssembler* _masm, const ABIDesc
     }
   }
 
-#ifndef _WIN64
-  {
+  if (saves_mxcsr()) {
     const Address mxcsr_save(rsp, offset);
     Label skip_ldmx;
     __ cmp32_mxcsr_std(mxcsr_save, rax, rscratch1);
@@ -118,7 +127,6 @@ static void preserve_callee_saved_registers(MacroAssembler* _masm, const ABIDesc
     __ ldmxcsr(mxcsr_std, rscratch1);
     __ bind(skip_ldmx);
   }
-#endif
 
   __ block_comment("} preserve_callee_saved_regs ");
 }
@@ -127,7 +135,7 @@ static void restore_callee_saved_registers(MacroAssembler* _masm, const ABIDescr
   // 1. iterate all registers in the architecture
   //     - check if they are volatile or not for the given abi
   //     - if NOT, we need to restore it here
-  // 2. restore mxcsr on non-windows platforms
+  // 2. restore mxcsr where saves_mxcsr()
 
   int offset = reg_save_area_offset;
 
@@ -155,15 +163,29 @@ static void restore_callee_saved_registers(MacroAssembler* _masm, const ABIDescr
     }
   }
 
-#ifndef _WIN64
-  const Address mxcsr_save(rsp, offset);
-  __ ldmxcsr(mxcsr_save);
-#endif
+  if (saves_mxcsr()) {
+    const Address mxcsr_save(rsp, offset);
+    Label skip_ldmx;
+    if (AvoidLosableStateAtTraps) {
+      // Java code leaves the control bits standard, so the reload is skipped when the caller's
+      // control bits were standard too. The status bits are not preserved across calls.
+      __ movl(rscratch1, mxcsr_save);
+      if (EnableX86ECoreOpts) {
+        __ orl(rscratch1, 0x003f);
+      } else {
+        __ andl(rscratch1, 0xFFC0);
+      }
+      __ cmp32(rscratch1, ExternalAddress(StubRoutines::x86::addr_mxcsr_std()), rscratch2);
+      __ jcc(Assembler::equal, skip_ldmx);
+    }
+    __ ldmxcsr(mxcsr_save);
+    __ bind(skip_ldmx);
+  }
 
   __ block_comment("} restore_callee_saved_regs ");
 }
 
-static const int upcall_stub_code_base_size = 1200;
+static const int upcall_stub_code_base_size = 1232;
 static const int upcall_stub_size_per_arg = 16;
 
 address UpcallLinker::make_upcall_stub(jobject receiver, Symbol* signature,

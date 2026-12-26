@@ -240,4 +240,7 @@
            (byte_origin & 3) != 0;
   }
 
+  // The AvoidLosableStateAtTraps platform support (see NoTrapPlatform), or null if not in use.
+  static const NoTrapPlatform* no_trap();
+
 #endif // CPU_X86_MATCHER_X86_HPP

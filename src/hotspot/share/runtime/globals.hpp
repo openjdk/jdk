@@ -786,6 +786,11 @@ const int ObjectAlignmentInBytes = 8;
   product(bool, RestoreMXCSROnJNICalls, false,                              \
           "Restore MXCSR when returning from JNI calls")                    \
                                                                             \
+  product(bool, AvoidLosableStateAtTraps, WINDOWS_ONLY(true) NOT_WINDOWS(false), DIAGNOSTIC, \
+          "Generate compiled code that takes no resumed hardware "          \
+          "exception while extended register state that some Windows "      \
+          "kernels lose on resume is live (x64 and AArch64)")               \
+                                                                            \
   product(bool, CheckJNICalls, false,                                       \
           "Verify all arguments to JNI calls")                              \
                                                                             \

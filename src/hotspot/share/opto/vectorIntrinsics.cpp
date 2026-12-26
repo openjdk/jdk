@@ -1176,9 +1176,15 @@ bool LibraryCallKit::inline_vector_mem_masked_operation(bool is_store) {
     return false;
   }
 
-  // Can base be null? Otherwise, always on-heap access.
-  bool can_access_non_heap = TypePtr::NULL_PTR->higher_equal(gvn().type(base));
-  if (can_access_non_heap) {
+  // A membar is only needed when the base may or may not be null, so the access can be on or off
+  // heap (see C2Access::needs_cpu_membar()). An always null base is a raw access, ordered by the
+  // raw memory slice. Without the membar, the segment and scope checks of a loop over native
+  // memory can be hoisted out of it.
+  const Type* const base_type = gvn().type(base);
+  const bool in_native = TypePtr::NULL_PTR == base_type; // base always null
+  const bool in_heap   = !TypePtr::NULL_PTR->higher_equal(base_type); // base never null
+  const bool needs_cpu_membar = !in_heap && !in_native;
+  if (needs_cpu_membar) {
     insert_mem_bar(Op_MemBarCPUOrder);
   }
 
@@ -1249,7 +1255,7 @@ bool LibraryCallKit::inline_vector_mem_masked_operation(bool is_store) {
 
   old_state.discard();
 
-  if (can_access_non_heap) {
+  if (needs_cpu_membar) {
     insert_mem_bar(Op_MemBarCPUOrder);
   }
 

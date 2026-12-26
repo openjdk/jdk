@@ -2774,7 +2774,10 @@ SafepointBlob* SharedRuntime::generate_handler_blob(StubId id, address call_ptr)
   address call_pc = nullptr;
   int frame_size_in_words;
   bool cause_return = (id == StubId::shared_polling_page_return_handler_id);
-  RegisterSaver reg_save(id == StubId::shared_polling_page_vectors_safepoint_handler_id /* save_vectors */);
+  // A branch poll (see C2LoopPollStub) is taken with losable SVE state live, so it saves the
+  // vectors and predicates. Like a trapping poll, it resumes past the poll.
+  bool branch_poll = (id == StubId::shared_polling_page_branch_safepoint_handler_id);
+  RegisterSaver reg_save(id == StubId::shared_polling_page_vectors_safepoint_handler_id || branch_poll /* save_vectors */);
 
   // When the signal occurred, the LR was either signed and stored on the stack (in which
   // case it will be restored from the stack before being used) or unsigned and not stored
@@ -2844,18 +2847,28 @@ SafepointBlob* SharedRuntime::generate_handler_blob(StubId id, address call_ptr)
     __ authenticate_return_address(r20);
 
 #ifdef ASSERT
-    // Verify the correct encoding of the poll we're about to skip.
-    // See NativeInstruction::is_ldrw_to_zr()
-    __ ldrw(rscratch1, Address(r20));
-    __ ubfx(rscratch2, rscratch1, 22, 10);
-    __ cmpw(rscratch2, 0b1011100101);
-    __ br(Assembler::NE, bail);
-    __ ubfx(rscratch2, rscratch1, 0, 5);
-    __ cmpw(rscratch2, 0b11111);
-    __ br(Assembler::NE, bail);
+    if (branch_poll) {
+      // Verify that the branch poll we're about to skip ends with a b.cond.
+      __ ldrw(rscratch1, Address(r20, MacroAssembler::branch_safepoint_poll_size() - NativeInstruction::instruction_size));
+      __ ubfx(rscratch2, rscratch1, 24, 8);
+      __ cmpw(rscratch2, 0b01010100);
+      __ br(Assembler::NE, bail);
+    } else {
+      // Verify the correct encoding of the poll we're about to skip.
+      // See NativeInstruction::is_ldrw_to_zr()
+      __ ldrw(rscratch1, Address(r20));
+      __ ubfx(rscratch2, rscratch1, 22, 10);
+      __ cmpw(rscratch2, 0b1011100101);
+      __ br(Assembler::NE, bail);
+      __ ubfx(rscratch2, rscratch1, 0, 5);
+      __ cmpw(rscratch2, 0b11111);
+      __ br(Assembler::NE, bail);
+    }
 #endif
-    // Adjust return pc forward to step over the safepoint poll instruction
-    __ add(r20, r20, NativeInstruction::instruction_size);
+    // Adjust return pc forward to step over the safepoint poll. Returning to a branch poll
+    // would retake it at once while the pending operation cannot be processed yet (a suspend
+    // of a thread that disables suspension), so the thread would never leave that state.
+    __ add(r20, r20, branch_poll ? MacroAssembler::branch_safepoint_poll_size() : NativeInstruction::instruction_size);
     __ protect_return_address(r20);
     __ str(r20, Address(rfp, wordSize));
   }
