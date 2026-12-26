@@ -1821,10 +1821,11 @@ public class RMIConnector implements JMXConnector, Serializable, JMXAddressable 
 
         // Default filter.  Intentionally does NOT end in "!*", to leave some classes UNDECIDED.
         private static final String DEFAULT_URL_FILTER_PATTERN =
-            // Permit proxy classes including older style jdk.proxy1.$Proxy0
             "java.lang.reflect.Proxy;" +
+            "java.lang.String;" +
             "java.rmi.server.RemoteObjectInvocationHandler;" +
-            "jdk.proxy*;" +
+            "java.security.cert.**;" +                            // e.g. java.security.cert.Certificate$CertificateRep
+            "jdk.proxy*;" +                                       // e.g. jdk.proxy1.$Proxy0
             "java.rmi.server.RemoteStub;" +
             "java.rmi.server.RemoteObject;" +
             "javax.management.remote.rmi.RMIServerImpl_Stub;";
@@ -1849,6 +1850,7 @@ public class RMIConnector implements JMXConnector, Serializable, JMXAddressable 
         }
 
         @Override
+        @SuppressWarnings("removal")
         public Status checkInput(FilterInfo info) {
             Status status = Status.UNDECIDED;
             // Check custom filters, if set.  Try next filter if UNDECIDED.
@@ -1868,14 +1870,25 @@ public class RMIConnector implements JMXConnector, Serializable, JMXAddressable 
             if (status != Status.UNDECIDED) {
                 return status;
             }
-            // Finally, permit client socket factory or RMIServer, to avoid requiring an exhaustive filter.
-            // Otherwise, return REJECTED.
             Class<?> c = info.serialClass();
             if (c == null) {
                 return Status.UNDECIDED;
             }
+            // Permit primitives, and check array types.
+            // To avoid requiring an exhaustive filter, permit client socket factory, RMIServer and certififcates.
+            // Otherwise, return REJECTED.
+            while (c.isArray()) {
+                c = c.getComponentType();
+            }
+            if (c.isPrimitive()) {
+                return Status.ALLOWED;
+            }
             if (RMIClientSocketFactory.class.isAssignableFrom(c)
-                || RMIServer.class.isAssignableFrom(c)) {
+                || RMIServer.class.isAssignableFrom(c)
+                || java.security.cert.Certificate.class.isAssignableFrom(c)
+                || java.security.Certificate.class.isAssignableFrom(c) // deprecated
+                || javax.security.cert.Certificate.class.isAssignableFrom(c) // deprecated
+                ) {
                 return Status.ALLOWED;
             } else {
                 return Status.REJECTED;
