@@ -2844,6 +2844,7 @@ public class Attr extends JCTree.Visitor {
         List<Type> argtypes = argtypesBuf.toList();
         List<Type> typeargtypes = attribTypes(tree.typeargs, localEnv);
 
+        InferenceContext inferenceContext = resultInfo.checkContext.inferenceContext();
         if (clazztype.hasTag(CLASS) || clazztype.hasTag(ERROR)) {
             // Enums may not be instantiated except implicitly
             if ((clazztype.tsym.flags_field & Flags.ENUM) != 0 &&
@@ -2935,7 +2936,16 @@ public class Attr extends JCTree.Visitor {
                 }
             }
 
-            chk.checkRequiresIdentity(tree, env.info.lint);
+            // Defer the identity check until diamond inference is complete.
+            Lint lint = env.info.lint;
+            if (cdef == null && TreeInfo.isDiamond(tree) && inferenceContext.free(tree.clazz.type)) {
+                inferenceContext.addFreeTypeListener(List.of(tree.clazz.type), instantiatedContext -> {
+                    tree.clazz.type = instantiatedContext.asInstType(tree.clazz.type);
+                    chk.checkRequiresIdentity(tree, lint);
+                });
+            } else {
+                chk.checkRequiresIdentity(tree, lint);
+            }
 
             if (cdef != null) {
                 visitAnonymousClassDefinition(tree, clazz, clazztype, cdef, localEnv, argtypes, typeargtypes, pkind);
@@ -2946,7 +2956,6 @@ public class Attr extends JCTree.Visitor {
                 owntype = clazztype;
         }
         result = check(tree, owntype, KindSelector.VAL, resultInfo);
-        InferenceContext inferenceContext = resultInfo.checkContext.inferenceContext();
         if (tree.constructorType != null && inferenceContext.free(tree.constructorType)) {
             //we need to wait for inference to finish and then replace inference vars in the constructor type
             inferenceContext.addFreeTypeListener(List.of(tree.constructorType),
@@ -4180,6 +4189,7 @@ public class Attr extends JCTree.Visitor {
             clazztype = attribType(tree.pattern, env);
             typeTree = tree.pattern;
             chk.validate(typeTree, env, false);
+            chk.checkRequiresIdentity(tree, env.info.lint);
         }
         if (!clazztype.hasTag(TYPEVAR)) {
             clazztype = chk.checkClassOrArrayType(typeTree.pos(), clazztype);
@@ -4286,6 +4296,7 @@ public class Attr extends JCTree.Visitor {
             tree.type = tree.deconstructor.type = type;
             site = types.capture(tree.type);
             chk.validate(tree.deconstructor, env, true);
+            chk.checkRequiresIdentity(tree, env.info.lint);
         }
 
         List<Type> expectedRecordTypes;
