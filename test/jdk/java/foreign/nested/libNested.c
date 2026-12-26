@@ -59,6 +59,11 @@ struct S13{ int f0; char f1; void* f2; char f3; };
 struct S14{ long long f0; };
 union U16{ short f0[4]; int f1; struct S13 f2; struct S14 f3; };
 struct S15{ union U16 f0; float f1; int f2; long long f3; };
+struct S16{ float f0; float f1; float f2; float f3; };
+union U18{ float f0[4]; struct S16 f1; };
+struct S17{ union U18 f0; };
+struct S18{ float f0; float f1; };
+struct S19{ struct S18 f0[2]; };
 
 EXPORT struct S1 test_S1(struct S1 arg, struct S1(*cb)(struct S1)) { return cb(arg); }
 EXPORT union U1 test_U1(union U1 arg, union U1(*cb)(union U1)) { return cb(arg); }
@@ -92,6 +97,8 @@ EXPORT struct S13 test_S13(struct S13 arg, struct S13(*cb)(struct S13)) { return
 EXPORT struct S14 test_S14(struct S14 arg, struct S14(*cb)(struct S14)) { return cb(arg); }
 EXPORT union U16 test_U16(union U16 arg, union U16(*cb)(union U16)) { return cb(arg); }
 EXPORT struct S15 test_S15(struct S15 arg, struct S15(*cb)(struct S15)) { return cb(arg); }
+EXPORT struct S17 test_S17(struct S17 arg, struct S17(*cb)(struct S17)) { return cb(arg); }
+EXPORT struct S19 test_S19(struct S19 arg, struct S19(*cb)(struct S19)) { return cb(arg); }
 
 #ifdef _AIX
 #pragma align (reset)
