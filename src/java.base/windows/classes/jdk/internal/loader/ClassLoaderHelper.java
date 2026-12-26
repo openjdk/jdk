@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2012, 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2012, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,6 +26,7 @@
 package jdk.internal.loader;
 
 import java.io.File;
+import java.io.IOException;
 
 class ClassLoaderHelper {
 
@@ -47,6 +48,30 @@ class ClassLoaderHelper {
      */
     static File mapAlternativeName(File lib) {
         return null;
+    }
+
+    private static native String canonicalizeNoFollowReparsePoints0(String path)
+            throws IOException;
+
+    /**
+     * Returns the specification of the native library to load.
+     */
+    static NativeLibraries.LoadSpec nativeLibraryLoadSpecOf(File file) throws IOException {
+        String absolutePath = file.getAbsolutePath();
+        // Replicate JDK23 behavior regarding which file to load on Windows:
+        // canonicalize, but don't follow reparse points (e.g. symlinks).
+        String canonicalPathNoFollow = canonicalizeNoFollowReparsePoints0(absolutePath);
+
+        // Windows' native library loader (win32 LoadLibrary) appends ".DLL"
+        // when the file name (which cannot end in a '.' because we canonicalized
+        // above) does not have a file extension.
+        int dirLength = canonicalPathNoFollow.lastIndexOf(File.separatorChar) + 1;
+        String fileComponent = canonicalPathNoFollow.substring(dirLength);
+        boolean hasExtension = fileComponent.indexOf('.') >= 0;
+        String pathForLoader = canonicalPathNoFollow + (hasExtension ? "" : ".DLL");
+
+        String canonicalPath = new File(pathForLoader).getCanonicalPath();
+        return new NativeLibraries.LoadSpec(pathForLoader, canonicalPath);
     }
 
     /**

@@ -204,12 +204,12 @@ WCHAR* getFinalPath(WCHAR* path, WCHAR* finalPath, DWORD size)
     return NULL;
 }
 
-/* Convert a pathname to canonical form.  If a reparse point is encountered
-   while traversing the path, then the final path is derived from the full path
-   and returned as the canonical pathname.
+/* Convert a pathname to canonical form.  If isFollowReparsePoints is TRUE and a
+   reparse point is encountered while traversing the path, then the final path is
+   derived from the full path and returned as the canonical pathname.
  */
 WCHAR*
-wcanonicalize(const WCHAR *orig_path, WCHAR *result, int size)
+wcanonicalize(const WCHAR *orig_path, WCHAR *result, int size, int isFollowReparsePoints)
 {
     WIN32_FIND_DATAW fd;
     HANDLE h;
@@ -297,7 +297,8 @@ wcanonicalize(const WCHAR *orig_path, WCHAR *result, int size)
             FindClose(h);
 
             // If a reparse point is encountered, get the final path.
-            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            int isReparsePoint = (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+            if (isReparsePoint && isFollowReparsePoints) {
                 // Do not fail if the final path cannot be obtained as the
                 // canonicalization may still be otherwise correct
                 WCHAR* fp = NULL;
@@ -368,7 +369,7 @@ JDK_Canonicalize(const char *orig, char *out, int len) {
         goto finish;
     }
 
-    if ((wcanon = wcanonicalize(wpath, wresult, len)) == NULL) {
+    if ((wcanon = wcanonicalize(wpath, wresult, len, /* isFollowReparsePoints= */ TRUE)) == NULL) {
         goto finish;
     }
 
