@@ -26,6 +26,7 @@
 #ifndef SHARE_GC_SHENANDOAH_SHENANDOAHUTILS_HPP
 #define SHARE_GC_SHENANDOAH_SHENANDOAHUTILS_HPP
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/shared/gcCause.hpp"
 #include "gc/shared/gcTraceTime.inline.hpp"
 #include "gc/shared/gcVMOperations.hpp"
@@ -42,7 +43,6 @@
 #include "services/memoryService.hpp"
 #include "utilities/globalDefinitions.hpp"
 
-#include <cmath>
 #include <limits>
 
 class GCTimer;

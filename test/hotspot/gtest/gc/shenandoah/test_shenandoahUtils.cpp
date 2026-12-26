@@ -22,10 +22,10 @@
  *
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/shenandoah/shenandoahUtils.hpp"
 #include "utilities/globalDefinitions.hpp"
 
-#include <cmath>
 #include <limits>
 
 #include "unittest.hpp"
