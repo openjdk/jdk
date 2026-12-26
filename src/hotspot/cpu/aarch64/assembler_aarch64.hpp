@@ -1387,6 +1387,7 @@ public:
   void lse_atomic(Register Rs, Register Rt, Register Rn,
                   enum operand_size sz, int op1, int op2, bool a, bool r) {
     starti;
+    assert(!(Rt == zr && a), "loading into zr with acquire semantics");
     f(sz, 31, 30), f(0b111000, 29, 24), f(a, 23), f(r, 22), f(1, 21);
     zrf(Rs, 16), f(op1, 15), f(op2, 14, 12), f(0, 11, 10), srf(Rn, 5), zrf(Rt, 0);
   }
