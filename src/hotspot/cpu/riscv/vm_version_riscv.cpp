@@ -25,6 +25,7 @@
  */
 
 #include "classfile/vmIntrinsics.hpp"
+#include "code/aotCodeCache.hpp"
 #include "runtime/flags/jvmFlagAccess.hpp"
 #include "runtime/java.hpp"
 #include "runtime/os.inline.hpp"
@@ -374,6 +375,22 @@ void VM_Version::c2_initialize() {
   // NOTE: Make sure codes dependent on UseRVV are put after MaxVectorSize initialize,
   //       as there are extra checks inside it which could disable UseRVV
   //       in some situations.
+
+  // SiFive MAL-9174 (MAL-9191): a trap partway through an indexed load can
+  // clobber the indices needed to resume the instruction on P870-D.
+  if (UseRVV) {
+    // An ID may be zero (unimplemented) or unavailable if harts disagree.
+    const bool maybe_sifive = !mvendorid.feature_enabled() || mvendorid.value() == 0 || mvendorid.value() == SIFIVE;
+    const bool maybe_p870_d = !marchid.feature_enabled() || marchid.value() == 0 ||
+                              static_cast<uint64_t>(marchid.value()) == P870_D_MARCHID;
+    if (AOTCodeCache::maybe_dumping_code()) {
+      // The AOT cache records ISA extensions but not the CPU IDs. Keep
+      // cached nmethods safe even if the workaround was explicitly disabled.
+      FLAG_SET_ERGO(AvoidVectorIndexedLoadOverlap, true);
+    } else if (maybe_sifive && maybe_p870_d) {
+      FLAG_SET_ERGO_IF_DEFAULT(AvoidVectorIndexedLoadOverlap, true);
+    }
+  }
 
   // Base64
   if (FLAG_IS_DEFAULT(UseBASE64Intrinsics)) {

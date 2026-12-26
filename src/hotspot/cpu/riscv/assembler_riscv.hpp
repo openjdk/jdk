@@ -2728,8 +2728,12 @@ enum Nf {
 
 #undef INSN
 
+// For different data and index widths, callers must also avoid partial
+// register group overlap when AvoidVectorIndexedLoadOverlap is enabled.
 #define INSN(NAME, op, width, mop, mew)                                                                  \
   void NAME(VectorRegister Vd, Register Rs1, VectorRegister Vs2, VectorMask vm = unmasked, Nf nf = g1) { \
+    assert(op != OP_FP_LOAD_MAJOR || !AvoidVectorIndexedLoadOverlap || Vd != Vs2,                        \
+           "SiFive MAL-9174: indexed load would overwrite its indices");                                 \
     patch_VLdSt(op, Vd, width, Rs1, Vs2->raw_encoding(), vm, mop, mew, nf);                              \
   }
 
