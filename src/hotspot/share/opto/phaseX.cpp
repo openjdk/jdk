@@ -2586,11 +2586,21 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
   // ConstraintCast+ -> Phi
   // ConstraintCast+ -> Xor
   // ConstraintCast+ -> VectorUnbox
+  // If changed Cast input, and the boundary node is ModI
+  // then notify the user CmpU/CmpU3 of that boundary ModI.
+  // Pattern:
+  // ConstraintCast+ -> ModI -> CmpU
+  // ConstraintCast+ -> ModI -> CmpU3
   if (use->is_ConstraintCast()) {
     auto push_the_uses_to_worklist = [&](Node* n){
       if (n->is_Phi() || n->is_Sub() || n->Opcode() == Op_XorI ||
           n->Opcode() == Op_XorL || n->Opcode() == Op_VectorUnbox) {
         worklist.push(n);
+      }
+      if (n->Opcode() == Op_ModI) {
+        add_users_to_worklist_if(worklist, n, [](Node* u) {
+          return (u->Opcode() == Op_CmpU || u->Opcode() == Op_CmpU3);
+        });
       }
     };
     auto is_boundary = [](Node* n){ return !n->is_ConstraintCast(); };
@@ -2674,10 +2684,10 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
       return u->Opcode() == Op_ExpandBits && u->in(1) == use;
     });
   }
-  // If changed AddI/SubI inputs, check CmpU for range check optimization.
-  if (use_op == Op_AddI || use_op == Op_SubI) {
+  // If changed AddI/SubI/ModI inputs, check CmpU/CmpU3 for range check optimization.
+  if (use_op == Op_AddI || use_op == Op_SubI || use_op == Op_ModI) {
     add_users_to_worklist_if(worklist, use, [](Node* u) {
-      return u->Opcode() == Op_CmpU;
+      return (u->Opcode() == Op_CmpU || u->Opcode() == Op_CmpU3);
     });
   }
   // LShiftNode::IdealIL:
