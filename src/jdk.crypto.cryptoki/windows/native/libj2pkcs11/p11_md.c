@@ -231,6 +231,7 @@ setModuleData:
     moduleData = (ModuleData *) malloc(sizeof(ModuleData));
     if (moduleData == NULL) {
         p11ThrowOutOfMemoryError(env, 0);
+        FreeLibrary(hModule);
         goto cleanup;
     }
     moduleData->hModule = hModule;
@@ -238,6 +239,9 @@ setModuleData:
     if (C_GetFunctionList != NULL) {
         rv = (C_GetFunctionList)(&(moduleData->ckFunctionListPtr));
         if (ckAssertReturnValueOK(env, rv) != CK_ASSERT_OK) {
+            free(moduleData);
+            moduleData = NULL;
+            FreeLibrary(hModule);
             goto cleanup;
         }
     } else if (interface != NULL) {
@@ -245,6 +249,9 @@ setModuleData:
     } else {
         // should never happen
         p11ThrowIOException(env, "ERROR: No function list ptr found");
+        free(moduleData);
+        moduleData = NULL;
+        FreeLibrary(hModule);
         goto cleanup;
     }
     if (((CK_VERSION *)moduleData->ckFunctionListPtr)->major == 3 &&
