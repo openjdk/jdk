@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  */
 
 /*
@@ -801,11 +801,10 @@ public class XMLEntityScanner implements XMLLocator  {
         // scan qualified name
         offset = fCurrentEntity.position;
 
-        //making a check if if the specified character is a valid name start character
-        //as defined by production [5] in the XML 1.0 specification.
-        // Name ::= (Letter | '_' | ':') (NameChar)*
+        //making a check if if the specified character is a valid NCName start character
+        //as defined by production [4] in the Namespaces in XML specification.
 
-        if (XMLChar.isNameStart(fCurrentEntity.ch[offset])) {
+        if (XMLChar.isNCNameStart(fCurrentEntity.ch[offset])) {
             if (++fCurrentEntity.position == fCurrentEntity.count) {
                 invokeListeners(1);
                 fCurrentEntity.ch[0] = fCurrentEntity.ch[offset];
