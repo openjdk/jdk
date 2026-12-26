@@ -87,10 +87,11 @@ class AsyncLogWriter : public NonJavaThread {
     ~Message() = delete;
     LogFileStreamOutput* const _output;
     const LogDecorations _decorations;
+    const size_t _length;
    public:
     // msglen excludes NUL-byte
     Message(LogFileStreamOutput* output, const LogDecorations& decorations, const char* msg, const size_t msglen)
-      : _output(output), _decorations(decorations) {
+      : _output(output), _decorations(decorations), _length(msglen) {
       assert(msg != nullptr, "c-str message can not be null!");
       memcpy(reinterpret_cast<char* >(this+1), msg, msglen + 1);
     }
@@ -101,7 +102,7 @@ class AsyncLogWriter : public NonJavaThread {
     }
 
     size_t size() const {
-      return calc_size(strlen(message()));
+      return calc_size(_length);
     }
 
     inline bool is_token() const { return _output == nullptr; }
@@ -186,7 +187,7 @@ class AsyncLogWriter : public NonJavaThread {
 
   AsyncLogWriter();
   ~AsyncLogWriter() override;
-  void enqueue_locked(LogFileStreamOutput* output, const LogDecorations& decorations, const char* msg);
+  void enqueue_locked(LogFileStreamOutput* output, const LogDecorations& decorations, const char* msg, size_t msg_len);
   bool write(AsyncLogMap<AnyObj::RESOURCE_AREA>& snapshot);
   void run() override;
   void pre_run() override {
@@ -203,7 +204,7 @@ class AsyncLogWriter : public NonJavaThread {
   static bool is_enqueue_allowed();
 
 public:
-  static bool enqueue(LogFileStreamOutput& output, const LogDecorations& decorations, const char* msg);
+  static bool enqueue(LogFileStreamOutput& output, const LogDecorations& decorations, const char* msg, size_t msg_len);
   static bool enqueue(LogFileStreamOutput& output, LogMessageBuffer::Iterator msg_iterator);
 
   static AsyncLogWriter* instance();
