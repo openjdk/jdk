@@ -781,6 +781,11 @@ public final class JceKeyStore extends KeyStoreSpi {
 
                         // read the certificate chain
                         int numOfCerts = dis.readInt();
+                        if (numOfCerts < 0) {
+                            throw new IOException(
+                                    "Invalid certificate chain length: "
+                                            + numOfCerts);
+                        }
                         List<Certificate> tmpCerts = new ArrayList<>();
                         for (int j = 0; j < numOfCerts; j++) {
                             if (xVersion == 2) {
@@ -805,8 +810,10 @@ public final class JceKeyStore extends KeyStoreSpi {
                             bais = new ByteArrayInputStream(encoded);
                             tmpCerts.add(cf.generateCertificate(bais));
                         }
-                        entry.chain = tmpCerts.toArray(
-                                new Certificate[numOfCerts]);
+                        if (numOfCerts > 0) {
+                            entry.chain = tmpCerts.toArray(
+                                    new Certificate[numOfCerts]);
+                        }
 
                         // Add the entry to the list
                         entries.put(alias, entry);
@@ -861,7 +868,12 @@ public final class JceKeyStore extends KeyStoreSpi {
                             // Set a deserialization checker
                             ois.setObjectInputFilter(
                                 new DeserializationChecker(fullLength));
-                            entry.sealedKey = (SealedObject)ois.readObject();
+                            Object obj = ois.readObject();
+                            if (!(obj instanceof SealedObject)) {
+                                throw new IOException(
+                                        "Invalid secret key format");
+                            }
+                            entry.sealedKey = (SealedObject)obj;
                             entry.maxLength = fullLength;
                             // NOTE: don't close ois here since we are still
                             // using dis!!!
