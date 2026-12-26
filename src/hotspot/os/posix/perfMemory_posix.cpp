@@ -907,7 +907,10 @@ static bool make_user_tmp_dir(const char* dirname) {
 // This method also creates the user specific temporary directory, if
 // it does not yet exist.
 //
-static int create_sharedmem_file(const char* dirname, const char* filename, size_t size) {
+static int create_sharedmem_file(const char* dirname, const char* filepath, size_t size) {
+  const char* slash = strrchr(filepath, '/');
+  assert(slash != nullptr, "expected a path to the backing file");
+  const char* filename = slash + 1;
 
   // make the user temporary directory
   if (!make_user_tmp_dir(dirname)) {
@@ -1025,10 +1028,11 @@ static int create_sharedmem_file(const char* dirname, const char* filename, size
     if (result == -1 ) break;
     if (!os::write(fd, &zero_int, 1)) {
       if (errno == ENOSPC) {
-        warning("Insufficient space for shared memory file: %s/%s\n", dirname, filename);
+        warning("Insufficient space for shared memory file: %s\n", filepath);
       }
       result = OS_ERR;
-      remove(filename);
+      // The original working directory has already been restored.
+      remove_file(filepath);
       break;
     }
   }
@@ -1101,22 +1105,14 @@ static char* mmap_create_shared(size_t size) {
   char* dirname = get_user_tmp_dir(user_name, vmid, -1);
   char* filename = get_sharedmem_filename(dirname, vmid, -1);
 
-  // get the short filename
-  char* short_filename = strrchr(filename, '/');
-  if (short_filename == nullptr) {
-    short_filename = filename;
-  } else {
-    short_filename++;
-  }
-
   // cleanup any stale shared memory files
   cleanup_sharedmem_files(dirname);
 
   assert(((size > 0) && (size % os::vm_page_size() == 0)),
          "unexpected PerfMemory region size");
 
-  log_info(perf, memops)("Trying to open %s/%s", dirname, short_filename);
-  fd = create_sharedmem_file(dirname, short_filename, size);
+  log_info(perf, memops)("Trying to open %s", filename);
+  fd = create_sharedmem_file(dirname, filename, size);
 
   FREE_C_HEAP_ARRAY(user_name);
   FREE_C_HEAP_ARRAY(dirname);
