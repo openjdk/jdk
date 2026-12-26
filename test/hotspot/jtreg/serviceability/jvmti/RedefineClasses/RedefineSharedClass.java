@@ -27,7 +27,6 @@
  * @summary Verify should_clean_previous_versions when run with retransformation and CDS
  * @requires vm.jvmti
  * @requires vm.cds
- * @requires vm.cds.default.archive.available
  * @requires vm.opt.final.ClassUnloading
  * @requires vm.flagless
  * @library /test/lib
@@ -40,11 +39,10 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-import jdk.test.lib.Platform;
+import jdk.test.lib.cds.CDSOptions;
+import jdk.test.lib.cds.CDSTestUtils;
 import jdk.test.lib.process.ProcessTools;
 import jdk.test.lib.process.OutputAnalyzer;
-
-import jtreg.SkippedException;
 
 public class RedefineSharedClass {
 
@@ -54,11 +52,6 @@ public class RedefineSharedClass {
     private static final String SCRATCH_CLASS_ADDED_ON_STACK = "scratch class added; one of its methods is on_stack.";
 
     public static void main(String[] args) throws Exception {
-        // Skip test if default archive is supported.
-        if (!Platform.isDefaultCDSArchiveSupported()) {
-            throw new SkippedException("Supported platform");
-        }
-
         // The test will redefine a single class below and depending on if the test
         // is run with or without CDS the output will be different, due to the fact
         // that shared classes can never be cleaned out after retranform.
@@ -89,7 +82,12 @@ public class RedefineSharedClass {
             } else if (args[0].equals("xshare-on")) {
                 // With -Xshare:on, the shared classes can never be cleaned out. Check the
                 // logs to verify we don't try to clean when we know it is not needed.
+                // Create an archive instead of relying on the default CDS archive, so
+                // that it matches the current VM options.
+                String archiveName = "RedefineSharedClass.jsa";
+                CDSTestUtils.createArchiveAndCheck(new CDSOptions().setArchiveName(archiveName));
                 List<String> onCommand = new ArrayList<>();
+                onCommand.add("-XX:SharedArchiveFile=" + archiveName);
                 onCommand.add("-Xshare:on");
                 onCommand.addAll(baseCommand);
                 ProcessBuilder pb = ProcessTools.createLimitedTestJavaProcessBuilder(onCommand);
