@@ -1918,8 +1918,9 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
   // We use the same pc/oopMap repeatedly when we call out.
 
   Label native_return;
-  if (method->is_object_wait0()) {
-    // For convenience we use the pc we want to resume to in case of preemption on Object.wait.
+  if (method->is_preemptable_native()) {
+    // For convenience we use the pc we want to resume to in case of preemption on
+    // Object.wait0 or Class.tryInitClass.
     __ set_last_Java_frame(sp, noreg, native_return, rscratch1);
   } else {
     intptr_t the_pc = (intptr_t) __ pc();
@@ -2034,8 +2035,8 @@ nmethod* SharedRuntime::generate_native_wrapper(MacroAssembler* masm,
     __ bind(safepoint_in_progress_done);
   }
 
-  if (method->is_object_wait0()) {
-    // Check preemption for Object.wait()
+  if (method->is_preemptable_native()) {
+    // Check preemption of Object.wait() or Class.tryInitClass().
     __ ldr(rscratch1, Address(rthread, JavaThread::preempt_alternate_return_offset()));
     __ cbz(rscratch1, native_return);
     __ str(zr, Address(rthread, JavaThread::preempt_alternate_return_offset()));
