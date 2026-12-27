@@ -890,16 +890,20 @@ public class Basic {
         var sub = rev.subSet("f", "c");
         var it = sub.iterator();
 
+        assertThrows(IllegalStateException.class, it::remove);
         assertEquals(it.next(), "f");
         it.remove();
+        assertThrows(IllegalStateException.class, it::remove);
 
         assertEquals(it.next(), "e");
         assertTrue(it.hasNext());
         it.remove();
+        assertThrows(IllegalStateException.class, it::remove);
 
         assertEquals(it.next(), "d");
         assertFalse(it.hasNext());
         it.remove();
+        assertThrows(IllegalStateException.class, it::remove);
 
         checkContents(set, List.of("a", "b", "c", "g"));
         checkContents(sub, List.of());
