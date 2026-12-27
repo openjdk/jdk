@@ -263,6 +263,7 @@ class ReverseOrderSortedSetView<E> implements SortedSet<E> {
         public Iterator<E> iterator() {
             return new Iterator<>() {
                 E cache = null;
+                E prev = null;
                 boolean dead = false;
                 Iterator<E> it = descendingIterator(base);
 
@@ -293,12 +294,20 @@ class ReverseOrderSortedSetView<E> implements SortedSet<E> {
 
                 public E next() {
                     if (hasNext()) {
-                        E e = cache;
+                        prev = cache;
                         cache = null;
-                        return e;
+                        return prev;
                     } else {
                         throw new NoSuchElementException();
                     }
+                }
+
+                @Override
+                public void remove() {
+                    if (prev == null)
+                        throw new IllegalStateException();
+                    base.remove(prev);
+                    prev = null;
                 }
             };
         }
