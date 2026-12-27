@@ -318,7 +318,8 @@
   void integer_narrow_v(VectorRegister dst, BasicType dst_bt, uint vector_length,
                         VectorRegister src, BasicType src_bt);
 
-  void vfcvt_rtz_x_f_v_safe(VectorRegister dst, VectorRegister src);
+  void vfcvt_rtz_x_f_v_safe(VectorRegister dst, VectorRegister src,
+                            BasicType src_bt, uint vector_length);
 
   void extract_v(Register dst, VectorRegister src,
                  BasicType bt, int idx, VectorRegister vtmp);
