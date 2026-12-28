@@ -2290,7 +2290,7 @@ void MoveAndUpdateClosure::do_addr(HeapWord* addr, size_t words, markWord mark) 
 void MoveAndUpdateShadowClosure::complete_region(HeapWord* dest_addr, PSParallelCompact::RegionData* region_ptr) {
   assert(region_ptr->is_shadow_claimed(), "target must be claimed for shadow filling");
   // Record the shadow region index
-  region_ptr->set_shadow_region(_shadow);
+  region_ptr->set_shadow_region(_shadow_region_idx);
   // Finish shadow filling and determine whether this worker must copy back immediately.
   bool copy_now = region_ptr->finish_shadow_fill();
   // Try to copy the content of the shadow region back to its corresponding
@@ -2298,7 +2298,7 @@ void MoveAndUpdateShadowClosure::complete_region(HeapWord* dest_addr, PSParallel
   // count to zero will do the copying otherwise (see
   // PSParallelCompact::decrement_destination_counts).
   if (copy_now) {
-    PSParallelCompact::copy_back(PSParallelCompact::summary_data().region_to_addr(_shadow), dest_addr);
-    ParCompactionManager::push_shadow_region_mt_safe(_shadow);
+    PSParallelCompact::copy_back(PSParallelCompact::summary_data().region_to_addr(_shadow_region_idx), dest_addr);
+    ParCompactionManager::push_shadow_region_mt_safe(_shadow_region_idx);
   }
 }
