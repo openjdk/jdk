@@ -5841,10 +5841,7 @@ class StubGenerator: public StubCodeGenerator {
     }
 
     // Resident-constants SHA-2 compress generator. Used for multi-block SHA-256
-    // (any VLEN) and multi-block SHA-512 (VLEN >= 256). All round constants are
-    // preloaded into v1..v19,v31 and stay resident across blocks; the message
-    // schedule, state and scratch use the LMUL=1 layout v20..v30. Because this
-    // mode excludes SHA-512 at VLEN=128, the working VL is always LMUL=1.
+    // (any VLEN) and multi-block SHA-512 (VLEN >= 256), both with LMUL=1.
     address generate_sha2_resident(Assembler::SEW vset_sew, StubId stub_id,
                                    int const_add) {
       __ align(CodeEntryAlignment);
@@ -5858,7 +5855,7 @@ class StubGenerator: public StubCodeGenerator {
       Register consts =  t2; // caller saved
       Register state_c = x28; // caller saved
       VectorRegister vindex = v30;
-      VectorRegister vW0 = v20;
+      VectorRegister vW0 = v31;
       VectorRegister vW1 = v21;
       VectorRegister vW2 = v22;
       VectorRegister vW3 = v23;
@@ -5882,11 +5879,10 @@ class StubGenerator: public StubCodeGenerator {
       // holds four e32/e64 elements (EGW=4*SEW) for vsha2ch/vsha2cl.
       __ vsetivli(x0, 4, vset_sew, Assembler::m1, Assembler::ma, Assembler::ta);
 
-      // Preload every round constant; v1..v19 and v31 are disjoint from the
-      // schedule, state and scratch registers, so they survive the block loop.
+      // Keep round constants in v1..v16 (SHA-256) or v1..v20 (SHA-512) across blocks.
       const int quad_rounds = vset_sew == Assembler::e32 ? 16 : 20;
       for (int i = 0; i < quad_rounds; i++) {
-        VectorRegister k = as_VectorRegister(i == 19 ? 31 : i + 1);
+        VectorRegister k = as_VectorRegister(i + 1);
         __ vleXX_v(vset_sew, k, consts);
         __ addi(consts, consts, const_add);
       }
@@ -5931,7 +5927,7 @@ class StubGenerator: public StubCodeGenerator {
       int rot_pos = 0;
       // Quad-round #0 (+0, vW0->vW1->vW2->vW3) ... #11 (+3, vW3->vW0->vW1->vW2)
       for (int i = 0; i < qr_end; i++) {
-        VectorRegister k = as_VectorRegister(i == 19 ? 31 : i + 1);
+        VectorRegister k = as_VectorRegister(i + 1);
         __ vadd_vv(vTmp0, k, rotation_regs[(rot_pos + 0) & 3]);
         __ vsha2cl_vv(vState1, vState0, vTmp0);
         __ vsha2ch_vv(vState0, vState1, vTmp0);
@@ -5942,7 +5938,7 @@ class StubGenerator: public StubCodeGenerator {
       // Quad-round #12 ... #15: stop generating schedule words, all consumed
       // words (W[63:60]) are already produced.
       for (int i = qr_end; i < qr_c_end; i++) {
-        VectorRegister k = as_VectorRegister(i == 19 ? 31 : i + 1);
+        VectorRegister k = as_VectorRegister(i + 1);
         __ vadd_vv(vTmp0, k, rotation_regs[(rot_pos + 0) & 3]);
         __ vsha2cl_vv(vState1, vState0, vTmp0);
         __ vsha2ch_vv(vState0, vState1, vTmp0);
