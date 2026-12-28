@@ -25,6 +25,7 @@
 
 /*
  * @test id=passive
+ * @bug 8397896
  * @summary Acceptance tests: collector can withstand allocation
  * @key randomness
  * @requires vm.gc.Shenandoah
@@ -51,6 +52,7 @@
 
 /*
  * @test id=satb
+ * @bug 8397896
  * @summary Acceptance tests: collector can withstand allocation
  * @key randomness
  * @requires vm.gc.Shenandoah
@@ -81,6 +83,7 @@
 
 /*
  * @test id=generational
+ * @bug 8397896
  * @summary Acceptance tests: collector can withstand allocation
  * @key randomness
  * @requires vm.gc.Shenandoah
@@ -121,6 +124,7 @@
 
  /*
  * @test id=generational-lp
+ * @bug 8397896
  * @summary Acceptance tests: collector can withstand allocation
  * @key randomness
  * @requires vm.gc.Shenandoah
@@ -142,6 +146,7 @@
 
 /*
  * @test id=satb-lp
+ * @bug 8397896
  * @key randomness
  * @requires vm.gc.Shenandoah
  * @requires vm.bits == "64"

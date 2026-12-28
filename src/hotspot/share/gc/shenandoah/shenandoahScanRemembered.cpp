@@ -516,6 +516,10 @@ void ShenandoahCardCluster::commit_object_starts(ShenandoahHeapRegion* r) {
   }
 
   os::commit_memory_or_exit(slice_start_addr(r), _bytes_per_slice, false, "Unable to commit object starts");
+
+  if (AlwaysPreTouch) {
+    pretouch_object_starts(r);
+  }
 }
 
 void ShenandoahCardCluster::uncommit_object_starts(ShenandoahHeapRegion* r) {
@@ -524,6 +528,10 @@ void ShenandoahCardCluster::uncommit_object_starts(ShenandoahHeapRegion* r) {
   }
 
   os::uncommit_memory(slice_start_addr(r), _bytes_per_slice);
+}
+
+void ShenandoahCardCluster::pretouch_object_starts(ShenandoahHeapRegion* r) {
+  os::pretouch_memory(slice_start_addr(r), slice_start_addr(r) + _bytes_per_slice, os::vm_page_size());
 }
 
 size_t ShenandoahScanRemembered::card_index_for_addr(HeapWord* p) {
@@ -925,6 +933,13 @@ void ShenandoahDirectCardMarkRememberedSet::uncommit_cards(ShenandoahHeapRegion*
   _card_table->do_uncommit(slice_start_index(r));
 }
 
+void ShenandoahDirectCardMarkRememberedSet::pretouch_cards(ShenandoahHeapRegion* r) {
+  CardValue* read_byte_map = _card_table->read_byte_map();
+  CardValue* write_byte_map = _card_table->write_byte_map();
+  os::pretouch_memory(read_byte_map + slice_start_index(r), read_byte_map + slice_start_index(r) + cards_per_region(), os::vm_page_size());
+  os::pretouch_memory(write_byte_map + slice_start_index(r), write_byte_map + slice_start_index(r) + cards_per_region(), os::vm_page_size());
+}
+
 size_t ShenandoahDirectCardMarkRememberedSet::slice_start_index(ShenandoahHeapRegion* r) const {
   return align_down(card_index_for_addr(r->bottom()), _card_table->bytes_per_slice());
 }
@@ -953,4 +968,9 @@ void ShenandoahScanRemembered::uncommit_remembered_set_for_region(ShenandoahHeap
   shenandoah_assert_heaplocked();
   _rs->uncommit_cards(r);
   _scc->uncommit_object_starts(r);
+}
+
+void ShenandoahScanRemembered::pretouch_remembered_set_for_region(ShenandoahHeapRegion* r) {
+  _rs->pretouch_cards(r);
+  _scc->pretouch_object_starts(r);
 }

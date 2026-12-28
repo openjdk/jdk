@@ -227,6 +227,7 @@ public:
 
   void commit_cards(ShenandoahHeapRegion* r);
   void uncommit_cards(ShenandoahHeapRegion* r);
+  void pretouch_cards(ShenandoahHeapRegion* r);
 
   // Returns true if any region other than r in r's slice is committed.
   bool has_committed_neighbor(ShenandoahHeapRegion* r, size_t regions_per_slice) const;
@@ -393,6 +394,7 @@ public:
 
   void commit_object_starts(ShenandoahHeapRegion* r);
   void uncommit_object_starts(ShenandoahHeapRegion* r);
+  void pretouch_object_starts(ShenandoahHeapRegion* r);
 
   // There is one entry within the object_starts array for each card entry.
   //
@@ -883,6 +885,7 @@ public:
 
   void commit_remembered_set_for_region(ShenandoahHeapRegion* r);
   void uncommit_remembered_set_for_region(ShenandoahHeapRegion* r);
+  void pretouch_remembered_set_for_region(ShenandoahHeapRegion* r);
 private:
   // Log stats for given worker id related into given summary card/RS stats
   void log_worker_card_stats(uint worker_id, HdrSeq* sum_stats) PRODUCT_RETURN;
