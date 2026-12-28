@@ -34,16 +34,16 @@
  * @modules jdk.incubator.vector
  * @run main/othervm -Xbatch -XX:-TieredCompilation -XX:CompileThreshold=1000
  *      -XX:-UseOnStackReplacement -XX:-ResizeTLAB -XX:TLABSize=32k
- *      -XX:CompileCommand=dontinline,compiler.vectorapi.TestVectorSpillStackCopyOverlap::kernel*
- *      compiler.vectorapi.TestVectorSpillStackCopyOverlap
+ *      -XX:CompileCommand=dontinline,${test.main.class}::kernel*
+ *      ${test.main.class}
  * @run main/othervm -Xbatch -XX:-TieredCompilation -XX:CompileThreshold=1000
  *      -XX:-UseOnStackReplacement -XX:-ResizeTLAB -XX:TLABSize=32k
  *      -XX:+UnlockDiagnosticVMOptions -XX:+StressLCM -XX:+StressGCM -XX:StressSeed=2
- *      -XX:CompileCommand=dontinline,compiler.vectorapi.TestVectorSpillStackCopyOverlap::kernel*
- *      compiler.vectorapi.TestVectorSpillStackCopyOverlap
+ *      -XX:CompileCommand=dontinline,${test.main.class}::kernel*
+ *      ${test.main.class}
  */
 
-package compiler.vectorapi;
+package compiler.c2.riscv64;
 
 import java.util.Arrays;
 import jdk.incubator.vector.IntVector;

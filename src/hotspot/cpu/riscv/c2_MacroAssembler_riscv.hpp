@@ -196,9 +196,11 @@
   void spill_copy_vector_stack_to_stack(int src_offset, int dst_offset, uint vector_length_in_bytes) {
     assert(vector_length_in_bytes % 16 == 0, "unexpected vector reg size");
     const int size = checked_cast<int>(vector_length_in_bytes);
-    // Scalable vector stack slots are 16-byte aligned (SlotsPerVecA), so
-    // slots wider than 16 bytes can partially overlap. Copy backwards when dst starts inside src.
-    // Vector mask spill slots are aligned to their full size, so they cannot partially overlap.
+    // find_first_set() in chaitin.cpp aligns scalable vector stack slots to
+    // SlotsPerVecA (16 bytes) only, so slots wider than 16 bytes can partially
+    // overlap. Copy backwards when dst starts inside src. Vector mask slots are
+    // aligned to their full size there, so they cannot partially overlap and
+    // spill_copy_vmask_stack_to_stack can stay forward-only.
     const bool backwards = dst_offset > src_offset && dst_offset - src_offset < size;
     for (int i = 0; i < size; i += wordSize) {
       const int offset = backwards ? size - wordSize - i : i;
