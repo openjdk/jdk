@@ -3894,6 +3894,8 @@ public class TestConditionalMove {
         }
     }
 
+    // Currently this test doesn't vectorize, but it may in the future.
+
     @Test
     @IR(failOn = {IRNode.STORE_VECTOR})
     public void testCMoveFloatShortCmp(short[] aS, short[] bS, float[] aF, float[] bF) {

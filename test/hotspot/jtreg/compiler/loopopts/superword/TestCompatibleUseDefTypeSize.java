@@ -554,10 +554,10 @@ public class TestCompatibleUseDefTypeSize {
         return new Object[] { shorts, res };
     }
 
+    // Currently these two tests don't vectorize, but they may in the future.
+
     @Test
-    @IR(counts = {IRNode.STORE_VECTOR,  "= 0"},
-        applyIfOr = {"AlignVector", "false", "UseCompactObjectHeaders", "false"},
-        applyIfCPUFeatureOr = {"avx", "true", "asimd", "true", "rvv", "true"})
+    @IR(failOn = {IRNode.STORE_VECTOR})
     static Object[] testByteToFloatMove(byte[] bytes, float[] floats) {
         for (int i = 0; i < bytes.length; i++) {
             floats[i] = Float.intBitsToFloat(bytes[i]);
@@ -566,9 +566,7 @@ public class TestCompatibleUseDefTypeSize {
     }
 
     @Test
-    @IR(counts = {IRNode.STORE_VECTOR,  "= 0"},
-        applyIfOr = {"AlignVector", "false", "UseCompactObjectHeaders", "false"},
-        applyIfCPUFeatureOr = {"avx", "true", "asimd", "true", "rvv", "true"})
+    @IR(failOn = {IRNode.STORE_VECTOR})
     static Object[] testShortToFloatMove(short[] shorts, float[] floats) {
         for (int i = 0; i < shorts.length; i++) {
             floats[i] = Float.intBitsToFloat(shorts[i]);
