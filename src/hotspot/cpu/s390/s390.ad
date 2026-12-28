@@ -1607,7 +1607,6 @@ source_hpp %{
 //
 // To keep related declarations/definitions/uses close together,
 // we switch between source %{ }% and source_hpp %{ }% freely as needed.
-#include "opto/addnode.hpp"
 #include "opto/convertnode.hpp"
 #include "oops/klass.inline.hpp"
 
