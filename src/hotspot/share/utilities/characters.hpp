@@ -26,8 +26,21 @@
 #define SHARE_UTILITIES_CHARACTERS_HPP
 
 #include "cppstdlib/limits.hpp"
+#include "jni.h"
 #include "utilities/permitForbiddenFunctions.hpp"
 
+// This class provides wrappers for various (byte oriented) character processing
+// functions in the C library. Only characters that can fit in a byte are handled.
+// All other values (notably, jchar values higher than 0xff) are treated as invalid
+// or non-printable, even though they might be printable characters when using
+// proper wide-character APIs.
+//
+// Do not use this class if you need to correctly handle wide characters. This
+// class is typically used by HotSpot logging code that doesn't care about wide
+// characters.
+//
+// The wrappers make sure that invalid values are not passed to the C library, as
+// some strict implementations (e.g., NetBSD) may abort on such values.
 class Characters {
   static constexpr auto max_byte = std::numeric_limits<unsigned char>::max();
 
@@ -44,6 +57,9 @@ public:
   }                                                                   \
   static bool name(signed char c) {                                   \
     return name(static_cast<int>(static_cast<unsigned char>(c)));     \
+  }                                                                   \
+  static bool name(jchar c) {                                         \
+    return name(static_cast<int>(c));                                 \
   }                                                                   \
   template <typename T>                                               \
   static void name(T) = delete;

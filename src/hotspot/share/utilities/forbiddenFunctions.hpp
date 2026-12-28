@@ -63,6 +63,8 @@ PRAGMA_DIAG_POP
 FORBID_IMPORTED_C_FUNCTION(char* strdup(const char *s), noexcept, "use os::strdup");
 FORBID_IMPORTED_C_FUNCTION(wchar_t* wcsdup(const wchar_t *s), noexcept, "don't use");
 
+// Use Characters::isalnum(), etc., to avoid failures in strict implementations
+// (e.g., NetBSD may abort when invalid values are passed to ::isalnum()).
 FORBID_IMPORTED_C_FUNCTION(int isalnum(int ch),  noexcept, "use Characters");
 FORBID_IMPORTED_C_FUNCTION(int isalpha(int ch),  noexcept, "use Characters");
 FORBID_IMPORTED_C_FUNCTION(int isblank(int ch),  noexcept, "use Characters");

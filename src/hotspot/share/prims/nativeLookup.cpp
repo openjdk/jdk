@@ -131,7 +131,7 @@ static bool map_escaped_name_on(stringStream* st, Symbol* name, int begin, int e
   while (bytes < end_bytes) {
     jchar c;
     bytes = UTF8::next(bytes, &c);
-    if (c <= 0x7f && Characters::isalnum(static_cast<int>(c))) {
+    if (c <= 0x7f && Characters::isalnum(c)) {
       if (check_escape_char && (c >= '0' && c <= '3')) {
         // This is a non-Java identifier and we won't escape it to
         // ensure no name collisions with a Java identifier.

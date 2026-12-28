@@ -42,6 +42,8 @@ TEST(Characters, bytes) {
       << #name "((unsigned char)" << b << ")";                                  \
     EXPECT_EQ(Characters::name(b), expected)                                    \
       << #name "((int)" << b << ")";                                            \
+    EXPECT_EQ(Characters::name(static_cast<jchar>(b)), expected)                \
+      << #name "((jchar)" << b << ")";                                          \
   }
 #define CHECK_CONVERT(name)                                                     \
   {                                                                             \
@@ -87,5 +89,15 @@ TEST(Characters, out_of_range) {
     EXPECT_FALSE(Characters::is_ascii(c)) << c;
     EXPECT_EQ(Characters::tolower(c), c) << c;
     EXPECT_EQ(Characters::toupper(c), c) << c;
+  }
+}
+
+// A jchar above 0xff is no byte either, even where its low byte is a letter.
+TEST(Characters, wide_jchar) {
+  const jchar values[] = { 0x100, 0x141, 0x3042, 0x4e00, 0xff21, 0xffff };
+  for (jchar c : values) {
+    EXPECT_FALSE(Characters::isalnum(c)) << c;
+    EXPECT_FALSE(Characters::isprint(c)) << c;
+    EXPECT_FALSE(Characters::isspace(c)) << c;
   }
 }
