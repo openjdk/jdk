@@ -611,6 +611,15 @@ void VM_Version::initialize() {
     _pac_mask = (uintptr_t)pauth_strip_pointer((address)~(UINT64_C(1) << 55));
   }
 
+  bool ignore_impossible_branch_protection = false;
+  for (StringUtils::CommaSeparatedStringIterator it(IgnoreImpossibleVMOptions);
+       *it != nullptr; ++it) {
+    if (strcmp(*it, "UseBranchProtection") == 0) {
+      ignore_impossible_branch_protection = true;
+      break;
+    }
+  }
+
   if (UseBranchProtection == nullptr || strcmp(UseBranchProtection, "none") == 0) {
     _rop_protection = false;
   } else if (strcmp(UseBranchProtection, "standard") == 0 ||
@@ -622,12 +631,16 @@ void VM_Version::initialize() {
 #if defined(__ARM_FEATURE_PAC_DEFAULT) || defined(MSVC_ENABLE_BRANCH_PROTECTION)
     if (!supports_paca()) {
       // Disable PAC to prevent illegal instruction crashes.
-      warning("ROP-protection specified, but not supported on this CPU. Disabling ROP-protection.");
+      if (!ignore_impossible_branch_protection) {
+        warning("ROP-protection specified, but not supported on this CPU. Disabling ROP-protection.");
+      }
     } else {
       _rop_protection = true;
     }
 #else
-    warning("ROP-protection specified, but this VM was built without ROP-protection support. Disabling ROP-protection.");
+    if (!ignore_impossible_branch_protection) {
+      warning("ROP-protection specified, but this VM was built without ROP-protection support. Disabling ROP-protection.");
+    }
 #endif
   } else {
     vm_exit_during_initialization(err_msg("Unsupported UseBranchProtection: %s", UseBranchProtection));
