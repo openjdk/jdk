@@ -907,6 +907,7 @@ void TrainingData::print_archived_training_data_on(outputStream* st) {
   st->print_cr("Archived TrainingData Dictionary");
   TrainingDataPrinter tdp(st);
   TrainingDataLocker::initialize();
+  TrainingDataLocker l;
   _archived_training_data_dictionary.iterate_all(&tdp);
 }
 
