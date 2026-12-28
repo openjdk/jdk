@@ -79,7 +79,6 @@
 #include "utilities/events.hpp"
 #include "utilities/globalDefinitions.hpp"
 
-
 // Breakpoint support
 class ShenandoahBreakpointGCScope : public StackObj {
 private:

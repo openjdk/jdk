@@ -40,6 +40,8 @@
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/sizes.hpp"
 
+#include <float.h>
+
 class outputStream;
 class ShenandoahHeapRegionStateConstant;
 class VMStructs;

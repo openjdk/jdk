@@ -31,6 +31,7 @@
 #include "oops/oopsHierarchy.hpp"
 #include "utilities/globalDefinitions.hpp"
 
+class ShenandoahTaskQueueSet;
 
 class ShenandoahYoungGeneration : public ShenandoahGeneration {
 private:

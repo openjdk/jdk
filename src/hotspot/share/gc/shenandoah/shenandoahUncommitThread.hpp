@@ -28,6 +28,7 @@
 #include "gc/shared/concurrentGCThread.hpp"
 #include "gc/shenandoah/shenandoahSharedVariables.hpp"
 #include "runtime/mutex.hpp"
+#include "utilities/debug.hpp"
 #include "utilities/globalDefinitions.hpp"
 
 class ShenandoahHeap;

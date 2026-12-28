@@ -45,7 +45,6 @@
 #include "utilities/debug.hpp"
 #include "utilities/enumIterator.hpp"
 
-
 Atomic<bool> ShenandoahGCStateResetter::_is_active;
 
 ShenandoahGCStateResetter::ShenandoahGCStateResetter() :

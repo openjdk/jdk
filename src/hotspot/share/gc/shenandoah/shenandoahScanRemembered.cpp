@@ -38,7 +38,6 @@
 #include "utilities/checkedCast.hpp"
 #include "utilities/powerOfTwo.hpp"
 
-
 // A closure that takes an oop in the old generation and, if it's pointing
 // into the young generation, dirties the corresponding remembered set entry.
 class ShenandoahDirtyRememberedSetClosure : public BasicOopIterateClosure {

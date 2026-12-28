@@ -28,6 +28,7 @@
 #include "gc/shared/taskTerminator.hpp"
 #include "gc/shenandoah/shenandoahMark.hpp"
 #include "gc/shenandoah/shenandoahRootProcessor.hpp"
+#include "gc/shenandoah/shenandoahTaskqueue.hpp"
 #include "utilities/globalDefinitions.hpp"
 
 class ShenandoahGeneration;

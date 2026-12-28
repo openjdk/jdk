@@ -29,9 +29,14 @@
 
 #include "gc/shenandoah/shenandoahTaskqueue.hpp"
 
+#include "gc/shenandoah/shenandoahHeap.inline.hpp"
+#include "runtime/atomic.hpp"
+#include "runtime/atomicAccess.hpp"
 #include "utilities/checkedCast.hpp"
 #include "utilities/count_leading_zeros.hpp"
 #include "utilities/count_trailing_zeros.hpp"
+#include "utilities/debug.hpp"
+#include "utilities/globalDefinitions.hpp"
 
 inline bool ShenandoahTaskQueueStack::push(ShenandoahTask* tasks, size_t& top, ShenandoahTask task) {
   if (top < MAX_SIZE) {

@@ -44,7 +44,6 @@
 #include "runtime/threads.hpp"
 #include "runtime/threadSMR.hpp"
 
-
 ShenandoahJavaThreadsIterator::ShenandoahJavaThreadsIterator(ShenandoahPhaseTimings::Phase phase, uint n_workers) :
   _threads(),
   _length(_threads.length()),
