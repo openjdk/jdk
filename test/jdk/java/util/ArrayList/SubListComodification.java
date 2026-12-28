@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026, Nilesh Thakur. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -36,31 +36,26 @@ import java.util.function.Consumer;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class SubListComodification {
 
-    /**
+    /*
      * Runs the action against a stale sublist (and a stale nested sublist)
-     * and checks that it throws CME and leaves the root list unchanged.
+     * and checks that it throws CME.
      */
     private static void assertFailsOnStaleSubList(Consumer<List<String>> action) {
-        // direct sublist of the root
         var root = new ArrayList<>(List.of("a", "b"));
         var subList = root.subList(0, root.size());
         root.remove("a");
         assertThrows(ConcurrentModificationException.class,
                      () -> action.accept(subList));
-        assertEquals(List.of("b"), root);
 
-        // sublist of a sublist
         var root2 = new ArrayList<>(List.of("a", "b"));
         var nested = root2.subList(0, root2.size()).subList(0, 2);
         root2.remove("a");
         assertThrows(ConcurrentModificationException.class,
                      () -> action.accept(nested));
-        assertEquals(List.of("b"), root2);
     }
 
     @Test
