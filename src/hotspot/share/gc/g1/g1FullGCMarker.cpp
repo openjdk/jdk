@@ -52,6 +52,8 @@ G1FullGCMarker::~G1FullGCMarker() {
   assert(is_task_queue_empty(), "Must be empty at this point");
 }
 
+void G1MarkStackClosure::do_void() { _marker->process_marking_stacks(); }
+
 void G1FullGCMarker::process_partial_array(PartialArrayState* state, bool stolen) {
   PartialArraySplitter::Claim claim =
     _partial_array_splitter.claim(state, task_queue(), stolen);

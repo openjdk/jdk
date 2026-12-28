@@ -31,7 +31,7 @@
 #include "utilities/debug.hpp"
 #include "utilities/globalDefinitions.hpp"
 
-volatile size_t ThreadStackTracker::_thread_count = 0;
+Atomic<size_t> ThreadStackTracker::_thread_count(size_t(0));
 
 static void align_thread_stack_boundaries_inward(void*& base, size_t& size) {
   // Thread stack boundaries don't have to be aligned to page boundaries. For cases where they
@@ -52,7 +52,7 @@ void ThreadStackTracker::new_thread_stack(void* base, size_t size, const NativeC
 
   MemTracker::NmtVirtualMemoryLocker nvml;
   VirtualMemoryTracker::Instance::add_reserved_region((address)base, size, stack, mtThreadStack);
-  _thread_count++;
+  _thread_count.add_then_fetch(size_t(1), memory_order_relaxed);
 }
 
 void ThreadStackTracker::delete_thread_stack(void* base, size_t size) {
@@ -61,6 +61,6 @@ void ThreadStackTracker::delete_thread_stack(void* base, size_t size) {
   align_thread_stack_boundaries_inward(base, size);
 
   MemTracker::record_virtual_memory_release((address)base, size);
-  _thread_count--;
+  _thread_count.sub_then_fetch(size_t(1), memory_order_relaxed);
 }
 

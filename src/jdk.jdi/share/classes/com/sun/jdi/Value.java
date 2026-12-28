@@ -114,13 +114,11 @@ import com.sun.jdi.event.ModificationWatchpointEvent;
  *   <TD>{@code (short)12}</TD>
  *   <TD>{@link ShortValue}</TD>
  *   <TD>{@link ShortType}</TD>
- * <TR>
- *   <TH scope="row">a void</TH>
- *   <TD></TD>
- *   <TD>{@link VoidValue}</TD>
- *   <TD>{@link VoidType}</TD>
  * </TBODY>
  * </TABLE>
+ * <p>
+ * The {@code void} value is mirrored by {@link VoidValue}, which directly
+ * extends {@link Value} and is not a subinterface of {@link PrimitiveValue}.
  *
  * <TABLE class="plain">
  * <CAPTION>Subinterfaces of {@link ObjectReference}</CAPTION>

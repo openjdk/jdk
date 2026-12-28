@@ -2107,6 +2107,31 @@ performed by the Java HotSpot VM.
 [`-XX:-TieredCompilation`]{#-XX__TieredCompilation}
 :   Disables the use of tiered compilation. By default, this option is enabled.
 
+[`-XX:TieredStopAtLevel=`]{#-XX_TieredStopAtLevel}*level*
+:   Sets the maximum compilation level in tiered mode. The *level* argument is
+    an integer from 0 to 4 (the default is 4):
+
+    `0`
+    :   Interpreter only (no JIT compilation).
+
+    `1`
+    :   C1 compilation without profiling.
+
+    `2`
+    :   C1 compilation with limited profiling (invocation and backedge
+        counters).
+
+    `3`
+    :   C1 compilation with full profiling.
+
+    `4`
+    :   C2 compilation with full profile-guided optimization.
+
+    For short-lived JVM processes, setting *level* to `1` can improve
+    performance by avoiding profiling and C2 compilation overhead.
+    Levels 2 and 3 are useful for testing but are very unlikely to improve
+    performance.
+
 [`-XX:UseSSE=`]{#-XX_UseSSE}*version*
 :   Enables the use of SSE instruction set of a specified version.
     Is set by default to the highest supported version available (x86 only).
@@ -4242,6 +4267,27 @@ The AOT cache can be used with the following command-line options:
      In production environments, `-XX:AOTMode=required` should be used with care. Your application may
      fail to launch if an incompatible VM option is added without your knowledge. For example,
      a cloud provider might run your JVM with a JVMTI class-file load hook for monitoring purposes.
+
+    The exact reason for AOT cache loading failures can be determined by checking
+    the AOT Settings, which are a set of JVM internal states related to various
+    AOT operations. Some of these states are determined by JVM command-line options,
+    while others, such as CPU features, are determined by the environment of the
+    current JVM process, or the JVM process that created the AOT cache.
+
+    The AOT Settings can be printed with the following logging options:
+
+    - `-Xlog:aot+setting+required` prints the AOT settings that are required to load the AOT cache
+    - `-Xlog:aot+setting+selected` prints the AOT settings that are selected by the current JVM
+
+    Here is an example for quickly checking the differences in these settings:
+
+        ```
+        $ java -Xlog:aot+setting+required=info:file=required.txt:none \
+              -Xlog:aot+setting+selected=info:file=selected.txt:none \
+              -XX:AOTCache=app.aot -jar app.jar App
+        $ diff required.txt selected.txt
+        ```
+
 
 
 [`-XX:+AOTClassLinking`]{#-XX__AOTClassLinking}

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1999, 2020, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1999, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -66,6 +66,7 @@ public class RegionSpanIterator implements SpanIterator {
     /**
      * Gets the bbox of the available region spans.
      */
+    @Override
     public void getPathBox(int[] pathbox) {
         pathbox[0] = lox;
         pathbox[1] = loy;
@@ -77,6 +78,7 @@ public class RegionSpanIterator implements SpanIterator {
      * Intersect the box used for clipping the output spans with the
      * given box.
      */
+    @Override
     public void intersectClipBox(int clox, int cloy, int chix, int chiy) {
         if (clox > lox) {
             lox = clox;
@@ -97,6 +99,7 @@ public class RegionSpanIterator implements SpanIterator {
      * Fetches the next span that needs to be operated on.
      * If the return value is false then there are no more spans.
      */
+    @Override
     public boolean nextSpan(int[] spanbox) {
 
         // Quick test for end conditions
@@ -168,6 +171,7 @@ public class RegionSpanIterator implements SpanIterator {
      * This method tells the iterator that it may skip all spans
      * whose Y range is completely above the indicated Y coordinate.
      */
+    @Override
     public void skipDownTo(int y) {
         loy = y;
     }
@@ -183,6 +187,7 @@ public class RegionSpanIterator implements SpanIterator {
      *     src/share/native/sun/java2d/pipe/SpanIterator.h
      * </pre>
      */
+    @Override
     public long getNativeIterator() {
         return 0;
     }

@@ -6112,16 +6112,17 @@ void MacroAssembler::mul_add(Register out, Register in, Register offset,
   blt(len, tmp, L_tail_loop);
   bind(L_unroll);
   for (int i = 0; i < unroll; i++) {
-    subi(in, in, BytesPerInt);
-    lwu(t0, Address(in, 0));
+    const int disp = -(i + 1) * BytesPerInt;
+    lwu(t0, Address(in, disp));
     mul(t1, t0, k);
     add(t0, t1, out);
-    subi(offset, offset, BytesPerInt);
-    lwu(t1, Address(offset, 0));
+    lwu(t1, Address(offset, disp));
     add(t0, t0, t1);
-    sw(t0, Address(offset, 0));
+    sw(t0, Address(offset, disp));
     srli(out, t0, 32);
   }
+  subi(in, in, unroll * BytesPerInt);
+  subi(offset, offset, unroll * BytesPerInt);
   subw(len, len, tmp);
   bge(len, tmp, L_unroll);
 
@@ -6175,13 +6176,6 @@ void MacroAssembler::adc(Register dst, Register src1, Register src2, Register ca
   assert_different_registers(dst, carry);
   add(dst, src1, src2);
   add(dst, dst, carry);
-}
-
-// add two unsigned input with carry and output carry
-void MacroAssembler::cadc(Register dst, Register src1, Register src2, Register carry) {
-  assert_different_registers(dst, src2);
-  adc(dst, src1, src2, carry);
-  sltu(carry, dst, src2);
 }
 
 void MacroAssembler::add2_with_carry(Register final_dest_hi, Register dest_hi, Register dest_lo,
@@ -6315,7 +6309,8 @@ void MacroAssembler::multiply_128_x_128_loop(Register y, Register z,
   cad(tmp3, tmp3, carry, carry);
   add(tmp4, tmp4, carry);
   cad(tmp3, tmp3, t0, t0);
-  cadc(tmp4, tmp4, tmp, t0);
+  add(t0, tmp4, t0);
+  cad(tmp4, tmp, t0, t0);
   add(carry, carry2, t0);
   cad(tmp4, tmp4, t1, carry2);
   add(carry, carry, carry2);
@@ -7494,4 +7489,11 @@ void MacroAssembler::fast_unlock(Register obj, Register tmp1, Register tmp2, Reg
   j(slow);
 
   bind(unlocked);
+}
+
+int MacroAssembler::scalarized_entry(const CompiledEntrySignature* ces, int frame_size_in_bytes,
+                                     int bang_size_in_bytes, int sp_offset_for_orig_pc,
+                                     Label& verified_value_entry_label, bool is_value_ro_entry,
+                                     bool for_native_wrapper) {
+  Unimplemented();
 }

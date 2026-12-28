@@ -868,7 +868,7 @@ Node *AndLNode::Ideal(PhaseGVN *phase, bool can_reshape) {
 
   // Search for GraphKit::mark_word_test patterns and fold the test if the result is statically known
   if (in1->is_Load() && phase->type(in1)->is_long()) {
-    const TypePtr* adr_t = phase->type(in1->in(MemNode::Address))->isa_ptr();
+    const TypeOopPtr* adr_t = phase->type(in1->in(MemNode::Address))->isa_oopptr();
     if (adr_t != nullptr && adr_t->offset() == oopDesc::mark_offset_in_bytes()) {
       if (mask == markWord::value_type_pattern) {
         if (adr_t->is_valueklassptr()) {

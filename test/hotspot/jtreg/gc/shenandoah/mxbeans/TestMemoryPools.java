@@ -24,11 +24,11 @@
  */
 
 /**
- * @test id=default
+ * @test id=satb
  * @summary Test JMX memory pools
  * @requires vm.gc.Shenandoah
  * @modules java.management
- * @run main/othervm -XX:+UnlockExperimentalVMOptions -XX:+UseShenandoahGC -Xmx1g -Xms1g TestMemoryPools
+ * @run main/othervm -XX:+UnlockExperimentalVMOptions -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb -Xmx1g -Xms1g TestMemoryPools
  */
 
 /**

@@ -326,7 +326,7 @@ BFX1_INSN(L, I, L2I, exact_log2_long, get_long, 31, 31,       immL_positive_bitm
 // DO NOT EDIT ANYTHING IN THIS SECTION OF THE FILE
 
 // AND with a positive immediate. The result will be positive so no
-// sign extension is needed, and the implicit zero extension of `andw`
+// sign extension is needed, and the implicit zero extension of "andw"
 // zeroes the high 32 bits.
 instruct convI2L_andI_reg_imm(iRegLNoSp dst, iRegIorL2I src, immILogPos msk)
 %{
