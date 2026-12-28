@@ -23,8 +23,10 @@
 
 /**
  * @test
+ * @bug 8401000
  * @summary Test the RISC-V Zvbc accelerated CRC32C intrinsic
- * @requires os.arch == "riscv64" & vm.cpu.features ~= ".*zvbc.*" & vm.compiler2.enabled
+ * @requires os.arch == "riscv64" & vm.compiler2.enabled
+ * @requires vm.cpu.features ~= ".*zvbc.*"
  * @library /test/lib /
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
@@ -55,13 +57,14 @@ public class TestCRC32Czvbc {
     }
 
     private static void runModes() throws Exception {
-        runMode("Zvbc only", "-XX:+UseZvbc", "-XX:-UseZbc");
+        runMode("Zvbc only", true, "-XX:+UseZvbc", "-XX:-UseZbc");
         if (CPUInfo.hasFeature("zbc")) {
-            runMode("Zvbc + Zbc", "-XX:+UseZvbc", "-XX:+UseZbc");
+            runMode("Zvbc + Zbc", true, "-XX:+UseZvbc", "-XX:+UseZbc");
         }
+        runMode("Zvbc default enablement", false, "-XX:+UseZvbc", "-XX:-UseZbc");
     }
 
-    private static void runMode(String label, String... modeFlags) throws Exception {
+    private static void runMode(String label, boolean explicitIntrinsic, String... modeFlags) throws Exception {
         System.out.println("Running mode [" + label + "]");
 
         List<String> cmd = new ArrayList<>();
@@ -69,7 +72,9 @@ public class TestCRC32Czvbc {
         cmd.add("-Xbatch");
         cmd.add("-XX:+UnlockDiagnosticVMOptions");
         cmd.add("-XX:+WhiteBoxAPI");
-        cmd.add("-XX:+UseCRC32CIntrinsics");
+        if (explicitIntrinsic) {
+            cmd.add("-XX:+UseCRC32CIntrinsics");
+        }
         for (String flag : modeFlags) {
             cmd.add(flag);
         }
@@ -95,7 +100,7 @@ public class TestCRC32Czvbc {
     }
 
     private static void runBoundaryCoverage() throws Exception {
-        int[] offsets = {0, 1, 2, 3, 4, 5, 7};
+        int[] offsets = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 31};
         int[] sizes = {
                 0, 1, 2, 3, 4, 7, 8, 15, 16, 17,
                 31, 32, 33, 63, 64, 65,

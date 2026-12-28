@@ -328,11 +328,8 @@ void VM_Version::common_initialize() {
     FLAG_SET_DEFAULT(UseCRC32Intrinsics, false);
   }
 
-#ifdef COMPILER2
-  if (UseZbc || UseZvbc) {
-#else
+#ifndef COMPILER2
   if (UseZbc) {
-#endif
     if (FLAG_IS_DEFAULT(UseCRC32CIntrinsics)) {
       FLAG_SET_DEFAULT(UseCRC32CIntrinsics, true);
     }
@@ -342,6 +339,7 @@ void VM_Version::common_initialize() {
       FLAG_SET_DEFAULT(UseCRC32CIntrinsics, false);
     }
   }
+#endif
 
   if (ValueTypePassFieldsAsArgs) {
     warning("ValueTypePassFieldsAsArgs is not supported on this CPU");
@@ -378,6 +376,16 @@ void VM_Version::c2_initialize() {
   // NOTE: Make sure codes dependent on UseRVV are put after MaxVectorSize initialize,
   //       as there are extra checks inside it which could disable UseRVV
   //       in some situations.
+
+  // CRC32C
+  if (UseZbc || (UseZvbc && UseRVV && MaxVectorSize >= 16)) {
+    if (FLAG_IS_DEFAULT(UseCRC32CIntrinsics)) {
+      FLAG_SET_DEFAULT(UseCRC32CIntrinsics, true);
+    }
+  } else if (UseCRC32CIntrinsics) {
+    warning("CRC32C intrinsic is not available on this CPU.");
+    FLAG_SET_DEFAULT(UseCRC32CIntrinsics, false);
+  }
 
   // Base64
   if (FLAG_IS_DEFAULT(UseBASE64Intrinsics)) {

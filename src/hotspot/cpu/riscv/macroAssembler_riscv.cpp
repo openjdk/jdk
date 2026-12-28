@@ -2625,7 +2625,7 @@ void MacroAssembler::kernel_crc32c_vclmul_fold(Register crc, Register buf, Regis
         Register byte_table,
         Register tmp1, Register tmp2, Register tmp3, Register tmp4, Register tmp5, Register tmp6) {
   assert_different_registers(crc, buf, len, byte_table, tmp1, tmp2, tmp3, tmp4, tmp5, tmp6);
-  Label L_tail, L_tail_loop, L_exit, L_align_adjust, L_align_loop, L_align_done;
+  Label L_tail, L_tail_loop, L_exit, L_align_loop, L_align_done;
   Label L_vec_loop, L_vec_done;
   const int64_t chunk = 64;
 
@@ -2633,13 +2633,11 @@ void MacroAssembler::kernel_crc32c_vclmul_fold(Register crc, Register buf, Regis
   blt(len, tmp4, L_tail);
 
   // Align the buffer to 16 bytes with the byte lookup table.
+  // len >= 64 here, so tmp1 (0..15) is always less than len.
   neg(tmp1, buf);
   andi(tmp1, tmp1, 15);
-  bleu(tmp1, len, L_align_adjust);
-  mv(tmp1, len);
-  bind(L_align_adjust);
-    subw(len, len, tmp1);
-    beqz(tmp1, L_align_done);
+  subw(len, len, tmp1);
+  beqz(tmp1, L_align_done);
   bind(L_align_loop);
     lbu(tmp2, Address(buf, 0));
     addi(buf, buf, 1);
@@ -2664,9 +2662,7 @@ void MacroAssembler::kernel_crc32c_vclmul_fold(Register crc, Register buf, Regis
     addi(buf, buf, 32);
     subi(len, len, chunk);
     vmv_v_i(v10, 0);
-    vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
     vmv_s_x(v10, crc);
-    vsetivli(zr, 2, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
     vxor_vv(v0, v0, v10);
 
     mv(tmp3, chunk);
@@ -2702,14 +2698,13 @@ void MacroAssembler::kernel_crc32c_vclmul_fold(Register crc, Register buf, Regis
     // Merge lanes 0..3 into v12:v13 using x^128 and x^64 mod P.
     li(tmp1, 0xf20c0dfeLL);
     li(tmp2, 0x493c7d27LL);
+    // Keep VL=1; vslidedown reads source lanes beyond VL.
     vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
     vmv_v_v(v12, v0);
     vmv_v_v(v13, v1);
 
-    vsetivli(zr, 2, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
     vslidedown_vi(v10, v0, 1);
     vslidedown_vi(v11, v1, 1);
-    vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
     vclmul_vx(v8, v12, tmp1);
     vclmul_vx(v9, v13, tmp2);
     vxor_vv(v8, v8, v9);
@@ -2728,10 +2723,8 @@ void MacroAssembler::kernel_crc32c_vclmul_fold(Register crc, Register buf, Regis
     vxor_vv(v12, v8, v2);
     vxor_vv(v13, v4, v3);
 
-    vsetivli(zr, 2, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
     vslidedown_vi(v10, v2, 1);
     vslidedown_vi(v11, v3, 1);
-    vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
     vclmul_vx(v8, v12, tmp1);
     vclmul_vx(v9, v13, tmp2);
     vxor_vv(v8, v8, v9);
@@ -2747,9 +2740,7 @@ void MacroAssembler::kernel_crc32c_vclmul_fold(Register crc, Register buf, Regis
     addi(buf, buf, 64);
     subi(len, len, chunk);
     vmv_v_i(v10, 0);
-    vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
     vmv_s_x(v10, crc);
-    vsetivli(zr, 4, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
     vxor_vv(v0, v0, v10);
 
     mv(tmp3, chunk);
@@ -2772,14 +2763,13 @@ void MacroAssembler::kernel_crc32c_vclmul_fold(Register crc, Register buf, Regis
     // Merge lanes 0..3 into v12:v13 using x^128 and x^64 mod P.
     li(tmp1, 0xf20c0dfeLL);
     li(tmp2, 0x493c7d27LL);
+    // Keep VL=1; vslidedown reads source lanes beyond VL.
     vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
     vmv_v_v(v12, v0);
     vmv_v_v(v13, v1);
     for (int j = 1; j < 4; j++) {
-      vsetivli(zr, 4, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
       vslidedown_vi(v10, v0, j);
       vslidedown_vi(v11, v1, j);
-      vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
       vclmul_vx(v2, v12, tmp1);
       vclmul_vx(v3, v13, tmp2);
       vxor_vv(v2, v2, v3);
@@ -2792,7 +2782,7 @@ void MacroAssembler::kernel_crc32c_vclmul_fold(Register crc, Register buf, Regis
   }
 
   // Reduce x0=v12, x1=v13 from 128 -> 64 (ISA-L) and 64 -> 32 (Barrett).
-  vsetivli(zr, 1, Assembler::e64, Assembler::m1, Assembler::mu, Assembler::tu);
+  // VL stays 1 from lane merging.
   vmv_x_s(tmp1, v13);
   li(tmp2, 0x493c7d27LL);
   vclmul_vx(v2, v12, tmp2);
