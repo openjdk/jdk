@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -19,29 +19,26 @@
  * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
  * or visit www.oracle.com if you need additional information or have any
  * questions.
- *
  */
 
-package sun.jvm.hotspot.gc.shared;
+package gc.parallel;
 
-//These definitions should be kept in sync with the definitions in the HotSpot code.
+/*
+ * @test TestPreTouchWithExpandingHeap
+ * @bug 8394833
+ * @summary Lock ordering check such that java main thread doesn't wait by spawning workers. That would trigger an assertion.
+ * @requires vm.gc.Parallel
+ * @requires vm.flagless
+ * @run main/othervm
+ *   -XX:+UseParallelGC -XX:+AlwaysPreTouch -XX:PreTouchParallelChunkSize=16m
+ *   -Xmx256m -Xms16m
+ *   -XX:ParallelGCThreads=2
+ *   -Djava.lang.Integer.IntegerCache.high=8000000
+ *   gc.parallel.TestPreTouchWithExpandingHeap
+ */
 
-public enum G1HeapRegionType {
-  Free ("Free"),
-  Eden ("Eden"),
-  Survivor ("Survivor"),
-  StartsHumongous ("Starts Humongous"),
-  ContinuesHumongous ("Continues Humongous"),
-  Old ("Old"),
-  Archive ("Archive"),
-  G1HeapRegionTypeEndSentinel ("G1HeapRegionTypeEndSentinel");
-
-  private final String value;
-
-  G1HeapRegionType(String val) {
-    this.value = val;
-  }
-  public String value() {
-    return value;
+public class TestPreTouchWithExpandingHeap {
+  public static void main(String[] args) {
+    // Regression is triggered during VM startup. Reaching main is sufficient.
   }
 }

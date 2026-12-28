@@ -2622,7 +2622,8 @@ nmethod *SharedRuntime::generate_native_wrapper(MacroAssembler *masm,
   // So if we must call out we must push a new frame.
   //////////////////////////////////////////////////////////////////////
 
-  // The last java pc will also be used as resume pc if this is the wrapper for wait0.
+  // The last java pc will also be used as resume pc if this is the wrapper for
+  // Object.wait0() or Class.tryInitClass().
   // For this purpose the precise location matters but not for oopmap lookup.
   __ z_larl(Z_R10, last_java_pc);
 
@@ -2786,8 +2787,8 @@ nmethod *SharedRuntime::generate_native_wrapper(MacroAssembler *masm,
     restore_native_result(masm, ret_type, workspace_slot_offset);
   }
 
-  // Check preemption for Object.wait()
-  if (method->is_object_wait0()) {
+  // Check preemption of Object.wait() or Class.tryInitClass().
+  if (method->is_preemptable_native()) {
     NearLabel not_preempted;
     __ z_ltg(Z_R1_scratch, Address(Z_thread, JavaThread::preempt_alternate_return_offset()));
     __ z_brz(not_preempted); // if 0, jump to not_preempted
@@ -2907,7 +2908,7 @@ nmethod *SharedRuntime::generate_native_wrapper(MacroAssembler *masm,
 
 
   // Last java frame won't be set if we're resuming after preemption
-  bool maybe_preempted = method->is_object_wait0();
+  bool maybe_preempted = method->is_preemptable_native();
   __ reset_last_Java_frame(/* check_last_java_sp = */ !maybe_preempted);
 
   // Unpack oop result, e.g. JNIHandles::resolve result.

@@ -48,7 +48,9 @@
 #include "gc/shared/genArguments.hpp"
 #include "jfr/periodic/sampling/jfrCPUTimeThreadSampler.hpp"
 #if INCLUDE_JFR
+#include "jfr/jfr.hpp"
 #include "jfr/recorder/checkpoint/types/traceid/jfrTraceId.inline.hpp"
+#include "jfr/recorder/stringpool/jfrStringPoolWriter.hpp"
 #endif
 #include "jvm.h"
 #include "jvmtifiles/jvmtiEnv.hpp"
@@ -2436,6 +2438,24 @@ static constexpr jint JFR_SERIALIZED = 1;
 static constexpr jint JFR_CURRENT_EPOCH_CLEARED = 2;
 #endif
 
+WB_ENTRY(void, WB_WithJfrStringPoolBuffer(JNIEnv* env, jobject wb, jobject action))
+#if INCLUDE_JFR
+  if (action == nullptr) {
+    THROW(vmSymbols::java_lang_NullPointerException());
+  }
+  if (!Jfr::is_recording()) {
+    THROW_MSG(vmSymbols::java_lang_IllegalStateException(), "JFR must be recording");
+  }
+  Handle receiver(THREAD, JNIHandles::resolve_non_null(action));
+  JfrStringPoolWriter writer(thread);
+  JavaValue result(T_VOID);
+  JavaCalls::call_virtual(&result, receiver, receiver->klass(), vmSymbols::run_method_name(),
+                          vmSymbols::void_method_signature(), THREAD);
+#else
+  THROW_MSG(vmSymbols::java_lang_UnsupportedOperationException(), "JFR is not included");
+#endif
+WB_END
+
 WB_ENTRY(jint, WB_GetJfrKlassState(JNIEnv* env, jobject wb, jclass mirror))
 #if INCLUDE_JFR
   if (mirror == nullptr) {
@@ -2447,7 +2467,7 @@ WB_ENTRY(jint, WB_GetJfrKlassState(JNIEnv* env, jobject wb, jclass mirror))
   }
   // Read both properties under the same lock as the JFR type-set writer.
   MutexLocker ml(THREAD, ClassLoaderDataGraph_lock);
-  return (IS_SERIALIZED(k) ? JFR_SERIALIZED : 0) |
+  return (IS_SERIALIZED_THIS_EPOCH(k) ? JFR_SERIALIZED : 0) |
          (IS_THIS_EPOCH_CLEARED_BIT_SET(k) ? JFR_CURRENT_EPOCH_CLEARED : 0);
 #else
   THROW_MSG_0(vmSymbols::java_lang_UnsupportedOperationException(), "JFR is not included");
@@ -2463,7 +2483,7 @@ WB_ENTRY(jint, WB_GetJfrMethodState(JNIEnv* env, jobject wb, jobject method))
   CHECK_JNI_EXCEPTION_(env, 0);
   methodHandle mh(THREAD, Method::resolve_jmethod_id(id));
   MutexLocker ml(THREAD, ClassLoaderDataGraph_lock);
-  return (METHOD_IS_SERIALIZED(mh()) ? JFR_SERIALIZED : 0) |
+  return (METHOD_IS_SERIALIZED_THIS_EPOCH(mh()) ? JFR_SERIALIZED : 0) |
          (IS_THIS_EPOCH_METHOD_CLEARED_BIT_SET(mh()) ? JFR_CURRENT_EPOCH_CLEARED : 0);
 #else
   THROW_MSG_0(vmSymbols::java_lang_UnsupportedOperationException(), "JFR is not included");
@@ -3256,6 +3276,7 @@ static JNINativeMethod methods[] = {
   {CC"areOpenArchiveHeapObjectsMapped",   CC"()Z",    (void*)&WB_AreOpenArchiveHeapObjectsMapped},
   {CC"isCDSIncluded",                     CC"()Z",    (void*)&WB_IsCDSIncluded },
   {CC"isJFRIncluded",                     CC"()Z",    (void*)&WB_IsJFRIncluded },
+  {CC"withJfrStringPoolBuffer", CC"(Ljava/lang/Runnable;)V", (void*)&WB_WithJfrStringPoolBuffer },
   {CC"getJfrKlassState", CC"(Ljava/lang/Class;)I", (void*)&WB_GetJfrKlassState },
   {CC"getJfrMethodState", CC"(Ljava/lang/reflect/Method;)I", (void*)&WB_GetJfrMethodState },
   {CC"isDTraceIncluded",                  CC"()Z",    (void*)&WB_IsDTraceIncluded },

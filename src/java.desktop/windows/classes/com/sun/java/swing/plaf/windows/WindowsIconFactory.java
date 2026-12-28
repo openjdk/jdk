@@ -42,6 +42,7 @@ import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JInternalFrame;
 import javax.swing.JMenu;
 import javax.swing.JMenuItem;
+import javax.swing.JPopupMenu;
 import javax.swing.JRadioButtonMenuItem;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
@@ -927,10 +928,17 @@ public final class WindowsIconFactory implements Serializable
                 }
             }
             private int getImageOffset() {
-                return WindowsMenuItemUI.isCheckBulletAndIconPresent(menuItem)
-                        ? VistaMenuItemCheckIconFactory.getIconWidth()
-                        : OFFSET;
-            }
+                boolean needsMarkColumn = WindowsMenuItemUI.isCheckBulletAndIconPresent(menuItem);
+
+                if (menuItem != null
+                    && !(menuItem.getParent() instanceof JPopupMenu)) {
+                    needsMarkColumn = type == JCheckBoxMenuItem.class
+                                      || type == JRadioButtonMenuItem.class;
+                }
+
+                return needsMarkColumn ? VistaMenuItemCheckIconFactory.getIconWidth()
+                                       : OFFSET;
+           }
 
             private static WindowsMenuItemUIAccessor getAccessor(
                     JMenuItem menuItem) {

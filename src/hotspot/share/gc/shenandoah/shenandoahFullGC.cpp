@@ -285,6 +285,9 @@ void ShenandoahFullGC::phase1_mark_heap() {
   if (heap->mode()->is_generational()) {
     ShenandoahGenerationalFullGC::log_live_in_old(heap);
   }
+
+  // Quiescence, can trim the queues now.
+  _generation->trim_queues();
 }
 
 void ShenandoahFullGC::parallel_cleaning(ShenandoahGeneration* generation) const {
