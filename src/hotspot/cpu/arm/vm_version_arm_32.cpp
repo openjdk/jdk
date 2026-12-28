@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2008, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2008, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -311,6 +311,15 @@ void VM_Version::initialize() {
 
 #ifdef COMPILER2
   FLAG_SET_DEFAULT(UseFPUForSpilling, true);
+
+  // Partial inlining of array operations needs masked vector loads/stores
+  // which are not supported on arm32
+  if (ArrayOperationPartialInlineSize != 0) {
+    if (!FLAG_IS_DEFAULT(ArrayOperationPartialInlineSize)) {
+      warning("ArrayOperationPartialInlineSize is not supported on this CPU");
+    }
+    FLAG_SET_DEFAULT(ArrayOperationPartialInlineSize, 0);
+  }
 
   if (FLAG_IS_DEFAULT(MaxVectorSize)) {
     // FLAG_SET_DEFAULT(MaxVectorSize, has_simd() ? 16 : 8);

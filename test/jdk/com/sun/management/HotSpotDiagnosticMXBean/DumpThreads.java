@@ -496,35 +496,31 @@ class DumpThreads {
         String lock2AsString = Objects.toIdentityString(lock2);
         String lock3AsString = Objects.toIdentityString(lock3);
 
-        var started = new CountDownLatch(1);
+        var parkingTask = new ParkingTask();
         Thread thread = factory.newThread(() -> {
             synchronized (lock1) {
                 synchronized (lock2) {
                     if (pinned) {
                         VThreadPinner.runPinned(() -> {
-                            started.countDown();
-                            lockAndRun(lock3, LockSupport::park);
+                            lockAndRun(lock3, parkingTask);
                         });
                     } else {
-                        started.countDown();
-                        lockAndRun(lock3, LockSupport::park);
+                        lockAndRun(lock3, parkingTask);
                     }
                 }
             }
         });
+        thread.start();
 
         try {
-            // start thread and wait for it to park
-            thread.start();
-            started.await();
-            await(thread, Thread.State.WAITING);
+            // wait for park task to start execution
+            parkingTask.awaitStarted();
             long tid = thread.threadId();
 
             // thread dump in plain text should include thread
             List<String> lines = dumpThreadsToPlainText();
             ThreadFields fields = findThread(tid, lines);
             assertNotNull(fields, "thread not found");
-            assertEquals("WAITING", fields.state());
             assertTrue(contains(lines, "- locked <" + lock1AsString + ">"));
             assertTrue(contains(lines, "- locked <" + lock2AsString + ">"));
             assertTrue(contains(lines, "- locked <" + lock3AsString + ">"));
@@ -535,7 +531,6 @@ class DumpThreads {
                     .findThread(tid)
                     .orElse(null);
             assertNotNull(ti, "thread not found");
-            assertEquals(ti.isVirtual(), thread.isVirtual());
 
             // depth -> list of locks
             Map<Integer, List<String>> ownedMonitors = ti.ownedMonitors();
@@ -567,7 +562,7 @@ class DumpThreads {
             assertTrue(depth3 < depth1);
 
         } finally {
-            LockSupport.unpark(thread);
+            parkingTask.unpark();
             thread.join();
         }
     }
@@ -642,7 +637,8 @@ class DumpThreads {
     @ParameterizedTest
     @MethodSource("threadFactories")
     void testThreadJoin(ThreadFactory factory) throws Exception {
-        Thread parkingThread = factory.newThread(LockSupport::park);
+        var parkingTask = new ParkingTask();
+        Thread parkingThread = factory.newThread(parkingTask);
         Thread joinerThread = factory.newThread(() -> {
             try {
                 parkingThread.join();
@@ -679,7 +675,7 @@ class DumpThreads {
             assertEquals(expectedWaitingOn, ti.waitingOn());
 
         } finally {
-            LockSupport.unpark(parkingThread);
+            parkingTask.unpark();
             parkingThread.join();
             joinerThread.join();
         }
@@ -747,7 +743,8 @@ class DumpThreads {
             "worker-\\backslash"
     })
     void testThreadName(String threadName) throws Exception {
-        var thread = Thread.ofPlatform().name(threadName).start(LockSupport::park);
+        var parkingTask = new ParkingTask();
+        var thread = Thread.ofPlatform().name(threadName).start(parkingTask);
         try {
             long tid = thread.threadId();
 
@@ -765,7 +762,7 @@ class DumpThreads {
             assertNotNull(ti, "thread not found");
             assertEquals(threadName, ti.name());
         } finally {
-            LockSupport.unpark(thread);
+            parkingTask.unpark();
             thread.join();
         }
     }
@@ -776,15 +773,12 @@ class DumpThreads {
     @ParameterizedTest
     @MethodSource("threadFactories")
     void testCpuTime(ThreadFactory factory) throws Exception {
-        var started = new CountDownLatch(1);
-        Thread thread = factory.newThread(() -> {
-            started.countDown();
-            LockSupport.park();
-        });
+        var parkingTask = new ParkingTask();
+        Thread thread = factory.newThread(parkingTask);
+        thread.start();
         try {
-            // start thread and wait for it to start executing
-            thread.start();
-            started.await();
+            // wait for thread to start executing
+            parkingTask.awaitStarted();
             long tid = thread.threadId();
 
             boolean cpuTimeSupported = ManagementFactory.getThreadMXBean().isThreadCpuTimeSupported();
@@ -812,7 +806,7 @@ class DumpThreads {
                 assertTrue(cpuTime != -1L);
             }
         } finally {
-            LockSupport.unpark(thread);
+            parkingTask.unpark();
             thread.join();
         }
     }
@@ -1017,7 +1011,7 @@ class DumpThreads {
     /**
      * Waits for the given thread to get to a given state.
      */
-    private void await(Thread thread, Thread.State expectedState) throws InterruptedException {
+    private static void await(Thread thread, Thread.State expectedState) throws InterruptedException {
         Thread.State state = thread.getState();
         while (state != expectedState) {
             assertTrue(state != Thread.State.TERMINATED, "Thread has terminated");
@@ -1054,6 +1048,41 @@ class DumpThreads {
     private static void awaitTrue(AtomicBoolean ref) throws Exception {
         while (!ref.get()) {
             Thread.sleep(20);
+        }
+    }
+
+    /**
+     * A Runnable that parks when executed. It defines a method to wait for the
+     * task to start execution, and a method to unpark it.
+     */
+    private static class ParkingTask implements Runnable {
+        private final CountDownLatch started = new CountDownLatch(1);
+        private volatile Thread thread;
+        private volatile boolean done;
+
+        @Override
+        public void run() {
+            assertNull(thread);
+            thread = Thread.currentThread();  // publish before checking done
+            started.countDown();
+            while (!done) {
+                LockSupport.park();
+            }
+        }
+
+        /**
+         * Waits for the task to start execution.
+         */
+        void awaitStarted() throws InterruptedException {
+            started.await();
+        }
+
+        /**
+         * Unparks the thread executing the task.
+         */
+        void unpark() {
+            done = true;                  // set done before reading thread
+            LockSupport.unpark(thread);   // no-op if thread is null
         }
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,35 +22,34 @@
  *
  */
 
-#ifndef SHARE_GC_G1_G1HEAPREGIONTRACETYPE_HPP
-#define SHARE_GC_G1_G1HEAPREGIONTRACETYPE_HPP
 
-#include "memory/allStatic.hpp"
-#include "utilities/debug.hpp"
+/*
+ * @test
+ * @summary Sanity test for -Xlog:aot*=trace
+ * @bug 8400432
+ * @requires vm.cds.supports.aot.class.linking
+ * @library /test/lib
+ * @build AllAOTLogs
+ * @run driver jdk.test.lib.helpers.ClassFileInstaller -jar app.jar AllAOTLogsApp
+ * @run driver AllAOTLogs AOT
+ * @run driver AllAOTLogs AOT-Iterative1
+ */
 
-class G1HeapRegionTraceType : AllStatic {
- public:
-  enum Type {
-    Free,
-    Eden,
-    Survivor,
-    StartsHumongous,
-    ContinuesHumongous,
-    Old,
-    G1HeapRegionTypeEndSentinel
-  };
+import jdk.test.lib.cds.SimpleCDSAppTester;
+import jdk.test.lib.process.OutputAnalyzer;
 
-  static const char* to_string(G1HeapRegionTraceType::Type type) {
-    switch (type) {
-      case Free:               return "Free";
-      case Eden:               return "Eden";
-      case Survivor:           return "Survivor";
-      case StartsHumongous:    return "Starts Humongous";
-      case ContinuesHumongous: return "Continues Humongous";
-      case Old:                return "Old";
-      default: ShouldNotReachHere(); return nullptr;
+public class AllAOTLogs {
+    public static void main(String... args) throws Exception {
+        SimpleCDSAppTester.of("AllAOTLogs")
+            .addVmArgs("-Xlog:aot*=trace:file=allaot.log:none:filesize=0")
+            .classpath("app.jar")
+            .appCommandLine("AllAOTLogsApp")
+            .run(args);
     }
-  }
-};
+}
 
-#endif // SHARE_GC_G1_G1HEAPREGIONTRACETYPE_HPP
+class AllAOTLogsApp {
+    public static void main(String[] args) {
+        System.out.println("HelloWorld");
+    }
+}

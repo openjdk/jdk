@@ -153,7 +153,7 @@ instruct zStorePNull(memory mem, immP0 zero, iRegP temp, flagsReg cr) %{
   ins_pipe(pipe_class_dummy);
 %}
 
-instruct zCompareAndExchangeP(iRegP res, iRegP mem, iRegP oldval, iRegP newval, iRegP newval_temp, flagsReg cr) %{
+instruct zCompareAndExchangeP(iRegP res, indirect mem, iRegP oldval, iRegP newval, iRegP newval_temp, flagsReg cr) %{
   match(Set res (CompareAndExchangeP mem (Binary oldval newval)));
   predicate(UseZGC && n->as_LoadStore()->barrier_data() != 0);
   effect(TEMP_DEF res, USE mem, TEMP newval_temp, KILL cr);
@@ -171,7 +171,7 @@ instruct zCompareAndExchangeP(iRegP res, iRegP mem, iRegP oldval, iRegP newval, 
   ins_pipe(pipe_class_dummy);
 %}
 
-instruct zCompareAndSwapP(iRegI res, iRegP mem, iRegP oldval, iRegP newval, iRegP oldval_temp, iRegP newval_temp, flagsReg cr) %{
+instruct zCompareAndSwapP(iRegI res, indirect mem, iRegP oldval, iRegP newval, iRegP oldval_temp, iRegP newval_temp, flagsReg cr) %{
   match(Set res (CompareAndSwapP mem (Binary oldval newval)));
   match(Set res (WeakCompareAndSwapP mem (Binary oldval newval)));
   predicate(UseZGC && n->as_LoadStore()->barrier_data() != 0);
@@ -192,7 +192,7 @@ instruct zCompareAndSwapP(iRegI res, iRegP mem, iRegP oldval, iRegP newval, iReg
   ins_pipe(pipe_class_dummy);
 %}
 
-instruct zGetAndSetP(iRegP newval, iRegP mem, iRegP temp1, iRegP temp2, flagsReg cr) %{
+instruct zGetAndSetP(iRegP newval, indirect mem, iRegP temp1, iRegP temp2, flagsReg cr) %{
   match(Set newval (GetAndSetP mem newval));
   predicate(UseZGC && n->as_LoadStore()->barrier_data() != 0);
   effect(TEMP temp1, TEMP temp2, KILL cr);
