@@ -5045,9 +5045,9 @@ class StubGenerator: public StubCodeGenerator {
           align(16);
           bind(loop); {
             notr(Rn, Rn);
-            cad(Rm, Rm, t0, Rhi_ab);
+            cad(Rm, Rm, t0, Ra);
             cad(Rm, Rm, Rn, t0);
-            orr(t0, t0, Rhi_ab);
+            orr(t0, t0, Ra);
             shift_left_add(Rn, i, Pm_base, LogBytesPerWord);
             sd(Rm, Address(Rn));
             addi(i, i, 1);
