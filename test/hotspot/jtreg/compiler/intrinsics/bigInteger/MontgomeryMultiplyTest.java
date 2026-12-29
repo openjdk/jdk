@@ -24,7 +24,7 @@
 
 /**
  * @test
- * @bug 8130150 8131779 8139907
+ * @bug 8130150 8131779 8139907 8401095
  * @summary Verify that the Montgomery multiply and square intrinsic works and correctly checks their arguments.
  * @requires vm.flavor == "server"
  * @modules java.base/jdk.internal.misc:open
@@ -255,6 +255,27 @@ public class MontgomeryMultiplyTest {
         }
     }
 
+    // Exercise carry propagation during Montgomery normalization (JDK-8401095).
+    void testMontgomeryNormalization() {
+        BigInteger p = new BigInteger("ffffffff00000001000000000000000000000000ffffffffffffffffffffffff", 16);
+        BigInteger y = new BigInteger("19719bebf6aea13f25c96dfd7c71f5225d4c8fc09eb5a0ab9f39e9178e55c121", 16);
+        BigInteger[] bases = {
+            BigInteger.TWO, y, p.subtract(BigInteger.ONE),
+            p.subtract(BigInteger.TWO), p.subtract(BigInteger.valueOf(3))
+        };
+        for (BigInteger base : bases) {
+            BigInteger expected = base;
+            for (int exponent = 2; exponent <= 3; exponent++) {
+                expected = expected.multiply(base).mod(p);
+                BigInteger actual = base.modPow(BigInteger.valueOf(exponent), p);
+                if (!actual.equals(expected)) {
+                    throw new RuntimeException("base=" + base.toString(16) + ", exponent=" + exponent
+                            + ", expected=" + expected.toString(16) + ", actual=" + actual.toString(16));
+                }
+            }
+        }
+    }
+
     // Range checks
     void testOneMontgomeryMultiplyCheck(int[] a, int[] b, int[] n, int len, long inv,
                                         int[] product, Class klass) {
@@ -321,6 +342,7 @@ public class MontgomeryMultiplyTest {
             try {
                 new MontgomeryMultiplyTest().testMontgomeryMultiplyChecks();
                 new MontgomeryMultiplyTest().testResultValues();
+                new MontgomeryMultiplyTest().testMontgomeryNormalization();
             } catch (Throwable ex) {
                 throw new RuntimeException(ex);
             }
