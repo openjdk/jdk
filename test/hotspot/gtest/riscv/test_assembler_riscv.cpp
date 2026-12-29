@@ -840,29 +840,33 @@ TEST_VM(RiscV, weak_cmpxchg_int8_concurrent_maybe_zacas_zabha) {
 }
 
 #ifdef COMPILER2
-typedef void (*spill_copy_func)(uint64_t* frame);
-
 static void test_spill_copy_vector(int src_offset, int dst_offset, int size) {
   constexpr int frame_words = 64;
   constexpr int frame_size = frame_words * wordSize;
   ASSERT_LE(MAX2(src_offset, dst_offset) + size, frame_size);
 
-  BufferBlob* bb = BufferBlob::create("riscvTest", 4096);
-  CodeBuffer code(bb);
+  CodeBuffer code("riscvTest", 4096, 0);
+  ASSERT_NE(code.blob(), nullptr);
   C2_MacroAssembler _masm(&code);
   address entry = _masm.pc();
   {
-    // Load the frame contents onto the stack, copy the slot, and store the frame back.
     _masm.addi(sp, sp, -frame_size);
+
+    // Copy the input array (c_rarg0) to the stack.
     for (int i = 0; i < frame_size; i += wordSize) {
       _masm.ld(t1, Address(c_rarg0, i));
       _masm.sd(t1, Address(sp, i));
     }
+
+    // Perform the stack-to-stack spill copy.
     _masm.spill_copy_vector_stack_to_stack(src_offset, dst_offset, size);
+
+    // Copy the stack contents back to the array (c_rarg0) for verification.
     for (int i = 0; i < frame_size; i += wordSize) {
       _masm.ld(t1, Address(sp, i));
       _masm.sd(t1, Address(c_rarg0, i));
     }
+
     _masm.addi(sp, sp, frame_size);
     _masm.ret();
   }
@@ -874,8 +878,9 @@ static void test_spill_copy_vector(int src_offset, int dst_offset, int size) {
     expected[i] = actual[i] = i + 1;
   }
   memmove((char*)expected + dst_offset, (char*)expected + src_offset, size);
-  ((spill_copy_func)entry)(actual);
-  BufferBlob::free(bb);
+
+  using SpillCopyFunc = void (*)(uint64_t*);
+  reinterpret_cast<SpillCopyFunc>(entry)(actual);
 
   for (int i = 0; i < frame_words; i++) {
     EXPECT_EQ(expected[i], actual[i]) << "src_offset=" << src_offset << " dst_offset=" << dst_offset
