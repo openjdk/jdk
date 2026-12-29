@@ -216,9 +216,7 @@ void ShenandoahTaskQueueSet::trim() {
   }
 
   // Make queues reacquire their chunks from the head.
-  for (uint i = 0; i < _active_workers.load_relaxed(); i++) {
-    queue(i)->flush();
-  }
+  flush();
 
   // Simple hysteresis: trim to half the excess segments.
   size_t min_for_queues = _queue_count / ShenandoahTaskQueueSegment::SEGMENT_SIZE + 1;
@@ -280,6 +278,12 @@ void ShenandoahTaskQueueSet::resize(uint new_active) {
     }
   }
 #endif
+}
+
+void ShenandoahTaskQueueSet::flush() {
+  for (uint i = 0; i < _active_workers.load_relaxed(); i++) {
+    queue(i)->flush();
+  }
 }
 
 ShenandoahTaskTerminator::ShenandoahTaskTerminator(uint workers, ShenandoahTaskQueueSet *queues) :

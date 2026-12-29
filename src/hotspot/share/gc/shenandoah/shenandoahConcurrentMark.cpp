@@ -183,6 +183,12 @@ void ShenandoahConcurrentMark::concurrent_mark() {
   ShenandoahGenerationType gen_type = _generation->type();
   if (gen_type == YOUNG) {
     _remembered_set_scanner.reset();
+  } else if (gen_type == OLD) {
+    // resize may do nothing to our old queues because the number of online queues
+    // hasn't changed. However, the number of workers initially admitted might not
+    // be the same. For this reason, we must not leave incomplete stacks attached to
+    // queues for workers that were not admitted for this round of old marking.
+    task_queues()->flush();
   }
 
   ShenandoahSATBMarkQueueSet& qset = ShenandoahBarrierSet::satb_mark_queue_set();

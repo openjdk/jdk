@@ -481,6 +481,9 @@ public:
 
   // Trim memory storage, safe only during quiescence
   void trim();
+
+  // Flush all online queues (supports old, elastic marking)
+  void flush();
 };
 
 class ShenandoahHeap;
