@@ -160,13 +160,13 @@ public:
   }
 };
 
-class ShenandoahPretouchCardTableTask : public WorkerTask {
+class ShenandoahPretouchRememberedSetTask : public WorkerTask {
 private:
   ShenandoahRegionIterator _regions;
-  ShenandoahOldGeneration* _old_generation;
+  ShenandoahOldGeneration* const _old_generation;
 public:
-  ShenandoahPretouchCardTableTask(ShenandoahOldGeneration* old_generation) :
-    WorkerTask("Shenandoah Pretouch Card Table"),
+  ShenandoahPretouchRememberedSetTask(ShenandoahOldGeneration* old_generation) :
+    WorkerTask("Shenandoah Pretouch Remembered Set"),
     _old_generation(old_generation) {}
 
   virtual void work(uint worker_id) {
@@ -495,10 +495,9 @@ jint ShenandoahHeap::initialize() {
     _workers->run_task(&hcl);
 
     if (ShenandoahCardBarrier) {
-      ShenandoahPretouchCardTableTask ccl(_old_generation);
+      ShenandoahPretouchRememberedSetTask ccl(_old_generation);
       _workers->run_task(&ccl);
     }
-
   }
 
   //

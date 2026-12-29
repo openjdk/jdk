@@ -936,8 +936,10 @@ void ShenandoahDirectCardMarkRememberedSet::uncommit_cards(ShenandoahHeapRegion*
 void ShenandoahDirectCardMarkRememberedSet::pretouch_cards(ShenandoahHeapRegion* r) {
   CardValue* read_byte_map = _card_table->read_byte_map();
   CardValue* write_byte_map = _card_table->write_byte_map();
-  os::pretouch_memory(read_byte_map + slice_start_index(r), read_byte_map + slice_start_index(r) + cards_per_region(), os::vm_page_size());
-  os::pretouch_memory(write_byte_map + slice_start_index(r), write_byte_map + slice_start_index(r) + cards_per_region(), os::vm_page_size());
+  const size_t start = slice_start_index(r);
+  const size_t end = start + _card_table->bytes_per_slice();
+  os::pretouch_memory(read_byte_map + start, read_byte_map + end, os::vm_page_size());
+  os::pretouch_memory(write_byte_map + start, write_byte_map + end, os::vm_page_size());
 }
 
 size_t ShenandoahDirectCardMarkRememberedSet::slice_start_index(ShenandoahHeapRegion* r) const {
