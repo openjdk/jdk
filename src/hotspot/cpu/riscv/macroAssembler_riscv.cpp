@@ -6178,8 +6178,9 @@ void MacroAssembler::adc(Register dst, Register src1, Register src2, Register ca
   add(dst, dst, carry);
 }
 
-// Add two unsigned 64-bit values to a 64x64-bit product. The high word
-// cannot overflow since (2^64 - 1)^2 + 2 * (2^64 - 1) = 2^128 - 1.
+// Add any two unsigned 64-bit values to dest_hi:dest_lo, which must hold a full
+// 64x64-bit product. The high word then cannot overflow, since
+// (2^64 - 1)^2 + 2 * (2^64 - 1) = 2^128 - 1.
 void MacroAssembler::add2_with_carry(Register final_dest_hi, Register dest_hi, Register dest_lo,
                                      Register src1, Register src2, Register carry) {
   assert_different_registers(dest_hi, dest_lo, src2, carry);
