@@ -61,7 +61,7 @@ public class TestCardTableUncommit {
         }
         int start = stdout.indexOf("committed=", i);
         int end = stdout.indexOf(")", start);
-        System.out.println(stdout.substring(start, end));
+        System.out.println("GC " + stdout.substring(start, end) + " bytes");
         String committed = stdout.substring(start + "committed=".length(), end);
         return Long.parseLong(committed);
     }
