@@ -318,3 +318,14 @@ bool ShenandoahTaskTerminator::offer_termination(bool cancellable) {
     }
   }
 }
+
+bool ShenandoahTaskTerminator::try_join() {
+  uint active = _active_workers.load_relaxed();
+  while (active != 0) {
+    if (_active_workers.compare_set(active, active + 1, memory_order_seq_cst)) {
+      return true;
+    }
+    active = _active_workers.load_relaxed();
+  }
+  return false;
+}

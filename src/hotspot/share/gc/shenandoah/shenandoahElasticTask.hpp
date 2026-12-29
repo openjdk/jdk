@@ -48,11 +48,18 @@ class ShenandoahTaskTerminator;
 // Holds fields to be shared by elastic tasks, needs to be
 // reachable by shController so that _admitted can be increased.
 class ShenandoahElasticTaskCoordinator {
+  size_t _initial;  // initial count of admitted workers, changes only at reset
   size_t _admitted; // allowed concurrent worker count
   size_t _capable;  // outstanding participants (must be less than or equal to _admitted).
   Monitor _gate;    // serialize admitted/capable changes
 
 public:
+  enum AdmissionResult {
+    Initial,  // This thread is part of the initial admissions
+    Late,     // This thread was admitted later, after the initial batch
+    Dismissed // This thread was released, but all the work was complete
+  };
+
   ShenandoahElasticTaskCoordinator();
 
   // Must read concurrent worker count under _gate to prevent losing updates
@@ -66,19 +73,20 @@ public:
   void complete();
 
   // Called by workers. Blocks if the worker is not allowed to work.
-  // Returns true when the worker is granted admission to the task.
-  // Returns false if the work is completed by other workers (blocked worker was never admitted)
-  bool wait_for_admission();
+  // Returns an enumerated value indicating the admission outcome.
+  AdmissionResult wait_for_admission();
 
+  size_t initial() const {
+    return _initial;
+  }
 private:
   // True when there are no longer participants with remaining work. Must hold _gate lock
   bool is_done() const;
 };
 
 class ShenandoahElasticMonotonicTask : public WorkerTask {
-  ShenandoahElasticTaskCoordinator* _coordinator;
-
 protected:
+  ShenandoahElasticTaskCoordinator* _coordinator;
   ShenandoahHeap* _heap;
 
 public:
@@ -87,6 +95,8 @@ public:
     , _coordinator(coordinator)
     , _heap(heap) {
   }
+
+  ShenandoahElasticMonotonicTask(ShenandoahElasticTaskCoordinator* coordinator, const char* name);
 
   void work(uint worker_id) override;
 

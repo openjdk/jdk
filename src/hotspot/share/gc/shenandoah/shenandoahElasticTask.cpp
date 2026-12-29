@@ -22,13 +22,16 @@
  *
  */
 
+#include "gc/shared/suspendibleThreadSet.hpp"
 #include "gc/shenandoah/shenandoahController.hpp"
 #include "gc/shenandoah/shenandoahElasticTask.hpp"
+#include "gc/shenandoah/shenandoahHeap.hpp"
 #include "gc/shenandoah/shenandoahUtils.hpp"
 #include "runtime/mutexLocker.hpp"
 
 ShenandoahElasticTaskCoordinator::ShenandoahElasticTaskCoordinator()
-  : _admitted(0)
+  : _initial(0)
+  , _admitted(0)
   , _capable(0)
   , _gate(Mutex::safepoint - 5, "ShenandoahElasticWorkers_lock", true) {
 }
@@ -36,7 +39,7 @@ ShenandoahElasticTaskCoordinator::ShenandoahElasticTaskCoordinator()
 void ShenandoahElasticTaskCoordinator::reset(const ShenandoahController* controller) {
   MonitorLocker locker(&_gate, Mutex::_no_safepoint_check_flag);
   assert(is_done(), "Cannot reset an active phase");
-  _admitted = _capable = controller->concurrent_worker_count();
+  _initial = _admitted = _capable = controller->concurrent_worker_count();
 }
 
 bool ShenandoahElasticTaskCoordinator::is_done() const {
@@ -73,17 +76,28 @@ void ShenandoahElasticTaskCoordinator::complete() {
   }
 }
 
-bool ShenandoahElasticTaskCoordinator::wait_for_admission() {
+ShenandoahElasticTaskCoordinator::AdmissionResult ShenandoahElasticTaskCoordinator::wait_for_admission() {
   MonitorLocker locker(&_gate, Mutex::_no_safepoint_check_flag);
-  while (WorkerThread::worker_id() >= _admitted && _capable > 0) {
+  const bool was_initial_admission = WorkerThread::worker_id() < _initial;
+
+  while (WorkerThread::worker_id() >= _admitted && !is_done()) {
     // We are in reserve and other threads are still working
     locker.wait();
   }
-  return !is_done();
+
+  if (is_done()) {
+    return Dismissed;
+  }
+
+  return was_initial_admission ? Initial : Late;
+}
+
+ShenandoahElasticMonotonicTask::ShenandoahElasticMonotonicTask(ShenandoahElasticTaskCoordinator* coordinator, const char* name)
+  : ShenandoahElasticMonotonicTask(ShenandoahHeap::heap(), coordinator, name) {
 }
 
 void ShenandoahElasticMonotonicTask::work(uint worker_id) {
-  if (!_coordinator->wait_for_admission()) {
+  if (_coordinator->wait_for_admission() == ShenandoahElasticTaskCoordinator::Dismissed) {
     // This thread never became eligible to work
     return;
   }

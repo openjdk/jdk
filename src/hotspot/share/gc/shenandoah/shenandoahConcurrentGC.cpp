@@ -488,7 +488,8 @@ void ShenandoahConcurrentGC::entry_mark() {
   EventMark em("%s", msg);
 
   ShenandoahWorkerScope scope(heap->workers(),
-                              ShenandoahWorkerPolicy::calc_workers_for_conc_marking(),
+                              heap->max_workers(),
+                              heap->eligible_workers(),
                               "concurrent marking");
 
   update_phase(ShenandoahController::MARK);
