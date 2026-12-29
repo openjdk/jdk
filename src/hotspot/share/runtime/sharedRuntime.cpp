@@ -126,6 +126,12 @@ void SharedRuntime::generate_initial_stubs() {
     _store_value_type_fields_to_buf_blob =
       generate_return_value_stub(CAST_FROM_FN_PTR(address, SharedRuntime::store_value_type_fields_to_buf));
   }
+  if (ValueTypePassFieldsAsArgs) {
+    _buffer_value_args_blob =
+      generate_buffer_value_args_stub(CAST_FROM_FN_PTR(address, SharedRuntime::allocate_value_types), true);
+    _buffer_value_args_no_receiver_blob =
+      generate_buffer_value_args_stub(CAST_FROM_FN_PTR(address, SharedRuntime::allocate_value_types), false);
+  }
 }
 
 void SharedRuntime::generate_stubs() {
@@ -182,10 +188,8 @@ void SharedRuntime::generate_stubs() {
 
   generate_deopt_blob();
 
-#if INCLUDE_CDS
   // disallow any further generation of runtime stubs
   AOTCodeCache::set_shared_stubs_complete();
-#endif // INCLUDE_CDS
 }
 
 void SharedRuntime::init_adapter_library() {
@@ -250,6 +254,8 @@ uint SharedRuntime::_slow_array_copy_ctr=0;
 uint SharedRuntime::_find_handler_ctr=0;
 uint SharedRuntime::_rethrow_ctr=0;
 uint SharedRuntime::_unsafe_set_memory_ctr=0;
+uint SharedRuntime::_buffer_value_args_slowcase_cnt = 0;
+uint SharedRuntime::_buffer_value_args_no_receiver_slowcase_cnt = 0;
 
 int     SharedRuntime::_ICmiss_index                    = 0;
 int     SharedRuntime::_ICmiss_count[SharedRuntime::maxICmiss_count];
@@ -590,7 +596,6 @@ address SharedRuntime::raw_exception_handler_for_return_address(JavaThread* curr
   nmethod* nm = (blob != nullptr) ? blob->as_nmethod_or_null() : nullptr;
   if (nm != nullptr) {
     // native nmethods don't have exception handlers
-    assert(!nm->is_native_method() || nm->method()->is_continuation_enter_intrinsic(), "no exception handler");
     assert(nm->header_begin() != nm->exception_begin(), "no exception handler");
     // For platform threads, checking the return pc already covers the case
     // where only this compiled frame was deoptimized, as well as the case
@@ -1363,9 +1368,31 @@ methodHandle SharedRuntime::find_callee_method(bool& caller_does_not_scalarize, 
     Bytecodes::Code bc;
     CallInfo callinfo;
     find_callee_info_helper(vfst, bc, callinfo, CHECK_(methodHandle()));
-    // Calls via mismatching methods are always non-scalarized
-    if (callinfo.resolved_method()->mismatch()) {
-      caller_does_not_scalarize = true;
+
+    if (!caller_does_not_scalarize) {
+      // check if the call is an optimized virtual call
+      RegisterMap reg_map(current,
+                    RegisterMap::UpdateMap::skip,
+                    RegisterMap::ProcessFrames::include,
+                    RegisterMap::WalkContinuation::skip);
+      frame stub_frame = current->last_frame();
+      assert(stub_frame.is_runtime_frame(), "must be a runtimeStub");
+      frame caller = stub_frame.sender(&reg_map);
+      nmethod* caller_nm = CodeCache::find_nmethod(caller.pc());
+      assert(caller_nm != nullptr, "did not find caller nmethod");
+
+      address call_addr = caller_nm->call_instruction_address(caller.pc());
+
+      bool is_optimized = false;
+      if (call_addr != nullptr) {
+        RelocIterator iter(caller_nm, call_addr, call_addr+1);
+        bool ret = iter.next(); // Get item
+        if (ret && iter.type() == relocInfo::opt_virtual_call_type) {
+          is_optimized = true;
+        }
+      }
+      // Calls via mismatching methods are always non-scalarized
+      caller_does_not_scalarize = is_optimized ? callinfo.selected_method()->mismatch() : callinfo.resolved_method()->mismatch();
     }
     callee_method = methodHandle(current, callinfo.selected_method());
   }
@@ -2142,6 +2169,8 @@ void SharedRuntime::print_statistics() {
   if (_find_handler_ctr) tty->print_cr("%5u find exception handler", _find_handler_ctr);
   if (_rethrow_ctr) tty->print_cr("%5u rethrow handler", _rethrow_ctr);
   if (_unsafe_set_memory_ctr) tty->print_cr("%5u unsafe set memorys", _unsafe_set_memory_ctr);
+  if (_buffer_value_args_no_receiver_slowcase_cnt) tty->print_cr("%5u buffer value args no receiver slow case", _buffer_value_args_no_receiver_slowcase_cnt);
+  if (_buffer_value_args_slowcase_cnt) tty->print_cr("%5u buffer value args slow case", _buffer_value_args_slowcase_cnt);
 
   AdapterHandlerLibrary::print_statistics();
 
@@ -2758,7 +2787,7 @@ CompiledEntrySignature::CompiledEntrySignature(Method* method) :
 
 // See if we can save space by sharing the same entry for VIEP and VIEP(RO),
 // or the same entry for VEP and VIEP(RO).
-CodeOffsets::Entries CompiledEntrySignature::c1_value_ro_entry_type() const {
+CodeOffsets::Entries CompiledEntrySignature::c1_and_native_value_ro_entry_type() const {
   if (!has_scalarized_args()) {
     // VEP/VIEP/VIEP(RO) all share the same entry. There's no packing.
     return CodeOffsets::Verified_Entry;
@@ -2962,7 +2991,7 @@ void CompiledEntrySignature::compute_calling_conventions(bool link_time) {
   _args_on_stack = SharedRuntime::java_calling_convention(_sig, _regs);
 
   // Compute the scalarized calling conventions if there are scalarized value types in the signature
-  if (has_scalarized && !_method->is_native()) {
+  if (has_scalarized) {
     _regs_cc = NEW_RESOURCE_ARRAY(VMRegPair, _sig_cc->length());
     _args_on_stack_cc = SharedRuntime::java_calling_convention(_sig_cc, _regs_cc);
 
@@ -3450,6 +3479,11 @@ void AdapterHandlerLibrary::dump_aot_adapter_table() {
 }
 
 void AdapterHandlerLibrary::serialize_shared_table_header(SerializeClosure* soc) {
+  // This table is used for loading cached adapters in a retraining JVM. However,
+  // this table should not be written into the AOT configuration file (which
+  // doesn't store AOT adapters).
+  AOTWriteClosureDisabler disable_if(CDSConfig::is_redumping_aot_configuration());
+
   _aot_adapter_handler_table.serialize_header(soc);
 }
 
@@ -3596,6 +3630,13 @@ AdapterHandlerEntry::~AdapterHandlerEntry() {
   FreeHeap(this);
 }
 
+int AdapterHandlerEntry::fingerprint_size() const {
+  return fingerprint()->size();
+}
+
+bool AdapterHandlerEntry::fingerprint_equals(AdapterFingerPrint* fp) const {
+  return fingerprint()->equals(fp);
+}
 
 #ifdef ASSERT
 // Capture the code before relocation so that it can be compared
@@ -4029,7 +4070,7 @@ void SharedRuntime::on_slowpath_allocation_exit(JavaThread* current) {
 // buffers for all value type arguments. Allocate an object array to
 // hold them (convenient because once we're done with it we don't have
 // to worry about freeing it).
-oop SharedRuntime::allocate_value_types_impl(JavaThread* current, methodHandle callee, bool allocate_receiver, bool from_c1, TRAPS) {
+oop SharedRuntime::allocate_value_types_impl(JavaThread* current, methodHandle callee, bool allocate_receiver, TRAPS) {
   assert(ValueTypePassFieldsAsArgs, "no reason to call this");
   ResourceMark rm;
 
@@ -4040,8 +4081,20 @@ oop SharedRuntime::allocate_value_types_impl(JavaThread* current, methodHandle c
                        RegisterMap::WalkContinuation::skip);
   frame stubFrame = THREAD->last_frame();
   frame callerFrame = stubFrame.sender(&reg_map2);
-  if (from_c1) {
+  assert(stubFrame.cb() != nullptr, "called from c2i or c1/native method through runtime stub");
+  if (!stubFrame.cb()->is_adapter_blob()) {
+    if (ThrowOOMEAtC2iC1NativeEntryPoints == 2 && callerFrame.cb()->as_nmethod()->is_compiled_by_c1()) {
+      THROW_MSG_NULL(vmSymbols::java_lang_OutOfMemoryError(), "ThrowOOEMAtC2iC1NativeEntryPooints OOME");
+    }
+    if (ThrowOOMEAtC2iC1NativeEntryPoints == 3 && callerFrame.cb()->as_nmethod()->is_native_method()) {
+      THROW_MSG_NULL(vmSymbols::java_lang_OutOfMemoryError(), "ThrowOOEMAtC2iC1NativeEntryPooints OOME");
+    }
+    assert(callerFrame.cb()->as_nmethod()->is_compiled_by_c1() || callerFrame.cb()->as_nmethod()->is_native_method(), "");
     callerFrame = callerFrame.sender(&reg_map2);
+  } else {
+    if (ThrowOOMEAtC2iC1NativeEntryPoints == 1) {
+      THROW_MSG_NULL(vmSymbols::java_lang_OutOfMemoryError(), "ThrowOOEMAtC2iC1NativeEntryPooints OOME");
+    }
   }
   int arg_size;
   const GrowableArray<SigEntry>* sig = allocate_receiver ? callee->adapter()->get_sig_cc() : callee->adapter()->get_sig_cc_ro();
@@ -4147,7 +4200,14 @@ oop SharedRuntime::allocate_value_types_impl(JavaThread* current, methodHandle c
 
 JRT_ENTRY(void, SharedRuntime::allocate_value_types(JavaThread* current, Method* callee_method, bool allocate_receiver))
   methodHandle callee(current, callee_method);
-  oop array = SharedRuntime::allocate_value_types_impl(current, callee, allocate_receiver, false, CHECK);
+#ifndef PRODUCT
+  if (allocate_receiver) {
+    _buffer_value_args_slowcase_cnt++;
+  } else {
+    _buffer_value_args_no_receiver_slowcase_cnt++;
+  }
+#endif
+  oop array = allocate_value_types_impl(current, callee, allocate_receiver, CHECK);
   current->set_vm_result_oop(array);
 JRT_END
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2014, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -58,8 +58,6 @@ jlong JNICALL jfr_class_id(JNIEnv* env, jclass jvm, jclass jc);
 jstring JNICALL jfr_get_pid(JNIEnv* env, jclass jvm);
 
 jlong JNICALL jfr_stacktrace_id(JNIEnv* env, jclass jvm, jint skip, jlong stack_filter_id);
-
-jlong JNICALL jfr_elapsed_frequency(JNIEnv* env, jclass jvm);
 
 void JNICALL jfr_subscribe_log_level(JNIEnv* env, jclass jvm, jobject log_tag, jint id);
 

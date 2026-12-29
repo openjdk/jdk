@@ -336,6 +336,15 @@ public class WhiteBox {
    */
   public native long[] g1GetMixedGCInfo(int liveness);
 
+  // Shenandoah
+  public native int shenandoahRegionSize();
+  public native int shenandoahRegionCount();
+  public native long shenandoahOldMarkGC(int timeoutSeconds);
+  public long shenandoahOldMarkGC() {
+    final int TIMEOUT_SECONDS = 10;
+    return shenandoahOldMarkGC(TIMEOUT_SECONDS);
+  }
+
   // NMT
   public native long NMTMalloc(long size);
   public native void NMTFree(long mem);
@@ -821,6 +830,14 @@ public class WhiteBox {
   public native boolean isSharedClass(Class<?> c);
   public native boolean isCDSIncluded();
   public native boolean isJFRIncluded();
+
+  // Flags returned by the JFR state queries, independent of the VM's tag layout.
+  public static final int JFR_SERIALIZED = 1;
+  public static final int JFR_CURRENT_EPOCH_CLEARED = 2;
+  // The action runs with an old-epoch buffer once rotation shifts. It must not wait for rotation to finish.
+  public native void withJfrStringPoolBuffer(Runnable action);
+  public native int getJfrKlassState(Class<?> type);
+  public native int getJfrMethodState(Method method);
   public native boolean isDTraceIncluded();
   public native boolean canWriteJavaHeapArchive();
   public native boolean canWriteMappedJavaHeapArchive();

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -61,19 +61,6 @@ void* JfrIntrinsicSupport::return_lease(JavaThread* jt) {
   return nullptr;
 }
 
-void JfrIntrinsicSupport::load_barrier(const Klass* klass) {
-  assert(klass != nullptr, "sanity");
-  JfrTraceIdLoadBarrier::load_barrier(klass);
-}
-
-address JfrIntrinsicSupport::epoch_address() {
-  return JfrTraceIdEpoch::epoch_address();
-}
-
 address JfrIntrinsicSupport::epoch_generation_address() {
   return JfrTraceIdEpoch::epoch_generation_address();
-}
-
-address JfrIntrinsicSupport::signal_address() {
-  return JfrTraceIdEpoch::signal_address();
 }

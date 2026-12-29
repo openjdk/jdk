@@ -35,7 +35,8 @@ source %{
                         VectorRegister reg, BasicType bt, Register base,
                         uint vector_length, Assembler::VectorMask vm = Assembler::unmasked) {
     Assembler::SEW sew = Assembler::elemtype_to_sew(bt);
-    __ vsetvli_helper(bt, vector_length);
+    __ vsetvli_helper(bt, vector_length, Assembler::m1,
+                      !is_store && vm == Assembler::v0_t ? Assembler::mu : Assembler::ma);
 
     if (is_store) {
       __ vsex_v(reg, base, sew, vm);
@@ -47,7 +48,90 @@ source %{
     }
   }
 
+  static void gatherScatter32(C2_MacroAssembler* masm, bool is_store,
+                              VectorRegister reg, VectorRegister idx, VectorRegister offsets,
+                              BasicType bt, Register base, uint vector_length,
+                              Assembler::VectorMask vm = Assembler::unmasked) {
+    assert(type2aelembytes(bt) == 4, "32-bit vector elements required");
+    // Scale indices by 4 to obtain byte offsets for 32-bit elements.
+    const uint shift = 2;
+    __ vsetvli_helper(bt, vector_length, Assembler::m1,
+                      !is_store && vm == Assembler::v0_t ? Assembler::mu : Assembler::ma);
+    __ vsll_vi(offsets, idx, shift);
+
+    if (is_store) {
+      __ vsuxei32_v(reg, base, offsets, vm);
+    } else {
+      if (vm == Assembler::v0_t) {
+        __ vmv_v_i(reg, 0);
+      }
+      __ vluxei32_v(reg, base, offsets, vm);
+    }
+  }
+
+  static void gatherScatter64(C2_MacroAssembler* masm, bool is_store,
+                              VectorRegister reg, VectorRegister idx, VectorRegister offsets,
+                              BasicType bt, Register base, uint vector_length,
+                              Assembler::VectorMask vm = Assembler::unmasked) {
+    assert(type2aelembytes(bt) == 8, "64-bit vector elements required");
+    // Scale indices by 8 to obtain byte offsets for 64-bit elements.
+    const uint shift = 3;
+    const Assembler::VMA vma = !is_store && vm == Assembler::v0_t ? Assembler::mu : Assembler::ma;
+    if (UseZvbb) {
+      __ vsetvli_helper(T_INT, vector_length, Assembler::mf2);
+      __ vwsll_vi(offsets, idx, shift);
+      // Indexed accesses use SEW for data width; e64,m1 preserves VLMAX.
+      __ vsetvli_helper(bt, vector_length, Assembler::m1, vma);
+    } else {
+      __ vsetvli_helper(bt, vector_length, Assembler::m1, vma);
+      __ vzext_vf2(offsets, idx);
+      __ vsll_vi(offsets, offsets, shift);
+    }
+
+    if (is_store) {
+      __ vsuxei64_v(reg, base, offsets, vm);
+    } else {
+      if (vm == Assembler::v0_t) {
+        __ vmv_v_i(reg, 0);
+      }
+      __ vluxei64_v(reg, base, offsets, vm);
+    }
+  }
+
+  // test_predicate selects the mask reduction; cmpcode selects the outer eq/ne condition.
+  static void vectorTestCMove(C2_MacroAssembler* masm, int cmpcode, Register dst, Register src,
+                              VectorRegister mask, BasicType bt, uint vector_length, BoolTest::mask test_predicate) {
+    assert(test_predicate == BoolTest::ne || test_predicate == BoolTest::overflow, "unsupported predicate");
+    assert(cmpcode == BoolTest::eq || cmpcode == BoolTest::ne, "unsupported condition");
+    __ vsetvli_helper(bt, vector_length);
+    __ vcpop_m(t0, mask);
+    if (test_predicate == BoolTest::overflow) {
+      // Subtract vector_length so we can compare against zr without
+      // materializing vector_length in another register.
+      __ sub(t0, t0, vector_length);
+    }
+    __ enc_cmove(cmpcode, t0, zr, dst, src);
+  }
+
+  static void vectorTestCMove(C2_MacroAssembler* masm, int cmpcode, FloatRegister dst, FloatRegister src,
+                              VectorRegister mask, BasicType bt, uint vector_length,
+                              BoolTest::mask test_predicate, bool is_single) {
+    assert(test_predicate == BoolTest::ne || test_predicate == BoolTest::overflow, "unsupported predicate");
+    assert(cmpcode == BoolTest::eq || cmpcode == BoolTest::ne, "unsupported condition");
+    __ vsetvli_helper(bt, vector_length);
+    __ vcpop_m(t0, mask);
+    if (test_predicate == BoolTest::overflow) {
+      // Subtract vector_length so we can compare against zr without
+      // materializing vector_length in another register.
+      __ sub(t0, t0, vector_length);
+    }
+    __ enc_cmove_fp_cmp(cmpcode, t0, zr, dst, src, is_single);
+  }
+
   bool Matcher::match_rule_supported_auto_vectorization(int opcode, int vlen, BasicType bt) {
+    if (opcode == Op_MulReductionVF || opcode == Op_MulReductionVD) {
+      return false;
+    }
     return match_rule_supported_vector(opcode, vlen, bt);
   }
 
@@ -87,6 +171,9 @@ source %{
           return false;
         }
         return UseZvbb;
+      case Op_CompressBitsV:
+      case Op_ExpandBitsV:
+        return bt == T_INT || bt == T_LONG;
       case Op_LoadVectorGather:
       case Op_LoadVectorGatherMasked:
       case Op_StoreVectorScatter:
@@ -95,19 +182,18 @@ source %{
           return false;
         }
         break;
-      case Op_VectorLoadShuffle:
-      case Op_VectorRearrange:
-        // vlen >= 4 is required, because min vector size for byte is 4 on riscv,
-        // VectorLoadShuffle is from byte to X, so it requires vlen >= 4.
-        // VectorRearrange depends on VectorLoadShuffle, so it also requires vlen >= 4.
-        if (vlen < 4) {
-          return false;
-        }
-        break;
       case Op_MulReductionVI:
       case Op_MulReductionVL:
         // When vlen < 4, our log2(vlen) implementation does not help to gain performance improvement.
         if (vlen < 4) {
+          return false;
+        }
+        break;
+      case Op_MulReductionVF:
+      case Op_MulReductionVD:
+        // Vector API only (auto-vectorization is disabled for these). Keep vlen == 2:
+        // without the rule, reduceLanes(MUL) hits the much slower scalar fallback.
+        if (vlen < 2 || !is_power_of_2(vlen)) {
           return false;
         }
         break;
@@ -150,6 +236,12 @@ source %{
     }
 
     switch (opcode) {
+      case Op_MulReductionVF:
+      case Op_MulReductionVD:
+        // RVV has no floating-point multiply-reduction instruction. Let C2 emulate the
+        // masked operation by replacing inactive lanes with the multiplication identity
+        // (1.0) before applying the unmasked reduction rule.
+        return false;
       case Op_SelectFromTwoVector:
         // There is no masked version of selectFrom two vector, i.e. selectFrom(av, bv, mask) in vector API.
         return false;
@@ -183,7 +275,7 @@ source %{
 
   bool Matcher::mask_op_prefers_predicate(int opcode, const TypeVect* vt) {
     // Prefer predicate if the mask type is "TypePVectMask".
-    return vt->isa_pvectmask() != nullptr;
+    return vt->is_pvectmask();
   }
 %}
 
@@ -220,16 +312,6 @@ instruct vloadmask(vRegMask dst, vReg src) %{
   ins_encode %{
     __ vsetvli_helper(T_BOOLEAN, Matcher::vector_length(this));
     __ vmsne_vx(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg), zr);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct vloadmask_masked(vRegMask dst, vReg src, vRegMask_V0 v0) %{
-  match(Set dst (VectorLoadMask src v0));
-  format %{ "vloadmask_masked $dst, $src, $v0" %}
-  ins_encode %{
-    __ vsetvli_helper(T_BOOLEAN, Matcher::vector_length(this));
-    __ vmsne_vx(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg), zr, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -358,7 +440,7 @@ instruct vabs_masked(vReg dst_src, vRegMask_V0 v0, vReg tmp) %{
   format %{ "vabs_masked $dst_src, $dst_src, $v0\t# KILL $tmp" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vrsub_vi(as_VectorRegister($tmp$$reg), as_VectorRegister($dst_src$$reg), 0,
                 Assembler::v0_t);
     __ vmax_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($tmp$$reg),
@@ -373,7 +455,7 @@ instruct vabs_fp_masked(vReg dst_src, vRegMask_V0 v0) %{
   format %{ "vabs_fp_masked $dst_src, $dst_src, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vfabs_v(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
@@ -435,7 +517,7 @@ instruct vadd_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vadd_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vadd_vv(as_VectorRegister($dst_src1$$reg),
                as_VectorRegister($dst_src1$$reg),
                as_VectorRegister($src2$$reg), Assembler::v0_t);
@@ -449,7 +531,7 @@ instruct vadd_fp_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vadd_fp_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vfadd_vv(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($src2$$reg), Assembler::v0_t);
@@ -459,7 +541,7 @@ instruct vadd_fp_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
 
 // vector-immediate add (unpredicated)
 
-instruct vadd_vi(vReg dst, vReg src1, immI5 con) %{
+instruct vadd_vi(vReg dst, vReg src1, immI_simm5 con) %{
   match(Set dst (AddVB src1 (Replicate con)));
   match(Set dst (AddVS src1 (Replicate con)));
   match(Set dst (AddVI src1 (Replicate con)));
@@ -474,7 +556,7 @@ instruct vadd_vi(vReg dst, vReg src1, immI5 con) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vaddL_vi(vReg dst, vReg src1, immL5 con) %{
+instruct vaddL_vi(vReg dst, vReg src1, immL_simm5 con) %{
   match(Set dst (AddVL src1 (Replicate con)));
   format %{ "vaddL_vi $dst, $src1, $con" %}
   ins_encode %{
@@ -517,14 +599,14 @@ instruct vaddL_vx(vReg dst, vReg src1, iRegL src2) %{
 
 // vector-immediate add (predicated)
 
-instruct vadd_vi_masked(vReg dst_src, immI5 con, vRegMask_V0 v0) %{
+instruct vadd_vi_masked(vReg dst_src, immI_simm5 con, vRegMask_V0 v0) %{
   match(Set dst_src (AddVB (Binary dst_src (Replicate con)) v0));
   match(Set dst_src (AddVS (Binary dst_src (Replicate con)) v0));
   match(Set dst_src (AddVI (Binary dst_src (Replicate con)) v0));
   format %{ "vadd_vi_masked $dst_src, $dst_src, $con, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vadd_vi(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                $con$$constant, Assembler::v0_t);
@@ -532,11 +614,11 @@ instruct vadd_vi_masked(vReg dst_src, immI5 con, vRegMask_V0 v0) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vaddL_vi_masked(vReg dst_src, immL5 con, vRegMask_V0 v0) %{
+instruct vaddL_vi_masked(vReg dst_src, immL_simm5 con, vRegMask_V0 v0) %{
   match(Set dst_src (AddVL (Binary dst_src (Replicate con)) v0));
   format %{ "vaddL_vi_masked $dst_src, $dst_src, $con, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vadd_vi(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                $con$$constant, Assembler::v0_t);
@@ -553,7 +635,7 @@ instruct vadd_vx_masked(vReg dst_src, iRegIorL2I src2, vRegMask_V0 v0) %{
   format %{ "vadd_vx_masked $dst_src, $dst_src, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vadd_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                as_Register($src2$$reg), Assembler::v0_t);
@@ -565,7 +647,7 @@ instruct vaddL_vx_masked(vReg dst_src, iRegL src2, vRegMask_V0 v0) %{
   match(Set dst_src (AddVL (Binary dst_src (Replicate src2)) v0));
   format %{ "vaddL_vx_masked $dst_src, $dst_src, $src2, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vadd_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                as_Register($src2$$reg), Assembler::v0_t);
@@ -626,7 +708,7 @@ instruct vsub_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vsub_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsub_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($dst_src1$$reg),
                as_VectorRegister($src2$$reg), Assembler::v0_t);
   %}
@@ -639,7 +721,7 @@ instruct vsub_fp_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vsub_fp_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vfsub_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($src2$$reg), Assembler::v0_t);
   %}
@@ -684,7 +766,7 @@ instruct vsub_vx_masked(vReg dst_src, iRegIorL2I src2, vRegMask_V0 v0) %{
   format %{ "vsub_vx_masked $dst_src, $dst_src, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsub_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                as_Register($src2$$reg), Assembler::v0_t);
@@ -696,7 +778,7 @@ instruct vsubL_vx_masked(vReg dst_src, iRegL src2, vRegMask_V0 v0) %{
   match(Set dst_src (SubVL (Binary dst_src (Replicate src2)) v0));
   format %{ "vsubL_vx_masked $dst_src, $dst_src, $src2, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsub_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                as_Register($src2$$reg), Assembler::v0_t);
@@ -747,7 +829,7 @@ instruct vsadd_masked(vReg dst_src, vReg src1, vRegMask_V0 v0) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     assert(is_integral_type(bt), "unsupported type");
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsadd_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                 as_VectorRegister($src1$$reg), Assembler::v0_t);
   %}
@@ -763,7 +845,7 @@ instruct vsaddu_masked(vReg dst_src, vReg src1, vRegMask_V0 v0) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     assert(is_integral_type(bt), "unsupported type");
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsaddu_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                  as_VectorRegister($src1$$reg), Assembler::v0_t);
   %}
@@ -811,7 +893,7 @@ instruct vssub_masked(vReg dst_src, vReg src1, vRegMask_V0 v0) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     assert(is_integral_type(bt), "unsupported type");
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vssub_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                 as_VectorRegister($src1$$reg), Assembler::v0_t);
   %}
@@ -827,7 +909,7 @@ instruct vssubu_masked(vReg dst_src, vReg src1, vRegMask_V0 v0) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     assert(is_integral_type(bt), "unsupported type");
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vssubu_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                  as_VectorRegister($src1$$reg), Assembler::v0_t);
   %}
@@ -856,7 +938,7 @@ instruct vand_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vand_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vand_vv(as_VectorRegister($dst_src1$$reg),
                as_VectorRegister($dst_src1$$reg),
                as_VectorRegister($src2$$reg), Assembler::v0_t);
@@ -866,7 +948,7 @@ instruct vand_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
 
 // vector-immediate and (unpredicated)
 
-instruct vand_vi(vReg dst, vReg src1, immI5 con) %{
+instruct vand_vi(vReg dst, vReg src1, immI_simm5 con) %{
   predicate(Matcher::vector_element_basic_type(n) == T_BYTE ||
             Matcher::vector_element_basic_type(n) == T_SHORT ||
             Matcher::vector_element_basic_type(n) == T_INT);
@@ -882,7 +964,7 @@ instruct vand_vi(vReg dst, vReg src1, immI5 con) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vandL_vi(vReg dst, vReg src1, immL5 con) %{
+instruct vandL_vi(vReg dst, vReg src1, immL_simm5 con) %{
   predicate(Matcher::vector_element_basic_type(n) == T_LONG);
   match(Set dst (AndV src1 (Replicate con)));
   format %{ "vandL_vi $dst, $src1, $con" %}
@@ -928,7 +1010,7 @@ instruct vandL_vx(vReg dst, vReg src1, iRegL src2) %{
 
 // vector-immediate and (predicated)
 
-instruct vand_vi_masked(vReg dst_src, immI5 con, vRegMask_V0 v0) %{
+instruct vand_vi_masked(vReg dst_src, immI_simm5 con, vRegMask_V0 v0) %{
   predicate(Matcher::vector_element_basic_type(n) == T_BYTE ||
             Matcher::vector_element_basic_type(n) == T_SHORT ||
             Matcher::vector_element_basic_type(n) == T_INT);
@@ -936,7 +1018,7 @@ instruct vand_vi_masked(vReg dst_src, immI5 con, vRegMask_V0 v0) %{
   format %{ "vand_vi_masked $dst_src, $dst_src, $con, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vand_vi(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                $con$$constant, Assembler::v0_t);
@@ -944,12 +1026,12 @@ instruct vand_vi_masked(vReg dst_src, immI5 con, vRegMask_V0 v0) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vandL_vi_masked(vReg dst_src, immL5 con, vRegMask_V0 v0) %{
+instruct vandL_vi_masked(vReg dst_src, immL_simm5 con, vRegMask_V0 v0) %{
   predicate(Matcher::vector_element_basic_type(n) == T_LONG);
   match(Set dst_src (AndV (Binary dst_src (Replicate con)) v0));
   format %{ "vandL_vi_masked $dst_src, $dst_src, $con, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vand_vi(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                $con$$constant, Assembler::v0_t);
@@ -967,7 +1049,7 @@ instruct vand_vx_masked(vReg dst_src, iRegIorL2I src, vRegMask_V0 v0) %{
   format %{ "vand_vx_masked $dst_src, $dst_src, $src, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vand_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                as_Register($src$$reg), Assembler::v0_t);
@@ -980,7 +1062,7 @@ instruct vandL_vx_masked(vReg dst_src, iRegL src, vRegMask_V0 v0) %{
   match(Set dst_src (AndV (Binary dst_src (Replicate src)) v0));
   format %{ "vandL_vx_masked $dst_src, $dst_src, $src, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vand_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                as_Register($src$$reg), Assembler::v0_t);
@@ -1010,7 +1092,7 @@ instruct vor_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vor_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vor_vv(as_VectorRegister($dst_src1$$reg),
               as_VectorRegister($dst_src1$$reg),
               as_VectorRegister($src2$$reg), Assembler::v0_t);
@@ -1020,7 +1102,7 @@ instruct vor_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
 
 // vector-immediate or (unpredicated)
 
-instruct vor_vi(vReg dst, vReg src1, immI5 con) %{
+instruct vor_vi(vReg dst, vReg src1, immI_simm5 con) %{
   predicate(Matcher::vector_element_basic_type(n) == T_BYTE ||
             Matcher::vector_element_basic_type(n) == T_SHORT ||
             Matcher::vector_element_basic_type(n) == T_INT);
@@ -1036,7 +1118,7 @@ instruct vor_vi(vReg dst, vReg src1, immI5 con) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vorL_vi(vReg dst, vReg src1, immL5 con) %{
+instruct vorL_vi(vReg dst, vReg src1, immL_simm5 con) %{
   predicate(Matcher::vector_element_basic_type(n) == T_LONG);
   match(Set dst (OrV src1 (Replicate con)));
   format %{ "vorL_vi $dst, $src1, $con" %}
@@ -1082,7 +1164,7 @@ instruct vorL_vx(vReg dst, vReg src1, iRegL src2) %{
 
 // vector-immediate or (predicated)
 
-instruct vor_vi_masked(vReg dst_src, immI5 con, vRegMask_V0 v0) %{
+instruct vor_vi_masked(vReg dst_src, immI_simm5 con, vRegMask_V0 v0) %{
   predicate(Matcher::vector_element_basic_type(n) == T_BYTE ||
             Matcher::vector_element_basic_type(n) == T_SHORT ||
             Matcher::vector_element_basic_type(n) == T_INT);
@@ -1090,7 +1172,7 @@ instruct vor_vi_masked(vReg dst_src, immI5 con, vRegMask_V0 v0) %{
   format %{ "vor_vi_masked $dst_src, $dst_src, $con, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vor_vi(as_VectorRegister($dst_src$$reg),
               as_VectorRegister($dst_src$$reg),
               $con$$constant, Assembler::v0_t);
@@ -1098,12 +1180,12 @@ instruct vor_vi_masked(vReg dst_src, immI5 con, vRegMask_V0 v0) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vorL_vi_masked(vReg dst_src, immL5 con, vRegMask_V0 v0) %{
+instruct vorL_vi_masked(vReg dst_src, immL_simm5 con, vRegMask_V0 v0) %{
   predicate(Matcher::vector_element_basic_type(n) == T_LONG);
   match(Set dst_src (OrV (Binary dst_src (Replicate con)) v0));
   format %{ "vorL_vi_masked $dst_src, $dst_src, $con, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vor_vi(as_VectorRegister($dst_src$$reg),
               as_VectorRegister($dst_src$$reg),
               $con$$constant, Assembler::v0_t);
@@ -1121,7 +1203,7 @@ instruct vor_vx_masked(vReg dst_src, iRegIorL2I src, vRegMask_V0 v0) %{
   format %{ "vor_vx_masked $dst_src, $dst_src, $src, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vor_vx(as_VectorRegister($dst_src$$reg),
               as_VectorRegister($dst_src$$reg),
               as_Register($src$$reg), Assembler::v0_t);
@@ -1134,7 +1216,7 @@ instruct vorL_vx_masked(vReg dst_src, iRegL src, vRegMask_V0 v0) %{
   match(Set dst_src (OrV (Binary dst_src (Replicate src)) v0));
   format %{ "vorL_vx_masked $dst_src, $dst_src, $src, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vor_vx(as_VectorRegister($dst_src$$reg),
               as_VectorRegister($dst_src$$reg),
               as_Register($src$$reg), Assembler::v0_t);
@@ -1164,7 +1246,7 @@ instruct vxor_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vxor_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vxor_vv(as_VectorRegister($dst_src1$$reg),
                as_VectorRegister($dst_src1$$reg),
                as_VectorRegister($src2$$reg), Assembler::v0_t);
@@ -1174,7 +1256,7 @@ instruct vxor_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
 
 // vector-immediate xor (unpredicated)
 
-instruct vxor_vi(vReg dst, vReg src1, immI5 con) %{
+instruct vxor_vi(vReg dst, vReg src1, immI_simm5 con) %{
   predicate(Matcher::vector_element_basic_type(n) == T_BYTE ||
             Matcher::vector_element_basic_type(n) == T_SHORT ||
             Matcher::vector_element_basic_type(n) == T_INT);
@@ -1190,7 +1272,7 @@ instruct vxor_vi(vReg dst, vReg src1, immI5 con) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vxorL_vi(vReg dst, vReg src1, immL5 con) %{
+instruct vxorL_vi(vReg dst, vReg src1, immL_simm5 con) %{
   predicate(Matcher::vector_element_basic_type(n) == T_LONG);
   match(Set dst (XorV src1 (Replicate con)));
   format %{ "vxorL_vi $dst, $src1, $con" %}
@@ -1236,7 +1318,7 @@ instruct vxorL_vx(vReg dst, vReg src1, iRegL src2) %{
 
 // vector-immediate xor (predicated)
 
-instruct vxor_vi_masked(vReg dst_src, immI5 con, vRegMask_V0 v0) %{
+instruct vxor_vi_masked(vReg dst_src, immI_simm5 con, vRegMask_V0 v0) %{
   predicate(Matcher::vector_element_basic_type(n) == T_BYTE ||
             Matcher::vector_element_basic_type(n) == T_SHORT ||
             Matcher::vector_element_basic_type(n) == T_INT);
@@ -1244,7 +1326,7 @@ instruct vxor_vi_masked(vReg dst_src, immI5 con, vRegMask_V0 v0) %{
   format %{ "vxor_vi_masked $dst_src, $dst_src, $con, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vxor_vi(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                $con$$constant, Assembler::v0_t);
@@ -1252,12 +1334,12 @@ instruct vxor_vi_masked(vReg dst_src, immI5 con, vRegMask_V0 v0) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct vxorL_vi_masked(vReg dst_src, immL5 con, vRegMask_V0 v0) %{
+instruct vxorL_vi_masked(vReg dst_src, immL_simm5 con, vRegMask_V0 v0) %{
   predicate(Matcher::vector_element_basic_type(n) == T_LONG);
   match(Set dst_src (XorV (Binary dst_src (Replicate con)) v0));
   format %{ "vxorL_vi_masked $dst_src, $dst_src, $con, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vxor_vi(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                $con$$constant, Assembler::v0_t);
@@ -1275,7 +1357,7 @@ instruct vxor_vx_masked(vReg dst_src, iRegIorL2I src, vRegMask_V0 v0) %{
   format %{ "vxor_vx_masked $dst_src, $dst_src, $src, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vxor_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                as_Register($src$$reg), Assembler::v0_t);
@@ -1288,7 +1370,7 @@ instruct vxorL_vx_masked(vReg dst_src, iRegL src, vRegMask_V0 v0) %{
   match(Set dst_src (XorV (Binary dst_src (Replicate src)) v0));
   format %{ "vxorL_vx_masked $dst_src, $dst_src, $src, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vxor_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                as_Register($src$$reg), Assembler::v0_t);
@@ -1357,7 +1439,7 @@ instruct vand_notB_masked(vReg dst_src1, vReg src2, immI_M1 m1, vRegMask_V0 v0) 
   match(Set dst_src1 (AndV (Binary dst_src1 (XorV src2 (Replicate m1))) v0));
   format %{ "vand_notB_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this));
+    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vandn_vv(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($src2$$reg),
@@ -1371,7 +1453,7 @@ instruct vand_notS_masked(vReg dst_src1, vReg src2, immI_M1 m1, vRegMask_V0 v0) 
   match(Set dst_src1 (AndV (Binary dst_src1 (XorV src2 (Replicate m1))) v0));
   format %{ "vand_notS_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vandn_vv(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($src2$$reg),
@@ -1385,7 +1467,7 @@ instruct vand_notI_masked(vReg dst_src1, vReg src2, immI_M1 m1, vRegMask_V0 v0) 
   match(Set dst_src1 (AndV (Binary dst_src1 (XorV src2 (Replicate m1))) v0));
   format %{ "vand_notI_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_INT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_INT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vandn_vv(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($src2$$reg),
@@ -1399,7 +1481,7 @@ instruct vand_notL_masked(vReg dst_src1, vReg src2, immL_M1 m1, vRegMask_V0 v0) 
   match(Set dst_src1 (AndV (Binary dst_src1 (XorV src2 (Replicate m1))) v0));
   format %{ "vand_notL_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vandn_vv(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($src2$$reg),
@@ -1465,7 +1547,7 @@ instruct vand_notB_vx_masked(vReg dst_src1, iRegIorL2I src2, immI_M1 m1, vRegMas
   match(Set dst_src1 (AndV (Binary dst_src1 (Replicate (XorI src2 m1))) v0));
   format %{ "vand_notB_vx_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this));
+    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vandn_vx(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
                 as_Register($src2$$reg),
@@ -1479,7 +1561,7 @@ instruct vand_notS_vx_masked(vReg dst_src1, iRegIorL2I src2, immI_M1 m1, vRegMas
   match(Set dst_src1 (AndV (Binary dst_src1 (Replicate (XorI src2 m1))) v0));
   format %{ "vand_notS_vx_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vandn_vx(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
                 as_Register($src2$$reg),
@@ -1493,7 +1575,7 @@ instruct vand_notI_vx_masked(vReg dst_src1, iRegIorL2I src2, immI_M1 m1, vRegMas
   match(Set dst_src1 (AndV (Binary dst_src1 (Replicate (XorI src2 m1))) v0));
   format %{ "vand_notI_vx_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_INT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_INT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vandn_vx(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
                 as_Register($src2$$reg),
@@ -1507,7 +1589,7 @@ instruct vand_notL_vx_masked(vReg dst_src1, iRegL src2, immL_M1 m1, vRegMask_V0 
   match(Set dst_src1 (AndV (Binary dst_src1 (Replicate (XorL src2 m1))) v0));
   format %{ "vand_notL_vx_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vandn_vx(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
                 as_Register($src2$$reg),
@@ -1559,7 +1641,7 @@ instruct vnot_masked(vReg dst_src, immI_M1 m1, vRegMask_V0 v0) %{
   format %{ "vnot_masked $dst_src, $dst_src, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vxor_vi(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                -1, Assembler::v0_t);
@@ -1572,7 +1654,7 @@ instruct vnotL_masked(vReg dst_src, immI_M1 m1, vRegMask_V0 v0) %{
   match(Set dst_src (XorV (Binary dst_src (Replicate m1)) v0));
   format %{ "vnotL_masked $dst_src, $dst_src, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vxor_vi(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                -1, Assembler::v0_t);
@@ -1608,10 +1690,119 @@ instruct vdiv_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vdiv_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vdiv_vv(as_VectorRegister($dst_src1$$reg),
                as_VectorRegister($dst_src1$$reg),
                as_VectorRegister($src2$$reg), Assembler::v0_t);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+// vector bit compress
+
+instruct vcompressBits(vReg dst, vReg src, vReg bit_mask,
+                       vReg tmp1, vReg tmp2, vReg tmp3, vReg tmp4) %{
+  predicate(Matcher::vector_element_basic_type(n) == T_INT ||
+            Matcher::vector_element_basic_type(n) == T_LONG);
+  match(Set dst (CompressBitsV src bit_mask));
+  effect(TEMP_DEF dst, TEMP tmp1, TEMP tmp2, TEMP tmp3, TEMP tmp4);
+  format %{ "vcompressBits $dst, $src, $bit_mask\t# KILL $tmp1, $tmp2, $tmp3, $tmp4" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this);
+    __ compress_bits_v(as_VectorRegister($dst$$reg),
+                       as_VectorRegister($src$$reg),
+                       as_VectorRegister($bit_mask$$reg),
+                       as_VectorRegister($tmp1$$reg),
+                       as_VectorRegister($tmp2$$reg),
+                       as_VectorRegister($tmp3$$reg),
+                       as_VectorRegister($tmp4$$reg),
+                       bt, Matcher::vector_length(this));
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct vcompressBits_masked(vReg dst_src, vReg bit_mask,
+                              vReg tmp1, vReg tmp2, vReg tmp3, vReg tmp4,
+                              vRegMask_V0 v0) %{
+  predicate(Matcher::vector_element_basic_type(n) == T_INT ||
+            Matcher::vector_element_basic_type(n) == T_LONG);
+  match(Set dst_src (CompressBitsV (Binary dst_src bit_mask) v0));
+  effect(TEMP tmp1, TEMP tmp2, TEMP tmp3, TEMP tmp4);
+  format %{ "vcompressBits_masked $dst_src, $dst_src, $bit_mask, $v0\t# KILL $tmp1, $tmp2, $tmp3, $tmp4" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this);
+    __ compress_bits_v(as_VectorRegister($dst_src$$reg),
+                       as_VectorRegister($dst_src$$reg),
+                       as_VectorRegister($bit_mask$$reg),
+                       as_VectorRegister($tmp1$$reg),
+                       as_VectorRegister($tmp2$$reg),
+                       as_VectorRegister($tmp3$$reg),
+                       as_VectorRegister($tmp4$$reg),
+                       bt, Matcher::vector_length(this), Assembler::v0_t);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+// vector bit expand
+
+instruct vexpandBits(vReg dst, vReg src, vReg bit_mask,
+                     vReg tmp1, vReg tmp2, vReg tmp3, vReg tmp4,
+                     vReg tmp5, vReg tmp6, vReg tmp7, vReg tmp8,
+                     vReg tmp9, vReg tmp10) %{
+  predicate(Matcher::vector_element_basic_type(n) == T_INT ||
+            Matcher::vector_element_basic_type(n) == T_LONG);
+  match(Set dst (ExpandBitsV src bit_mask));
+  effect(TEMP_DEF dst, TEMP tmp1, TEMP tmp2, TEMP tmp3, TEMP tmp4,
+         TEMP tmp5, TEMP tmp6, TEMP tmp7, TEMP tmp8,
+         TEMP tmp9, TEMP tmp10);
+  format %{ "vexpandBits $dst, $src, $bit_mask\t# KILL $tmp1, $tmp2, $tmp3, $tmp4, $tmp5, $tmp6, $tmp7, $tmp8, $tmp9, $tmp10" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this);
+    __ expand_bits_v(as_VectorRegister($dst$$reg),
+                     as_VectorRegister($src$$reg),
+                     as_VectorRegister($bit_mask$$reg),
+                     as_VectorRegister($tmp1$$reg),
+                     as_VectorRegister($tmp2$$reg),
+                     as_VectorRegister($tmp3$$reg),
+                     as_VectorRegister($tmp4$$reg),
+                     as_VectorRegister($tmp5$$reg),
+                     as_VectorRegister($tmp6$$reg),
+                     as_VectorRegister($tmp7$$reg),
+                     as_VectorRegister($tmp8$$reg),
+                     as_VectorRegister($tmp9$$reg),
+                     as_VectorRegister($tmp10$$reg),
+                     bt, Matcher::vector_length(this));
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct vexpandBits_masked(vReg dst_src, vReg bit_mask,
+                            vReg tmp1, vReg tmp2, vReg tmp3, vReg tmp4,
+                            vReg tmp5, vReg tmp6, vReg tmp7, vReg tmp8,
+                            vReg tmp9, vReg tmp10, vRegMask_V0 v0) %{
+  predicate(Matcher::vector_element_basic_type(n) == T_INT ||
+            Matcher::vector_element_basic_type(n) == T_LONG);
+  match(Set dst_src (ExpandBitsV (Binary dst_src bit_mask) v0));
+  effect(TEMP tmp1, TEMP tmp2, TEMP tmp3, TEMP tmp4,
+         TEMP tmp5, TEMP tmp6, TEMP tmp7, TEMP tmp8,
+         TEMP tmp9, TEMP tmp10);
+  format %{ "vexpandBits_masked $dst_src, $dst_src, $bit_mask, $v0\t# KILL $tmp1, $tmp2, $tmp3, $tmp4, $tmp5, $tmp6, $tmp7, $tmp8, $tmp9, $tmp10" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this);
+    __ expand_bits_v(as_VectorRegister($dst_src$$reg),
+                     as_VectorRegister($dst_src$$reg),
+                     as_VectorRegister($bit_mask$$reg),
+                     as_VectorRegister($tmp1$$reg),
+                     as_VectorRegister($tmp2$$reg),
+                     as_VectorRegister($tmp3$$reg),
+                     as_VectorRegister($tmp4$$reg),
+                     as_VectorRegister($tmp5$$reg),
+                     as_VectorRegister($tmp6$$reg),
+                     as_VectorRegister($tmp7$$reg),
+                     as_VectorRegister($tmp8$$reg),
+                     as_VectorRegister($tmp9$$reg),
+                     as_VectorRegister($tmp10$$reg),
+                     bt, Matcher::vector_length(this), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1654,7 +1845,7 @@ instruct vdiv_fp_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vdiv_fp_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vfdiv_vv(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($src2$$reg), Assembler::v0_t);
@@ -1701,7 +1892,7 @@ instruct vmax_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vmax_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vmax_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($dst_src1$$reg),
                as_VectorRegister($src2$$reg), Assembler::v0_t);
   %}
@@ -1715,7 +1906,7 @@ instruct vmin_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vmin_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vmin_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($dst_src1$$reg),
                as_VectorRegister($src2$$reg), Assembler::v0_t);
   %}
@@ -1758,7 +1949,7 @@ instruct vmaxu_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     assert(is_integral_type(bt), "unsupported type");
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vmaxu_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($src2$$reg), Assembler::v0_t);
   %}
@@ -1771,7 +1962,7 @@ instruct vminu_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     assert(is_integral_type(bt), "unsupported type");
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vminu_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($src2$$reg), Assembler::v0_t);
   %}
@@ -1916,7 +2107,7 @@ instruct vfmadd_masked(vReg dst_src1, vReg src2, vReg src3, vRegMask_V0 v0) %{
   ins_encode %{
     assert(UseFMA, "Needs FMA instructions support.");
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vfmadd_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($src2$$reg),
                  as_VectorRegister($src3$$reg), Assembler::v0_t);
   %}
@@ -1963,7 +2154,7 @@ instruct vfnmsub_masked(vReg dst_src1, vReg src2, vReg src3, vRegMask_V0 v0) %{
   ins_encode %{
     assert(UseFMA, "Needs FMA instructions support.");
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vfnmsub_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($src2$$reg),
                   as_VectorRegister($src3$$reg), Assembler::v0_t);
   %}
@@ -2010,7 +2201,7 @@ instruct vfnmadd_masked(vReg dst_src1, vReg src2, vReg src3, vRegMask_V0 v0) %{
   ins_encode %{
     assert(UseFMA, "Needs FMA instructions support.");
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vfnmadd_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($src2$$reg),
                   as_VectorRegister($src3$$reg), Assembler::v0_t);
   %}
@@ -2055,7 +2246,7 @@ instruct vfmsub_masked(vReg dst_src1, vReg src2, vReg src3, vRegMask_V0 v0) %{
   ins_encode %{
     assert(UseFMA, "Needs FMA instructions support.");
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vfmsub_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($src2$$reg),
                  as_VectorRegister($src3$$reg), Assembler::v0_t);
   %}
@@ -2090,7 +2281,7 @@ instruct vmla_masked(vReg dst_src1, vReg src2, vReg src3, vRegMask_V0 v0) %{
   format %{ "vmla_masked $dst_src1, $dst_src1, $src2, $src3, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vmacc_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($src2$$reg),
                 as_VectorRegister($src3$$reg), Assembler::v0_t);
   %}
@@ -2125,7 +2316,7 @@ instruct vmls_masked(vReg dst_src1, vReg src2, vReg src3, vRegMask_V0 v0) %{
   format %{ "vmls_masked $dst_src1, $dst_src1, $src2, $src3, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vnmsac_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($src2$$reg),
                  as_VectorRegister($src3$$reg), Assembler::v0_t);
   %}
@@ -2185,7 +2376,7 @@ instruct vmul_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vmul_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vmul_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($dst_src1$$reg),
                as_VectorRegister($src2$$reg), Assembler::v0_t);
   %}
@@ -2198,7 +2389,7 @@ instruct vmul_fp_masked(vReg dst_src1, vReg src2, vRegMask_V0 v0) %{
   format %{ "vmul_fp_masked $dst_src1, $dst_src1, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vfmul_vv(as_VectorRegister($dst_src1$$reg), as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($src2$$reg), Assembler::v0_t);
   %}
@@ -2243,7 +2434,7 @@ instruct vmul_vx_masked(vReg dst_src, iRegIorL2I src2, vRegMask_V0 v0) %{
   format %{ "vmul_vx_masked $dst_src, $dst_src, $src2, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vmul_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                as_Register($src2$$reg), Assembler::v0_t);
@@ -2255,7 +2446,7 @@ instruct vmulL_vx_masked(vReg dst_src, iRegL src2, vRegMask_V0 v0) %{
   match(Set dst_src (MulVL (Binary dst_src (Replicate src2)) v0));
   format %{ "vmulL_vx_masked $dst_src, $dst_src, $src2, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vmul_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
                as_Register($src2$$reg), Assembler::v0_t);
@@ -2285,7 +2476,7 @@ instruct vneg_masked(vReg dst_src, vRegMask_V0 v0) %{
   format %{ "vneg_masked $dst_src, $dst_src, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vneg_v(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
               Assembler::v0_t);
   %}
@@ -2314,220 +2505,27 @@ instruct vfneg_masked(vReg dst_src, vRegMask_V0 v0) %{
   format %{ "vfneg_masked $dst_src, $dst_src, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vfneg_v(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
 
-// vector and reduction
-
-instruct reduce_and(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
+instruct reductionI(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
   predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
             Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
             Matcher::vector_element_basic_type(n->in(2)) == T_INT);
   match(Set dst (AndReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "reduce_and $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_andL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (AndReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "reduce_andL $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector and reduction - predicated
-
-instruct reduce_and_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (AndReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_and_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_andL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (AndReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_andL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector or reduction
-
-instruct reduce_or(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
   match(Set dst (OrReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "reduce_or $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_orL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (OrReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "reduce_orL $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector or reduction - predicated
-
-instruct reduce_or_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (OrReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_or_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_orL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (OrReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_orL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector xor reduction
-
-instruct reduce_xor(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
   match(Set dst (XorReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "reduce_xor $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_xorL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (XorReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "reduce_xorL $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector xor reduction - predicated
-
-instruct reduce_xor_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (XorReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_xor_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_xorL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (XorReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_xorL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector add reduction
-
-instruct reduce_add(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
   match(Set dst (AddReductionVI src1 src2));
+  match(Set dst (MaxReductionV src1 src2));
+  match(Set dst (UMaxReductionV src1 src2));
+  match(Set dst (MinReductionV src1 src2));
+  match(Set dst (UMinReductionV src1 src2));
   effect(TEMP tmp);
-  format %{ "reduce_add $dst, $src1, $src2\t# KILL $tmp" %}
+  format %{ "reductionI $dst, $src1, $src2\t# KILL $tmp" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this, $src2);
     __ reduce_integral_v($dst$$Register, $src1$$Register,
@@ -2537,16 +2535,69 @@ instruct reduce_add(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct reduce_addL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
+instruct reductionL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
   predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
+  match(Set dst (AndReductionV src1 src2));
+  match(Set dst (OrReductionV src1 src2));
+  match(Set dst (XorReductionV src1 src2));
   match(Set dst (AddReductionVL src1 src2));
+  match(Set dst (MaxReductionV src1 src2));
+  match(Set dst (UMaxReductionV src1 src2));
+  match(Set dst (MinReductionV src1 src2));
+  match(Set dst (UMinReductionV src1 src2));
   effect(TEMP tmp);
-  format %{ "reduce_addL $dst, $src1, $src2\t# KILL $tmp" %}
+  format %{ "reductionL $dst, $src1, $src2\t# KILL $tmp" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this, $src2);
     __ reduce_integral_v($dst$$Register, $src1$$Register,
                          as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
                          this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reductionI_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
+  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
+            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
+            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
+  match(Set dst (AndReductionV (Binary src1 src2) v0));
+  match(Set dst (OrReductionV (Binary src1 src2) v0));
+  match(Set dst (XorReductionV (Binary src1 src2) v0));
+  match(Set dst (AddReductionVI (Binary src1 src2) v0));
+  match(Set dst (MaxReductionV (Binary src1 src2) v0));
+  match(Set dst (UMaxReductionV (Binary src1 src2) v0));
+  match(Set dst (MinReductionV (Binary src1 src2) v0));
+  match(Set dst (UMinReductionV (Binary src1 src2) v0));
+  effect(TEMP tmp);
+  format %{ "reductionI_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
+    __ reduce_integral_v($dst$$Register, $src1$$Register,
+                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
+                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
+                         Assembler::v0_t);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reductionL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
+  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
+  match(Set dst (AndReductionV (Binary src1 src2) v0));
+  match(Set dst (OrReductionV (Binary src1 src2) v0));
+  match(Set dst (XorReductionV (Binary src1 src2) v0));
+  match(Set dst (AddReductionVL (Binary src1 src2) v0));
+  match(Set dst (MaxReductionV (Binary src1 src2) v0));
+  match(Set dst (UMaxReductionV (Binary src1 src2) v0));
+  match(Set dst (MinReductionV (Binary src1 src2) v0));
+  match(Set dst (UMinReductionV (Binary src1 src2) v0));
+  effect(TEMP tmp);
+  format %{ "reductionL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
+    __ reduce_integral_v($dst$$Register, $src1$$Register,
+                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
+                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
+                         Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -2619,39 +2670,7 @@ instruct reduce_addD_unordered(fRegD dst, fRegD src1, vReg src2, vReg tmp) %{
   ins_pipe(pipe_slow);
 %}
 
-// vector add reduction - predicated
-
-instruct reduce_add_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (AddReductionVI (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_add_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct reduce_addL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (AddReductionVL (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "reduce_addL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
+// vector float add reduction - predicated
 
 instruct reduce_addF_masked(fRegF dst, fRegF src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
   match(Set dst (AddReductionVF (Binary src1 src2) v0));
@@ -2677,138 +2696,6 @@ instruct reduce_addD_masked(fRegD dst, fRegD src1, vReg src2, vRegMask_V0 v0, vR
     __ vfredosum_vs(as_VectorRegister($tmp$$reg), as_VectorRegister($src2$$reg),
                     as_VectorRegister($tmp$$reg), Assembler::v0_t);
     __ vfmv_f_s($dst$$FloatRegister, as_VectorRegister($tmp$$reg));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector integer max reduction
-
-instruct vreduce_max(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (MaxReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "vreduce_max $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct vreduce_maxL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (MaxReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "vreduce_maxL $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector integer max reduction - predicated
-
-instruct vreduce_max_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (MaxReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "vreduce_max_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct vreduce_maxL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (MaxReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "vreduce_maxL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector integer min reduction
-
-instruct vreduce_min(iRegINoSp dst, iRegIorL2I src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (MinReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "vreduce_min $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct vreduce_minL(iRegLNoSp dst, iRegL src1, vReg src2, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (MinReductionV src1 src2));
-  effect(TEMP tmp);
-  format %{ "vreduce_minL $dst, $src1, $src2\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2));
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-// vector integer min reduction - predicated
-
-instruct vreduce_min_masked(iRegINoSp dst, iRegIorL2I src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_BYTE ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_SHORT ||
-            Matcher::vector_element_basic_type(n->in(2)) == T_INT);
-  match(Set dst (MinReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "vreduce_min_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
-  %}
-  ins_pipe(pipe_slow);
-%}
-
-instruct vreduce_minL_masked(iRegLNoSp dst, iRegL src1, vReg src2, vRegMask_V0 v0, vReg tmp) %{
-  predicate(Matcher::vector_element_basic_type(n->in(2)) == T_LONG);
-  match(Set dst (MinReductionV (Binary src1 src2) v0));
-  effect(TEMP tmp);
-  format %{ "vreduce_minL_masked $dst, $src1, $src2, $v0\t# KILL $tmp" %}
-  ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src2);
-    __ reduce_integral_v($dst$$Register, $src1$$Register,
-                         as_VectorRegister($src2$$reg), as_VectorRegister($tmp$$reg),
-                         this->ideal_Opcode(), bt, Matcher::vector_length(this, $src2),
-                         Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -2998,6 +2885,36 @@ instruct reduce_mulL_masked(iRegLNoSp dst, iRegL isrc, vReg vsrc,
   ins_pipe(pipe_slow);
 %}
 
+instruct reduce_mulF(fRegF dst, fRegF fsrc, vReg vsrc,
+                     vReg tmp1, vReg tmp2) %{
+  predicate(!n->as_Reduction()->requires_strict_order());
+  match(Set dst (MulReductionVF fsrc vsrc));
+  effect(TEMP_DEF dst, TEMP tmp1, TEMP tmp2);
+  format %{ "reduce_mulF $dst, $fsrc, $vsrc\t# KILL $tmp1, $tmp2" %}
+
+  ins_encode %{
+    __ reduce_mul_fp_v($dst$$FloatRegister, $fsrc$$FloatRegister, as_VectorRegister($vsrc$$reg),
+                       as_VectorRegister($tmp1$$reg), as_VectorRegister($tmp2$$reg),
+                       false /* is_double */, Matcher::vector_length(this, $vsrc));
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct reduce_mulD(fRegD dst, fRegD dsrc, vReg vsrc,
+                     vReg tmp1, vReg tmp2) %{
+  predicate(!n->as_Reduction()->requires_strict_order());
+  match(Set dst (MulReductionVD dsrc vsrc));
+  effect(TEMP_DEF dst, TEMP tmp1, TEMP tmp2);
+  format %{ "reduce_mulD $dst, $dsrc, $vsrc\t# KILL $tmp1, $tmp2" %}
+
+  ins_encode %{
+    __ reduce_mul_fp_v($dst$$FloatRegister, $dsrc$$FloatRegister, as_VectorRegister($vsrc$$reg),
+                       as_VectorRegister($tmp1$$reg), as_VectorRegister($tmp2$$reg),
+                       true /* is_double */, Matcher::vector_length(this, $vsrc));
+  %}
+  ins_pipe(pipe_slow);
+%}
+
 // vector replicate
 
 instruct replicate(vReg dst, iRegIorL2I src) %{
@@ -3023,7 +2940,7 @@ instruct replicateL(vReg dst, iRegL src) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct replicate_imm5(vReg dst, immI5 con) %{
+instruct replicate_imm5(vReg dst, immI_simm5 con) %{
   predicate(Matcher::is_non_long_integral_vector(n));
   match(Set dst (Replicate con));
   format %{ "replicate_imm5 $dst, $con" %}
@@ -3035,7 +2952,7 @@ instruct replicate_imm5(vReg dst, immI5 con) %{
   ins_pipe(pipe_slow);
 %}
 
-instruct replicateL_imm5(vReg dst, immL5 con) %{
+instruct replicateL_imm5(vReg dst, immL_simm5 con) %{
   predicate(Matcher::vector_element_basic_type(n) == T_LONG);
   match(Set dst (Replicate con));
   format %{ "replicateL_imm5 $dst, $con" %}
@@ -3113,7 +3030,7 @@ instruct vasrB(vReg dst, vReg src, vReg shift, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst, TEMP v0);
   format %{ "vasrB $dst, $src, $shift" %}
   ins_encode %{
-    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this));
+    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     // if shift > BitsPerByte - 1, clear the low BitsPerByte - 1 bits
     __ vmsgtu_vi(as_VectorRegister($v0$$reg), as_VectorRegister($shift$$reg), BitsPerByte - 1);
     __ vsra_vi(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
@@ -3131,7 +3048,7 @@ instruct vasrS(vReg dst, vReg src, vReg shift, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst, TEMP v0);
   format %{ "vasrS $dst, $src, $shift" %}
   ins_encode %{
-    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     // if shift > BitsPerShort - 1, clear the low BitsPerShort - 1 bits
     __ vmsgtu_vi(as_VectorRegister($v0$$reg), as_VectorRegister($shift$$reg), BitsPerShort - 1);
     __ vsra_vi(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
@@ -3171,7 +3088,7 @@ instruct vasrB_masked(vReg dst_src, vReg shift, vRegMask vmask, vRegMask_V0 v0) 
   effect(TEMP_DEF dst_src, TEMP v0);
   format %{ "vasrB_masked $dst_src, $dst_src, $shift, $vmask\t# KILL $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this));
+    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vmsgtu_vi(as_VectorRegister($v0$$reg), as_VectorRegister($shift$$reg), BitsPerByte - 1);
     // if shift > BitsPerByte - 1, clear the low BitsPerByte - 1 bits
     __ vmerge_vim(as_VectorRegister($shift$$reg), as_VectorRegister($shift$$reg), BitsPerByte - 1);
@@ -3188,7 +3105,7 @@ instruct vasrS_masked(vReg dst_src, vReg shift, vRegMask vmask, vRegMask_V0 v0) 
   effect(TEMP_DEF dst_src, TEMP v0);
   format %{ "vasrS_masked $dst_src, $dst_src, $shift, $vmask\t# KILL $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vmsgtu_vi(as_VectorRegister($v0$$reg), as_VectorRegister($shift$$reg), BitsPerShort - 1);
     // if shift > BitsPerShort - 1, clear the low BitsPerShort - 1 bits
     __ vmerge_vim(as_VectorRegister($shift$$reg), as_VectorRegister($shift$$reg), BitsPerShort - 1);
@@ -3205,7 +3122,7 @@ instruct vasrI_masked(vReg dst_src, vReg shift, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst_src);
   format %{ "vasrI_masked $dst_src, $dst_src, $shift, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_INT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_INT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsra_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                as_VectorRegister($shift$$reg), Assembler::v0_t);
   %}
@@ -3217,7 +3134,7 @@ instruct vasrL_masked(vReg dst_src, vReg shift, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst_src);
   format %{ "vasrL_masked $dst_src, $dst_src, $shift, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsra_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                as_VectorRegister($shift$$reg), Assembler::v0_t);
   %}
@@ -3229,7 +3146,7 @@ instruct vlslB(vReg dst, vReg src, vReg shift, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst, TEMP v0);
   format %{ "vlslB $dst, $src, $shift" %}
   ins_encode %{
-    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this));
+    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     // if shift > BitsPerByte - 1, clear the element
     __ vmsgtu_vi(as_VectorRegister($v0$$reg), as_VectorRegister($shift$$reg), BitsPerByte - 1);
     __ vxor_vv(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
@@ -3247,7 +3164,7 @@ instruct vlslS(vReg dst, vReg src, vReg shift, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst, TEMP v0);
   format %{ "vlslS $dst, $src, $shift" %}
   ins_encode %{
-    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     // if shift > BitsPerShort - 1, clear the element
     __ vmsgtu_vi(as_VectorRegister($v0$$reg), as_VectorRegister($shift$$reg), BitsPerShort - 1);
     __ vxor_vv(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
@@ -3287,7 +3204,7 @@ instruct vlslB_masked(vReg dst_src, vReg shift, vRegMask vmask, vRegMask_V0 v0) 
   effect(TEMP_DEF dst_src, TEMP v0);
   format %{ "vlslB_masked $dst_src, $dst_src, $shift, $vmask\t# KILL $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this));
+    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     // if shift > BitsPerByte - 1, clear the element
     __ vmsgtu_vi(as_VectorRegister($v0$$reg), as_VectorRegister($shift$$reg), BitsPerByte - 1);
     __ vmand_mm(as_VectorRegister($v0$$reg), as_VectorRegister($v0$$reg),
@@ -3307,7 +3224,7 @@ instruct vlslS_masked(vReg dst_src, vReg shift, vRegMask vmask, vRegMask_V0 v0) 
   effect(TEMP_DEF dst_src, TEMP v0);
   format %{ "vlslS_masked $dst_src, $dst_src, $shift, $vmask\t# KILL $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     // if shift > BitsPerShort - 1, clear the element
     __ vmsgtu_vi(as_VectorRegister($v0$$reg), as_VectorRegister($shift$$reg), BitsPerShort - 1);
     __ vmand_mm(as_VectorRegister($v0$$reg), as_VectorRegister($v0$$reg),
@@ -3327,7 +3244,7 @@ instruct vlslI_masked(vReg dst_src, vReg shift, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst_src);
   format %{ "vlslI_masked $dst_src, $dst_src, $shift, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_INT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_INT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsll_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                as_VectorRegister($shift$$reg), Assembler::v0_t);
   %}
@@ -3339,7 +3256,7 @@ instruct vlslL_masked(vReg dst_src, vReg shift, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst_src);
   format %{ "vlslL_masked $dst_src, $dst_src, $shift, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsll_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                as_VectorRegister($shift$$reg), Assembler::v0_t);
   %}
@@ -3351,7 +3268,7 @@ instruct vlsrB(vReg dst, vReg src, vReg shift, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst, TEMP v0);
   format %{ "vlsrB $dst, $src, $shift" %}
   ins_encode %{
-    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this));
+    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     // if shift > BitsPerByte - 1, clear the element
     __ vmsgtu_vi(as_VectorRegister($v0$$reg), as_VectorRegister($shift$$reg), BitsPerByte - 1);
     __ vxor_vv(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
@@ -3369,7 +3286,7 @@ instruct vlsrS(vReg dst, vReg src, vReg shift, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst, TEMP v0);
   format %{ "vlsrS $dst, $src, $shift" %}
   ins_encode %{
-    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     // if shift > BitsPerShort - 1, clear the element
     __ vmsgtu_vi(as_VectorRegister($v0$$reg), as_VectorRegister($shift$$reg), BitsPerShort - 1);
     __ vxor_vv(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
@@ -3409,7 +3326,7 @@ instruct vlsrB_masked(vReg dst_src, vReg shift, vRegMask vmask, vRegMask_V0 v0) 
   effect(TEMP_DEF dst_src, TEMP v0);
   format %{ "vlsrB_masked $dst_src, $dst_src, $shift, $vmask\t# KILL $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this));
+    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     // if shift > BitsPerByte - 1, clear the element
     __ vmsgtu_vi(as_VectorRegister($v0$$reg), as_VectorRegister($shift$$reg), BitsPerByte - 1);
     __ vmand_mm(as_VectorRegister($v0$$reg), as_VectorRegister($v0$$reg),
@@ -3429,7 +3346,7 @@ instruct vlsrS_masked(vReg dst_src, vReg shift, vRegMask vmask, vRegMask_V0 v0) 
   effect(TEMP_DEF dst_src, TEMP v0);
   format %{ "vlsrS_masked $dst_src, $dst_src, $shift, $vmask\t# KILL $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     // if shift > BitsPerShort - 1, clear the element
     __ vmsgtu_vi(as_VectorRegister($v0$$reg), as_VectorRegister($shift$$reg), BitsPerShort - 1);
     __ vmand_mm(as_VectorRegister($v0$$reg), as_VectorRegister($v0$$reg),
@@ -3449,7 +3366,7 @@ instruct vlsrI_masked(vReg dst_src, vReg shift, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst_src);
   format %{ "vlsrI_masked $dst_src, $dst_src, $shift, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_INT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_INT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsrl_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                as_VectorRegister($shift$$reg), Assembler::v0_t);
   %}
@@ -3461,7 +3378,7 @@ instruct vlsrL_masked(vReg dst_src, vReg shift, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst_src);
   format %{ "vlsrL_masked $dst_src, $dst_src, $shift, $v0" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsrl_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                as_VectorRegister($shift$$reg), Assembler::v0_t);
   %}
@@ -3544,7 +3461,7 @@ instruct vasrB_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
       return;
     }
     if (con >= BitsPerByte) con = BitsPerByte - 1;
-    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this));
+    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsra_vi(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), con,
                Assembler::v0_t);
   %}
@@ -3560,7 +3477,7 @@ instruct vasrS_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
       return;
     }
     if (con >= BitsPerShort) con = BitsPerShort - 1;
-    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsra_vi(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), con,
                Assembler::v0_t);
   %}
@@ -3575,7 +3492,7 @@ instruct vasrI_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
     if (con == 0) {
       return;
     }
-    __ vsetvli_helper(T_INT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_INT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsra_vi(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), con,
                Assembler::v0_t);
   %}
@@ -3591,7 +3508,7 @@ instruct vasrL_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
     if (con == 0) {
       return;
     }
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsra_vi(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), con,
                Assembler::v0_t);
   %}
@@ -3681,7 +3598,7 @@ instruct vlsrB_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
     if (con == 0) {
       return;
     }
-    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this));
+    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     if (con >= BitsPerByte) {
       __ vxor_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                  as_VectorRegister($dst_src$$reg), Assembler::v0_t);
@@ -3701,7 +3618,7 @@ instruct vlsrS_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
     if (con == 0) {
       return;
     }
-    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     if (con >= BitsPerShort) {
       __ vxor_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                  as_VectorRegister($dst_src$$reg), Assembler::v0_t);
@@ -3721,7 +3638,7 @@ instruct vlsrI_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
     if (con == 0) {
       return;
     }
-    __ vsetvli_helper(T_INT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_INT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsrl_vi(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), con,
                Assembler::v0_t);
   %}
@@ -3737,7 +3654,7 @@ instruct vlsrL_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
     if (con == 0) {
       return;
     }
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsrl_vi(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), con,
                Assembler::v0_t);
   %}
@@ -3804,7 +3721,7 @@ instruct vlslB_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
   format %{ "vlslB_vi_masked $dst_src, $dst_src, $shift, $v0" %}
   ins_encode %{
     uint32_t con = (unsigned)$shift$$constant & 0x1f;
-    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this));
+    __ vsetvli_helper(T_BYTE, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     if (con >= BitsPerByte) {
       __ vxor_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                  as_VectorRegister($dst_src$$reg), Assembler::v0_t);
@@ -3821,7 +3738,7 @@ instruct vlslS_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
   format %{ "vlslS_vi_masked $dst_src, $dst_src, $shift, $v0" %}
   ins_encode %{
     uint32_t con = (unsigned)$shift$$constant & 0x1f;
-    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_SHORT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     if (con >= BitsPerShort) {
       __ vxor_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                  as_VectorRegister($dst_src$$reg), Assembler::v0_t);
@@ -3838,7 +3755,7 @@ instruct vlslI_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
   format %{ "vlslI_vi_masked $dst_src, $dst_src, $shift, $v0" %}
   ins_encode %{
     uint32_t con = (unsigned)$shift$$constant & 0x1f;
-    __ vsetvli_helper(T_INT, Matcher::vector_length(this));
+    __ vsetvli_helper(T_INT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsll_vi(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), con,
                Assembler::v0_t);
   %}
@@ -3851,7 +3768,7 @@ instruct vlslL_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
   format %{ "vlslL_vi_masked $dst_src, $dst_src, $shift, $v0" %}
   ins_encode %{
     uint32_t con = (unsigned)$shift$$constant & 0x1f;
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
+    __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsll_vi(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), con,
                Assembler::v0_t);
   %}
@@ -3923,7 +3840,7 @@ instruct vrotate_right_masked(vReg dst_src, vReg shift, vRegMask_V0 v0) %{
   format %{ "vrotate_right_masked $dst_src, $dst_src, $shift, $v0\t" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vror_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                as_VectorRegister($shift$$reg), Assembler::v0_t);
   %}
@@ -3936,7 +3853,7 @@ instruct vrotate_right_vx_masked(vReg dst_src, iRegIorL2I shift, vRegMask_V0 v0)
   format %{ "vrotate_right_vx_masked $dst_src, $dst_src, $shift, $v0\t" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vror_vx(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                as_Register($shift$$reg), Assembler::v0_t);
   %}
@@ -3953,7 +3870,7 @@ instruct vrotate_right_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
     if (con == 0) {
       return;
     }
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vror_vi(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                con, Assembler::v0_t);
   %}
@@ -4011,7 +3928,7 @@ instruct vrotate_left_masked(vReg dst_src, vReg shift, vRegMask_V0 v0) %{
   format %{ "vrotate_left_masked $dst_src, $dst_src, $shift, $v0\t" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vrol_vv(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                as_VectorRegister($shift$$reg), Assembler::v0_t);
   %}
@@ -4024,7 +3941,7 @@ instruct vrotate_left_vx_masked(vReg dst_src, iRegIorL2I shift, vRegMask_V0 v0) 
   format %{ "vrotate_left_vx_masked $dst_src, $dst_src, $shift, $v0\t" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vrol_vx(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                as_Register($shift$$reg), Assembler::v0_t);
   %}
@@ -4041,7 +3958,7 @@ instruct vrotate_left_vi_masked(vReg dst_src, immI shift, vRegMask_V0 v0) %{
     if (con == 0) {
       return;
     }
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     con = bits - con;
     __ vror_vi(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                con, Assembler::v0_t);
@@ -4083,7 +4000,7 @@ instruct vsqrt_fp_masked(vReg dst_src, vRegMask_V0 v0) %{
   format %{ "vsqrt_fp_masked $dst_src, $dst_src, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vfsqrt_v(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
                 Assembler::v0_t);
   %}
@@ -4381,11 +4298,11 @@ instruct vstringL_indexof_char(iRegP_R11 str1, iRegI_R12 cnt1, iRegI_R13 ch,
 %}
 
 // clearing of an array
-instruct vclearArray_reg_reg(iRegL_R29 cnt, iRegP_R28 base, immL0 zero,
+instruct vclearArray_reg_reg(iRegL_R29 cnt, iRegP_R28 base, immL_0 zero,
                              vReg_V4 v4, vReg_V5 v5, vReg_V6 v6, vReg_V7 v7,
                              Universe dummy)
 %{
-  predicate(!UseBlockZeroing && UseRVV);
+  predicate(UseRVV);
   match(Set dummy (ClearArray (Binary cnt base) zero));
   effect(USE_KILL cnt, USE_KILL base, TEMP v4, TEMP v5, TEMP v6, TEMP v7);
 
@@ -4399,7 +4316,7 @@ instruct vclearArray_reg_reg(iRegL_R29 cnt, iRegP_R28 base, immL0 zero,
 %}
 
 // Vector Load Const
-instruct vloadcon(vReg dst, immI0 src) %{
+instruct vloadcon(vReg dst, immI_0 src) %{
   match(Set dst (VectorLoadConst src));
   format %{ "vloadcon $dst\t# generate iota indices" %}
   ins_encode %{
@@ -4973,8 +4890,8 @@ instruct vcvtFtoX_narrow(vReg dst, vReg src, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst, TEMP v0);
   format %{ "vcvtFtoX_narrow $dst, $src" %}
   ins_encode %{
-    __ vsetvli_helper(T_FLOAT, Matcher::vector_length(this));
-    __ vfcvt_rtz_x_f_v_safe(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg));
+    __ vfcvt_rtz_x_f_v_safe(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
+                            T_FLOAT, Matcher::vector_length(this));
     BasicType bt = Matcher::vector_element_basic_type(this);
     __ integer_narrow_v(as_VectorRegister($dst$$reg), bt, Matcher::vector_length(this),
                         as_VectorRegister($dst$$reg), T_INT);
@@ -4988,8 +4905,8 @@ instruct vcvtFtoI(vReg dst, vReg src, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst, TEMP v0);
   format %{ "vcvtFtoI $dst, $src" %}
   ins_encode %{
-    __ vsetvli_helper(T_FLOAT, Matcher::vector_length(this));
-    __ vfcvt_rtz_x_f_v_safe(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg));
+    __ vfcvt_rtz_x_f_v_safe(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
+                            T_FLOAT, Matcher::vector_length(this));
   %}
   ins_pipe(pipe_slow);
 %}
@@ -5002,7 +4919,7 @@ instruct vcvtFtoL(vReg dst, vReg src, vRegMask_V0 v0) %{
   ins_encode %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
     __ vmv_v_i(as_VectorRegister($dst$$reg), 0);
-    __ vsetvli_helper(T_FLOAT, Matcher::vector_length(this), Assembler::mf2);
+    __ vsetvli_helper(T_FLOAT, Matcher::vector_length(this), Assembler::mf2, Assembler::mu);
     __ vmfeq_vv(as_VectorRegister($v0$$reg), as_VectorRegister($src$$reg), as_VectorRegister($src$$reg));
     __ vfwcvt_rtz_x_f_v(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg), Assembler::v0_t);
   %}
@@ -5033,7 +4950,7 @@ instruct vcvtDtoX_narrow(vReg dst, vReg src, vRegMask_V0 v0) %{
   ins_encode %{
     __ vsetvli_helper(T_DOUBLE, Matcher::vector_length(this));
     __ vmfeq_vv(as_VectorRegister($v0$$reg), as_VectorRegister($src$$reg), as_VectorRegister($src$$reg));
-    __ vsetvli_helper(T_INT, Matcher::vector_length(this), Assembler::mf2);
+    __ vsetvli_helper(T_INT, Matcher::vector_length(this), Assembler::mf2, Assembler::mu);
     __ vmv_v_i(as_VectorRegister($dst$$reg), 0);
     __ vfncvt_rtz_x_f_w(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg), Assembler::v0_t);
     BasicType bt = Matcher::vector_element_basic_type(this);
@@ -5051,8 +4968,8 @@ instruct vcvtDtoL(vReg dst, vReg src, vRegMask_V0 v0) %{
   effect(TEMP_DEF dst, TEMP v0);
   format %{ "vcvtDtoL $dst, $src" %}
   ins_encode %{
-    __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
-    __ vfcvt_rtz_x_f_v_safe(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg));
+    __ vfcvt_rtz_x_f_v_safe(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
+                            T_DOUBLE, Matcher::vector_length(this));
   %}
   ins_pipe(pipe_slow);
 %}
@@ -5096,7 +5013,9 @@ instruct reinterpretResize(vReg dst, vReg src) %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     __ vsetvli_helper(bt, Matcher::vector_length(this));
     __ vmv_v_i(as_VectorRegister($dst$$reg), 0);
-    __ vsetvli_helper(T_BYTE, length_in_bytes_resize);
+    // Preserve the zero-filled extension when widening the vector.
+    __ vsetvli_helper(T_BYTE, length_in_bytes_resize, Assembler::m1, Assembler::ma,
+                      length_in_bytes_dst > length_in_bytes_src ? Assembler::tu : Assembler::ta);
     __ vmv_v_v(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg));
   %}
   ins_pipe(pipe_slow);
@@ -5140,7 +5059,7 @@ instruct select_from_two_vectors(vReg dst, vReg src1, vReg src2, vReg index, vRe
   format %{ "select_from_two_vectors $dst, $src1, $src2, $index" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vrgather_vv(as_VectorRegister($dst$$reg), as_VectorRegister($src1$$reg),
                    as_VectorRegister($index$$reg));
     bool use_imm = __ is_simm5(Matcher::vector_length(this) - 1);
@@ -5156,6 +5075,34 @@ instruct select_from_two_vectors(vReg dst, vReg src1, vReg src2, vReg index, vRe
     }
     __ vrgather_vv(as_VectorRegister($dst$$reg), as_VectorRegister($src2$$reg),
                    as_VectorRegister($tmp$$reg), Assembler::v0_t);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+// ------------------------------ Vector slice ---------------------------------
+
+instruct vector_slice(vReg dst, vReg src1, vReg src2, immI origin) %{
+  match(Set dst (VectorSlice (Binary src1 src2) origin));
+  effect(TEMP_DEF dst);
+  format %{ "vector_slice $dst, $src1, $src2, $origin" %}
+  ins_encode %{
+    BasicType bt = Matcher::vector_element_basic_type(this);
+    uint vlen = Matcher::vector_length(this);
+    uint element_bytes = type2aelembytes(bt);
+    uint byte_offset = $origin$$constant;
+    assert(byte_offset % element_bytes == 0, "slice origin must be element aligned");
+    uint offset = byte_offset / element_bytes;
+    assert(offset <= vlen, "slice origin must be in range");
+    VectorRegister vd = as_VectorRegister($dst$$reg);
+    __ vsetvli_helper(bt, vlen);
+    if (offset == 0) {
+      __ vmv_v_v(vd, as_VectorRegister($src1$$reg));
+    } else if (offset == vlen) {
+      __ vmv_v_v(vd, as_VectorRegister($src2$$reg));
+    } else {
+      __ slidedown_v(vd, as_VectorRegister($src1$$reg), offset);
+      __ slideup_v(vd, as_VectorRegister($src2$$reg), vlen - offset);
+    }
   %}
   ins_pipe(pipe_slow);
 %}
@@ -5181,7 +5128,7 @@ instruct rearrange_masked(vReg dst, vReg src, vReg shuffle, vRegMask_V0 v0) %{
   format %{ "rearrange_masked $dst, $src, $shuffle, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vmv_v_i(as_VectorRegister($dst$$reg), 0);
     __ vrgather_vv(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
                    as_VectorRegister($shuffle$$reg), Assembler::v0_t);
@@ -5295,7 +5242,8 @@ instruct vcompress(vReg dst, vReg src, vRegMask_V0 v0) %{
   format %{ "vcompress $dst, $src, $v0" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    // Preserve the zero-filled tail after the packed elements.
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::ma, Assembler::tu);
     __ vmv_v_i(as_VectorRegister($dst$$reg), 0);
     __ vcompress_vm(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
                     as_VectorRegister($v0$$reg));
@@ -5309,7 +5257,7 @@ instruct vexpand(vReg dst, vReg src, vRegMask_V0 v0, vReg tmp) %{
   format %{ "vexpand $dst, $src, $v0\t# KILL $tmp" %}
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
+    __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ viota_m(as_VectorRegister($tmp$$reg), as_VectorRegister($v0$$reg));
     __ vmv_v_i(as_VectorRegister($dst$$reg), 0);
     __ vrgather_vv(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
@@ -5371,7 +5319,7 @@ instruct vreverse_masked(vReg dst_src, vRegMask_V0 v0) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     uint vlen = Matcher::vector_length(this);
-    __ vsetvli_helper(bt, vlen);
+    __ vsetvli_helper(bt, vlen, Assembler::m1, Assembler::mu);
     __ vbrev_v(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
@@ -5397,7 +5345,7 @@ instruct vreverse_bytes_masked(vReg dst_src, vRegMask_V0 v0) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     uint vlen = Matcher::vector_length(this);
-    __ vsetvli_helper(bt, vlen);
+    __ vsetvli_helper(bt, vlen, Assembler::m1, Assembler::mu);
     __ vrev8_v(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
@@ -5456,7 +5404,7 @@ instruct vpopcount_masked(vReg dst_src, vRegMask_V0 v0) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     uint vlen = Matcher::vector_length(this);
-    __ vsetvli_helper(bt, vlen);
+    __ vsetvli_helper(bt, vlen, Assembler::m1, Assembler::mu);
     __ vcpop_v(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
@@ -5483,7 +5431,7 @@ instruct vcountLeadingZeros_masked(vReg dst_src, vRegMask_V0 v0) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     uint vlen = Matcher::vector_length(this);
-    __ vsetvli_helper(bt, vlen);
+    __ vsetvli_helper(bt, vlen, Assembler::m1, Assembler::mu);
     __ vclz_v(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
@@ -5509,7 +5457,7 @@ instruct vcountTrailingZeros_masked(vReg dst_src, vRegMask_V0 v0) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     uint vlen = Matcher::vector_length(this);
-    __ vsetvli_helper(bt, vlen);
+    __ vsetvli_helper(bt, vlen, Assembler::m1, Assembler::mu);
     __ vctz_v(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
@@ -5535,12 +5483,10 @@ instruct gather_loadS(vReg dst, indirect mem, vReg idx) %{
   effect(TEMP_DEF dst);
   format %{ "gather_loadS $dst, $mem, $idx" %}
   ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this);
-    Assembler::SEW sew = Assembler::elemtype_to_sew(bt);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
-    __ vsll_vi(as_VectorRegister($dst$$reg), as_VectorRegister($idx$$reg), (int)sew);
-    __ vluxei32_v(as_VectorRegister($dst$$reg), as_Register($mem$$base),
-                  as_VectorRegister($dst$$reg));
+    VectorRegister dst_reg = as_VectorRegister($dst$$reg);
+    gatherScatter32(masm, false, dst_reg, as_VectorRegister($idx$$reg), dst_reg,
+                    Matcher::vector_element_basic_type(this), as_Register($mem$$base),
+                    Matcher::vector_length(this));
  %}
   ins_pipe(pipe_slow);
 %}
@@ -5551,13 +5497,10 @@ instruct gather_loadD(vReg dst, indirect mem, vReg idx) %{
   effect(TEMP_DEF dst);
   format %{ "gather_loadD $dst, $mem, $idx" %}
   ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this);
-    Assembler::SEW sew = Assembler::elemtype_to_sew(bt);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
-    __ vzext_vf2(as_VectorRegister($dst$$reg), as_VectorRegister($idx$$reg));
-    __ vsll_vi(as_VectorRegister($dst$$reg), as_VectorRegister($dst$$reg), (int)sew);
-    __ vluxei64_v(as_VectorRegister($dst$$reg), as_Register($mem$$base),
-                  as_VectorRegister($dst$$reg));
+    VectorRegister dst_reg = as_VectorRegister($dst$$reg);
+    gatherScatter64(masm, false, dst_reg, as_VectorRegister($idx$$reg), dst_reg,
+                    Matcher::vector_element_basic_type(this), as_Register($mem$$base),
+                    Matcher::vector_length(this));
  %}
   ins_pipe(pipe_slow);
 %}
@@ -5568,13 +5511,9 @@ instruct gather_loadS_masked(vReg dst, indirect mem, vReg idx, vRegMask_V0 v0, v
   effect(TEMP_DEF dst, TEMP tmp);
   format %{ "gather_loadS_masked $dst, $mem, $idx, $v0\t# KILL $tmp" %}
   ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this);
-    Assembler::SEW sew = Assembler::elemtype_to_sew(bt);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
-    __ vsll_vi(as_VectorRegister($tmp$$reg), as_VectorRegister($idx$$reg), (int)sew);
-    __ vmv_v_i(as_VectorRegister($dst$$reg), 0);
-    __ vluxei32_v(as_VectorRegister($dst$$reg), as_Register($mem$$base),
-                  as_VectorRegister($tmp$$reg), Assembler::v0_t);
+    gatherScatter32(masm, false, as_VectorRegister($dst$$reg), as_VectorRegister($idx$$reg),
+                    as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this),
+                    as_Register($mem$$base), Matcher::vector_length(this), Assembler::v0_t);
  %}
   ins_pipe(pipe_slow);
 %}
@@ -5585,14 +5524,9 @@ instruct gather_loadD_masked(vReg dst, indirect mem, vReg idx, vRegMask_V0 v0, v
   effect(TEMP_DEF dst, TEMP tmp);
   format %{ "gather_loadD_masked $dst, $mem, $idx, $v0\t# KILL $tmp" %}
   ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this);
-    Assembler::SEW sew = Assembler::elemtype_to_sew(bt);
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
-    __ vzext_vf2(as_VectorRegister($tmp$$reg), as_VectorRegister($idx$$reg));
-    __ vsll_vi(as_VectorRegister($tmp$$reg), as_VectorRegister($tmp$$reg), (int)sew);
-    __ vmv_v_i(as_VectorRegister($dst$$reg), 0);
-    __ vluxei64_v(as_VectorRegister($dst$$reg), as_Register($mem$$base),
-                  as_VectorRegister($tmp$$reg), Assembler::v0_t);
+    gatherScatter64(masm, false, as_VectorRegister($dst$$reg), as_VectorRegister($idx$$reg),
+                    as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this),
+                    as_Register($mem$$base), Matcher::vector_length(this), Assembler::v0_t);
  %}
   ins_pipe(pipe_slow);
 %}
@@ -5605,12 +5539,9 @@ instruct scatter_storeS(indirect mem, vReg src, vReg idx, vReg tmp) %{
   effect(TEMP tmp);
   format %{ "scatter_storeS $mem, $idx, $src\t# KILL $tmp" %}
   ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src);
-    Assembler::SEW sew = Assembler::elemtype_to_sew(bt);
-    __ vsetvli_helper(bt, Matcher::vector_length(this, $src));
-    __ vsll_vi(as_VectorRegister($tmp$$reg), as_VectorRegister($idx$$reg), (int)sew);
-    __ vsuxei32_v(as_VectorRegister($src$$reg), as_Register($mem$$base),
-                  as_VectorRegister($tmp$$reg));
+    gatherScatter32(masm, true, as_VectorRegister($src$$reg), as_VectorRegister($idx$$reg),
+                    as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this, $src),
+                    as_Register($mem$$base), Matcher::vector_length(this, $src));
   %}
   ins_pipe(pipe_slow);
 %}
@@ -5621,13 +5552,9 @@ instruct scatter_storeD(indirect mem, vReg src, vReg idx, vReg tmp) %{
   effect(TEMP tmp);
   format %{ "scatter_storeD $mem, $idx, $src\t# KILL $tmp" %}
   ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src);
-    Assembler::SEW sew = Assembler::elemtype_to_sew(bt);
-    __ vsetvli_helper(bt, Matcher::vector_length(this, $src));
-    __ vzext_vf2(as_VectorRegister($tmp$$reg), as_VectorRegister($idx$$reg));
-    __ vsll_vi(as_VectorRegister($tmp$$reg), as_VectorRegister($tmp$$reg), (int)sew);
-    __ vsuxei64_v(as_VectorRegister($src$$reg), as_Register($mem$$base),
-                  as_VectorRegister($tmp$$reg));
+    gatherScatter64(masm, true, as_VectorRegister($src$$reg), as_VectorRegister($idx$$reg),
+                    as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this, $src),
+                    as_Register($mem$$base), Matcher::vector_length(this, $src));
   %}
   ins_pipe(pipe_slow);
 %}
@@ -5638,12 +5565,9 @@ instruct scatter_storeS_masked(indirect mem, vReg src, vReg idx, vRegMask_V0 v0,
   effect(TEMP tmp);
   format %{ "scatter_storeS_masked $mem, $idx, $src, $v0\t# KILL $tmp" %}
   ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src);
-    Assembler::SEW sew = Assembler::elemtype_to_sew(bt);
-    __ vsetvli_helper(bt, Matcher::vector_length(this, $src));
-    __ vsll_vi(as_VectorRegister($tmp$$reg), as_VectorRegister($idx$$reg), (int)sew);
-    __ vsuxei32_v(as_VectorRegister($src$$reg), as_Register($mem$$base),
-                  as_VectorRegister($tmp$$reg), Assembler::v0_t);
+    gatherScatter32(masm, true, as_VectorRegister($src$$reg), as_VectorRegister($idx$$reg),
+                    as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this, $src),
+                    as_Register($mem$$base), Matcher::vector_length(this, $src), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -5654,13 +5578,9 @@ instruct scatter_storeD_masked(indirect mem, vReg src, vReg idx, vRegMask_V0 v0,
   effect(TEMP tmp);
   format %{ "scatter_storeD_masked $mem, $idx, $src, $v0\t# KILL $tmp" %}
   ins_encode %{
-    BasicType bt = Matcher::vector_element_basic_type(this, $src);
-    Assembler::SEW sew = Assembler::elemtype_to_sew(bt);
-    __ vsetvli_helper(bt, Matcher::vector_length(this, $src));
-    __ vzext_vf2(as_VectorRegister($tmp$$reg), as_VectorRegister($idx$$reg));
-    __ vsll_vi(as_VectorRegister($tmp$$reg), as_VectorRegister($tmp$$reg), (int)sew);
-    __ vsuxei64_v(as_VectorRegister($src$$reg), as_Register($mem$$base),
-                  as_VectorRegister($tmp$$reg), Assembler::v0_t);
+    gatherScatter64(masm, true, as_VectorRegister($src$$reg), as_VectorRegister($idx$$reg),
+                    as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this, $src),
+                    as_Register($mem$$base), Matcher::vector_length(this, $src), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -5922,7 +5842,7 @@ instruct vmask_fromlong(vRegMask dst, iRegL src) %{
 
 // Not matched. Condition is negated and value zero is moved to the right side in CMoveINode::Ideal.
 
-// instruct cmovI_vtest_anytrue(iRegINoSp dst, cmpOp cop, vRegMask op1, vRegMask op2, immI0 zero, immI_1 one) %{
+// instruct cmovI_vtest_anytrue(iRegINoSp dst, cmpOp cop, vRegMask op1, vRegMask op2, immI_0 zero, immI_1 one) %{
 //   predicate(n->in(1)->in(1)->as_Bool()->_test._test == BoolTest::ne &&
 //             static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::ne);
 //   match(Set dst (CMoveI (Binary cop (VectorTest op1 op2)) (Binary zero one)));
@@ -5937,7 +5857,7 @@ instruct vmask_fromlong(vRegMask dst, iRegL src) %{
 //   ins_pipe(pipe_slow);
 // %}
 
-instruct cmovI_vtest_anytrue_negate(iRegINoSp dst, cmpOp cop, vRegMask op1, vRegMask op2, immI0 zero, immI_1 one) %{
+instruct cmovI_vtest_anytrue_negate(iRegINoSp dst, cmpOp cop, vRegMask op1, vRegMask op2, immI_0 zero, immI_1 one) %{
   predicate(n->in(1)->in(1)->as_Bool()->_test._test == BoolTest::eq &&
             static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::ne);
   match(Set dst (CMoveI (Binary cop (VectorTest op1 op2)) (Binary one zero)));
@@ -5956,7 +5876,7 @@ instruct cmovI_vtest_anytrue_negate(iRegINoSp dst, cmpOp cop, vRegMask op1, vReg
 
 // Not matched. Condition is negated and value zero is moved to the right side in CMoveINode::Ideal.
 
-// instruct cmovI_vtest_alltrue(iRegINoSp dst, cmpOp cop, vRegMask op1, vRegMask op2, immI0 zero, immI_1 one) %{
+// instruct cmovI_vtest_alltrue(iRegINoSp dst, cmpOp cop, vRegMask op1, vRegMask op2, immI_0 zero, immI_1 one) %{
 //   predicate(n->in(1)->in(1)->as_Bool()->_test._test == BoolTest::eq &&
 //             static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::overflow);
 //   match(Set dst (CMoveI (Binary cop (VectorTest op1 op2)) (Binary zero one)));
@@ -5972,7 +5892,7 @@ instruct cmovI_vtest_anytrue_negate(iRegINoSp dst, cmpOp cop, vRegMask op1, vReg
 //   ins_pipe(pipe_slow);
 // %}
 
-instruct cmovI_vtest_alltrue_negate(iRegINoSp dst, cmpOp cop, vRegMask op1, vRegMask op2, immI0 zero, immI_1 one) %{
+instruct cmovI_vtest_alltrue_negate(iRegINoSp dst, cmpOp cop, vRegMask op1, vRegMask op2, immI_0 zero, immI_1 one) %{
   predicate(n->in(1)->in(1)->as_Bool()->_test._test == BoolTest::ne &&
             static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::overflow);
   match(Set dst (CMoveI (Binary cop (VectorTest op1 op2)) (Binary one zero)));
@@ -5984,6 +5904,163 @@ instruct cmovI_vtest_alltrue_negate(iRegINoSp dst, cmpOp cop, vRegMask op1, vReg
     __ vcpop_m($dst$$Register, as_VectorRegister($op1$$reg));
     __ sub($dst$$Register, $dst$$Register, vector_length);
     __ seqz($dst$$Register, $dst$$Register);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+// CMove with register values and a condition produced by VectorTest.
+//
+// The two rules above directly materialize a boolean (0 or 1) from anyTrue()/allTrue().
+// The rules below select between arbitrary register values, using the population
+// count to form the condition passed to the corresponding cmove encoder:
+//
+//   anytrue: vcpop.m t0, op1                  // t0 != 0 iff some element is set
+//   alltrue: vcpop.m t0, op1; sub t0, t0, vl  // t0 == 0 iff every element is set
+//
+// The outer Bool condition ($cop) is restricted to eq/ne by cmpOpEqNe.
+// Separate rules distinguish the VectorTest predicates: ne for anyTrue,
+// overflow for allTrue.
+
+instruct cmovI_vtest_anytrue(iRegINoSp dst, iRegI src, cmpOpEqNe cop, vRegMask op1, vRegMask op2) %{
+  predicate(static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::ne);
+  match(Set dst (CMoveI (Binary cop (VectorTest op1 op2)) (Binary dst src)));
+  format %{ "CMoveI $dst, (vectortest $cop $op1 $op2), $dst, $src\t#@cmovI_vtest_anytrue" %}
+  ins_encode %{
+    vectorTestCMove(masm, $cop$$cmpcode, $dst$$Register, $src$$Register,
+                    as_VectorRegister($op1$$reg), Matcher::vector_element_basic_type(this, $op1),
+                    Matcher::vector_length(this, $op1), BoolTest::ne);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct cmovI_vtest_alltrue(iRegINoSp dst, iRegI src, cmpOpEqNe cop, vRegMask op1, vRegMask op2) %{
+  predicate(static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::overflow);
+  match(Set dst (CMoveI (Binary cop (VectorTest op1 op2)) (Binary dst src)));
+  format %{ "CMoveI $dst, (vectortest $cop $op1 $op2), $dst, $src\t#@cmovI_vtest_alltrue" %}
+  ins_encode %{
+    vectorTestCMove(masm, $cop$$cmpcode, $dst$$Register, $src$$Register,
+                    as_VectorRegister($op1$$reg), Matcher::vector_element_basic_type(this, $op1),
+                    Matcher::vector_length(this, $op1), BoolTest::overflow);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct cmovL_vtest_anytrue(iRegLNoSp dst, iRegL src, cmpOpEqNe cop, vRegMask op1, vRegMask op2) %{
+  predicate(static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::ne);
+  match(Set dst (CMoveL (Binary cop (VectorTest op1 op2)) (Binary dst src)));
+  format %{ "CMoveL $dst, (vectortest $cop $op1 $op2), $dst, $src\t#@cmovL_vtest_anytrue" %}
+  ins_encode %{
+    vectorTestCMove(masm, $cop$$cmpcode, $dst$$Register, $src$$Register,
+                    as_VectorRegister($op1$$reg), Matcher::vector_element_basic_type(this, $op1),
+                    Matcher::vector_length(this, $op1), BoolTest::ne);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct cmovL_vtest_alltrue(iRegLNoSp dst, iRegL src, cmpOpEqNe cop, vRegMask op1, vRegMask op2) %{
+  predicate(static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::overflow);
+  match(Set dst (CMoveL (Binary cop (VectorTest op1 op2)) (Binary dst src)));
+  format %{ "CMoveL $dst, (vectortest $cop $op1 $op2), $dst, $src\t#@cmovL_vtest_alltrue" %}
+  ins_encode %{
+    vectorTestCMove(masm, $cop$$cmpcode, $dst$$Register, $src$$Register,
+                    as_VectorRegister($op1$$reg), Matcher::vector_element_basic_type(this, $op1),
+                    Matcher::vector_length(this, $op1), BoolTest::overflow);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct cmovF_vtest_anytrue(fRegF dst, fRegF src, cmpOpEqNe cop, vRegMask op1, vRegMask op2) %{
+  predicate(static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::ne);
+  match(Set dst (CMoveF (Binary cop (VectorTest op1 op2)) (Binary dst src)));
+  format %{ "CMoveF $dst, (vectortest $cop $op1 $op2), $dst, $src\t#@cmovF_vtest_anytrue" %}
+  ins_encode %{
+    vectorTestCMove(masm, $cop$$cmpcode, $dst$$FloatRegister, $src$$FloatRegister,
+                    as_VectorRegister($op1$$reg), Matcher::vector_element_basic_type(this, $op1),
+                    Matcher::vector_length(this, $op1), BoolTest::ne, /* is_single */ true);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct cmovF_vtest_alltrue(fRegF dst, fRegF src, cmpOpEqNe cop, vRegMask op1, vRegMask op2) %{
+  predicate(static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::overflow);
+  match(Set dst (CMoveF (Binary cop (VectorTest op1 op2)) (Binary dst src)));
+  format %{ "CMoveF $dst, (vectortest $cop $op1 $op2), $dst, $src\t#@cmovF_vtest_alltrue" %}
+  ins_encode %{
+    vectorTestCMove(masm, $cop$$cmpcode, $dst$$FloatRegister, $src$$FloatRegister,
+                    as_VectorRegister($op1$$reg), Matcher::vector_element_basic_type(this, $op1),
+                    Matcher::vector_length(this, $op1), BoolTest::overflow, /* is_single */ true);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct cmovD_vtest_anytrue(fRegD dst, fRegD src, cmpOpEqNe cop, vRegMask op1, vRegMask op2) %{
+  predicate(static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::ne);
+  match(Set dst (CMoveD (Binary cop (VectorTest op1 op2)) (Binary dst src)));
+  format %{ "CMoveD $dst, (vectortest $cop $op1 $op2), $dst, $src\t#@cmovD_vtest_anytrue" %}
+  ins_encode %{
+    vectorTestCMove(masm, $cop$$cmpcode, $dst$$FloatRegister, $src$$FloatRegister,
+                    as_VectorRegister($op1$$reg), Matcher::vector_element_basic_type(this, $op1),
+                    Matcher::vector_length(this, $op1), BoolTest::ne, /* is_single */ false);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct cmovD_vtest_alltrue(fRegD dst, fRegD src, cmpOpEqNe cop, vRegMask op1, vRegMask op2) %{
+  predicate(static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::overflow);
+  match(Set dst (CMoveD (Binary cop (VectorTest op1 op2)) (Binary dst src)));
+  format %{ "CMoveD $dst, (vectortest $cop $op1 $op2), $dst, $src\t#@cmovD_vtest_alltrue" %}
+  ins_encode %{
+    vectorTestCMove(masm, $cop$$cmpcode, $dst$$FloatRegister, $src$$FloatRegister,
+                    as_VectorRegister($op1$$reg), Matcher::vector_element_basic_type(this, $op1),
+                    Matcher::vector_length(this, $op1), BoolTest::overflow, /* is_single */ false);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct cmovP_vtest_anytrue(iRegPNoSp dst, iRegP src, cmpOpEqNe cop, vRegMask op1, vRegMask op2) %{
+  predicate(static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::ne);
+  match(Set dst (CMoveP (Binary cop (VectorTest op1 op2)) (Binary dst src)));
+  format %{ "CMoveP $dst, (vectortest $cop $op1 $op2), $dst, $src\t#@cmovP_vtest_anytrue" %}
+  ins_encode %{
+    vectorTestCMove(masm, $cop$$cmpcode, $dst$$Register, $src$$Register,
+                    as_VectorRegister($op1$$reg), Matcher::vector_element_basic_type(this, $op1),
+                    Matcher::vector_length(this, $op1), BoolTest::ne);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct cmovP_vtest_alltrue(iRegPNoSp dst, iRegP src, cmpOpEqNe cop, vRegMask op1, vRegMask op2) %{
+  predicate(static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::overflow);
+  match(Set dst (CMoveP (Binary cop (VectorTest op1 op2)) (Binary dst src)));
+  format %{ "CMoveP $dst, (vectortest $cop $op1 $op2), $dst, $src\t#@cmovP_vtest_alltrue" %}
+  ins_encode %{
+    vectorTestCMove(masm, $cop$$cmpcode, $dst$$Register, $src$$Register,
+                    as_VectorRegister($op1$$reg), Matcher::vector_element_basic_type(this, $op1),
+                    Matcher::vector_length(this, $op1), BoolTest::overflow);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct cmovN_vtest_anytrue(iRegNNoSp dst, iRegN src, cmpOpEqNe cop, vRegMask op1, vRegMask op2) %{
+  predicate(static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::ne);
+  match(Set dst (CMoveN (Binary cop (VectorTest op1 op2)) (Binary dst src)));
+  format %{ "CMoveN $dst, (vectortest $cop $op1 $op2), $dst, $src\t#@cmovN_vtest_anytrue" %}
+  ins_encode %{
+    vectorTestCMove(masm, $cop$$cmpcode, $dst$$Register, $src$$Register,
+                    as_VectorRegister($op1$$reg), Matcher::vector_element_basic_type(this, $op1),
+                    Matcher::vector_length(this, $op1), BoolTest::ne);
+  %}
+  ins_pipe(pipe_slow);
+%}
+
+instruct cmovN_vtest_alltrue(iRegNNoSp dst, iRegN src, cmpOpEqNe cop, vRegMask op1, vRegMask op2) %{
+  predicate(static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::overflow);
+  match(Set dst (CMoveN (Binary cop (VectorTest op1 op2)) (Binary dst src)));
+  format %{ "CMoveN $dst, (vectortest $cop $op1 $op2), $dst, $src\t#@cmovN_vtest_alltrue" %}
+  ins_encode %{
+    vectorTestCMove(masm, $cop$$cmpcode, $dst$$Register, $src$$Register,
+                    as_VectorRegister($op1$$reg), Matcher::vector_element_basic_type(this, $op1),
+                    Matcher::vector_length(this, $op1), BoolTest::overflow);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -6000,7 +6077,7 @@ instruct vtest_anytrue_branch(cmpOpEqNe cop, vRegMask op1, vRegMask op2, label l
     BasicType bt = Matcher::vector_element_basic_type(this, $op1);
     __ vsetvli_helper(bt, vector_length);
     __ vcpop_m(t0, as_VectorRegister($op1$$reg));
-    __ enc_cmpEqNe_imm0_branch($cop$$cmpcode, t0, *($lbl$$label), /* is_far */ true);
+    __ cmp_branch($cop$$cmpcode, t0, zr, *($lbl$$label), /* is_far */ true);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -6018,7 +6095,7 @@ instruct vtest_alltrue_branch(cmpOpEqNe cop, vRegMask op1, vRegMask op2, label l
     __ vsetvli_helper(bt, vector_length);
     __ vcpop_m(t0, as_VectorRegister($op1$$reg));
     __ sub(t0, t0, vector_length);
-    __ enc_cmpEqNe_imm0_branch($cop$$cmpcode, t0, *($lbl$$label), /* is_far */ true);
+    __ cmp_branch($cop$$cmpcode, t0, zr, *($lbl$$label), /* is_far */ true);
   %}
   ins_pipe(pipe_slow);
 %}

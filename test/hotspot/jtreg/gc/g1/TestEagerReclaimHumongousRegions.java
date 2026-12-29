@@ -25,13 +25,12 @@ package gc.g1;
 
 /*
  * @test TestEagerReclaimHumongousRegions
- * @bug 8051973
+ * @bug 8051973 8394667
  * @summary Test to make sure that eager reclaim of humongous objects correctly works.
  * @requires vm.gc.G1
  * @requires vm.debug
  * @library /test/lib /testlibrary /
- * @modules java.base/jdk.internal.misc
- *          java.management
+ * @modules java.management
  * @enablePreview
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
@@ -231,12 +230,12 @@ public class TestEagerReclaimHumongousRegions {
 }
 
 class TestEagerReclaimHumongousRegionsClearMarkBitsRunner {
-    value class RefValue {
+    static value class RefValue {
         Object o;
         RefValue() { o = null; }
     }
 
-    value class IntValue {
+    static value class IntValue {
         int i;
         IntValue() { i = 0; }
     }

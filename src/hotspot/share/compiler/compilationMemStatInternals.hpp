@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024, 2025, Red Hat, Inc. and/or its affiliates.
- * Copyright (c) 2024, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -257,7 +257,6 @@ public:
   void on_arena_chunk_deallocation(size_t size, uint64_t stamp);
 
   void print_peak_state_on(outputStream* st) const;
-  void print_error_state_on(outputStream* st) const;
 
   size_t limit() const                  { return _limit; }
   bool   hit_limit() const              { return _hit_limit; }

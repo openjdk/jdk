@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014, 2018, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2014, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -336,6 +336,8 @@ class SimpleHeaderTable {
             }
 
             int capacity = pow2Size(newCapacity);
+            if (capacity == this.capacity) return; // nothing to do
+
             Object[] newElements = new Object[capacity];
 
             if (tail < head || size == 0) {
@@ -347,7 +349,7 @@ class SimpleHeaderTable {
 
             elements = newElements;
             tail = 0;
-            head = size;
+            head = (size) & (capacity - 1);
             this.capacity = capacity;
         }
     }

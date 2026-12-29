@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014, 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2014, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -79,7 +79,7 @@ class ReplacedNodes {
 
   bool is_dominator(const Node* ctl, Node* n) const;
 
-  void collect_nodes_to_clone(const Node_Stack& stack, Unique_Node_List& to_fix);
+  static void collect_nodes_to_clone(const Node_Stack<Node>& stack, Unique_Node_List<Node>& to_fix);
 };
 
 #endif // SHARE_OPTO_REPLACEDNODES_HPP

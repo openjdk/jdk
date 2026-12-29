@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -104,7 +104,7 @@ uint ZHeuristics::nconcurrent_workers() {
   // a negative impact on the application throughput, while using too few
   // threads will prolong the GC cycle and we then risk being out-run by the
   // application.
-  return MAX2(nworkers(25.0), 1u);
+  return MAX2(nworkers(ZConcurrentWorkersCPUShare * 100), 1u);
 }
 
 size_t ZHeuristics::significant_heap_overhead() {

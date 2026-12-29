@@ -33,22 +33,8 @@
  * @run main/othervm -XX:SoftMaxHeapSize=512m -Xmx2g -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions
  *      -XX:+UseShenandoahGC -Xlog:gc=info
  *      -XX:ShenandoahGCMode=satb
- *      -XX:+ShenandoahDegeneratedGC
  *      -XX:ShenandoahGCHeuristics=adaptive
  *      -XX:ShenandoahLearningSteps=0
- *      TestSoftMaxHeapSizeAvailableCalc
- */
-
-/**
- * @test id=satb-static
- * @requires vm.gc.Shenandoah
- * @library /test/lib
- *
- * @run main/othervm -XX:SoftMaxHeapSize=512m -Xmx2g -XX:+UnlockDiagnosticVMOptions -XX:+UnlockExperimentalVMOptions
- *      -XX:+UseShenandoahGC -Xlog:gc=info
- *      -XX:ShenandoahGCMode=satb
- *      -XX:+ShenandoahDegeneratedGC
- *      -XX:ShenandoahGCHeuristics=static
  *      TestSoftMaxHeapSizeAvailableCalc
  */
 

@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2016, 2023, Red Hat, Inc. All rights reserved.
- * Copyright (c) 2024, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -185,6 +185,16 @@ ShenandoahHeapRegion* ShenandoahCollectionSet::next() {
   }
 
   return nullptr;
+}
+
+bool ShenandoahCollectionSet::all_regions_claimed() const {
+  const size_t max = _heap->num_regions();
+  for (size_t index = _current_index.load_relaxed(); index < max; index++) {
+    if (is_in(index)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 void ShenandoahCollectionSet::print_on(outputStream* out) const {

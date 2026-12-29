@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2002, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -78,6 +78,7 @@ public class AlphaPaintPipe implements CompositePipe {
         }
     }
 
+    @Override
     public Object startSequence(SunGraphics2D sg, Shape s, Rectangle devR,
                                 int[] abox) {
         PaintContext paintContext =
@@ -89,12 +90,14 @@ public class AlphaPaintPipe implements CompositePipe {
         return new TileContext(sg, paintContext);
     }
 
+    @Override
     public boolean needTile(Object context, int x, int y, int w, int h) {
         return true;
     }
 
     private static final int TILE_SIZE = 32;
 
+    @Override
     public void renderPathTile(Object ctx,
                                byte[] atile, int offset, int tilesize,
                                int x, int y, int w, int h) {
@@ -180,10 +183,12 @@ public class AlphaPaintPipe implements CompositePipe {
         }
     }
 
+    @Override
     public void skipTile(Object context, int x, int y) {
         return;
     }
 
+    @Override
     public void endSequence(Object ctx) {
         TileContext context = (TileContext) ctx;
         if (context.paintCtxt != null) {

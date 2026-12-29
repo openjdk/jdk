@@ -79,7 +79,7 @@ void C2_MacroAssembler::fast_lock(Register obj, Register box,
 
   // Handle inflated monitor.
   Label inflated;
-  // Finish fast lock successfully. MUST branch to with flag == 0
+  // Finish fast lock successfully.
   Label locked;
   // Finish fast lock unsuccessfully. slow_path MUST branch to with flag != 0
   Label slow_path;
@@ -99,7 +99,7 @@ void C2_MacroAssembler::fast_lock(Register obj, Register box,
 
   { // Fast locking
 
-    // Push lock to the lock stack and finish successfully. MUST branch to with flag == 0
+    // Push lock to the lock stack and finish successfully.
     Label push;
 
     const Register tmp2_top = tmp2;
@@ -126,7 +126,7 @@ void C2_MacroAssembler::fast_lock(Register obj, Register box,
     ori(tmp1_mark, tmp1_mark, markWord::lock_neutral_value);
     xori(tmp3_t, tmp1_mark, markWord::lock_neutral_value);
     cmpxchg(/*addr*/ obj, /*expected*/ tmp1_mark, /*new*/ tmp3_t, Assembler::int64,
-            /*acquire*/ Assembler::aq, /*release*/ Assembler::relaxed, /*result*/ tmp3_t);
+            memory_order_acquire, /*result*/ tmp3_t);
     bne(tmp1_mark, tmp3_t, slow_path);
 
     bind(push);
@@ -165,8 +165,7 @@ void C2_MacroAssembler::fast_lock(Register obj, Register box,
     srli(tmp2_hash, tmp2_hash, markWord::hash_shift);
 
     // Get the table and calculate the bucket's address.
-    la(tmp3_t, ExternalAddress(ObjectMonitorTable::current_table_address()));
-    ld(tmp3_t, Address(tmp3_t));
+    ld(tmp3_t, ExternalAddress(ObjectMonitorTable::current_table_address()));
     ld(tmp1, Address(tmp3_t, ObjectMonitorTable::table_capacity_mask_offset()));
     andr(tmp2_hash, tmp2_hash, tmp1);
     ld(tmp3_t, Address(tmp3_t, ObjectMonitorTable::table_buckets_offset()));
@@ -206,7 +205,7 @@ void C2_MacroAssembler::fast_lock(Register obj, Register box,
     Register tid = tmp4;
     ld(tid, Address(xthread, JavaThread::monitor_owner_id_offset()));
     cmpxchg(/*addr*/ tmp2_owner_addr, /*expected*/ zr, /*new*/ tid, Assembler::int64,
-            /*acquire*/ Assembler::aq, /*release*/ Assembler::relaxed, /*result*/ tmp3_owner);
+            memory_order_acquire, /*result*/ tmp3_owner);
     beqz(tmp3_owner, monitor_locked);
 
     // Normally, a contended monitor enters the runtime slow path here.
@@ -229,7 +228,7 @@ void C2_MacroAssembler::fast_lock(Register obj, Register box,
       wrs_sto();
       bind(retry);
       cmpxchg(/*addr*/ tmp2_owner_addr, /*expected*/ zr, /*new*/ tid, Assembler::int64,
-              /*acquire*/ Assembler::aq, /*release*/ Assembler::relaxed, /*result*/ tmp3_owner);
+              memory_order_acquire, /*result*/ tmp3_owner);
       beqz(tmp3_owner, monitor_locked);
       bne(tmp3_owner, tid, slow_path);
       bind(recursive);
@@ -249,10 +248,9 @@ void C2_MacroAssembler::fast_lock(Register obj, Register box,
   mv(flag, zr);
 
 #ifdef ASSERT
-  // Check that locked label is reached with flag == 0.
+  // Skip the slow-path flag check.
   Label flag_correct;
-  beqz(flag, flag_correct);
-  stop("Fast Lock Flag != 0");
+  j(flag_correct);
 #endif
 
   bind(slow_path);
@@ -276,7 +274,7 @@ void C2_MacroAssembler::fast_unlock(Register obj, Register box,
 
   // Handle inflated monitor.
   Label inflated, inflated_load_mark;
-  // Finish fast unlock successfully. unlocked MUST branch to with flag == 0
+  // Finish fast unlock successfully.
   Label unlocked;
   // Finish fast unlock unsuccessfully. MUST branch to with flag != 0
   Label slow_path;
@@ -321,7 +319,7 @@ void C2_MacroAssembler::fast_unlock(Register obj, Register box,
     assert(oopDesc::mark_offset_in_bytes() == 0, "required to avoid lea");
     ori(tmp3_t, tmp1_mark, markWord::lock_neutral_value);
     cmpxchg(/*addr*/ obj, /*expected*/ tmp1_mark, /*new*/ tmp3_t, Assembler::int64,
-            /*acquire*/ Assembler::relaxed, /*release*/ Assembler::rl, /*result*/ tmp3_t);
+            memory_order_release, /*result*/ tmp3_t);
     beq(tmp1_mark, tmp3_t, unlocked);
 
     bind(push_and_slow_path);
@@ -402,7 +400,6 @@ void C2_MacroAssembler::fast_unlock(Register obj, Register box,
     // to reacquire the lock in SharedRuntime::monitor_exit_helper().
     sd(tmp1_monitor, Address(xthread, JavaThread::unlocked_inflated_monitor_offset()));
 
-    mv(flag, 1);
     j(slow_path);
   }
 
@@ -410,17 +407,16 @@ void C2_MacroAssembler::fast_unlock(Register obj, Register box,
   mv(flag, zr);
 
 #ifdef ASSERT
-  // Check that unlocked label is reached with flag == 0.
+  // Skip the slow-path flag check.
   Label flag_correct;
-  beqz(flag, flag_correct);
-  stop("Fast Lock Flag != 0");
+  j(flag_correct);
 #endif
 
   bind(slow_path);
 #ifdef ASSERT
   // Check that slow_path label is reached with flag != 0.
   bnez(flag, flag_correct);
-  stop("Fast Lock Flag == 0");
+  stop("Fast Unlock Flag == 0");
   bind(flag_correct);
 #endif
   // C2 uses the value of flag (0 vs !0) to determine the continuation.
@@ -657,6 +653,8 @@ void C2_MacroAssembler::string_indexof(Register haystack, Register needle,
                                        Register result, int ae)
 {
   assert(ae != StrIntrinsicNode::LU, "Invalid encoding");
+  assert_different_registers(haystack, needle, haystack_len, needle_len, result,
+                             tmp1, tmp2, tmp3, tmp4, tmp5, tmp6, t0, t1);
 
   Label LINEARSEARCH, LINEARSTUB, DONE, NOMATCH;
 
@@ -886,11 +884,8 @@ void C2_MacroAssembler::string_indexof(Register haystack, Register needle,
     // affect performance on in-order systems with 2 or more ld/st pipelines
     srli(tmp3, tmp6, BitsPerByte * (wordSize - needle_chr_size)); // UU/LL: pattern[m-1]
   }
-  if (!isLL) { // UU/UL case
-    slli(ch2, nlen_tmp, 1); // offsets in bytes
-  }
   bne(tmp3, skipch, BMSKIP); // if not equal, skipch is bad char
-  add(result, haystack, isLL ? nlen_tmp : ch2);
+  shift_left_add(result, nlen_tmp, haystack, haystack_chr_shift);
   // load 8 bytes from source string
   // if isLL is false then read granularity can be 2
   load_long_misaligned(ch2, Address(result), ch1, isLL ? 1 : 2); // can use ch1 as temp register here as it will be trashed by next mv anyway
@@ -1876,7 +1871,9 @@ void C2_MacroAssembler::arrays_hashcode_v(Register ary, Register cnt, Register r
   addi(t1, t1, sizeof(jint));
   lw(pow31_highest, Address(t1, -1 * sizeof(jint)));
 
-  vsetvli(consumed, cnt, Assembler::e32, Assembler::m2);
+  // The precomputed powers of 31 require a full stride. Use zr to request VLMAX
+  // since using cnt as AVL may yield a smaller vl when VLMAX < cnt < 2 * VLMAX.
+  vsetvli(consumed, zr, Assembler::e32, Assembler::m2);
   vle32_v(v_coeffs, t1); // 31^^(stride - 1) ... 31^^0
   vmv_v_i(v_sum, 0);
 
@@ -2017,8 +2014,19 @@ static float_conditional_branch_insn float_conditional_branches[] =
   (float_conditional_branch_insn)&MacroAssembler::double_bge
 };
 
-void C2_MacroAssembler::cmp_branch(int cmpFlag, Register op1, Register op2, Label& label, bool is_far) {
-  assert(cmpFlag >= 0 && cmpFlag < (int)(sizeof(conditional_branches) / sizeof(conditional_branches[0])),
+void C2_MacroAssembler::cmp_branch(int cmpFlag, Register op1, Register op2,
+                                   Label& label, bool is_far) {
+  if (op2 == zr) {
+    if (cmpFlag == (BoolTest::le | unsigned_branch_mask)) {
+      // x u<= 0 => x == 0
+      cmpFlag = BoolTest::eq;
+    } else if (cmpFlag == (BoolTest::gt | unsigned_branch_mask)) {
+      // x u>  0 => x != 0
+      cmpFlag = BoolTest::ne;
+    }
+  }
+
+  assert(cmpFlag >= 0 && (size_t)cmpFlag < ARRAY_SIZE(conditional_branches),
          "invalid conditional branch index");
   (this->*conditional_branches[cmpFlag])(op1, op2, label, is_far);
 }
@@ -2031,34 +2039,6 @@ void C2_MacroAssembler::float_cmp_branch(int cmpFlag, FloatRegister op1, FloatRe
   int booltest_flag = cmpFlag & ~(C2_MacroAssembler::double_branch_mask);
   (this->*float_conditional_branches[cmpFlag])(op1, op2, label, is_far,
     (booltest_flag == (BoolTest::ge) || booltest_flag == (BoolTest::gt)) ? false : true);
-}
-
-void C2_MacroAssembler::enc_cmpUEqNeLeGt_imm0_branch(int cmpFlag, Register op1, Label& L, bool is_far) {
-  switch (cmpFlag) {
-    case BoolTest::eq:
-    case BoolTest::le:
-      beqz(op1, L, is_far);
-      break;
-    case BoolTest::ne:
-    case BoolTest::gt:
-      bnez(op1, L, is_far);
-      break;
-    default:
-      ShouldNotReachHere();
-  }
-}
-
-void C2_MacroAssembler::enc_cmpEqNe_imm0_branch(int cmpFlag, Register op1, Label& L, bool is_far) {
-  switch (cmpFlag) {
-    case BoolTest::eq:
-      beqz(op1, L, is_far);
-      break;
-    case BoolTest::ne:
-      bnez(op1, L, is_far);
-      break;
-    default:
-      ShouldNotReachHere();
-  }
 }
 
 void C2_MacroAssembler::enc_cmove(int cmpFlag, Register op1, Register op2, Register dst, Register src) {
@@ -2105,6 +2085,40 @@ void C2_MacroAssembler::enc_cmove(int cmpFlag, Register op1, Register op2, Regis
         assert(false, "unsupported compare condition");
         ShouldNotReachHere();
     }
+  }
+}
+
+// Set dst to 0 if the condition specified by cmpFlag is true, or 1 otherwise.
+// cmpFlag may include unsigned_branch_mask for an unsigned comparison.
+void C2_MacroAssembler::enc_cmove_zero_one(int cmpFlag, Register op1, Register op2, Register dst) {
+  bool is_unsigned = (cmpFlag & unsigned_branch_mask) == unsigned_branch_mask;
+  int op_select = cmpFlag & (~unsigned_branch_mask);
+
+  switch (op_select) {
+    case BoolTest::eq:
+      xorr(dst, op1, op2);
+      snez(dst, dst);
+      break;
+    case BoolTest::ne:
+      xorr(dst, op1, op2);
+      seqz(dst, dst);
+      break;
+    case BoolTest::lt:
+      is_unsigned ? sltu(dst, op1, op2) : slt(dst, op1, op2);
+      seqz(dst, dst);
+      break;
+    case BoolTest::gt:
+      is_unsigned ? sltu(dst, op2, op1) : slt(dst, op2, op1);
+      seqz(dst, dst);
+      break;
+    case BoolTest::le:
+      is_unsigned ? sltu(dst, op2, op1) : slt(dst, op2, op1);
+      break;
+    case BoolTest::ge:
+      is_unsigned ? sltu(dst, op1, op2) : slt(dst, op1, op2);
+      break;
+    default:
+      ShouldNotReachHere();
   }
 }
 
@@ -2211,6 +2225,160 @@ void C2_MacroAssembler::enc_cmove_fp_cmp_fp(int cmpFlag,
       assert(false, "unsupported compare condition");
       ShouldNotReachHere();
   }
+}
+
+// Set dst to 0 if the floating-point condition is true, or 1 otherwise.
+// cmpFlag may include double_branch_mask for a double comparison.
+// CmpF/CmpD treat unordered as less: eq/gt/ge are false for NaN, while
+// ne/lt/le are true.
+void C2_MacroAssembler::enc_cmove_cmp_fp_zero_one(int cmpFlag, FloatRegister op1, FloatRegister op2, Register dst) {
+  bool is_single = (cmpFlag & double_branch_mask) == 0;
+  int op_select = cmpFlag & (~double_branch_mask);
+
+  switch (op_select) {
+    case BoolTest::eq:
+      is_single ? feq_s(dst, op1, op2) : feq_d(dst, op1, op2);
+      seqz(dst, dst);
+      break;
+    case BoolTest::ne:
+      is_single ? feq_s(dst, op1, op2) : feq_d(dst, op1, op2);
+      break;
+    case BoolTest::lt:
+      is_single ? fle_s(dst, op2, op1) : fle_d(dst, op2, op1);
+      break;
+    case BoolTest::le:
+      is_single ? flt_s(dst, op2, op1) : flt_d(dst, op2, op1);
+      break;
+    case BoolTest::gt:
+      is_single ? flt_s(dst, op2, op1) : flt_d(dst, op2, op1);
+      seqz(dst, dst);
+      break;
+    case BoolTest::ge:
+      is_single ? fle_s(dst, op2, op1) : fle_d(dst, op2, op1);
+      seqz(dst, dst);
+      break;
+    default:
+      ShouldNotReachHere();
+  }
+}
+
+static void vshift_left(C2_MacroAssembler* masm, VectorRegister dst, VectorRegister src, int shift) {
+  assert(shift >= 0 && shift <= BitsPerInt, "unexpected shift amount");
+  if (shift < BitsPerInt) {
+    masm->vsll_vi(dst, src, shift);
+  } else {
+    masm->mv(t0, shift);
+    masm->vsll_vx(dst, src, t0);
+  }
+}
+
+static void vshift_right(C2_MacroAssembler* masm, VectorRegister dst, VectorRegister src, int shift) {
+  assert(shift >= 0 && shift <= BitsPerInt, "unexpected shift amount");
+  if (shift < BitsPerInt) {
+    masm->vsrl_vi(dst, src, shift);
+  } else {
+    masm->mv(t0, shift);
+    masm->vsrl_vx(dst, src, t0);
+  }
+}
+
+// Compute the parallel suffix XOR used to construct the movement masks in
+// Integer.compress, Long.compress, Integer.expand, and Long.expand. Within each
+// vector element, dst bit k is src[k] ^ src[k-1] ^ ... ^ src[0]. Each round
+// doubles the number of source bits covered.
+static void parallel_suffix_v(C2_MacroAssembler* masm, VectorRegister dst,
+                              VectorRegister src, VectorRegister tmp, bool is_int) {
+  const int bits = is_int ? BitsPerInt : BitsPerLong;
+  const int rounds = exact_log2(bits);
+
+  masm->vmv_v_v(dst, src);
+  for (int i = 0; i < rounds; i++) {
+    vshift_left(masm, tmp, dst, 1 << i);
+    masm->vxor_vv(dst, dst, tmp);
+  }
+}
+
+// Compress the bits selected by mask toward the least-significant bit of each
+// vector element while preserving their order. This is the vector equivalent
+// of Integer.compress and Long.compress and uses the same movement-mask algorithm.
+void C2_MacroAssembler::compress_bits_v(VectorRegister dst, VectorRegister src, VectorRegister bit_mask,
+                                        VectorRegister src_tmp, VectorRegister mask_tmp,
+                                        VectorRegister tmp1, VectorRegister tmp2,
+                                        BasicType bt, uint vector_length, VectorMask vm) {
+  assert(bt == T_INT || bt == T_LONG, "unsupported element type");
+  const bool is_int = bt == T_INT;
+  const int bits = is_int ? BitsPerInt : BitsPerLong;
+  const int rounds = exact_log2(bits);
+
+  vsetvli_helper(bt, vector_length, Assembler::m1, vm == Assembler::v0_t ? Assembler::mu : Assembler::ma);
+  vand_vv(dst, src, bit_mask, vm);
+  vmv_v_v(mask_tmp, bit_mask);
+  vnot_v(tmp1, mask_tmp);
+  vshift_left(this, tmp1, tmp1, 1);
+
+  for (int i = 0; i < rounds; i++) {
+    const int shift = 1 << i;
+    parallel_suffix_v(this, tmp2, tmp1, src_tmp, is_int);
+    vand_vv(src_tmp, tmp2, mask_tmp);
+    vnot_v(tmp2, tmp2);
+    vand_vv(tmp1, tmp1, tmp2);
+
+    vxor_vv(mask_tmp, mask_tmp, src_tmp);
+    vshift_right(this, tmp2, src_tmp, shift);
+    vor_vv(mask_tmp, mask_tmp, tmp2);
+
+    vand_vv(tmp2, dst, src_tmp);
+    vxor_vv(dst, dst, tmp2, vm);
+    vshift_right(this, tmp2, tmp2, shift);
+    vor_vv(dst, dst, tmp2, vm);
+  }
+}
+
+// Expand the low-order bits of src into the positions selected by mask in each
+// vector element. First record the movement masks used by compression, then
+// apply them in reverse order to implement Integer.expand and Long.expand.
+void C2_MacroAssembler::expand_bits_v(VectorRegister dst, VectorRegister src, VectorRegister bit_mask,
+                                      VectorRegister src_tmp, VectorRegister mask_tmp,
+                                      VectorRegister mask_move1, VectorRegister mask_move2,
+                                      VectorRegister mask_move3, VectorRegister mask_move4,
+                                      VectorRegister mask_move5, VectorRegister mask_move6,
+                                      VectorRegister tmp1, VectorRegister tmp2,
+                                      BasicType bt, uint vector_length, VectorMask vm) {
+  assert(bt == T_INT || bt == T_LONG, "unsupported element type");
+  const bool is_int = bt == T_INT;
+  const int bits = is_int ? BitsPerInt : BitsPerLong;
+  const int rounds = exact_log2(bits);
+  VectorRegister mask_moves[LogBitsPerLong] = {
+    mask_move1, mask_move2, mask_move3, mask_move4, mask_move5, mask_move6
+  };
+
+  vsetvli_helper(bt, vector_length, Assembler::m1, vm == Assembler::v0_t ? Assembler::mu : Assembler::ma);
+  vmv_v_v(src_tmp, src);
+  vmv_v_v(mask_tmp, bit_mask);
+  vor_vv(dst, mask_tmp, mask_tmp, vm);
+  vnot_v(tmp1, mask_tmp);
+  vshift_left(this, tmp1, tmp1, 1);
+
+  for (int i = 0; i < rounds; i++) {
+    const int shift = 1 << i;
+    parallel_suffix_v(this, tmp2, tmp1, mask_moves[i], is_int);
+    vand_vv(mask_moves[i], tmp2, mask_tmp);
+    vnot_v(tmp2, tmp2);
+    vand_vv(tmp1, tmp1, tmp2);
+
+    vxor_vv(mask_tmp, mask_tmp, mask_moves[i]);
+    vshift_right(this, tmp2, mask_moves[i], shift);
+    vor_vv(mask_tmp, mask_tmp, tmp2);
+  }
+
+  for (int i = rounds - 1; i >= 0; i--) {
+    const int shift = 1 << i;
+    vshift_left(this, tmp2, src_tmp, shift);
+    vxor_vv(tmp2, tmp2, src_tmp);
+    vand_vv(tmp2, tmp2, mask_moves[i]);
+    vxor_vv(src_tmp, src_tmp, tmp2);
+  }
+  vand_vv(dst, src_tmp, dst, vm);
 }
 
 // Set dst to NaN if any NaN input.
@@ -2464,7 +2632,7 @@ static void float16_to_float_v_slow_path(C2_MacroAssembler& masm, C2GeneralStub<
   // we need the payloads of non-canonical NaNs to be preserved.
 
   // adjust vector type to 2 * SEW.
-  __ vsetvli_helper(T_FLOAT, vector_length, Assembler::m1);
+  __ vsetvli_helper(T_FLOAT, vector_length, Assembler::m1, Assembler::mu);
   // widen and sign-extend src data.
   __ vsext_vf2(dst, src, Assembler::v0_t);
   __ mv(t0, 0x7f800000);
@@ -2587,21 +2755,22 @@ void C2_MacroAssembler::float_to_float16_v(VectorRegister dst, VectorRegister sr
   // check whether there is a NaN.
   // replace v_fclass with vmfne_vv as performance optimization.
   vmfne_vv(v0, src, src);
-  vcpop_m(t0, v0);
+  vcpop_m(tmp, v0);
 
-  vsetvli_helper(BasicType::T_SHORT, vector_length, Assembler::mf2, tmp);
+  // The slow path must preserve the converted non-NaN lanes.
+  vsetvli_helper(BasicType::T_SHORT, vector_length, Assembler::mf2, Assembler::mu);
 
   // For non-NaN cases, just use built-in instructions.
   vfncvt_f_f_w(dst, src);
 
   // jump to stub processing NaN cases.
-  bnez(t0, stub->entry(), /* is_far */ true);
+  bnez(tmp, stub->entry(), /* is_far */ true);
 
   bind(stub->continuation());
 }
 
 void C2_MacroAssembler::signum_fp_v(VectorRegister dst, VectorRegister one, BasicType bt, int vlen) {
-  vsetvli_helper(bt, vlen);
+  vsetvli_helper(bt, vlen, Assembler::m1, Assembler::mu);
 
   // check if input is -0, +0, signaling NaN or quiet NaN
   vfclass_v(v0, dst);
@@ -2638,7 +2807,7 @@ void C2_MacroAssembler::java_round_float_v(VectorRegister dst, VectorRegister sr
   // Check MacroAssembler::java_round_float and C2_MacroAssembler::vector_round_sve in aarch64 for more details.
 
   csrwi(CSR_FRM, C2_MacroAssembler::rdn);
-  vsetvli_helper(bt, vector_length);
+  vsetvli_helper(bt, vector_length, Assembler::m1, Assembler::mu);
 
   // don't rearrage the instructions sequence order without performance testing.
   // check MacroAssembler::java_round_float in riscv64 for more details.
@@ -2664,7 +2833,7 @@ void C2_MacroAssembler::java_round_double_v(VectorRegister dst, VectorRegister s
   // check C2_MacroAssembler::java_round_float_v above for more details.
 
   csrwi(CSR_FRM, C2_MacroAssembler::rdn);
-  vsetvli_helper(bt, vector_length);
+  vsetvli_helper(bt, vector_length, Assembler::m1, Assembler::mu);
 
   mv(t0, julong_cast(0.5));
   fmv_d_x(ftmp, t0);
@@ -2695,11 +2864,8 @@ void C2_MacroAssembler::element_compare(Register a1, Register a2, Register resul
   vfirst_m(tmp2, vrs);
   bgez(tmp2, DONE);
   sub(cnt, cnt, tmp1);
-  if (!islatin) {
-    slli(tmp1, tmp1, 1); // get byte counts
-  }
-  add(a1, a1, tmp1);
-  add(a2, a2, tmp1);
+  shift_left_add(a1, tmp1, a1, islatin ? 0 : 1, tmp2);
+  shift_left_add(a2, tmp1, a2, islatin ? 0 : 1, tmp2);
   bnez(cnt, loop);
 
   mv(result, true);
@@ -2968,6 +3134,7 @@ void C2_MacroAssembler::string_indexof_char_v(Register str1, Register cnt1,
                                               Register ch, Register result,
                                               Register tmp1, Register tmp2,
                                               bool isL) {
+  assert_different_registers(str1, cnt1, ch, result, tmp1, tmp2);
   mv(result, zr);
 
   Label loop, MATCH, DONE;
@@ -2981,8 +3148,7 @@ void C2_MacroAssembler::string_indexof_char_v(Register str1, Register cnt1,
 
   add(result, result, tmp1);
   sub(cnt1, cnt1, tmp1);
-  if (!isL) slli(tmp1, tmp1, 1);
-  add(str1, str1, tmp1);
+  shift_left_add(str1, tmp1, str1, isL ? 0 : 1, tmp1);
   bnez(cnt1, loop);
 
   mv(result, -1);
@@ -2999,7 +3165,7 @@ void C2_MacroAssembler::minmax_fp_v(VectorRegister dst, VectorRegister src1, Vec
                                     BasicType bt, bool is_min, uint vector_length) {
   assert_different_registers(dst, src1, src2);
 
-  vsetvli_helper(bt, vector_length);
+  vsetvli_helper(bt, vector_length, Assembler::m1, Assembler::mu);
 
   is_min ? vfmin_vv(dst, src1, src2)
          : vfmax_vv(dst, src1, src2);
@@ -3017,7 +3183,7 @@ void C2_MacroAssembler::minmax_fp_masked_v(VectorRegister dst, VectorRegister sr
                                            VectorRegister vmask, VectorRegister tmp1, VectorRegister tmp2,
                                            BasicType bt, bool is_min, uint vector_length) {
   assert_different_registers(src1, src2, tmp1, tmp2);
-  vsetvli_helper(bt, vector_length);
+  vsetvli_helper(bt, vector_length, Assembler::m1, Assembler::mu);
 
   // Check vector elements of src1 and src2 for NaN.
   vmfeq_vv(tmp1, src1, src1);
@@ -3071,6 +3237,34 @@ void C2_MacroAssembler::reduce_minmax_fp_v(FloatRegister dst,
   bind(L_done);
 }
 
+void C2_MacroAssembler::reduce_mul_fp_v(FloatRegister dst, FloatRegister src1, VectorRegister src2,
+                                        VectorRegister vtmp1, VectorRegister vtmp2,
+                                        bool is_double, uint vector_length) {
+  assert(vector_length >= 2, "unsupported vector length");
+  assert(is_power_of_2(vector_length), "vector length must be a power of two");
+  assert_different_registers(dst, src1);
+  assert_different_registers(src2, vtmp1, vtmp2);
+
+  BasicType bt = is_double ? T_DOUBLE : T_FLOAT;
+  vsetvli_helper(bt, vector_length);
+
+  vector_length /= 2;
+  slidedown_v(vtmp1, src2, vector_length);
+  vsetvli_helper(bt, vector_length);
+  vfmul_vv(vtmp1, vtmp1, src2);
+
+  while (vector_length > 1) {
+    vector_length /= 2;
+    slidedown_v(vtmp2, vtmp1, vector_length);
+    vsetvli_helper(bt, vector_length);
+    vfmul_vv(vtmp1, vtmp1, vtmp2);
+  }
+
+  vfmv_f_s(dst, vtmp1);
+  is_double ? fmul_d(dst, dst, src1)
+            : fmul_s(dst, dst, src1);
+}
+
 bool C2_MacroAssembler::in_scratch_emit_size() {
   if (ciEnv::current()->task() != nullptr) {
     PhaseOutput* phase_output = Compile::current()->output();
@@ -3104,8 +3298,14 @@ void C2_MacroAssembler::reduce_integral_v(Register dst, Register src1,
     case Op_MaxReductionV:
       vredmax_vs(tmp, src2, tmp, vm);
       break;
+    case Op_UMaxReductionV:
+      vredmaxu_vs(tmp, src2, tmp, vm);
+      break;
     case Op_MinReductionV:
       vredmin_vs(tmp, src2, tmp, vm);
+      break;
+    case Op_UMinReductionV:
+      vredminu_vs(tmp, src2, tmp, vm);
       break;
     default:
       ShouldNotReachHere();
@@ -3153,16 +3353,15 @@ void C2_MacroAssembler::reduce_mul_integral_v(Register dst, Register src1, Vecto
 }
 
 // Set vl and vtype for full and partial vector operations.
-// (vma = mu, vta = tu, vill = false)
-void C2_MacroAssembler::vsetvli_helper(BasicType bt, uint vector_length, LMUL vlmul, Register tmp) {
+void C2_MacroAssembler::vsetvli_helper(BasicType bt, uint vector_length, LMUL vlmul, VMA vma, VTA vta, Register tmp) {
   Assembler::SEW sew = Assembler::elemtype_to_sew(bt);
   if (vector_length <= 31) {
-    vsetivli(tmp, vector_length, sew, vlmul);
+    vsetivli(tmp, vector_length, sew, vlmul, vma, vta);
   } else if (vector_length == (MaxVectorSize / type2aelembytes(bt))) {
-    vsetvli(tmp, x0, sew, vlmul);
+    vsetvli(tmp, x0, sew, vlmul, vma, vta);
   } else {
     mv(tmp, vector_length);
-    vsetvli(tmp, tmp, sew, vlmul);
+    vsetvli(tmp, tmp, sew, vlmul, vma, vta);
   }
 }
 
@@ -3170,7 +3369,7 @@ void C2_MacroAssembler::compare_integral_v(VectorRegister vd, VectorRegister src
                                            int cond, BasicType bt, uint vector_length, VectorMask vm) {
   assert(is_integral_type(bt), "unsupported element type");
   assert(vm == Assembler::v0_t ? vd != v0 : true, "should be different registers");
-  vsetvli_helper(bt, vector_length);
+  vsetvli_helper(bt, vector_length, Assembler::m1, vm == Assembler::v0_t ? Assembler::mu : Assembler::ma);
   if (vm == Assembler::v0_t) {
     vmclr_m(vd);
   }
@@ -3195,7 +3394,7 @@ void C2_MacroAssembler::compare_fp_v(VectorRegister vd, VectorRegister src1, Vec
                                      int cond, BasicType bt, uint vector_length, VectorMask vm) {
   assert(is_floating_point_type(bt), "unsupported element type");
   assert(vm == Assembler::v0_t ? vd != v0 : true, "should be different registers");
-  vsetvli_helper(bt, vector_length);
+  vsetvli_helper(bt, vector_length, Assembler::m1, vm == Assembler::v0_t ? Assembler::mu : Assembler::ma);
   if (vm == Assembler::v0_t) {
     vmclr_m(vd);
   }
@@ -3324,17 +3523,19 @@ void C2_MacroAssembler::integer_narrow_v(VectorRegister dst, BasicType dst_bt, u
   }
 }
 
-#define VFCVT_SAFE(VFLOATCVT)                                                      \
-void C2_MacroAssembler::VFLOATCVT##_safe(VectorRegister dst, VectorRegister src) { \
-  assert_different_registers(dst, src);                                            \
-  vmv_v_i(dst, 0);                                                                 \
-  vmfeq_vv(v0, src, src);                                                          \
-  VFLOATCVT(dst, src, Assembler::v0_t);                                            \
+// Convert to same-width signed integers, with NaN lanes converted to zero.
+// Mask-undisturbed policy preserves the zero written by vmv_v_i.
+// Clobbers the mask register v0.
+void C2_MacroAssembler::vfcvt_rtz_x_f_v_safe(VectorRegister dst, VectorRegister src,
+                                             BasicType src_bt, uint vector_length) {
+  assert_different_registers(dst, src);
+  assert(src_bt == T_FLOAT || src_bt == T_DOUBLE, "unexpected type");
+
+  vsetvli_helper(src_bt, vector_length, Assembler::m1, Assembler::mu);
+  vmv_v_i(dst, 0);
+  vmfeq_vv(v0, src, src);
+  vfcvt_rtz_x_f_v(dst, src, Assembler::v0_t);
 }
-
-VFCVT_SAFE(vfcvt_rtz_x_f_v);
-
-#undef VFCVT_SAFE
 
 // Extract a scalar element from an vector at position 'idx'.
 // The input elements in src are expected to be of integral type.
@@ -3394,5 +3595,17 @@ void C2_MacroAssembler::slidedown_v(VectorRegister dst, VectorRegister src,
   } else {
     mv(tmp, offset);
     vslidedown_vx(dst, src, tmp);
+  }
+}
+
+// Move elements up a vector register group.
+// Offset is the start index (offset) for the destination.
+void C2_MacroAssembler::slideup_v(VectorRegister dst, VectorRegister src,
+                                  uint32_t offset, Register tmp) {
+  if (is_uimm5(offset)) {
+    vslideup_vi(dst, src, offset);
+  } else {
+    mv(tmp, offset);
+    vslideup_vx(dst, src, tmp);
   }
 }

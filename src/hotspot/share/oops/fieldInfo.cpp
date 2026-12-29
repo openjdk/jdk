@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -116,7 +116,7 @@ Array<u1>* FieldInfoStream::create_FieldInfoStream(GrowableArray<FieldInfo>* fie
       assert(fi_ref->contended_group() == fi.contended_group(), "Must be");
     }
     if (fi_ref->field_flags().is_flat()) {
-      assert(fi_ref->layout_kind() == fi.layout_kind(), "Must be");
+      assert(fi_ref->flat_layout() == fi.flat_layout(), "Must be");
     }
     if (fi_ref->field_flags().has_null_marker()) {
       assert(fi_ref->null_marker_offset() == fi.null_marker_offset(), "Must be");

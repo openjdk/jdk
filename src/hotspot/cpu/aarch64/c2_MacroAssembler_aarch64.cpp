@@ -1544,7 +1544,7 @@ void C2_MacroAssembler::sve2_vmask_tolong(Register dst, FloatRegister src,
 void C2_MacroAssembler::sve_vmask_fromlong(FloatRegister dst, Register src,
                                            FloatRegister vtmp, int lane_cnt) {
   assert_different_registers(dst, vtmp);
-  assert(UseSVE == 2 && VM_Version::supports_svebitperm() &&
+  assert(UseSVE >= 2 && VM_Version::supports_svebitperm() &&
          lane_cnt <= 64 && is_power_of_2(lane_cnt), "unsupported");
 
   // Example:   src = 0x658D, lane_cnt = 16
@@ -2321,7 +2321,7 @@ void C2_MacroAssembler::sve_gen_mask_imm(PRegister dst, BasicType bt, uint32_t l
 
 // Pack active elements of src, under the control of mask, into the lowest-numbered elements of dst.
 // Any remaining elements of dst will be filled with zero.
-// Clobbers: rscratch1
+// Clobbers: rscratch1, rflags
 // Preserves: mask, vzr
 void C2_MacroAssembler::sve_compress_short(FloatRegister dst, FloatRegister src, PRegister mask,
                                            FloatRegister vzr, FloatRegister vtmp,
@@ -2378,7 +2378,7 @@ void C2_MacroAssembler::sve_compress_short(FloatRegister dst, FloatRegister src,
   sve_splice(dst, H, pgtmp, vtmp);
 }
 
-// Clobbers: rscratch1, rscratch2
+// Clobbers: rscratch1, rscratch2, rflags
 // Preserves: src, mask
 void C2_MacroAssembler::sve_compress_byte(FloatRegister dst, FloatRegister src, PRegister mask,
                                           FloatRegister vtmp1, FloatRegister vtmp2, FloatRegister vtmp3,
@@ -2821,12 +2821,12 @@ void C2_MacroAssembler::select_from_two_vectors_sve(FloatRegister dst, FloatRegi
     ins(tmp, D, src1, 0, 0);
     ins(tmp, D, src2, 1, 0);
     sve_tbl(dst, T, tmp, index);
-  } else {  // UseSVE == 2 and vector_length_in_bytes > 8
+  } else {  // UseSVE >= 2 and vector_length_in_bytes > 8
     // If the vector length is > 8, then use the SVE2 "tbl" instruction with the two vector table.
     // The assertion - vector_length_in_bytes == MaxVectorSize ensures that this operation
     // is not executed on machines where vector_length_in_bytes < MaxVectorSize
     // with the only exception of 8B vector length.
-    assert(UseSVE == 2 && vector_length_in_bytes == MaxVectorSize, "must be");
+    assert(UseSVE >= 2 && vector_length_in_bytes == MaxVectorSize, "must be");
     assert(src1->successor() == src2, "Source registers must be ordered");
     sve_tbl(dst, T, src1, src2, index);
   }
@@ -2842,15 +2842,15 @@ void C2_MacroAssembler::select_from_two_vectors(FloatRegister dst, FloatRegister
 
   // The cases that can reach this method are -
   // - UseSVE = 0/1, vector_length_in_bytes = 8 or 16, excluding double and long types
-  // - UseSVE = 2, vector_length_in_bytes >= 8, for all types
+  // - UseSVE >= 2, vector_length_in_bytes >= 8, for all types
   //
   // SVE/SVE2 tbl instructions are generated when UseSVE = 1 with vector_length_in_bytes = 8
-  // and UseSVE = 2 with vector_length_in_bytes >= 8
+  // and UseSVE >= 2 with vector_length_in_bytes >= 8
   //
   // Neon instructions are generated when UseSVE = 0 with vector_length_in_bytes = 8 or 16 and
   // UseSVE = 1 with vector_length_in_bytes = 16
 
-  if ((UseSVE == 1 && vector_length_in_bytes == 8) || UseSVE == 2) {
+  if ((UseSVE == 1 && vector_length_in_bytes == 8) || UseSVE >= 2) {
     SIMD_RegVariant T = elemType_to_regVariant(bt);
     select_from_two_vectors_sve(dst, src1, src2, index, tmp, T, vector_length_in_bytes);
     return;

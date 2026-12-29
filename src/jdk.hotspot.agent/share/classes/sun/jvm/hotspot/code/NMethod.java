@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -465,6 +465,9 @@ public class NMethod extends CodeBlob {
 
   public String toString() {
     Method method = getMethod();
+    if (null == method) {
+        return "NMethod with null Method - " + super.toString();
+    }
     return "NMethod for " +
             method.getMethodHolder().getName().asString() + "." +
             method.getName().asString() + method.getSignature().asString() + "==>n" +
@@ -478,6 +481,9 @@ public class NMethod extends CodeBlob {
 
   public String getName() {
     Method method = getMethod();
+    if (null == method) {
+        return "NMethod with null Method - " + super.toString();
+    }
     return "NMethod for " +
            method.getMethodHolder().getName().asString() + "." +
            method.getName().asString() +

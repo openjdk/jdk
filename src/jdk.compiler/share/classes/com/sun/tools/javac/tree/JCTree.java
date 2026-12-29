@@ -1872,6 +1872,7 @@ public abstract class JCTree implements Tree, Cloneable, DiagnosticPosition {
         public JCExpression meth;
         public List<JCExpression> args;
         public Type varargsElement;
+        public BoxingKind boxingKind;
         protected JCMethodInvocation(List<JCExpression> typeargs,
                         JCExpression meth,
                         List<JCExpression> args)
@@ -1908,6 +1909,11 @@ public abstract class JCTree implements Tree, Cloneable, DiagnosticPosition {
         @Override
         public Tag getTag() {
             return(APPLY);
+        }
+        public enum BoxingKind {
+            NONE,
+            BOX,
+            UNBOX;
         }
     }
 
@@ -2298,7 +2304,6 @@ public abstract class JCTree implements Tree, Cloneable, DiagnosticPosition {
         /**{@code true} if this instanceof test should have
          * value {@code true} when the {@code expr} is {@code null}.*/
         public boolean allowNull;
-        public Type erasedExprOriginalType;
 
         protected JCInstanceOf(JCExpression expr, JCTree pattern) {
             this.expr = expr;

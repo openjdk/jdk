@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -54,7 +54,7 @@ inline void G1RegionPinCache::flush_and_set(uint new_region_idx, size_t new_coun
 }
 
 inline void G1RegionPinCache::flush() {
-  flush_and_set(G1_NO_HRM_INDEX, 0);
+  flush_and_set(G1HeapRegion::InvalidRegionIdx, 0);
 }
 
 #endif /* SHARE_GC_G1_G1REGIONPINCACHE_INLINE_HPP */

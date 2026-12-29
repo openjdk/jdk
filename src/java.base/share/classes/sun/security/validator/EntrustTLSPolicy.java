@@ -25,11 +25,6 @@
 package sun.security.validator;
 
 import java.security.cert.X509Certificate;
-import java.time.LocalDate;
-import java.time.Month;
-import java.time.ZoneOffset;
-import java.util.Date;
-import java.util.Map;
 import java.util.Set;
 
 import sun.security.util.Debug;
@@ -45,12 +40,6 @@ final class EntrustTLSPolicy {
 
     // SHA-256 certificate fingerprints of distrusted roots
     private static final Set<String> FINGERPRINTS = Set.of(
-        // cacerts alias: entrustevca
-        // DN: CN=Entrust Root Certification Authority,
-        //     OU=(c) 2006 Entrust, Inc.,
-        //     OU=www.entrust.net/CPS is incorporated by reference,
-        //     O=Entrust, Inc., C=US
-        "73C176434F1BC6D5ADF45B0E76E727287C8DE57616C1E6E6141A2B2CBC7D8E4C",
         // cacerts alias: entrustrootcaec1
         // DN: CN=Entrust Root Certification Authority - EC1,
         //     OU=(c) 2012 Entrust, Inc. - for authorized use only,
@@ -70,9 +59,7 @@ final class EntrustTLSPolicy {
     );
 
     // Any TLS Server certificate that is anchored by one of the Entrust
-    // roots above and is issued after this date will be distrusted.
-    private static final LocalDate NOVEMBER_11_2024 =
-        LocalDate.of(2024, Month.NOVEMBER, 11);
+    // roots above will be distrusted.
 
     /**
      * This method assumes the eeCert is a TLS Server Cert and chains back to
@@ -91,28 +78,15 @@ final class EntrustTLSPolicy {
                 + "trust anchor of TLS server certificate");
         }
         if (FINGERPRINTS.contains(fp)) {
-            Date notBefore = chain[0].getNotBefore();
-            LocalDate ldNotBefore = LocalDate.ofInstant(notBefore.toInstant(),
-                                                        ZoneOffset.UTC);
-            // reject if certificate is issued after November 11, 2024
-            checkNotBefore(ldNotBefore, NOVEMBER_11_2024, anchor);
+            throw new ValidatorException
+                ("TLS Server certificate anchored by a distrusted legacy " +
+                 "Entrust root CA: "+ anchor.getSubjectX500Principal(),
+                 ValidatorException.T_UNTRUSTED_CERT, anchor);
         }
     }
 
     private static String fingerprint(X509Certificate cert) {
         return X509CertImpl.getFingerprint("SHA-256", cert, debug);
-    }
-
-    private static void checkNotBefore(LocalDate notBeforeDate,
-            LocalDate distrustDate, X509Certificate anchor)
-            throws ValidatorException {
-        if (notBeforeDate.isAfter(distrustDate)) {
-            throw new ValidatorException
-                ("TLS Server certificate issued after " + distrustDate +
-                 " and anchored by a distrusted legacy Entrust root CA: "
-                 + anchor.getSubjectX500Principal(),
-                 ValidatorException.T_UNTRUSTED_CERT, anchor);
-        }
     }
 
     private EntrustTLSPolicy() {}

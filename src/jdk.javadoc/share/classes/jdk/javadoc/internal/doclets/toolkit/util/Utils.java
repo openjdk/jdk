@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1999, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1999, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -1149,6 +1149,24 @@ public class Utils {
      */
     public static String toLowerCase(String s) {
         return s.toLowerCase(Locale.US);
+    }
+
+    /**
+     * {@return {@code true} if the {@code fileName} represents an HTML file}
+     * Note that the doc comment spec requires a lower-case extension.
+     * @param fileName the file name
+     */
+    public static boolean isHtmlFile(String fileName) {
+        return fileName.endsWith(".html");
+    }
+
+    /**
+     * {@return {@code true} if the {@code fileName} represents a Markdown file}
+     * Note that the doc comment spec requires a lower-case extension.
+     * @param fileName the file name
+     */
+    public static boolean isMarkdownFile(String fileName) {
+        return fileName.endsWith(".md");
     }
 
     /**

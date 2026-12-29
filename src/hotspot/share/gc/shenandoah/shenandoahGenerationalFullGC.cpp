@@ -26,6 +26,7 @@
 #include "gc/shared/fullGCForwarding.inline.hpp"
 #include "gc/shared/preservedMarks.inline.hpp"
 #include "gc/shenandoah/shenandoahAffiliation.hpp"
+#include "gc/shenandoah/shenandoahAgeCensus.hpp"
 #include "gc/shenandoah/shenandoahForwarding.inline.hpp"
 #include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahGenerationalFullGC.hpp"
@@ -55,7 +56,7 @@ void assert_usage_not_more_than_regions_used(ShenandoahGeneration* generation) {
 
 void ShenandoahGenerationalFullGC::prepare() {
   auto heap = ShenandoahGenerationalHeap::heap();
-  // Since we may arrive here from degenerated GC failure of either young or old, establish generation as GLOBAL.
+  // Full GC always operates on the GLOBAL generation.
   heap->set_active_generation(heap->global_generation());
 
   // Full GC supersedes any marking or coalescing in old generation.
@@ -69,6 +70,7 @@ void ShenandoahGenerationalFullGC::handle_completion(ShenandoahHeap* heap) {
   ShenandoahOldGeneration* old = gen_heap->old_generation();
   young->heuristics()->record_cycle_end();
   old->heuristics()->record_cycle_end();
+  old->clear_failed_evacuation();
 
   gen_heap->mmu_tracker()->record_full(GCId::current());
   gen_heap->log_heap_status("At end of Full GC");
@@ -155,7 +157,7 @@ void ShenandoahGenerationalFullGC::maybe_coalesce_and_fill_region(ShenandoahHeap
 void ShenandoahGenerationalFullGC::compute_balances() {
   auto heap = ShenandoahGenerationalHeap::heap();
 
-  // In case this Full GC resulted from degeneration, clear the tally on anticipated promotion.
+  // Reset the tally on anticipated promotion.
   heap->old_generation()->set_promotion_potential(0);
 
   // Invoke this in case we are able to transfer memory from OLD to YOUNG
@@ -222,7 +224,7 @@ void ShenandoahPrepareForGenerationalCompactionObjectClosure::finish() {
 void ShenandoahPrepareForGenerationalCompactionObjectClosure::finish_old_region() {
   if (_old_to_region != nullptr) {
     log_debug(gc)("Planned compaction into Old Region %zu, used: %zu tabulated by worker %u",
-            _old_to_region->index(), _old_compact_point - _old_to_region->bottom(), _worker_id);
+                  _old_to_region->index(), pointer_delta(_old_compact_point, _old_to_region->bottom()), _worker_id);
     _old_to_region->set_new_top(_old_compact_point);
     _old_to_region = nullptr;
   }
@@ -231,7 +233,7 @@ void ShenandoahPrepareForGenerationalCompactionObjectClosure::finish_old_region(
 void ShenandoahPrepareForGenerationalCompactionObjectClosure::finish_young_region() {
   if (_young_to_region != nullptr) {
     log_debug(gc)("Worker %u planned compaction into Young Region %zu, used: %zu",
-            _worker_id, _young_to_region->index(), _young_compact_point - _young_to_region->bottom());
+                  _worker_id, _young_to_region->index(), pointer_delta(_young_compact_point, _young_to_region->bottom()));
     _young_to_region->set_new_top(_young_compact_point);
     _young_to_region = nullptr;
   }

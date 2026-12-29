@@ -1,5 +1,5 @@
 /*
- *  Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
+ *  Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  *  DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  *  This code is free software; you can redistribute it and/or modify it
@@ -119,8 +119,8 @@ public class LayoutPath {
         long elemSize = elem.byteSize();
         long nelems = step > 0 ?
                 seq.elementCount() - start :
-                start + 1;
-        long maxIndex = Math.ceilDiv(nelems, Math.abs(step));
+                -(start + 1); // For a negative step, negate the numerator since -Long.MIN_VALUE overflows.
+        long maxIndex = Math.ceilDiv(nelems, step);
         return LayoutPath.nestedPath(elem, offset + (start * elemSize),
                 addStride(elemSize * step), addBound(maxIndex), derefAdapters, this);
     }

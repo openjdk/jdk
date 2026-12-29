@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -31,10 +31,7 @@
  */
 import com.sun.jdi.Field;
 import com.sun.jdi.ClassType;
-import com.sun.jdi.Method;
 import com.sun.jdi.ObjectReference;
-import com.sun.jdi.ThreadReference;
-import com.sun.jdi.Value;
 import com.sun.jdi.event.AccessWatchpointEvent;
 import com.sun.jdi.event.BreakpointEvent;
 import com.sun.jdi.event.ModificationWatchpointEvent;
@@ -46,14 +43,8 @@ import java.util.List;
 value class FieldWatchpointsTarg {
     static value class Value {
         int v;
-        Value() {
-            this(0);
-        }
         Value(int v) {
             this.v = v;
-        }
-        public int getValue() {
-            return v;
         }
     }
 
@@ -83,22 +74,6 @@ public class FieldWatchpointsTest extends TestScaffold {
         new FieldWatchpointsTest(args).startTests();
     }
 
-    boolean equals(ObjectReference obj1, ObjectReference obj2) throws Exception {
-        return obj1.equals(obj2);
-    }
-
-    void assertEqual(ObjectReference obj1, ObjectReference obj2) throws Exception {
-        if (!equals(obj1, obj2)) {
-            throw new RuntimeException("Values are not equal: " + obj1 + " and " + obj2);
-        }
-    }
-
-    void assertNotEqual(ObjectReference obj1, ObjectReference obj2) throws Exception {
-        if (equals(obj1, obj2)) {
-            throw new RuntimeException("Values are equal: " + obj1 + " and " + obj2);
-        }
-    }
-
     public void fieldAccessed(AccessWatchpointEvent event) {
         TestCase.watchpoint(event);
     }
@@ -111,7 +86,6 @@ public class FieldWatchpointsTest extends TestScaffold {
         List<TestCase> testCases = new ArrayList<>();
         try {
             BreakpointEvent bpe = startToMain("FieldWatchpointsTarg");
-            ThreadReference mainThread = bpe.thread();
             ClassType testClass = (ClassType)bpe.location().declaringType();
             Field staticValueField = testClass.fieldByName("staticField");
             Field instanceValueField = testClass.fieldByName("instanceField");
@@ -121,13 +95,13 @@ public class FieldWatchpointsTest extends TestScaffold {
             Field watchField = valueClass.fieldByName("v");
 
             WatchpointRequest request = eventRequestManager().createModificationWatchpointRequest(watchField);
-            testCases.add(new TestCase("modify", 1, request)); // instanceField ctor
+            testCases.add(new TestCase("modify", 0, request)); // no modify events during construction
 
             request = eventRequestManager().createAccessWatchpointRequest(watchField);
             testCases.add(new TestCase("access", 2, request)); // staticField, instanceField
 
             request = eventRequestManager().createModificationWatchpointRequest(instanceValueField);
-            testCases.add(new TestCase("modify flat", 1, request)); // instanceField ctor
+            testCases.add(new TestCase("modify flat", 0, request)); // no modify events during construction
 
             request = eventRequestManager().createAccessWatchpointRequest(instanceValueField);
             testCases.add(new TestCase("access flat", 1, request)); // println(targ.instanceField.v)

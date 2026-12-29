@@ -121,15 +121,12 @@
                         FloatRegister op1, FloatRegister op2,
                         Label& label, bool is_far = false);
 
-  void enc_cmpUEqNeLeGt_imm0_branch(int cmpFlag, Register op,
-                                    Label& L, bool is_far = false);
-
-  void enc_cmpEqNe_imm0_branch(int cmpFlag, Register op,
-                               Label& L, bool is_far = false);
-
   void enc_cmove(int cmpFlag,
                  Register op1, Register op2,
                  Register dst, Register src);
+
+  void enc_cmove_zero_one(int cmpFlag,
+                          Register op1, Register op2, Register dst);
 
   void enc_cmove_cmp_fp(int cmpFlag,
                         FloatRegister op1, FloatRegister op2,
@@ -141,6 +138,25 @@
   void enc_cmove_fp_cmp_fp(int cmpFlag, FloatRegister op1, FloatRegister op2,
                            FloatRegister dst, FloatRegister src,
                            bool cmp_single, bool cmov_single);
+
+  void enc_cmove_cmp_fp_zero_one(int cmpFlag,
+                                 FloatRegister op1, FloatRegister op2,
+                                 Register dst);
+
+  void compress_bits_v(VectorRegister dst, VectorRegister src, VectorRegister bit_mask,
+                       VectorRegister src_tmp, VectorRegister mask_tmp,
+                       VectorRegister tmp1, VectorRegister tmp2,
+                       BasicType bt, uint vector_length,
+                       VectorMask vm = Assembler::unmasked);
+
+  void expand_bits_v(VectorRegister dst, VectorRegister src, VectorRegister bit_mask,
+                     VectorRegister src_tmp, VectorRegister mask_tmp,
+                     VectorRegister mask_move1, VectorRegister mask_move2,
+                     VectorRegister mask_move3, VectorRegister mask_move4,
+                     VectorRegister mask_move5, VectorRegister mask_move6,
+                     VectorRegister tmp1, VectorRegister tmp2,
+                     BasicType bt, uint vector_length,
+                     VectorMask vm = Assembler::unmasked);
 
   void spill(Register r, bool is64, int offset) {
     is64 ? sd(r, Address(sp, offset))
@@ -262,6 +278,10 @@
                           bool is_double, bool is_min, uint vector_length,
                           VectorMask vm = Assembler::unmasked);
 
+  void reduce_mul_fp_v(FloatRegister dst, FloatRegister src1, VectorRegister src2,
+                       VectorRegister vtmp1, VectorRegister vtmp2,
+                       bool is_double, uint vector_length);
+
   void reduce_integral_v(Register dst, Register src1,
                         VectorRegister src2, VectorRegister tmp,
                         int opc, BasicType bt, uint vector_length,
@@ -271,7 +291,8 @@
                              VectorRegister vtmp1, VectorRegister vtmp2, BasicType bt,
                              uint vector_length, VectorMask vm = Assembler::unmasked);
 
-  void vsetvli_helper(BasicType bt, uint vector_length, LMUL vlmul = Assembler::m1, Register tmp = t0);
+  void vsetvli_helper(BasicType bt, uint vector_length, LMUL vlmul = Assembler::m1,
+                      VMA vma = Assembler::ma, VTA vta = Assembler::ta, Register tmp = t0);
 
   void compare_integral_v(VectorRegister dst, VectorRegister src1, VectorRegister src2, int cond,
                           BasicType bt, uint vector_length, VectorMask vm = Assembler::unmasked);
@@ -297,7 +318,8 @@
   void integer_narrow_v(VectorRegister dst, BasicType dst_bt, uint vector_length,
                         VectorRegister src, BasicType src_bt);
 
-  void vfcvt_rtz_x_f_v_safe(VectorRegister dst, VectorRegister src);
+  void vfcvt_rtz_x_f_v_safe(VectorRegister dst, VectorRegister src,
+                            BasicType src_bt, uint vector_length);
 
   void extract_v(Register dst, VectorRegister src,
                  BasicType bt, int idx, VectorRegister vtmp);
@@ -310,5 +332,8 @@
 
   void slidedown_v(VectorRegister dst, VectorRegister src,
                    uint32_t offset, Register tmp = t0);
+
+  void slideup_v(VectorRegister dst, VectorRegister src,
+                 uint32_t offset, Register tmp = t0);
 
 #endif // CPU_RISCV_C2_MACROASSEMBLER_RISCV_HPP
