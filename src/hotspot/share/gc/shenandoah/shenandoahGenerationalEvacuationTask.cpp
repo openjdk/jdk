@@ -50,7 +50,7 @@ ShenandoahGenerationalEvacuationTask::ShenandoahGenerationalEvacuationTask(Shena
                                                                            ShenandoahElasticTaskCoordinator* coordinator,
                                                                            ShenandoahCollectionSet* collection_set,
                                                                            bool only_promote_regions) :
-  ShenandoahElasticMonotonicTask(heap, coordinator, "Shenandoah Evacuation"),
+  ShenandoahElasticTask(heap, coordinator, "Shenandoah Evacuation"),
   _heap(heap),
   _collection_set(collection_set),
   _only_promote_regions(only_promote_regions)

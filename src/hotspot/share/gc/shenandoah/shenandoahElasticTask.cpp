@@ -92,11 +92,11 @@ ShenandoahElasticTaskCoordinator::AdmissionResult ShenandoahElasticTaskCoordinat
   return was_initial_admission ? Initial : Late;
 }
 
-ShenandoahElasticMonotonicTask::ShenandoahElasticMonotonicTask(ShenandoahElasticTaskCoordinator* coordinator, const char* name)
-  : ShenandoahElasticMonotonicTask(ShenandoahHeap::heap(), coordinator, name) {
+ShenandoahElasticTask::ShenandoahElasticTask(ShenandoahElasticTaskCoordinator* coordinator, const char* name)
+  : ShenandoahElasticTask(ShenandoahHeap::heap(), coordinator, name) {
 }
 
-void ShenandoahElasticMonotonicTask::work(uint worker_id) {
+void ShenandoahElasticTask::work(uint worker_id) {
   const auto admission_result = _coordinator->wait_for_admission();
   if (admission_result == ShenandoahElasticTaskCoordinator::Dismissed) {
     return;

@@ -44,13 +44,13 @@
 #include "runtime/threads.hpp"
 
 template <ShenandoahGenerationType GENERATION>
-class ShenandoahConcurrentMarkingTask : public ShenandoahElasticMonotonicTask {
+class ShenandoahConcurrentMarkingTask : public ShenandoahElasticTask {
   ShenandoahConcurrentMark* const _cm;
   ShenandoahTaskTerminator* const _terminator;
 
 public:
   ShenandoahConcurrentMarkingTask(ShenandoahElasticTaskCoordinator* coordinator, ShenandoahConcurrentMark* cm, ShenandoahTaskTerminator* terminator)
-    : ShenandoahElasticMonotonicTask(coordinator, "Shenandoah Concurrent Mark")
+    : ShenandoahElasticTask(coordinator, "Shenandoah Concurrent Mark")
     , _cm(cm), _terminator(terminator) {
   }
 

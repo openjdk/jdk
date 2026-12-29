@@ -84,19 +84,19 @@ private:
   bool is_done() const;
 };
 
-class ShenandoahElasticMonotonicTask : public WorkerTask {
+class ShenandoahElasticTask : public WorkerTask {
 protected:
   ShenandoahElasticTaskCoordinator* _coordinator;
   ShenandoahHeap* _heap;
 
 public:
-  ShenandoahElasticMonotonicTask(ShenandoahHeap* heap, ShenandoahElasticTaskCoordinator* coordinator, const char* name)
+  ShenandoahElasticTask(ShenandoahHeap* heap, ShenandoahElasticTaskCoordinator* coordinator, const char* name)
     : WorkerTask(name)
     , _coordinator(coordinator)
     , _heap(heap) {
   }
 
-  ShenandoahElasticMonotonicTask(ShenandoahElasticTaskCoordinator* coordinator, const char* name);
+  ShenandoahElasticTask(ShenandoahElasticTaskCoordinator* coordinator, const char* name);
 
   void work(uint worker_id) override;
 

@@ -695,7 +695,7 @@ void ShenandoahGenerationalHeap::coalesce_and_fill_old_regions(bool concurrent) 
   old_generation()->set_parsable(true);
 }
 
-class ShenandoahGenerationalUpdateHeapRefsTask : public ShenandoahElasticMonotonicTask {
+class ShenandoahGenerationalUpdateHeapRefsTask : public ShenandoahElasticTask {
 private:
   // For update refs, _generation will be young or global. Mixed collections use the young generation.
   ShenandoahGeneration* _generation;
@@ -707,7 +707,7 @@ public:
                                            ShenandoahGeneration* generation,
                                            ShenandoahElasticTaskCoordinator* coordinator,
                                            ShenandoahRegionChunkIterator* work_chunks)
-    : ShenandoahElasticMonotonicTask(heap, coordinator, "Shenandoah Update References")
+    : ShenandoahElasticTask(heap, coordinator, "Shenandoah Update References")
     , _generation(generation)
     , _work_chunks(work_chunks)
   {
