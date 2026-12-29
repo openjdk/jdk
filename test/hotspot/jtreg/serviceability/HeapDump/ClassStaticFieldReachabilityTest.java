@@ -21,15 +21,20 @@
  * questions.
  */
 
+import static jdk.test.lib.Asserts.assertNotNull;
 import static jdk.test.lib.Asserts.assertTrue;
 
 import java.io.File;
 import java.lang.management.ManagementFactory;
+import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.List;
 
 import jdk.test.lib.hprof.model.JavaClass;
 import jdk.test.lib.hprof.model.JavaHeapObject;
+import jdk.test.lib.hprof.model.JavaObject;
+import jdk.test.lib.hprof.model.JavaObjectArray;
+import jdk.test.lib.hprof.model.JavaThing;
 import jdk.test.lib.hprof.model.Snapshot;
 import jdk.test.lib.hprof.parser.Reader;
 import jdk.test.lib.process.ProcessTools;
@@ -95,6 +100,18 @@ public class ClassStaticFieldReachabilityTest {
                        "Root set reference to Foo Class should not be empty");
             assertTrue(fooClass.getInstancesCount(false) == 0,
                        "Foo class instance count should be 0");
+
+            JavaObject loader = (JavaObject) fooClass.getLoader();
+            JavaThing classesField = loader.getField("<classes>");
+            assertNotNull(classesField,
+                          "ClassLoader.<classes> synthetic field should not be null");
+            assertTrue(classesField instanceof JavaObjectArray,
+                       "ClassLoader.<classes> synthetic field should be JavaObjectArray");
+            List<JavaThing> classes = Arrays.asList(((JavaObjectArray) classesField).getValues());
+            assertTrue(classes.contains(fooClass),
+                       "ClassLoader.<classes> should contain Foo class");
+            assertTrue(classes.contains(barClass),
+                       "ClassLoader.<classes> should contain Bar class");
         }
 
         dump.delete();
