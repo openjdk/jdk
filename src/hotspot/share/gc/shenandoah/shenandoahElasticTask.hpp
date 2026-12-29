@@ -102,6 +102,12 @@ public:
 
 protected:
   virtual void do_work(uint worker_id) = 0;
+
+  // Override this to deal with threads that were admitted to work after the
+  // initial batch of workers started
+  virtual bool on_late_admission(uint worker_id) {
+    return true;
+  }
 };
 
 #endif //SHARE_GC_SHENANDOAH_SHENANDOAHELASTICTASK_HPP

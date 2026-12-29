@@ -97,16 +97,22 @@ ShenandoahElasticMonotonicTask::ShenandoahElasticMonotonicTask(ShenandoahElastic
 }
 
 void ShenandoahElasticMonotonicTask::work(uint worker_id) {
-  if (_coordinator->wait_for_admission() == ShenandoahElasticTaskCoordinator::Dismissed) {
-    // This thread never became eligible to work
+  const auto admission_result = _coordinator->wait_for_admission();
+  if (admission_result == ShenandoahElasticTaskCoordinator::Dismissed) {
     return;
   }
 
-  ShenandoahConcurrentWorkerSession worker_session(worker_id);
-  {
+  bool joined = true;
+  if (admission_result == ShenandoahElasticTaskCoordinator::Late) {
+    joined = on_late_admission(worker_id);
+  }
+
+  if (joined) {
+    ShenandoahConcurrentWorkerSession worker_session(worker_id);
     SuspendibleThreadSetJoiner stsj(true);
     do_work(worker_id);
   }
 
+  // Even if this thread did not join the workers, tell the coordinator it completed
   _coordinator->complete();
 }

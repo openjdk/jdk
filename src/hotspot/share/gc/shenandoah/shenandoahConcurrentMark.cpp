@@ -44,37 +44,24 @@
 #include "runtime/threads.hpp"
 
 template <ShenandoahGenerationType GENERATION>
-class ShenandoahConcurrentMarkingTask : public WorkerTask {
-  ShenandoahElasticTaskCoordinator* const _coordinator;
+class ShenandoahConcurrentMarkingTask : public ShenandoahElasticMonotonicTask {
   ShenandoahConcurrentMark* const _cm;
   ShenandoahTaskTerminator* const _terminator;
 
 public:
   ShenandoahConcurrentMarkingTask(ShenandoahElasticTaskCoordinator* coordinator, ShenandoahConcurrentMark* cm, ShenandoahTaskTerminator* terminator)
-    : WorkerTask("Shenandoah Concurrent Mark")
-    , _coordinator(coordinator), _cm(cm), _terminator(terminator) {
+    : ShenandoahElasticMonotonicTask(coordinator, "Shenandoah Concurrent Mark")
+    , _cm(cm), _terminator(terminator) {
   }
 
-  void work(uint worker_id) override {
-    const auto admission_result = _coordinator->wait_for_admission();
-    if (admission_result == ShenandoahElasticTaskCoordinator::Dismissed) {
-      return;
-    }
+protected:
+  void do_work(uint worker_id) override {
+    ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_mark, ShenandoahPhaseTimings::Work, worker_id, true);
+    _cm->mark_loop<GENERATION, /* cancellable = */ true>(worker_id, _terminator);
+  }
 
-    bool joined = true;
-    if (admission_result == ShenandoahElasticTaskCoordinator::Late) {
-      joined = _terminator->try_join();
-    }
-
-    if (joined) {
-      ShenandoahConcurrentWorkerSession worker_session(worker_id);
-      SuspendibleThreadSetJoiner stsj(true);
-      ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_mark, ShenandoahPhaseTimings::Work, worker_id, true);
-      _cm->mark_loop<GENERATION, /* cancellable = */ true>(worker_id, _terminator);
-    }
-
-    // Even if this thread did not join the workers, tell the coordinator it completed
-    _coordinator->complete();
+  bool on_late_admission(uint worker_id) override {
+    return _terminator->try_join();
   }
 };
 
