@@ -106,8 +106,8 @@ public:
     return _bytes_per_slice;
   }
 
-  void do_commit(const size_t card_index);
-  void do_uncommit(const size_t card_index);
+  void commit_slice(const size_t slice_start_index);
+  void uncommit_slice(const size_t slice_start_index);
 
   void clean_card_range(CardValue* start, const size_t count);
 

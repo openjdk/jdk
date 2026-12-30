@@ -71,7 +71,7 @@ public class TestCardTableUncommit {
         chunks = new byte[SLOTS][];
         // With ~2G allocated, we expect the committed memory for the card tables
         // and object starts to be ~16M. Once we uncommit, we expect the total
-        // committed GC memory to be less than the max committed (8M).
+        // committed GC memory to be less than MAX_COMMITTED (8M).
         for (int i = 0; i < SLOTS; i++) {
             chunks[i] = new byte[ALLOC_PER_CHUNK];
         }

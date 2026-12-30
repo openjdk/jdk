@@ -31,6 +31,7 @@
 #include "memory/reservedSpace.hpp"
 #include "nmt/memTracker.hpp"
 #include "runtime/init.hpp"
+#include "utilities/align.hpp"
 #include "utilities/powerOfTwo.hpp"
 
 #include <string.h>
@@ -139,16 +140,16 @@ void ShenandoahCardTable::clean_card_range(CardValue* start, const size_t count)
   memset(start, CardTable::clean_card_val(), count);
 }
 
-void ShenandoahCardTable::do_commit(const size_t card_index) {
-  CardValue* read_bp = &(_read_byte_map)[card_index];
-  CardValue* write_bp = &(_write_byte_map)[card_index];
+void ShenandoahCardTable::commit_slice(const size_t slice_start_index) {
+  CardValue* read_bp = &(_read_byte_map)[slice_start_index];
+  CardValue* write_bp = &(_write_byte_map)[slice_start_index];
   os::commit_memory_or_exit((char*) read_bp, _bytes_per_slice, false, "Unable to commit card table slice for read table");
   os::commit_memory_or_exit((char*) write_bp, _bytes_per_slice, false, "Unable to commit card table slice for write table");
 }
 
-void ShenandoahCardTable::do_uncommit(const size_t card_index) {
-  CardValue* read_bp = &(_read_byte_map)[card_index];
-  CardValue* write_bp = &(_write_byte_map)[card_index];
+void ShenandoahCardTable::uncommit_slice(const size_t slice_start_index) {
+  CardValue* read_bp = &(_read_byte_map)[slice_start_index];
+  CardValue* write_bp = &(_write_byte_map)[slice_start_index];
   os::uncommit_memory((char*) read_bp, _bytes_per_slice);
   os::uncommit_memory((char*) write_bp, _bytes_per_slice);
 }
