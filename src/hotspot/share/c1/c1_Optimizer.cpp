@@ -1103,6 +1103,8 @@ void NullCheckEliminator::handle_NewInstance(NewInstance* x) {
 
 
 void NullCheckEliminator::handle_NewArray(NewArray* x) {
+  // NewArray may throw: cannot hoist a preceding NullCheck's debug info past it.
+  clear_last_explicit_null_check();
   set_put(x);
   if (PrintNullCheckElimination) {
     tty->print_cr("NewArray %d is non-null", x->id());
