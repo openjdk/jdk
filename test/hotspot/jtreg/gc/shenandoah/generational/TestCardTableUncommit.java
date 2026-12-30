@@ -29,7 +29,7 @@ import jdk.test.lib.dcmd.JMXExecutor;
 import jdk.test.lib.process.OutputAnalyzer;
 
 /*
- * @test TestCardTableUncommit
+ * @test id=private-slices
  * @bug 8397896
  * @summary Test that the card tables and object starts get uncommitted
  * @requires os.maxMemory > 4G
@@ -41,6 +41,23 @@ import jdk.test.lib.process.OutputAnalyzer;
  *      -XX:+UseShenandoahGC -XX:ShenandoahGCMode=generational
  *      -XX:NativeMemoryTracking=summary
  *      -XX:+UnlockExperimentalVMOptions -XX:ShenandoahUncommitDelay=10 -XX:ShenandoahUncommitDuration=10
+ *      gc.shenandoah.generational.TestCardTableUncommit
+ */
+
+/*
+ * @test id=shared-slices
+ * @bug 8397896
+ * @summary Test that the card tables and object starts get uncommitted
+ * @requires os.maxMemory > 4G
+ * @requires vm.gc.Shenandoah
+ * @requires vm.flagless
+ * @library /test/lib
+ * @run main/othervm
+ *      -Xms64m -Xmx4g
+ *      -XX:+UseShenandoahGC -XX:ShenandoahGCMode=generational
+ *      -XX:NativeMemoryTracking=summary
+ *      -XX:+UnlockExperimentalVMOptions -XX:ShenandoahUncommitDelay=10 -XX:ShenandoahUncommitDuration=10
+ *      -XX:ShenandoahRegionSize=512K
  *      gc.shenandoah.generational.TestCardTableUncommit
  */
 

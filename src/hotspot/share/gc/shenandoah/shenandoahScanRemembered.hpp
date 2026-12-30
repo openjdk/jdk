@@ -225,6 +225,7 @@ public:
   // See comment in ShenandoahScanRemembered
   void swap_card_tables();
 
+  // Support for card table commits, uncommits, and pretouch.
   void commit_cards(ShenandoahHeapRegion* r);
   void uncommit_cards(ShenandoahHeapRegion* r);
   void pretouch_cards(ShenandoahHeapRegion* r);
@@ -361,7 +362,6 @@ private:
 
 public:
   ShenandoahCardCluster(ShenandoahDirectCardMarkRememberedSet* rs);
-  ~ShenandoahCardCluster();
 
   // If we're setting first_start, assume the card has an object.
   inline void set_first_start(size_t card_index, uint8_t value) {
@@ -392,6 +392,7 @@ public:
       _object_starts[card_index++].short_word = 0;
   }
 
+  // Support for object starts commit, uncommit, and pretouch.
   void commit_object_starts(ShenandoahHeapRegion* r);
   void uncommit_object_starts(ShenandoahHeapRegion* r);
   void pretouch_object_starts(ShenandoahHeapRegion* r);

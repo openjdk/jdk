@@ -207,11 +207,6 @@ ShenandoahCardCluster::ShenandoahCardCluster(ShenandoahDirectCardMarkRememberedS
                             "Cannot commit memory for the object starts array");
 }
 
-ShenandoahCardCluster::~ShenandoahCardCluster() {
-  MemoryReserver::release(_object_starts_space);
-  _object_starts = nullptr;
-}
-
 // No lock required because arguments align with card boundaries.
 void ShenandoahCardCluster::reset_object_range(HeapWord* from, HeapWord* to) {
   assert(CardTable::is_card_aligned(from) && CardTable::is_card_aligned(to),
@@ -913,14 +908,15 @@ void ShenandoahReconstructRememberedSetTask::work(uint worker_id) {
 }
 
 void ShenandoahDirectCardMarkRememberedSet::commit_cards(ShenandoahHeapRegion* r) {
-  const size_t region_card_index = card_index_for_addr(r->bottom());
-
   if (!has_committed_neighbor(r, _card_table->regions_per_slice())) {
     _card_table->commit_slice(slice_start_index(r));
   }
 
+  const size_t region_card_index = card_index_for_addr(r->bottom());
   CardValue* read_bp = &(_card_table->read_byte_map())[region_card_index];
   CardValue* write_bp = &(_card_table->write_byte_map())[region_card_index];
+
+  // Cards may be stale or read as dirty if newly committed, so mark them clean.
   _card_table->clean_card_range(read_bp, cards_per_region());
   _card_table->clean_card_range(write_bp, cards_per_region());
 }

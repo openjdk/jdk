@@ -495,8 +495,8 @@ jint ShenandoahHeap::initialize() {
     _workers->run_task(&hcl);
 
     if (ShenandoahCardBarrier) {
-      ShenandoahPretouchRememberedSetTask ccl(_old_generation);
-      _workers->run_task(&ccl);
+      ShenandoahPretouchRememberedSetTask rscl(_old_generation);
+      _workers->run_task(&rscl);
     }
   }
 
