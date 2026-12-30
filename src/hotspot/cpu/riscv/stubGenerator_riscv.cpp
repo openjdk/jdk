@@ -4827,17 +4827,29 @@ class StubGenerator: public StubCodeGenerator {
       pop_reg(_toSave, sp);
     }
 
-    template <typename T>
-    void unroll_2(Register count, T block) {
+    void unroll_2(Register count, void (MontgomeryMultiplyGenerator::*block)(int)) {
+      auto advance = [&](int bytes) {
+        if (block != &MontgomeryMultiplyGenerator::extra_step_squaring) {
+          addi(Pa, Pa, bytes);
+          subi(Pb, Pb, bytes);
+        }
+        addi(Pm, Pm, bytes);
+        subi(Pn, Pn, bytes);
+      };
+
       Label loop, end, odd;
       beqz(count, end);
       test_bit(t0, count, 0);
-      bnez(t0, odd);
+      beqz(t0, loop);
+      // An odd count enters the second step with the pointers one word ahead.
+      advance(wordSize);
+      j(odd);
       align(16);
       bind(loop);
-      (this->*block)();
+      (this->*block)(wordSize);
+      advance(2 * wordSize);
       bind(odd);
-      (this->*block)();
+      (this->*block)(0);
       subi(count, count, 2);
       bgtz(count, loop);
       bind(end);
@@ -4897,17 +4909,15 @@ class StubGenerator: public StubCodeGenerator {
     // multiplies) have time to complete before their results are
     // used.  This most benefits in-order implementations of the
     // architecture but out-of-order ones also benefit.
-    void step() {
+    void step(int offset) {
       block_comment("step");
       // MACC(Ra, Rb, tmp0, tmp1, tmp2);
       // Ra = *++Pa;
       // Rb = *--Pb;
       mulhu(Rhi_ab, Ra, Rb);
       mul(Rlo_ab, Ra, Rb);
-      addi(Pa, Pa, wordSize);
-      ld(Ra, Address(Pa));
-      subi(Pb, Pb, wordSize);
-      ld(Rb, Address(Pb));
+      ld(Ra, Address(Pa, offset));
+      ld(Rb, Address(Pb, -offset));
       acc(Rhi_mn, Rlo_mn, tmp0, tmp1, tmp2); // The pending m*n from the
                                             // previous iteration.
       // MACC(Rm, Rn, tmp0, tmp1, tmp2);
@@ -4915,10 +4925,8 @@ class StubGenerator: public StubCodeGenerator {
       // Rn = *--Pn;
       mulhu(Rhi_mn, Rm, Rn);
       mul(Rlo_mn, Rm, Rn);
-      addi(Pm, Pm, wordSize);
-      ld(Rm, Address(Pm));
-      subi(Pn, Pn, wordSize);
-      ld(Rn, Address(Pn));
+      ld(Rm, Address(Pm, offset));
+      ld(Rn, Address(Pn, -offset));
       acc(Rhi_ab, Rlo_ab, tmp0, tmp1, tmp2);
     }
 
@@ -5088,9 +5096,9 @@ class StubGenerator: public StubCodeGenerator {
       addi(d, d, wordSize);
     }
 
-    void step_squaring() {
+    void step_squaring(int offset) {
       // An extra ACC
-      step();
+      step(offset);
       acc(Rhi_ab, Rlo_ab, tmp0, tmp1, tmp2);
     }
 
@@ -5108,7 +5116,7 @@ class StubGenerator: public StubCodeGenerator {
       } bind(dont);
     }
 
-    void extra_step_squaring() {
+    void extra_step_squaring(int offset) {
       acc(Rhi_mn, Rlo_mn, tmp0, tmp1, tmp2);  // The pending m*n
 
       // MACC(Rm, Rn, tmp0, tmp1, tmp2);
@@ -5116,10 +5124,8 @@ class StubGenerator: public StubCodeGenerator {
       // Rn = *--Pn;
       mulhu(Rhi_mn, Rm, Rn);
       mul(Rlo_mn, Rm, Rn);
-      addi(Pm, Pm, wordSize);
-      ld(Rm, Address(Pm));
-      subi(Pn, Pn, wordSize);
-      ld(Rn, Address(Pn));
+      ld(Rm, Address(Pm, offset));
+      ld(Rn, Address(Pn, -offset));
     }
 
     void post1_squaring() {
