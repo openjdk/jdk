@@ -6931,9 +6931,7 @@ instruct addI_reg_reg(iRegINoSp dst, iRegIorL2I src1, iRegIorL2I src2) %{
   format %{ "addw  $dst, $src1, $src2\t#@addI_reg_reg" %}
 
   ins_encode %{
-    __ addw($dst$$Register,
-            $src1$$Register,
-            $src2$$Register);
+    __ addw($dst$$Register, $src1$$Register, $src2$$Register);
   %}
 
   ins_pipe(ialu_reg_reg);
