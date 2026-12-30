@@ -111,21 +111,6 @@ instruct rolL_reg_b(iRegLNoSp dst, iRegL src, iRegIorL2I shift) %{
   ins_pipe(ialu_reg_reg);
 %}
 
-// Convert oop into int for vectors alignment masking
-instruct convP2I_b(iRegINoSp dst, iRegP src) %{
-  predicate(UseZba);
-  match(Set dst (ConvL2I (CastP2X src)));
-
-  format %{ "zext.w  $dst, $src\t# ptr -> int @convP2I_b" %}
-
-  ins_cost(ALU_COST);
-  ins_encode %{
-    __ zext_w(as_Register($dst$$reg), as_Register($src$$reg));
-  %}
-
-  ins_pipe(ialu_reg);
-%}
-
 // byte to int
 instruct convB2I_reg_reg_b(iRegINoSp dst, iRegIorL2I src, immI_24 lshift, immI_24 rshift) %{
   predicate(UseZbb);
