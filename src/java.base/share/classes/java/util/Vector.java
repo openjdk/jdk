@@ -1389,29 +1389,23 @@ public class Vector<E>
     }
 
     @Override
-    public E getFirst() {
-        return firstElement();
+    public synchronized E getFirst() {
+        return super.getFirst();
     }
 
     @Override
-    public E getLast() {
-        return lastElement();
+    public synchronized E getLast() {
+        return super.getLast();
     }
 
     @Override
     public synchronized E removeFirst() {
-            if (elementCount == 0) {
-                throw new NoSuchElementException();
-            }
-            return remove(0);
+        return super.removeFirst();
     }
 
     @Override
     public synchronized E removeLast() {
-            if (elementCount == 0) {
-                throw new NoSuchElementException();
-            }
-            return remove(elementCount - 1);
+        return super.removeLast();
     }
 
     /**
