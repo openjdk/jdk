@@ -1627,6 +1627,8 @@ public:
   bool expand_reachability_fences();
 
  private:
+  const TypeLong* increment_range(Node* n, const Node* phi, int& budget) const;
+  bool hoist_variable_step_range_check(const IfProjNode* check_proj, CountedLoopNode* cl, Invariance& invar);
   bool loop_predication_impl_helper(IdealLoopTree* loop, const IfProjNode* if_success_proj,
                                     ParsePredicateSuccessProj* parse_predicate_proj, CountedLoopNode* cl, ConNode* zero,
                                     Invariance& invar, Deoptimization::DeoptReason deopt_reason);
