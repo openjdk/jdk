@@ -119,7 +119,7 @@ instruct zLoadP(iRegPNoSp dst, memory mem, iRegPNoSp tmp, rFlagsReg cr)
   format %{ "ld  $dst, $mem, #@zLoadP" %}
 
   ins_encode %{
-    const Address ref_addr(as_Register($mem$$base), $mem$$disp);
+    const Address ref_addr($mem$$base$$Register, $mem$$disp);
     __ ld($dst$$Register, ref_addr);
     z_load_barrier(masm, this, ref_addr, $dst$$Register, $tmp$$Register);
   %}
@@ -157,7 +157,7 @@ instruct zStoreP(memory mem, iRegP src, iRegPNoSp tmp1, iRegPNoSp tmp2, rFlagsRe
   ins_cost(STORE_COST + DEFAULT_COST); // Ensure more expensive than zStorePNull
   format %{ "sd    $src, $mem\t# ptr, #@zStoreP" %}
   ins_encode %{
-    const Address ref_addr(as_Register($mem$$base), $mem$$disp);
+    const Address ref_addr($mem$$base$$Register, $mem$$disp);
     z_store_barrier(masm, this, ref_addr, $src$$Register, $tmp1$$Register, $tmp2$$Register, false /* is_atomic */);
     __ sd($tmp1$$Register, ref_addr);
   %}
@@ -175,7 +175,7 @@ instruct zStorePNull(memory mem, immP_0 zero, iRegPNoSp tmp1, iRegPNoSp tmp2, rF
   format %{ "mv    $tmp1, 0\n\t"
             "sd    $tmp1, $mem\t# ptr, #@zStorePNull" %}
   ins_encode %{
-    const Address ref_addr(as_Register($mem$$base), $mem$$disp);
+    const Address ref_addr($mem$$base$$Register, $mem$$disp);
     z_store_barrier(masm, this, ref_addr, noreg, $tmp1$$Register, $tmp2$$Register, false /* is_atomic */);
     __ sd($tmp1$$Register, ref_addr);
   %}
