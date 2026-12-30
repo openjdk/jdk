@@ -237,6 +237,7 @@ public:
   void dump(bool print_state=true, outputStream* out=tty, bool newline=true) const;
   void dump_header(bool print_state=true, outputStream* out=tty) const;
   const char* esc_name() const;
+  static const char* esc_name(PointsToNode::EscapeState es);
 #endif
 
 };
@@ -349,6 +350,9 @@ private:
   int        _build_iterations; // Number of iterations took to build graph
   double           _build_time; // Time (sec) took to build graph
 
+  // Virtual AddP nodes, created to make array initialization explicit in the CG.
+  GrowableArray<AddPNode*> _virtual_array_init_nodes;
+
 public:
   JavaObjectNode* phantom_obj; // Unknown object
 
@@ -388,6 +392,13 @@ private:
   // Add final simple edges to graph.
   void add_final_edges(Node *n);
 
+  // Record escape states on AllocateNodes.
+  void record_escape_states(const GrowableArray<JavaObjectNode*>& java_objects_worklist);
+
+#ifdef ASSERT
+  void verify_global_escape_states(const GrowableArray<JavaObjectNode*>& java_objects_worklist);
+#endif
+
   // Finish Graph construction.
   bool complete_connection_graph(GrowableArray<PointsToNode*>&   ptnodes_worklist,
                                  GrowableArray<JavaObjectNode*>& non_escaped_worklist,
@@ -398,7 +409,7 @@ private:
   void verify_connection_graph(GrowableArray<PointsToNode*>&   ptnodes_worklist,
                                GrowableArray<JavaObjectNode*>& non_escaped_worklist,
                                GrowableArray<JavaObjectNode*>& java_objects_worklist,
-                               GrowableArray<Node*>& addp_worklist);
+                               GrowableArray<AddPNode*>& addp_worklist);
 #endif
 
   // Add all references to this JavaObject node.
@@ -490,7 +501,7 @@ private:
   void find_scalar_replaceable_allocs(GrowableArray<JavaObjectNode*>& jobj_worklist, Unique_Node_List<PhiNode>& reducible_merges) const;
 
   // Optimize ideal graph.
-  void optimize_ideal_graph(GrowableArray<Node*>& ptr_cmp_worklist,
+  void optimize_ideal_graph(GrowableArray<CmpNode*>& ptr_cmp_worklist,
                             GrowableArray<MemBarStoreStoreNode*>& storestore_worklist);
   // Expand flat accesses to accesses to each component if the object does not escape
   void optimize_flat_accesses(GrowableArray<SafePointNode*>& sfn_worklist);
@@ -675,6 +686,13 @@ public:
   // To be used by, e.g., BarrierSetC2 impls
   Node* get_addp_base(Node* addp);
   DEBUG_ONLY(static bool is_load_array_klass_related(const Node* uncast_base));
+
+  // Whether n is a virtual AddP node introduced to model array initialization
+  // explicitly in the CG.
+  bool is_virtual_array_init(Node* n) const {
+    precond(n->is_AddP());
+    return _virtual_array_init_nodes.contains(n->as_AddP());
+  }
 
   // Utility function for nodes that load an object
   void add_objload_to_connection_graph(Node* n, Unique_Node_List<Node>* delayed_worklist);

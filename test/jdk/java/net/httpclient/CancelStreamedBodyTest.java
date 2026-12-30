@@ -32,6 +32,7 @@
  * @run junit/othervm -Djdk.internal.httpclient.debug=true
  *                     ${test.main.class}
  */
+import jdk.test.lib.Utils;
 import jdk.test.lib.net.SimpleSSLContext;
 
 import javax.net.ssl.SSLContext;
@@ -92,7 +93,7 @@ public class CancelStreamedBodyTest implements HttpServerAdapters {
 
     static final long SERVER_LATENCY = 75;
     static final int ITERATION_COUNT = 3;
-    static final long CLIENT_SHUTDOWN_GRACE_DELAY = 1500; // milliseconds
+    static final long CLIENT_SHUTDOWN_GRACE_DELAY = Utils.adjustTimeout(1500); // milliseconds
     // a shared executor helps reduce the amount of threads created by the test
     static final Executor executor = new TestExecutor(Executors.newCachedThreadPool());
     static final ConcurrentMap<String, Throwable> FAILURES = new ConcurrentHashMap<>();
@@ -290,7 +291,7 @@ public class CancelStreamedBodyTest implements HttpServerAdapters {
                 }
                 // Only check our still alive client for outstanding operations
                 // and outstanding subscribers here: it should have none.
-                var error = TRACKER.check(tracker, 500,
+                var error = TRACKER.check(tracker, Utils.adjustTimeout(500),
                         (t) -> t.getOutstandingOperations() > 0 || t.getOutstandingSubscribers() > 0,
                         "subscribers for testAsLines(%s)\n\t step [%s,%s]".formatted(req.uri(), i,j),
                         false);
@@ -332,7 +333,7 @@ public class CancelStreamedBodyTest implements HttpServerAdapters {
                 }
                 // Only check our still alive client for outstanding operations
                 // and outstanding subscribers here: it should have none.
-                var error = TRACKER.check(tracker, 500,
+                var error = TRACKER.check(tracker, Utils.adjustTimeout(500),
                         (t) -> t.getOutstandingOperations() > 0 || t.getOutstandingSubscribers() > 0,
                         "subscribers for testInputStream(%s)\n\t step [%s,%s]".formatted(req.uri(), i,j),
                         false);
@@ -395,7 +396,7 @@ public class CancelStreamedBodyTest implements HttpServerAdapters {
         // properly shut down
         System.gc();
         Thread.sleep(100);
-        AssertionError fail = TRACKER.check(500);
+        AssertionError fail = TRACKER.check(Utils.adjustTimeout(500));
         try {
             httpTestServer.stop();
             httpsTestServer.stop();

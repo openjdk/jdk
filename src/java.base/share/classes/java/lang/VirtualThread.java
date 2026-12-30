@@ -47,6 +47,8 @@ import jdk.internal.vm.ContinuationScope;
 import jdk.internal.vm.StackableScope;
 import jdk.internal.vm.ThreadContainer;
 import jdk.internal.vm.ThreadContainers;
+import jdk.internal.access.JavaUtilConcurrentFJPAccess;
+import jdk.internal.access.SharedSecrets;
 import jdk.internal.vm.annotation.ChangesCurrentThread;
 import jdk.internal.vm.annotation.Hidden;
 import jdk.internal.vm.annotation.IntrinsicCandidate;
@@ -61,6 +63,7 @@ import static java.util.concurrent.TimeUnit.*;
  */
 final class VirtualThread extends BaseVirtualThread {
     private static final Unsafe U = Unsafe.getUnsafe();
+    private static final JavaUtilConcurrentFJPAccess FJP_ACCESS = SharedSecrets.getJavaUtilConcurrentFJPAccess();
     private static final ContinuationScope VTHREAD_SCOPE = new ContinuationScope("VirtualThreads");
     private static final ForkJoinPool DEFAULT_SCHEDULER = createDefaultScheduler();
 
@@ -89,18 +92,15 @@ final class VirtualThread extends BaseVirtualThread {
      *  PARKING -> PARKED          // cont.yield successful, parked indefinitely
      *   PARKED -> UNPARKED        // unparked, may be scheduled to continue
      * UNPARKED -> RUNNING         // continue execution after park
-     *
      *  PARKING -> RUNNING         // cont.yield failed, need to park on carrier
-     *  RUNNING -> PINNED          // park on carrier
-     *   PINNED -> RUNNING         // unparked, continue execution on same carrier
      *
      *       RUNNING -> TIMED_PARKING   // Thread parking with LockSupport.parkNanos
      * TIMED_PARKING -> TIMED_PARKED    // cont.yield successful, timed-parked
      *  TIMED_PARKED -> UNPARKED        // unparked, may be scheduled to continue
-     *
      * TIMED_PARKING -> RUNNING         // cont.yield failed, need to park on carrier
-     *       RUNNING -> TIMED_PINNED    // park on carrier
-     *  TIMED_PINNED -> RUNNING         // unparked, continue execution on same carrier
+     *
+     *  RUNNING -> PINNED          // prepare to park on carrier, timed or untimed
+     *   PINNED -> RUNNING         // unparked, continue execution on same carrier
      *
      *   RUNNING -> BLOCKING       // blocking on monitor enter
      *  BLOCKING -> BLOCKED        // blocked on monitor enter
@@ -132,23 +132,22 @@ final class VirtualThread extends BaseVirtualThread {
     private static final int PINNED        = 5;     // mounted
     private static final int TIMED_PARKING = 6;
     private static final int TIMED_PARKED  = 7;     // unmounted
-    private static final int TIMED_PINNED  = 8;     // mounted
-    private static final int UNPARKED      = 9;     // unmounted but runnable
+    private static final int UNPARKED      = 8;     // unmounted but runnable
 
     // Thread.yield
-    private static final int YIELDING = 10;
-    private static final int YIELDED  = 11;         // unmounted but runnable
+    private static final int YIELDING = 9;
+    private static final int YIELDED  = 10;         // unmounted but runnable
 
     // monitor enter
-    private static final int BLOCKING  = 12;
-    private static final int BLOCKED   = 13;        // unmounted
-    private static final int UNBLOCKED = 14;        // unmounted but runnable
+    private static final int BLOCKING  = 11;
+    private static final int BLOCKED   = 12;        // unmounted
+    private static final int UNBLOCKED = 13;        // unmounted but runnable
 
     // monitor wait/timed-wait
-    private static final int WAITING       = 15;
-    private static final int WAIT          = 16;    // waiting in Object.wait
-    private static final int TIMED_WAITING = 17;
-    private static final int TIMED_WAIT    = 18;    // waiting in timed-Object.wait
+    private static final int WAITING       = 14;
+    private static final int WAIT          = 15;    // waiting in Object.wait
+    private static final int TIMED_WAITING = 16;
+    private static final int TIMED_WAIT    = 17;    // waiting in timed-Object.wait
 
     private static final int TERMINATED = 99;  // final state
 
@@ -315,26 +314,35 @@ final class VirtualThread extends BaseVirtualThread {
     }
 
     /**
-     * Submits the given task to the given executor. If the scheduler is a
-     * ForkJoinPool then the task is first adapted to a ForkJoinTask.
+     * Submits the runContinuation task to the scheduler. If invoked from a virtual
+     * thread then it must be pinned to its carrier. For the default scheduler, when
+     * invoked on a carrier or virtual thread, the task is pushed to a local or external
+     * queue based on an estimate of the carrier's surplus of locally queued tasks over
+     * potential stealing workers (see ForkJoinPool.getSurplusQueuedTaskCount).
+     * @throws RejectedExecutionException
+     * @throws OutOfMemoryError
      */
-    private void submit(Executor executor, Runnable task) {
-        if (executor instanceof ForkJoinPool pool) {
-            pool.submit(ForkJoinTask.adapt(task));
+    private void pinnedSubmit() {
+        if (scheduler == DEFAULT_SCHEDULER) {
+            if (currentCarrierThread() instanceof CarrierThread
+                    && FJP_ACCESS.getSurplusQueuedTaskCount() > 3) {
+                DEFAULT_SCHEDULER.externalSubmit(ForkJoinTask.adapt(runContinuation));
+            } else {
+                DEFAULT_SCHEDULER.submit(ForkJoinTask.adapt(runContinuation));
+            }
         } else {
-            executor.execute(task);
+            scheduler.execute(runContinuation);
         }
     }
 
     /**
-     * Submits the runContinuation task to the scheduler. For the default scheduler,
-     * and calling it on a worker thread, the task will be pushed to the local queue,
-     * otherwise it will be pushed to an external submission queue.
-     * @param scheduler the scheduler
+     * Submits the virtual thread's task to the scheduler. For the default scheduler,
+     * the task is pushed to a local queue or external queue.
      * @param retryOnOOME true to retry indefinitely if OutOfMemoryError is thrown
      * @throws RejectedExecutionException
+     * @throws OutOfMemoryError if retryOnOOME is false and out of memory occurs
      */
-    private void submitRunContinuation(Executor scheduler, boolean retryOnOOME) {
+    private void submitRunContinuation(boolean retryOnOOME) {
         boolean done = false;
         while (!done) {
             try {
@@ -346,12 +354,12 @@ final class VirtualThread extends BaseVirtualThread {
                 if (currentThread().isVirtual()) {
                     Continuation.pin();
                     try {
-                        submit(scheduler, runContinuation);
+                        pinnedSubmit();
                     } finally {
                         Continuation.unpin();
                     }
                 } else {
-                    submit(scheduler, runContinuation);
+                    pinnedSubmit();
                 }
                 done = true;
             } catch (RejectedExecutionException ree) {
@@ -368,47 +376,29 @@ final class VirtualThread extends BaseVirtualThread {
     }
 
     /**
-     * Submits the runContinuation task to the given scheduler as an external submit.
-     * If OutOfMemoryError is thrown then the submit will be retried until it succeeds.
-     * @throws RejectedExecutionException
-     * @see ForkJoinPool#externalSubmit(ForkJoinTask)
-     */
-    private void externalSubmitRunContinuation(ForkJoinPool pool) {
-        assert Thread.currentThread() instanceof CarrierThread;
-        try {
-            pool.externalSubmit(ForkJoinTask.adapt(runContinuation));
-        } catch (RejectedExecutionException ree) {
-            submitFailed(ree);
-            throw ree;
-        } catch (OutOfMemoryError e) {
-            submitRunContinuation(pool, true);
-        }
-    }
-
-    /**
-     * Submits the runContinuation task to the scheduler. For the default scheduler,
-     * and calling it on a worker thread, the task will be pushed to the local queue,
-     * otherwise it will be pushed to an external submission queue.
-     * If OutOfMemoryError is thrown then the submit will be retried until it succeeds.
+     * Submits the virtual thread's task to the scheduler. For the default scheduler,
+     * the task is pushed to a local queue or external queue. If OutOfMemoryError is
+     * thrown when submitting then it will retry until it succeeds.
      * @throws RejectedExecutionException
      */
     private void submitRunContinuation() {
-        submitRunContinuation(scheduler, true);
+        submitRunContinuation(true);
     }
 
     /**
-     * Lazy submit the runContinuation task if invoked on a carrier thread and its local
-     * queue is empty. If not empty, or invoked by another thread, then this method works
-     * like submitRunContinuation and just submits the task to the scheduler.
-     * If OutOfMemoryError is thrown then the submit will be retried until it succeeds.
+     * For the default scheduler, when invoked on a carrier thread, lazily submits
+     * the runContinuation task when the carrier's local queue is empty. Otherwise,
+     * just submits the task to the scheduler. If OutOfMemoryError is thrown when
+     * submitting then it will retry until it succeeds.
      * @throws RejectedExecutionException
      * @see ForkJoinPool#lazySubmit(ForkJoinTask)
      */
     private void lazySubmitRunContinuation() {
-        if (currentThread() instanceof CarrierThread ct && ct.getQueuedTaskCount() == 0) {
-            ForkJoinPool pool = ct.getPool();
+        if (scheduler == DEFAULT_SCHEDULER
+                && currentThread() instanceof CarrierThread ct
+                && ct.getQueuedTaskCount() == 0) {
             try {
-                pool.lazySubmit(ForkJoinTask.adapt(runContinuation));
+                DEFAULT_SCHEDULER.lazySubmit(ForkJoinTask.adapt(runContinuation));
             } catch (RejectedExecutionException ree) {
                 submitFailed(ree);
                 throw ree;
@@ -421,22 +411,45 @@ final class VirtualThread extends BaseVirtualThread {
     }
 
     /**
-     * Submits the runContinuation task to the scheduler. For the default scheduler, and
-     * calling it a virtual thread that uses the default scheduler, the task will be
-     * pushed to an external submission queue. This method may throw OutOfMemoryError.
+     * For the default scheduler, when invoked on a carrier thread, submits the
+     * runContinuation task to a random external queue. Otherwise, just submits the
+     * task to the scheduler. If OutOfMemoryError is thrown when submitting then it
+     * will retry until it succeeds.
+     * @throws RejectedExecutionException
+     */
+    private void randomSubmitRunContinuation() {
+        if (scheduler == DEFAULT_SCHEDULER && currentThread() instanceof CarrierThread) {
+            try {
+                FJP_ACCESS.randomSubmit(DEFAULT_SCHEDULER,
+                                        ForkJoinTask.adapt(runContinuation),
+                                        /*lazy*/ false);
+            } catch (RejectedExecutionException ree) {
+                submitFailed(ree);
+                throw ree;
+            } catch (OutOfMemoryError e) {
+                submitRunContinuation();
+            }
+        } else {
+            submitRunContinuation();
+        }
+    }
+
+    /**
+     * For the default scheduler, submits the runContinuation task to an external
+     * queue. Otherwise, just submits the task to the scheduler.
      * @throws RejectedExecutionException
      * @throws OutOfMemoryError
      */
     private void externalSubmitRunContinuationOrThrow() {
-        if (scheduler == DEFAULT_SCHEDULER && currentCarrierThread() instanceof CarrierThread ct) {
+        if (scheduler == DEFAULT_SCHEDULER && currentCarrierThread() instanceof CarrierThread) {
             try {
-                ct.getPool().externalSubmit(ForkJoinTask.adapt(runContinuation));
+                DEFAULT_SCHEDULER.externalSubmit(ForkJoinTask.adapt(runContinuation));
             } catch (RejectedExecutionException ree) {
                 submitFailed(ree);
                 throw ree;
             }
         } else {
-            submitRunContinuation(scheduler, false);
+            submitRunContinuation(false);
         }
     }
 
@@ -591,9 +604,9 @@ final class VirtualThread extends BaseVirtualThread {
         if (s == YIELDING) {
             setState(YIELDED);
 
-            // external submit if there are no tasks in the local task queue
+            // random submit if there are no tasks in the local task queue
             if (currentThread() instanceof CarrierThread ct && ct.getQueuedTaskCount() == 0) {
-                externalSubmitRunContinuation(ct.getPool());
+                randomSubmitRunContinuation();
             } else {
                 submitRunContinuation();
             }
@@ -833,7 +846,7 @@ final class VirtualThread extends BaseVirtualThread {
     private void parkOnCarrierThread(boolean timed, long nanos) {
         assert state() == RUNNING;
 
-        setState(timed ? TIMED_PINNED : PINNED);
+        setState(PINNED);
         try {
             if (!parkPermit) {
                 if (!timed) {
@@ -883,13 +896,13 @@ final class VirtualThread extends BaseVirtualThread {
             }
 
             // unparked while parked when pinned
-            if (s == PINNED || s == TIMED_PINNED) {
+            if (s == PINNED) {
                 // unpark carrier thread when pinned
                 disableSuspendAndPreempt();
                 try {
                     synchronized (carrierThreadAccessLock()) {
                         Thread carrier = carrierThread;
-                        if (carrier != null && ((s = state()) == PINNED || s == TIMED_PINNED)) {
+                        if (carrier != null && state() == PINNED) {
                             U.unpark(carrier);
                         }
                     }
@@ -1083,7 +1096,43 @@ final class VirtualThread extends BaseVirtualThread {
 
     @Override
     Thread.State threadState() {
-        switch (state()) {
+        // special case current thread
+        if (Thread.currentThread() == this) {
+            return Thread.State.RUNNABLE;
+        }
+
+        int s = state();
+
+        // special case states that require accessing the carrier
+        if (s == RUNNING || s == PINNED) {
+            disableSuspendAndPreempt();
+            try {
+                synchronized (carrierThreadAccessLock()) {
+                    s = state();  // re-read after acquiring lock
+
+                    if (s == RUNNING) {
+                        // return carrier state if still mounted
+                        Thread carrier = this.carrierThread;
+                        return carrier != null
+                                ? carrier.threadState()
+                                : Thread.State.RUNNABLE;
+                    }
+
+                    if (s == PINNED) {
+                        // mounted but thread may have continued execution
+                        assert carrierThread != null;
+                        Thread.State carrierState = carrierThread.threadState();
+                        return state() == PINNED   // re-read after sampling carrier
+                                ? carrierState
+                                : Thread.State.RUNNABLE;
+                    }
+                }
+            } finally {
+                enableSuspendAndPreempt();
+            }
+        }
+
+        switch (s) {
             case NEW:
                 return Thread.State.NEW;
             case STARTED:
@@ -1098,23 +1147,6 @@ final class VirtualThread extends BaseVirtualThread {
             case YIELDED:
                 // runnable, not mounted
                 return Thread.State.RUNNABLE;
-            case RUNNING:
-                // if mounted then return state of carrier thread
-                if (Thread.currentThread() != this) {
-                    disableSuspendAndPreempt();
-                    try {
-                        synchronized (carrierThreadAccessLock()) {
-                            Thread carrierThread = this.carrierThread;
-                            if (carrierThread != null) {
-                                return carrierThread.threadState();
-                            }
-                        }
-                    } finally {
-                        enableSuspendAndPreempt();
-                    }
-                }
-                // runnable, mounted
-                return Thread.State.RUNNABLE;
             case PARKING:
             case TIMED_PARKING:
             case WAITING:
@@ -1123,11 +1155,9 @@ final class VirtualThread extends BaseVirtualThread {
                 // runnable, in transition
                 return Thread.State.RUNNABLE;
             case PARKED:
-            case PINNED:
             case WAIT:
                 return Thread.State.WAITING;
             case TIMED_PARKED:
-            case TIMED_PINNED:
             case TIMED_WAIT:
                 return Thread.State.TIMED_WAITING;
             case BLOCKING:
@@ -1136,7 +1166,7 @@ final class VirtualThread extends BaseVirtualThread {
             case TERMINATED:
                 return Thread.State.TERMINATED;
             default:
-                throw new InternalError();
+                throw new InternalError("Unexpected state: " + s);
         }
     }
 

@@ -27,8 +27,6 @@
  * @summary Test that Shenandoah reacts to explicit GC flags appropriately
  * @requires vm.gc.Shenandoah
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.management
  * @run driver TestExplicitGC
  */
 
@@ -120,9 +118,6 @@ public class TestExplicitGC {
                     "test");
             for (String p : full) {
                 output.shouldContain(p);
-            }
-            for (String p : concNormal) {
-                output.shouldNotContain(p);
             }
         }
     }

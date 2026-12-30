@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2023, Alibaba Group Holding Limited. All Rights Reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -2018,8 +2018,8 @@ import sun.util.locale.provider.ResourceBundleBasedAdapter;
  * @since 1.5
  */
 public final class Formatter implements Closeable, Flushable {
-    // Caching DecimalFormatSymbols. Non-volatile to avoid thread slamming.
-    private static DecimalFormatSymbols DFS = null;
+    // Caching DecimalFormatSymbols.
+    private static volatile DecimalFormatSymbols DFS = null;
     private static DecimalFormatSymbols getDecimalFormatSymbols(Locale locale) {
         // Capture local copy to avoid thread race.
         DecimalFormatSymbols dfs = DFS;
@@ -2029,7 +2029,6 @@ public final class Formatter implements Closeable, Flushable {
         // Fetch a new local instance of DecimalFormatSymbols. Note that DFS are mutable
         // and this instance is reserved for Formatter.
         dfs = DecimalFormatSymbols.getInstance(locale);
-        // Non-volatile here is acceptable heuristic.
         DFS = dfs;
         return dfs;
     }

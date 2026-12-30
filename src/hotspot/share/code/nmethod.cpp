@@ -985,6 +985,12 @@ int nmethod::total_size() const {
     nul_chk_table_size();
 }
 
+#if INCLUDE_CDS
+bool nmethod::aot_preloaded() const {
+  return is_aot() ? aot_code_entry()->for_preload() : false;
+}
+#endif
+
 const char* nmethod::compile_kind() const {
   if (is_osr_method()) return "osr";
   if (aot_preloaded()) return "AP";
@@ -1044,29 +1050,20 @@ static int required_mutable_data_size(CodeBuffer* code_buffer) {
          align_up(code_buffer->total_metadata_size(), oopSize);
 }
 
-nmethod* nmethod::new_native_nmethod(const methodHandle& method,
-  int compile_id,
-  CodeBuffer *code_buffer,
-  int vep_offset,
-  int frame_complete,
-  int frame_size,
-  ByteSize basic_lock_owner_sp_offset,
-  ByteSize basic_lock_sp_offset,
-  OopMapSet* oop_maps,
-  int exception_handler) {
+nmethod* nmethod::new_native_nmethod(const methodHandle &method,
+                                     int compile_id,
+                                     CodeBuffer* code_buffer,
+                                     const CodeOffsets &offsets,
+                                     int frame_size,
+                                     ByteSize basic_lock_owner_sp_offset,
+                                     ByteSize basic_lock_sp_offset,
+                                     OopMapSet* oop_maps) {
   code_buffer->finalize_oop_references(method);
   // create nmethod
   nmethod* nm = nullptr;
   int native_nmethod_size = CodeBlob::allocation_size(code_buffer, sizeof(nmethod));
   {
     MutexLocker mu(CodeCache_lock, Mutex::_no_safepoint_check_flag);
-
-    CodeOffsets offsets;
-    offsets.set_value(CodeOffsets::Verified_Entry, vep_offset);
-    offsets.set_value(CodeOffsets::Frame_Complete, frame_complete);
-    if (exception_handler != -1) {
-      offsets.set_value(CodeOffsets::Exceptions, exception_handler);
-    }
 
     int mutable_data_size = required_mutable_data_size(code_buffer);
 
@@ -1235,7 +1232,7 @@ nmethod* nmethod::new_nmethod(nmethod* archived_nm,
 #endif // INCLUDE_CDS
 
 // Fill in default values for various fields
-void nmethod::init_defaults(CodeBuffer *code_buffer, CodeOffsets* offsets) {
+void nmethod::init_defaults(CodeBuffer* code_buffer, const CodeOffsets* offsets) {
   assert(frame_complete_offset() == offsets->value(CodeOffsets::Frame_Complete), "offset truncated?");
 
   // avoid uninitialized fields, even for short time periods
@@ -1251,7 +1248,6 @@ void nmethod::init_defaults(CodeBuffer *code_buffer, CodeOffsets* offsets) {
   _has_flushed_dependencies   = false;
   _is_unlinked                = false;
   _load_reported              = false; // jvmti state
-  _aot_preloaded              = false;
 
   _deoptimization_status      = not_marked;
 
@@ -1264,11 +1260,23 @@ void nmethod::init_defaults(CodeBuffer *code_buffer, CodeOffsets* offsets) {
   CHECKED_CAST(_entry_offset,              uint16_t, (offsets->value(CodeOffsets::Entry)));
   CHECKED_CAST(_verified_entry_offset,     uint16_t, (offsets->value(CodeOffsets::Verified_Entry)));
 
-  _value_entry_offset             = _entry_offset;
-  _verified_value_entry_offset    = _verified_entry_offset;
-  _verified_value_ro_entry_offset = _verified_entry_offset;
-
   _skipped_instructions_size = code_buffer->total_skipped_instructions_size();
+
+  if (offsets->value(CodeOffsets::Value_Entry) != CodeOffsets::no_such_entry_point) {
+    CHECKED_CAST(_value_entry_offset, uint16_t, offsets->value(CodeOffsets::Value_Entry));
+  } else {
+    _value_entry_offset = _entry_offset;
+  }
+  if (offsets->value(CodeOffsets::Verified_Value_Entry) != CodeOffsets::no_such_entry_point) {
+    CHECKED_CAST(_verified_value_entry_offset, uint16_t, offsets->value(CodeOffsets::Verified_Value_Entry));
+  } else {
+    _verified_value_entry_offset = _verified_entry_offset;
+  }
+  if (offsets->value(CodeOffsets::Verified_Value_Entry_RO) != CodeOffsets::no_such_entry_point) {
+    CHECKED_CAST(_verified_value_ro_entry_offset, uint16_t, offsets->value(CodeOffsets::Verified_Value_Entry_RO));
+  } else {
+    _verified_value_ro_entry_offset = _verified_entry_offset;
+  }
 }
 
 // Post initialization
@@ -1298,7 +1306,7 @@ nmethod::nmethod(
   CompilerType type,
   int nmethod_size,
   int compile_id,
-  CodeOffsets* offsets,
+  const CodeOffsets* offsets,
   CodeBuffer* code_buffer,
   int frame_size,
   ByteSize basic_lock_owner_sp_offset,
@@ -1316,7 +1324,6 @@ nmethod::nmethod(
   {
     DEBUG_ONLY(NoSafepointVerifier nsv;)
     assert_locked_or_safepoint(CodeCache_lock);
-    assert(!method->has_scalarized_args(), "scalarized native wrappers not supported yet");
     init_defaults(code_buffer, offsets);
 
     _osr_entry_point         = nullptr;
@@ -1505,7 +1512,6 @@ nmethod::nmethod(const nmethod &nm) : CodeBlob(nm._name, nm._kind, nm._size, nm.
   _has_flushed_dependencies     = nm._has_flushed_dependencies;
   _is_unlinked                  = nm._is_unlinked;
   _load_reported                = nm._load_reported;
-  _aot_preloaded                = nm._aot_preloaded;
 
   _deoptimization_status        = nm._deoptimization_status;
 
@@ -1697,7 +1703,7 @@ nmethod::nmethod(
   int compile_id,
   int entry_bci,
   address immutable_data,
-  CodeOffsets* offsets,
+  const CodeOffsets* offsets,
   int orig_pc_offset,
   DebugInformationRecorder* debug_info,
   Dependencies* dependencies,
@@ -1760,15 +1766,6 @@ nmethod::nmethod(
     }
 
     int metadata_size = align_up(code_buffer->total_metadata_size(), wordSize);
-    if (offsets->value(CodeOffsets::Value_Entry) != CodeOffsets::no_such_entry_point) {
-      CHECKED_CAST(_value_entry_offset            , uint16_t, offsets->value(CodeOffsets::Value_Entry));
-    }
-    if (offsets->value(CodeOffsets::Verified_Value_Entry) != CodeOffsets::no_such_entry_point) {
-      CHECKED_CAST(_verified_value_entry_offset   , uint16_t, offsets->value(CodeOffsets::Verified_Value_Entry));
-    }
-    if (offsets->value(CodeOffsets::Verified_Value_Entry_RO) != CodeOffsets::no_such_entry_point) {
-      CHECKED_CAST(_verified_value_ro_entry_offset, uint16_t, offsets->value(CodeOffsets::Verified_Value_Entry_RO));
-    }
 
     assert(_mutable_data_size == _relocation_size + metadata_size,
            "wrong mutable data size: %d != %d + %d",
@@ -2420,19 +2417,13 @@ bool nmethod::make_not_entrant(InvalidationReason invalidation_reason, bool keep
   return true;
 }
 
-// Remove an nmethod from service when a GC has determined its class is unreachable.
+// Remove an nmethod from service when a GC has selected it for unloading.
 // For concurrent GCs, there must be a handshake between unlink and flush.
 //
-// This function is roughly parallel to nmethod::make_not_entrant.  Both remove
-// the nmethod from the in_use state, this one because the nmethod is unreachable,
-// and the other because its code is may be reachable, but should not be executed.
-// AOT interaction:  While make_not_entrant marks associated AOT code assets unloaded,
-// this function does not touch them (see AOTCodeEntry).
-// After JDK-8380476 TODO:  Maybe unload the AOT method and record a reason like UNLOADING,
-// so that the activity can be traced.  AOT methods could get GC-ed if we support
-// custom class loaders.  Perhaps two versions of a custom class loader could use
-// the same asset twice?  In any case we need a comment like the above showing the
-// missing logic, even if we don't do anything yet.  Log messages would be nice too.
+// The associated AOTCodeEntry is not invalidated here. Its loaded state is
+// monotonic, so the entry can't be selected for loading again. GC unloading
+// may only be cold code eviction and does not imply that cached AOT code is
+// invalid.
 void nmethod::unlink() {
   if (is_unlinked()) {
     // Already unlinked.
@@ -2568,23 +2559,25 @@ void nmethod::post_compiled_method(CompileTask* task) {
   task->set_nm_insts_size(insts_size());
   task->set_nm_total_size(total_size());
 
-  CompileTrainingData* ctd = task->training_data();
-  if (ctd != nullptr) {
-    // Record inline code size during training to help inlining during production run
-    assert(TrainingData::need_data(), "should be called only during training"); // training run
-    int inline_size = inline_instructions_size();
-    if (inline_size < 0) inline_size = 0;
-    ctd->set_inline_instructions_size(inline_size);
+  if (!task->is_aot_compile()) {
+    CompileTrainingData* ctd = task->training_data();
+    if (ctd != nullptr) {
+      // Record inline code size during training to help inlining during production run
+      assert(TrainingData::need_data(), "should be called only during training"); // training run
+      int inline_size = inline_instructions_size();
+      if (inline_size < 0) inline_size = 0;
+      ctd->set_inline_instructions_size(inline_size);
+    }
+
+    // task->is_aot_load() is true only for loaded AOT code.
+    // nmethod::_aot_code_entry is set for loaded and stored AOT code
+    // to invalidate the entry when nmethod is deoptimized.
+    // VerifyAOTCode is option to verify AOT code without installing.
+    guarantee((_aot_code_entry != nullptr) || !task->is_aot_load() || VerifyAOTCode, "sanity");
+
+    // JVMTI -- compiled method notification (must be done outside lock)
+    post_compiled_method_load_event();
   }
-
-  // task->is_aot_load() is true only for loaded AOT code.
-  // nmethod::_aot_code_entry is set for loaded and stored AOT code
-  // to invalidate the entry when nmethod is deoptimized.
-  // VerifyAOTCode is option to verify AOT code without installing.
-  guarantee((_aot_code_entry != nullptr) || !task->is_aot_load() || VerifyAOTCode, "sanity");
-
-  // JVMTI -- compiled method notification (must be done outside lock)
-  post_compiled_method_load_event();
 
   if (CompilationLog::log() != nullptr) {
     CompilationLog::log()->log_nmethod(JavaThread::current(), this);
@@ -2626,15 +2619,13 @@ void nmethod::post_delayed_compiled_method_load_events() {
 // new method for install_code() path
 // Transfer information from compilation to jvmti
 void nmethod::post_compiled_method_load_event(JvmtiThreadState* state) {
-#if INCLUDE_CDS
-  if (!ServiceThread::has_started()) {
+  if (CDSConfig::is_using_aot_linked_classes() && !ServiceThread::has_started()) {
     // With AOT-linked classes, we could compile wrappers for native methods before the
     // ServiceThread has been started, so we must delay the events to be posted later.
     assert(state == nullptr, "must be");
     add_delayed_compiled_method_load_event(this);
     return;
   }
-#endif
 
   // This is a bad time for a safepoint.  We don't want
   // this nmethod to get unloaded while we're queueing the event.
@@ -4049,6 +4040,7 @@ const char* nmethod::reloc_string_for(u_char* begin, u_char* end) {
         case relocInfo::poll_type:             return "poll";
         case relocInfo::poll_return_type:      return "poll_return";
         case relocInfo::trampoline_stub_type:  return "trampoline_stub";
+        case relocInfo::address_stub_type:     return "address_stub";
         case relocInfo::post_call_nop_type:    return "post_call_nop";
         case relocInfo::barrier_type: {
           barrier_Relocation* const reloc = iter.barrier_reloc();

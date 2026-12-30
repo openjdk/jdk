@@ -163,20 +163,22 @@ bool Instruction::maybe_flat_array() const {
 }
 
 bool Instruction::maybe_null_free_array() const {
-  ciType* type = declared_type();
-  if (type != nullptr) {
-    if (type->is_loaded() && type->is_array_klass() && type->as_array_klass()->is_refined()) {
-      return type->as_array_klass()->is_elem_null_free();
-    } else if (type->is_obj_array_klass()) {
-      // Due to array covariance, the runtime type might be a null-free array.
-      if (type->as_obj_array_klass()->can_be_value_array_klass()) {
-        return true;
+  if (Arguments::is_valhalla_enabled()) {
+    ciType* type = declared_type();
+    if (type != nullptr) {
+      if (type->is_loaded() && type->is_array_klass() && type->as_array_klass()->is_refined()) {
+        return type->as_array_klass()->is_elem_null_free();
+      } else if (type->is_obj_array_klass()) {
+        // Due to array covariance, the runtime type might be a null-free array.
+        if (type->as_obj_array_klass()->can_be_value_array_klass()) {
+          return true;
+        }
       }
+    } else {
+      // Type info gets lost during Phi merging (Phi, IfOp, etc), but we might be storing into a
+      // null-free array, so we should do a runtime check.
+      return true;
     }
-  } else {
-    // Type info gets lost during Phi merging (Phi, IfOp, etc), but we might be storing into a
-    // null-free array, so we should do a runtime check.
-    return true;
   }
   return false;
 }

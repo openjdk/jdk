@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1994, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1994, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -75,6 +75,8 @@ static JNINativeMethod methods[] = {
     {"isRecord0",            "()Z",         (void *)&JVM_IsRecord},
     {"getPermittedSubclasses0", "()[" CLS,  (void *)&JVM_GetPermittedSubclasses},
     {"getClassFileVersion0", "()I",         (void *)&JVM_GetClassFileVersion},
+    {"shouldTryInitClass",   "()Z",         (void *)&JVM_ShouldTryInitClass},
+    {"tryInitClass",         "()V",         (void *)&JVM_TryInitClass},
 };
 
 #undef OBJ
@@ -94,8 +96,8 @@ Java_java_lang_Class_registerNatives(JNIEnv *env, jclass cls)
 }
 
 JNIEXPORT jclass JNICALL
-Java_java_lang_Class_forName0(JNIEnv *env, jclass this, jstring classname,
-                              jboolean initialize, jobject loader)
+Java_java_lang_Class_implForName0(JNIEnv *env, jclass this, jstring classname,
+                                  jboolean initialize, jobject loader)
 {
     char *clname;
     jclass cls = 0;

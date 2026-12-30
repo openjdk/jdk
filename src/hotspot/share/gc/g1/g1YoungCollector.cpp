@@ -423,12 +423,14 @@ class G1PrepareEvacuationTask : public WorkerTask {
         _worker_humongous_candidates++;
         // We will later handle the remembered sets of these regions.
       } else {
-        _g1h->update_region_attr(hr);
+        _g1h->register_humongous_non_candidate_region_with_region_attr(index);
       }
 
       // Sample card set sizes for humongous regions before GC: this makes the policy
       // to give back memory to the OS keep the most recent amount of memory for these regions.
-      _humongous_card_set_stats.add(hr->rem_set()->card_set_memory_stats());
+      if (hr->rem_set()->is_tracked()) {
+        _humongous_card_set_stats.add(hr->rem_set()->card_set_memory_stats());
+      }
 
       log_debug(gc, humongous)("Humongous region %u (object size %zu @ " PTR_FORMAT ") remset %zu code roots %zu "
                                "marked %d pinned count %zu reclaim candidate %d type %s",
@@ -521,7 +523,6 @@ void G1YoungCollector::pre_evacuate_collection_set(G1EvacInfo* evacuation_info) 
     phase_times()->record_pre_evacuate_prepare_time_ms((Ticks::now() - start).seconds() * 1000.0);
   }
 
-  // Needs log buffers flushed.
   calculate_collection_set(evacuation_info, policy()->max_pause_time_ms());
 
   if (collector_state()->is_in_concurrent_start_gc()) {
@@ -547,6 +548,7 @@ void G1YoungCollector::pre_evacuate_collection_set(G1EvacInfo* evacuation_info) 
     rem_set()->prepare_for_scan_heap_roots();
 
     _g1h->collection_set()->prepare_for_scan();
+    _g1h->humongous_card_set_groups()->prepare_for_scan();
 
     phase_times()->record_prepare_heap_roots_time_ms((Ticks::now() - start).seconds() * 1000.0);
   }
@@ -985,6 +987,15 @@ public:
   }
 };
 
+void G1YoungCollector::make_pending_list_reachable() {
+  oop pll_head = Universe::reference_pending_list();
+  if (pll_head != nullptr) {
+    // Any valid worker id is fine here as we are in the VM thread and
+    // single-threaded.
+    concurrent_mark()->mark_in_bitmap(0 /* worker_id */, pll_head);
+  }
+}
+
 void G1YoungCollector::process_discovered_references(G1ParScanThreadStateSet* per_thread_states) {
   Ticks start = Ticks::now();
 
@@ -996,8 +1007,6 @@ void G1YoungCollector::process_discovered_references(G1ParScanThreadStateSet* pe
   ReferenceProcessorStats stats = rp->process_discovered_references(task, _g1h->workers(), pt);
 
   gc_tracer_stw()->report_gc_reference_stats(stats);
-
-  _g1h->make_pending_list_reachable();
 
   phase_times()->record_ref_proc_time((Ticks::now() - start).seconds() * MILLIUNITS);
 }
@@ -1063,6 +1072,7 @@ void G1YoungCollector::post_evacuate_collection_set(G1EvacInfo* evacuation_info,
   // not marked through considering they are very likely to be reclaimed soon.
   // They need to be enqueued explicitly compared to survivor regions.
   if (collector_state()->is_in_concurrent_start_gc()) {
+    make_pending_list_reachable();
     enqueue_candidates_as_root_regions();
   }
 

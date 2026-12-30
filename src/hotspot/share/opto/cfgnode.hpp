@@ -166,6 +166,8 @@ class PhiNode : public TypeNode {
   const int _inst_index;  // Alias index of the instance memory slice.
   // Array elements references have the same alias_idx but different offset.
   const int _inst_offset; // Offset of the instance memory slice.
+  // Accesses at the same offset may still differ in width or type (e.g. mismatched accesses).
+  const BasicType _inst_bt; // BasicType of the access whose value this Phi represents.
 
   // Bottom memory Phis are peculiar. Their address type, TypePtr::BOTTOM, suggests that they
   // represent the complete memory state, but that is not always true. Bottom memory Phis can
@@ -337,23 +339,31 @@ public:
          Input                  // Input values are [1..len)
   };
 
-  PhiNode( Node *r, const Type *t, const TypePtr* at = nullptr,
-           const int imid = -1,
-           const int iid = TypeOopPtr::InstanceTop,
-           const int iidx = Compile::AliasIdxTop,
-           const int ioffs = Type::OffsetTop )
-    : TypeNode(t,r->req()),
+  PhiNode(Node* r, const Type* t, const TypePtr* at = nullptr)
+    : PhiNode(r, t, at,
+              -1,                         // imid
+              TypeOopPtr::InstanceTop,    // iid
+              Compile::AliasIdxTop,       // iidx
+              Type::OffsetTop,            // ioffs
+              T_ILLEGAL)                  // ibt
+  {}
+
+  PhiNode(Node* r, const Type* t, const TypePtr* at,
+          const int imid, const int iid, const int iidx, const int ioffs, const BasicType ibt)
+    : TypeNode(t, r->req()),
       _adr_type(at),
       _inst_mem_id(imid),
       _inst_id(iid),
       _inst_index(iidx),
       _inst_offset(ioffs),
+      _inst_bt(ibt),
       _excluded_idx(nullptr)
   {
     init_class_id(Class_Phi);
     init_req(0, r);
     verify_adr_type();
   }
+
   // create a new phi with in edges matching r and set (initially) to x
   static PhiNode* make( Node* r, Node* x );
   // extra type arguments override the new phi's bottom_type and adr_type
@@ -386,7 +396,7 @@ public:
   LoopSafety simple_data_loop_check(Node *in) const;
   // Is it unsafe data loop? It becomes a dead loop if this phi node removed.
   bool is_unsafe_data_reference(Node *in) const;
-  bool is_dead_phi();
+  bool is_dead_memory_phi();
   int is_diamond_phi() const;
   bool try_clean_memory_phi(PhaseIterGVN* igvn);
   virtual int Opcode() const;
@@ -397,18 +407,20 @@ public:
   int inst_id()     const { return _inst_id; }
   int inst_index()  const { return _inst_index; }
   int inst_offset() const { return _inst_offset; }
-  bool is_same_inst_field(const Type* tp, int mem_id, int id, int index, int offset) {
+  BasicType inst_bt() const { return _inst_bt; }
+  bool is_same_inst_field(const Type* tp, int mem_id, int id, int index, int offset, BasicType bt) {
     return type()->basic_type() == tp->basic_type() &&
            inst_mem_id() == mem_id &&
            inst_id()     == id     &&
            inst_index()  == index  &&
            inst_offset() == offset &&
+           inst_bt()     == bt     &&
            type()->higher_equal(tp);
   }
 
   bool can_be_value_type() const {
     const Type* type = _type->make_oopptr();
-    return Arguments::is_valhalla_enabled() && type != nullptr && type->isa_instptr() && type->is_instptr()->can_be_value_type();
+    return Arguments::is_valhalla_enabled() && type != nullptr && type->is_instptr() && type->as_instptr()->can_be_value_type();
   }
 
   Node* try_push_value_types_down(PhaseGVN* phase, bool can_reshape);
@@ -502,7 +514,8 @@ class IfNode : public MultiBranchNode {
   virtual uint size_of() const { return sizeof(*this); }
 
   // Helper methods for fold_compares
-  bool cmpi_folds(PhaseIterGVN* igvn, bool fold_ne = false);
+  static const TypeInteger* filtered_integer_type(PhaseGVN* phase, Node* val, Node* if_proj, BasicType bt);
+  bool cmp_folds(PhaseIterGVN* igvn, bool fold_ne = false);
   bool is_ctrl_folds(Node* ctrl, PhaseIterGVN* igvn);
   bool has_shared_region(IfProjNode* proj, IfProjNode*& success, IfProjNode*& fail) const;
   bool has_only_uncommon_traps(IfProjNode* proj, IfProjNode*& success, IfProjNode*& fail, PhaseIterGVN* igvn) const;
@@ -518,7 +531,7 @@ class IfNode : public MultiBranchNode {
 protected:
   IfProjNode* range_check_trap_proj(int& flip, Node*& l, Node*& r) const;
   Node* Ideal_common(PhaseGVN *phase, bool can_reshape);
-  Node* search_identical(int dist, PhaseIterGVN* igvn);
+  Node* search_identical(int dist);
 
   Node* simple_subsuming(PhaseIterGVN* igvn);
 
@@ -641,8 +654,10 @@ public:
   virtual void dump_spec(outputStream *st) const;
 #endif
 
-  bool same_condition(const Node* dom, PhaseIterGVN* igvn) const;
+  bool has_same_non_constant_condition(const IfNode* other_if) const;
   void mark_projections_unsafe_for_fold_compare() const;
+
+  static void pin_nodes_dependent_on(Node* ctrl, int old_iff_opcode, PhaseIterGVN* igvn, PhaseIdealLoop* loop);
 };
 
 class RangeCheckNode : public IfNode {

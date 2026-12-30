@@ -65,6 +65,7 @@
 #include "memory/universe.hpp"
 #include "oops/compressedOops.inline.hpp"
 #include "oops/oop.inline.hpp"
+#include "runtime/java.hpp"
 #include "runtime/orderAccess.hpp"
 #include "runtime/vmThread.hpp"
 #include "utilities/copy.hpp"
@@ -284,6 +285,9 @@ void ShenandoahFullGC::phase1_mark_heap() {
   if (heap->mode()->is_generational()) {
     ShenandoahGenerationalFullGC::log_live_in_old(heap);
   }
+
+  // Quiescence, can trim the queues now.
+  _generation->trim_queues();
 }
 
 void ShenandoahFullGC::parallel_cleaning(ShenandoahGeneration* generation) const {
@@ -618,7 +622,7 @@ public:
       }
     } else if (r->is_humongous_continuation()) {
       // If we hit continuation, the non-live humongous starts should have been trashed already
-      assert(r->humongous_start_region()->has_live(), "Region %zu should have live", r->index());
+      assert(_heap->get_region(r->humongous_start_region())->has_live(), "Region %zu should have live", r->index());
     } else if (r->is_regular()) {
       if (!r->has_live()) {
         r->make_trash_immediate();
@@ -1089,7 +1093,7 @@ void ShenandoahFullGC::compact_humongous_objects() {
           if (c == new_start) {
             r->make_humongous_start_bypass(original_affiliation);
           } else {
-            r->make_humongous_cont_bypass(original_affiliation);
+            r->make_humongous_cont_bypass(original_affiliation, checked_cast<uint32_t>(new_start));
           }
 
           // Trailing region may be non-full, record the remainder there

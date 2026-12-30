@@ -461,7 +461,9 @@ class SerializeClosure;
   template(getProperty_name,                          "getProperty")                              \
   template(wait_name,                                 "wait0")                                    \
   template(forName_name,                              "forName")                                  \
-  template(forName0_name,                             "forName0")                                 \
+  template(implForName_name,                          "implForName")                              \
+  template(implForName0_name,                         "implForName0")                             \
+  template(tryInitClass_name,                         "tryInitClass")                             \
   template(isJavaIdentifierStart_name,                "isJavaIdentifierStart")                    \
   template(isJavaIdentifierPart_name,                 "isJavaIdentifierPart")                     \
   template(cache_field_name,                          "cache")                                    \
@@ -740,6 +742,9 @@ class SerializeClosure;
   template(componentType_name,                         "componentType")                                           \
   template(primaryType_name,                           "primaryType")                                             \
   template(secondaryType_name,                         "secondaryType")                                           \
+  template(showSettingsBytes_name,                     "showSettingsBytes")                                       \
+  template(showSettingsBytes_signature,                "(Ljava/lang/String;JJJ)[B")                               \
+  template(jdk_internal_settings_ShowSettings,         "jdk/internal/settings/ShowSettings")                      \
                                                                                                                   \
   /* forEachRemaining support */                                                                                  \
   template(java_util_stream_StreamsRangeIntSpliterator,          "java/util/stream/Streams$RangeIntSpliterator")  \

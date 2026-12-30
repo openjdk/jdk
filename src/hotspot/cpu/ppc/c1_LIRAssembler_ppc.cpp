@@ -36,6 +36,7 @@
 #include "nativeInst_ppc.hpp"
 #include "oops/compressedOops.hpp"
 #include "oops/objArrayKlass.hpp"
+#include "prims/jvmtiExport.hpp"
 #include "runtime/frame.inline.hpp"
 #include "runtime/os.inline.hpp"
 #include "runtime/safepointMechanism.inline.hpp"
@@ -1163,6 +1164,13 @@ void LIR_Assembler::reg2reg(LIR_Opr from_reg, LIR_Opr to_reg) {
   }
 }
 
+
+void LIR_Assembler::decode_heap_oop(LIR_Opr src, LIR_Opr dest) {
+  assert(UseCompressedOops, "should only be used with compressed oops");
+  Register dst = dest->as_pointer_register();
+  __ mr_if_needed(dst, src->as_pointer_register());
+  __ decode_heap_oop(dst);
+}
 
 void LIR_Assembler::reg2mem(LIR_Opr from_reg, LIR_Opr dest, BasicType type,
                             LIR_PatchCode patch_code, CodeEmitInfo* info,
@@ -3123,22 +3131,6 @@ void LIR_Assembler::check_orig_pc() {
 
 int LIR_Assembler::store_value_type_fields_to_buf(ciValueKlass* vk) {
   return (__ store_value_type_fields_to_buf(vk, false));
-}
-
-void LIR_Assembler::emit_opFlattenedArrayCheck(LIR_OpFlattenedArrayCheck* op) {
-  // We are loading/storing from/to an array that *may* be a flat array (the
-  // declared type is Object[], abstract[], interface[] or VT.ref[]).
-  // If this array is a flat array, take the slow path.
-  __ test_flat_array_oop(op->array()->as_register(), op->tmp()->as_register(), *op->stub()->entry(), true);
-}
-
-void LIR_Assembler::emit_opNullFreeArrayCheck(LIR_OpNullFreeArrayCheck* op) {
-  // We are storing into an array that *may* be null-free (the declared type is
-  // Object[], abstract[], interface[] or VT.ref[]).
-  Register tmp = op->tmp()->as_register();
-  __ ld(tmp, oopDesc::mark_offset_in_bytes(), op->array()->as_register());
-  __ andi(R0, tmp, markWord::null_free_array_bit_in_place);
-  __ cmpwi(BOOL_RESULT, R0, 0);
 }
 
 void LIR_Assembler::emit_opSubstitutabilityCheck(LIR_OpSubstitutabilityCheck* op) {

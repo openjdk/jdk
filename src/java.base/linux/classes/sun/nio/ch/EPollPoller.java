@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2017, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,6 +26,9 @@ package sun.nio.ch;
 
 import java.io.IOException;
 import java.lang.ref.Cleaner.Cleanable;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 import jdk.internal.ref.CleanerFactory;
 import static sun.nio.ch.EPoll.*;
 
@@ -46,10 +49,19 @@ class EPollPoller extends Poller {
     private final Runnable closer;
     private final Cleanable cleaner;
 
-    EPollPoller(Poller.Mode mode, boolean subPoller, boolean read) throws IOException {
-        boolean wakeable = (mode == Mode.POLLER_PER_CARRIER) && subPoller;
-        int maxEvents = (subPoller) ? 16 : 64;
+    // maps epoll fd to sub-poller thread when this poller is a master poller
+    private final Map<Integer, Thread> subPollers;
 
+    /**
+     * Create epoll based poller.
+     * @param master true for a master poller, otherwise false
+     * @param subPoller true for a sub-poller, otherwise false
+     * @param read true for read, false for write
+     */
+    EPollPoller(boolean master, boolean subPoller, boolean read) throws IOException {
+        assert !subPoller || !master;
+
+        int maxEvents = (subPoller) ? 16 : 64;
         int epfd = EPoll.create();
         long address = 0L;
         EventFD eventfd = null;
@@ -57,10 +69,11 @@ class EPollPoller extends Poller {
             address = EPoll.allocatePollArray(maxEvents);
 
             // register one end of the pipe with epoll to allow for wakeup
-            if (wakeable) {
-                eventfd = new EventFD();
-                IOUtil.configureBlocking(eventfd.efd(), false);
-                EPoll.ctl(epfd, EPOLL_CTL_ADD, eventfd.efd(), EPOLLIN);
+            eventfd = new EventFD();
+            IOUtil.configureBlocking(eventfd.efd(), false);
+            int err = EPoll.ctl(epfd, EPOLL_CTL_ADD, eventfd.efd(), EPOLLIN);
+            if (err != 0) {
+                throw new IOException("epoll_ctl failed: " + err);
             }
         } catch (Throwable e) {
             FileDispatcherImpl.closeIntFD(epfd);
@@ -75,9 +88,16 @@ class EPollPoller extends Poller {
         this.address = address;
         this.eventfd = eventfd;
 
-        // create action to close epoll instance, register cleaner when wakeable
+        // master poller allow sub-pollers to register
+        if (master) {
+            this.subPollers = new ConcurrentHashMap<>();
+        } else {
+            this.subPollers = null;
+        }
+
+        // create action to close epoll and register cleaner for sub-pollers
         this.closer = closer(epfd, address, eventfd);
-        if (wakeable) {
+        if (subPoller) {
             this.cleaner = CleanerFactory.cleaner().register(this, closer);
         } else {
             this.cleaner = null;
@@ -130,10 +150,23 @@ class EPollPoller extends Poller {
     }
 
     @Override
+    void registerPoller(Poller subPoller) {
+        int fdVal = subPoller.fdVal();
+        assert !subPollers.containsKey(fdVal);
+        Thread previous = subPollers.putIfAbsent(fdVal, Thread.currentThread());
+        assert previous == null;
+    }
+
+    @Override
+    void deregisterPoller(Poller subPoller) {
+        int fdVal = subPoller.fdVal();
+        assert subPollers.containsKey(fdVal);
+        Thread thread = subPollers.remove(fdVal);
+        assert thread == Thread.currentThread();
+    }
+
+    @Override
     void wakeupPoller() throws IOException {
-        if (eventfd == null) {
-            throw new UnsupportedOperationException();
-        }
         eventfd.set();
     }
 
@@ -145,8 +178,13 @@ class EPollPoller extends Poller {
         while (i < n) {
             long eventAddress = EPoll.getEvent(address, i);
             int fd = EPoll.getDescriptor(eventAddress);
-            if (eventfd == null || fd != eventfd.efd()) {
-                polled(fd);
+            if (fd != eventfd.efd()) {
+                Thread subPoller = (subPollers != null) ? subPollers.get(fd) : null;
+                if (subPoller != null) {
+                    polled(subPoller);
+                } else {
+                    polled(fd);
+                }
                 polled++;
             }
             i++;
