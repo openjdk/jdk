@@ -76,5 +76,5 @@ uint ShenandoahWorkerPolicy::calc_workers_for_conc_cleanup() {
 }
 
 uint ShenandoahWorkerPolicy::concurrent_workers_count() {
-  return checked_cast<uint>(ShenandoahHeap::heap()->control_thread()->concurrent_worker_count());
+  return checked_cast<uint>(ShenandoahHeap::heap()->control_thread()->concurrent_workers_target());
 }

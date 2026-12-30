@@ -22,28 +22,31 @@
  *
  */
 
+#include "gc/shared/suspendibleThreadSet.hpp"
 #include "gc/shenandoah/shenandoahController.hpp"
 #include "gc/shenandoah/shenandoahElasticTask.hpp"
+#include "gc/shenandoah/shenandoahHeap.hpp"
 #include "gc/shenandoah/shenandoahUtils.hpp"
 #include "runtime/mutexLocker.hpp"
 
 ShenandoahElasticTaskCoordinator::ShenandoahElasticTaskCoordinator()
-  : _admitted(0)
-  , _capable(0)
+  : _initial(0)
+  , _admitted(0)
+  , _incomplete(0)
   , _gate(Mutex::safepoint - 5, "ShenandoahElasticWorkers_lock", true) {
 }
 
 void ShenandoahElasticTaskCoordinator::reset(const ShenandoahController* controller) {
   MonitorLocker locker(&_gate, Mutex::_no_safepoint_check_flag);
   assert(is_done(), "Cannot reset an active phase");
-  _admitted = _capable = controller->concurrent_worker_count();
+  _initial = _admitted = _incomplete = controller->concurrent_workers_target();
 }
 
 bool ShenandoahElasticTaskCoordinator::is_done() const {
-  return _capable == 0;
+  return _incomplete == 0;
 }
 
-void ShenandoahElasticTaskCoordinator::increase_workers(size_t max_concurrent_workers) {
+void ShenandoahElasticTaskCoordinator::increase_admissions_to(size_t max_concurrent_workers) {
   MonitorLocker locker(&_gate);
   if (is_done()) {
     // This phase is already complete, we cannot admit more
@@ -59,40 +62,57 @@ void ShenandoahElasticTaskCoordinator::increase_workers(size_t max_concurrent_wo
 
   const size_t delta = max_concurrent_workers - _admitted;
   _admitted += delta;
-  _capable += delta;
+  _incomplete += delta;
   locker.notify_all();
 }
 
 void ShenandoahElasticTaskCoordinator::complete() {
   MonitorLocker locker(&_gate, Mutex::_no_safepoint_check_flag);
-  assert(_capable > 0, "Too many completions");
-  _capable -= 1;
+  assert(_incomplete > 0, "Too many completions");
+  _incomplete -= 1;
   if (is_done()) {
     // Capable workers are done, wake up reserved workers to exit
     locker.notify_all();
   }
 }
 
-bool ShenandoahElasticTaskCoordinator::wait_for_admission() {
+ShenandoahElasticTaskCoordinator::AdmissionResult ShenandoahElasticTaskCoordinator::wait_for_admission() {
   MonitorLocker locker(&_gate, Mutex::_no_safepoint_check_flag);
-  while (WorkerThread::worker_id() >= _admitted && _capable > 0) {
+  const bool was_initial_admission = WorkerThread::worker_id() < _initial;
+
+  while (WorkerThread::worker_id() >= _admitted && !is_done()) {
     // We are in reserve and other threads are still working
     locker.wait();
   }
-  return !is_done();
+
+  if (is_done()) {
+    return Dismissed;
+  }
+
+  return was_initial_admission ? Initial : Late;
 }
 
-void ShenandoahElasticMonotonicTask::work(uint worker_id) {
-  if (!_coordinator->wait_for_admission()) {
-    // This thread never became eligible to work
+ShenandoahElasticTask::ShenandoahElasticTask(ShenandoahElasticTaskCoordinator* coordinator, const char* name)
+  : ShenandoahElasticTask(ShenandoahHeap::heap(), coordinator, name) {
+}
+
+void ShenandoahElasticTask::work(uint worker_id) {
+  const auto admission_result = _coordinator->wait_for_admission();
+  if (admission_result == ShenandoahElasticTaskCoordinator::Dismissed) {
     return;
   }
 
-  ShenandoahConcurrentWorkerSession worker_session(worker_id);
-  {
+  bool may_work = true;
+  if (admission_result == ShenandoahElasticTaskCoordinator::Late) {
+    may_work = on_late_admission(worker_id);
+  }
+
+  if (may_work) {
+    ShenandoahConcurrentWorkerSession worker_session(worker_id);
     SuspendibleThreadSetJoiner stsj(true);
     do_work(worker_id);
   }
 
+  // Even if this thread did not do_work, tell the coordinator it completed
   _coordinator->complete();
 }

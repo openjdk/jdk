@@ -302,7 +302,7 @@ void ShenandoahConcurrentGC::entry_complete_abbreviated_cycle() {
   // We chose not to evacuate because we found sufficient immediate garbage.
   // However, there may still be regions to promote in place, so do that now.
   if (heap->old_generation()->has_in_place_promotions()) {
-    ShenandoahWorkerScope scope(heap->workers(), heap->max_workers(), heap->eligible_workers(), msg);
+    ShenandoahWorkerScope scope(heap->workers(), heap->max_workers(), heap->concurrent_workers_target(), msg);
     ShenandoahTimingsTracker timing(ShenandoahPhaseTimings::complete_abbreviated_promote_in_place);
     ShenandoahGCWorkerPhase worker_phase(ShenandoahPhaseTimings::complete_abbreviated_promote_in_place);
     heap->promote_regions_in_place();
@@ -311,7 +311,7 @@ void ShenandoahConcurrentGC::entry_complete_abbreviated_cycle() {
   // At this point, the cycle is effectively complete. If the cycle has been cancelled here,
   // the control thread will detect it on its next iteration.
   if (!heap->cancelled_gc() && !_generation->is_old()) {
-    ShenandoahWorkerScope scope(heap->workers(), heap->eligible_workers(), msg);
+    ShenandoahWorkerScope scope(heap->workers(), heap->concurrent_workers_target(), msg);
     ShenandoahTimingsTracker tracker(ShenandoahPhaseTimings::complete_abbreviated_update_region_ages);
     heap->update_region_ages(_generation->complete_marking_context());
   }
@@ -488,7 +488,8 @@ void ShenandoahConcurrentGC::entry_mark() {
   EventMark em("%s", msg);
 
   ShenandoahWorkerScope scope(heap->workers(),
-                              ShenandoahWorkerPolicy::calc_workers_for_conc_marking(),
+                              heap->max_workers(),
+                              heap->concurrent_workers_target(),
                               "concurrent marking");
 
   update_phase(ShenandoahController::MARK);
@@ -603,7 +604,7 @@ void ShenandoahConcurrentGC::entry_evacuate() {
   ShenandoahConcurrentSubphase gc_phase(msg, ShenandoahPhaseTimings::conc_evac);
   EventMark em("%s", msg);
 
-  ShenandoahWorkerScope scope(heap->workers(), heap->max_workers(), heap->eligible_workers(), "concurrent evacuation");
+  ShenandoahWorkerScope scope(heap->workers(), heap->max_workers(), heap->concurrent_workers_target(), "concurrent evacuation");
   update_phase(ShenandoahController::EVAC);
   heap->try_inject_alloc_failure();
   heap->try_inject_pin();
@@ -647,7 +648,7 @@ void ShenandoahConcurrentGC::entry_update_refs() {
   ShenandoahConcurrentSubphase gc_phase(msg, ShenandoahPhaseTimings::conc_update_refs);
   EventMark em("%s", msg);
 
-  ShenandoahWorkerScope scope(heap->workers(), heap->max_workers(), heap->eligible_workers(),
+  ShenandoahWorkerScope scope(heap->workers(), heap->max_workers(), heap->concurrent_workers_target(),
                               "concurrent reference update");
 
   update_phase(ShenandoahController::UPDATE_REFS);

@@ -35,7 +35,7 @@ ShenandoahWorkerScope::ShenandoahWorkerScope(WorkerThreads* workers, uint nworke
   : ShenandoahWorkerScope(workers, nworkers, nworkers, msg, check) { }
 
 ShenandoahWorkerScope::ShenandoahWorkerScope(WorkerThreads* workers, uint active_worker_count,
-                                             uint eligible_worker_count, const char* msg, bool check)
+                                             uint target_worker_count, const char* msg, bool check)
   : _workers(workers)
 {
   assert(msg != nullptr, "Missing message");
@@ -43,8 +43,8 @@ ShenandoahWorkerScope::ShenandoahWorkerScope(WorkerThreads* workers, uint active
   _n_workers = _workers->set_active_workers(active_worker_count);
   assert(_n_workers <= active_worker_count, "Must be");
 
-  log_info(gc, task)("Using %u of %u workers for %s",
-    eligible_worker_count, ShenandoahHeap::heap()->max_workers(), msg);
+  log_info(gc, task)("Starting with %u of %u workers for %s",
+    target_worker_count, active_worker_count, msg);
 
   if (check) {
     ShenandoahHeap::heap()->assert_gc_workers(_n_workers);

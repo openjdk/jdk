@@ -433,7 +433,7 @@ class ShenandoahTaskQueueSet : public CHeapObj<mtGC> {
   shenandoah_padding(0);
   ReservedSpace _queues_rs;
   size_t _queue_count;
-  Atomic<uint> _active_workers;
+  Atomic<uint> _online_queues;
   shenandoah_padding(1);
 
   Atomic<ShenandoahTaskQueueSegment*> _segments_head;
@@ -470,6 +470,7 @@ public:
   inline bool has_shared_work();
   inline bool has_no_shared_work();
   inline bool is_starving();
+  inline bool is_starving(size_t workers);
   inline size_t shared_count() { return _shared_count.load_relaxed(); }
 
   // Clears the entire task queue set, dropping work
@@ -480,6 +481,9 @@ public:
 
   // Trim memory storage, safe only during quiescence
   void trim();
+
+  // Flush all online queues (supports old, elastic marking)
+  void flush();
 };
 
 class ShenandoahHeap;
@@ -514,6 +518,10 @@ public:
 
   NOINLINE // Method should be reasonably fast. Show it in profiles prominently.
   bool offer_termination(bool cancellable);
+
+  // For threads that start after the worker count is increased. Threads cannot
+  // join if the termination condition is already met (i.e., _active_workers = 0).
+  bool try_join();
 };
 
 #endif // SHARE_GC_SHENANDOAH_SHENANDOAHTASKQUEUE_HPP

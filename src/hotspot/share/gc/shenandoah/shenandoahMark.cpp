@@ -140,7 +140,7 @@ void ShenandoahMark::mark_loop_work(uint worker_id, ShenandoahTaskTerminator* te
     if (GENERATION == YOUNG && _remembered_set_scanner.has_next()) {
       // This counts as work even if the remset scan did not put any oops in our queue.
       // We want to enter termination only when remset is fully scanned.
-      if (qs->is_starving()) {
+      if (qs->is_starving(_heap->concurrent_workers_target())) {
         scan_remset(worker_id, q, &cl);
       }
       has_work = true;
@@ -157,7 +157,7 @@ void ShenandoahMark::mark_loop_work(uint worker_id, ShenandoahTaskTerminator* te
 
     if (has_work) {
       // Share some of our work to feed other workers.
-      while (qs->is_starving() && q->share());
+      while (qs->is_starving(_heap->concurrent_workers_target()) && q->share());
     } else {
       // Try to terminate.
       if (terminator->offer_termination(CANCELLABLE)) {

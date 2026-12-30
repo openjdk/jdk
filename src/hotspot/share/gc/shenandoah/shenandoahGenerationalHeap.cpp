@@ -695,7 +695,7 @@ void ShenandoahGenerationalHeap::coalesce_and_fill_old_regions(bool concurrent) 
   old_generation()->set_parsable(true);
 }
 
-class ShenandoahGenerationalUpdateHeapRefsTask : public ShenandoahElasticMonotonicTask {
+class ShenandoahGenerationalUpdateHeapRefsTask : public ShenandoahElasticTask {
 private:
   // For update refs, _generation will be young or global. Mixed collections use the young generation.
   ShenandoahGeneration* _generation;
@@ -707,7 +707,7 @@ public:
                                            ShenandoahGeneration* generation,
                                            ShenandoahElasticTaskCoordinator* coordinator,
                                            ShenandoahRegionChunkIterator* work_chunks)
-    : ShenandoahElasticMonotonicTask(heap, coordinator, "Shenandoah Update References")
+    : ShenandoahElasticTask(heap, coordinator, "Shenandoah Update References")
     , _generation(generation)
     , _work_chunks(work_chunks)
   {
@@ -916,7 +916,7 @@ void ShenandoahGenerationalHeap::update_heap_references(ShenandoahGeneration* ge
 
   if (ShenandoahEnableCardStats) {
     // Only do this if we are collecting card stats
-    const uint nworkers = eligible_workers();
+    const uint nworkers = concurrent_workers_target();
     ShenandoahScanRemembered* card_scan = old_generation()->card_scan();
     assert(card_scan != nullptr, "Card table must exist when card stats are enabled");
     card_scan->log_card_stats(nworkers, CARD_STAT_UPDATE_REFS);

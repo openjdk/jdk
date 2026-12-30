@@ -36,7 +36,7 @@ class ShenandoahCollectionSet;
 
 // Unlike ShenandoahEvacuationTask, this iterates over all regions rather than just the collection set.
 // This is needed in order to promote regions if age() >= tenure threshold.
-class ShenandoahGenerationalEvacuationTask : public ShenandoahElasticMonotonicTask {
+class ShenandoahGenerationalEvacuationTask : public ShenandoahElasticTask {
   ShenandoahGenerationalHeap* _heap;
   ShenandoahCollectionSet* _collection_set;
   ShenandoahRegionIterator _regions;

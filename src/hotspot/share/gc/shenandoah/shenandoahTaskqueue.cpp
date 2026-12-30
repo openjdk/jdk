@@ -151,7 +151,7 @@ bool ShenandoahTaskQueueSegment::is_fully_free() const {
 }
 
 ShenandoahTaskQueueSet::ShenandoahTaskQueueSet(uint queue_count) :
-  _queue_count(queue_count), _active_workers(0), _num_segments(0), _peak_scan_depth(0),  _shared_count(0) {
+  _queue_count(queue_count), _online_queues(0), _num_segments(0), _peak_scan_depth(0),  _shared_count(0) {
   assert(queue_count > 0, "At least one queue");
 
   size_t bytes = align_up(_queue_count * TQ_GRANULE, os::vm_allocation_granularity());
@@ -184,7 +184,7 @@ ShenandoahTaskQueueSet::~ShenandoahTaskQueueSet() {
 }
 
 bool ShenandoahTaskQueueSet::is_empty() {
-  for (uint i = 0; i < _active_workers.load_relaxed(); i++) {
+  for (uint i = 0; i < _online_queues.load_relaxed(); i++) {
     ShenandoahTaskQueue* q = queue(i);
     if (!q->is_empty()) {
       return false;
@@ -194,7 +194,7 @@ bool ShenandoahTaskQueueSet::is_empty() {
 }
 
 void ShenandoahTaskQueueSet::clear() {
-  for (uint i = 0; i < _active_workers.load_relaxed(); i++) {
+  for (uint i = 0; i < _online_queues.load_relaxed(); i++) {
     queue(i)->clear();
   }
 
@@ -216,9 +216,7 @@ void ShenandoahTaskQueueSet::trim() {
   }
 
   // Make queues reacquire their chunks from the head.
-  for (uint i = 0; i < _active_workers.load_relaxed(); i++) {
-    queue(i)->flush();
-  }
+  flush();
 
   // Simple hysteresis: trim to half the excess segments.
   size_t min_for_queues = _queue_count / ShenandoahTaskQueueSegment::SEGMENT_SIZE + 1;
@@ -251,35 +249,41 @@ void ShenandoahTaskQueueSet::trim() {
     trimmed, num_segments, num_segments * ShenandoahTaskQueueSegment::size_in_bytes() / K);
 }
 
-void ShenandoahTaskQueueSet::resize(uint new_active) {
-  assert(new_active > 0 && new_active <= _queue_count, "Must be");
-  uint cur_active = _active_workers.load_relaxed();
+void ShenandoahTaskQueueSet::resize(uint new_online) {
+  assert(new_online > 0 && new_online <= _queue_count, "Must be");
+  uint cur_online = _online_queues.load_relaxed();
 
   // If anything changed, flush the work, online newly active queues, offline newly dormant queues.
-  if (cur_active != new_active) {
-    for (uint i = 0; i < cur_active; i++) {
+  if (cur_online != new_online) {
+    for (uint i = 0; i < cur_online; i++) {
       queue(i)->flush();
     }
-    for (uint i = cur_active; i < new_active; i++) {
+    for (uint i = cur_online; i < new_online; i++) {
       ShenandoahTaskQueue* q = queue_raw(i);
       assert(!q->is_online(), "Must be offline");
       q->online();
     }
-    for (uint i = new_active; i < cur_active; i++) {
+    for (uint i = new_online; i < cur_online; i++) {
       queue(i)->offline();
     }
-    _active_workers.store_relaxed(new_active);
+    _online_queues.store_relaxed(new_online);
   }
 
 #ifdef ASSERT
   for (uint i = 0; i < _queue_count; i++) {
-    if (i < new_active) {
+    if (i < new_online) {
       assert(queue_raw(i)->is_online(), "Must be online");
     } else {
       assert(!queue_raw(i)->is_online(), "Must be offline");
     }
   }
 #endif
+}
+
+void ShenandoahTaskQueueSet::flush() {
+  for (uint i = 0; i < _online_queues.load_relaxed(); i++) {
+    queue(i)->flush();
+  }
 }
 
 ShenandoahTaskTerminator::ShenandoahTaskTerminator(uint workers, ShenandoahTaskQueueSet *queues) :
@@ -317,4 +321,15 @@ bool ShenandoahTaskTerminator::offer_termination(bool cancellable) {
       case Retry:     break;
     }
   }
+}
+
+bool ShenandoahTaskTerminator::try_join() {
+  uint active = _active_workers.load_relaxed();
+  while (active != 0) {
+    if (_active_workers.compare_set(active, active + 1, memory_order_seq_cst)) {
+      return true;
+    }
+    active = _active_workers.load_relaxed();
+  }
+  return false;
 }

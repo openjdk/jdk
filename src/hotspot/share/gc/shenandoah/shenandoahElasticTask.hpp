@@ -38,21 +38,26 @@ class ShenandoahTaskTerminator;
  * protocol for a thread work group. Shenandoah uses this idiom to increase
  * the number of workers during a concurrent gc phase when allocation
  * stalls are experienced. All threads in the work group are 'active',
- * however, only N threads will perform work (N = shHeap::eligible_workers).
+ * however, only N threads will perform work (N = shHeap::concurrent_workers_target).
  * The remaining threads will immediately wait for admission. These threads
  * are woken to check their eligibility after each marking stride completes.
  * If N has increased (in response to an allocation failure), the reserved
  * threads will cease waiting and begin claiming work.
  */
 
-// Holds fields to be shared by elastic tasks, needs to be
-// reachable by shController so that _admitted can be increased.
 class ShenandoahElasticTaskCoordinator {
-  size_t _admitted; // allowed concurrent worker count
-  size_t _capable;  // outstanding participants (must be less than or equal to _admitted).
-  Monitor _gate;    // serialize admitted/capable changes
+  size_t _initial;    // initial count of admitted workers, changes only at reset
+  size_t _admitted;   // allowed concurrent worker count
+  size_t _incomplete; // participants that have been admitted, but haven't called complete
+  Monitor _gate;      // serialize admitted/capable changes
 
 public:
+  enum AdmissionResult {
+    Initial,  // This thread is part of the initial admissions
+    Late,     // This thread was admitted later, after the initial batch
+    Dismissed // This thread was released, but all the work was complete
+  };
+
   ShenandoahElasticTaskCoordinator();
 
   // Must read concurrent worker count under _gate to prevent losing updates
@@ -60,38 +65,48 @@ public:
   void reset(const ShenandoahController* controller);
 
   // Called by mutators when they experience an allocation stall
-  void increase_workers(size_t max_concurrent_workers);
+  void increase_admissions_to(size_t max_concurrent_workers);
 
   // Called by workers when they have finished (or can no longer work)
   void complete();
 
   // Called by workers. Blocks if the worker is not allowed to work.
-  // Returns true when the worker is granted admission to the task.
-  // Returns false if the work is completed by other workers (blocked worker was never admitted)
-  bool wait_for_admission();
+  // Returns an enumerated value indicating the admission outcome.
+  AdmissionResult wait_for_admission();
 
+  // The initial number of threads to be admitted (changed only during reset).
+  size_t initial_admissions() const {
+    return _initial;
+  }
 private:
   // True when there are no longer participants with remaining work. Must hold _gate lock
   bool is_done() const;
 };
 
-class ShenandoahElasticMonotonicTask : public WorkerTask {
-  ShenandoahElasticTaskCoordinator* _coordinator;
-
+class ShenandoahElasticTask : public WorkerTask {
 protected:
+  ShenandoahElasticTaskCoordinator* _coordinator;
   ShenandoahHeap* _heap;
 
 public:
-  ShenandoahElasticMonotonicTask(ShenandoahHeap* heap, ShenandoahElasticTaskCoordinator* coordinator, const char* name)
+  ShenandoahElasticTask(ShenandoahHeap* heap, ShenandoahElasticTaskCoordinator* coordinator, const char* name)
     : WorkerTask(name)
     , _coordinator(coordinator)
     , _heap(heap) {
   }
 
+  ShenandoahElasticTask(ShenandoahElasticTaskCoordinator* coordinator, const char* name);
+
   void work(uint worker_id) override;
 
 protected:
   virtual void do_work(uint worker_id) = 0;
+
+  // Override this to deal with threads that were admitted to work after the
+  // initial batch of workers started
+  virtual bool on_late_admission(uint worker_id) {
+    return true;
+  }
 };
 
 #endif //SHARE_GC_SHENANDOAH_SHENANDOAHELASTICTASK_HPP

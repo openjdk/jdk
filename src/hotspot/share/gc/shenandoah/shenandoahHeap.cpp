@@ -1099,11 +1099,11 @@ public:
   }
 };
 
-class ShenandoahEvacuationTask : public ShenandoahElasticMonotonicTask {
+class ShenandoahEvacuationTask : public ShenandoahElasticTask {
   ShenandoahCollectionSet* const _cs;
 public:
   ShenandoahEvacuationTask(ShenandoahHeap* sh, ShenandoahElasticTaskCoordinator* coordinator, ShenandoahCollectionSet* cs)
-    : ShenandoahElasticMonotonicTask(sh, coordinator, "Shenandoah Evacuation"),
+    : ShenandoahElasticTask(sh, coordinator, "Shenandoah Evacuation"),
     _cs(cs) {
   }
 
@@ -2268,8 +2268,8 @@ uint ShenandoahHeap::max_workers() {
   return _max_workers;
 }
 
-uint ShenandoahHeap::eligible_workers() const {
-  return checked_cast<uint>(control_thread()->concurrent_worker_count());
+uint ShenandoahHeap::concurrent_workers_target() const {
+  return checked_cast<uint>(control_thread()->concurrent_workers_target());
 }
 
 void ShenandoahHeap::stop() {
@@ -2457,12 +2457,12 @@ ShenandoahVerifier* ShenandoahHeap::verifier() {
   return _verifier;
 }
 
-class ShenandoahUpdateHeapRefsTask : public ShenandoahElasticMonotonicTask {
+class ShenandoahUpdateHeapRefsTask : public ShenandoahElasticTask {
   ShenandoahRegionIterator _regions;
 
 public:
   explicit ShenandoahUpdateHeapRefsTask(ShenandoahHeap* heap, ShenandoahElasticTaskCoordinator* coordinator)
-    : ShenandoahElasticMonotonicTask(heap, coordinator, "Shenandoah Update References") {
+    : ShenandoahElasticTask(heap, coordinator, "Shenandoah Update References") {
   }
 
 protected:

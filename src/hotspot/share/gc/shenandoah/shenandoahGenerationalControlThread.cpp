@@ -283,8 +283,8 @@ void ShenandoahGenerationalControlThread::run_gc_cycle(const ShenandoahGCRequest
     _heap->print_after_gc();
   }
 
-  // Try to reduce concurrent workers
-  decrease_concurrent_worker_count();
+  // Try to reduce concurrent workers target
+  decrease_concurrent_workers_target();
 
   _heap->free_set()->log_status_under_lock();
 

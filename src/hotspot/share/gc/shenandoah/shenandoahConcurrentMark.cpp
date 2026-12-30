@@ -28,6 +28,7 @@
 #include "gc/shenandoah/shenandoahBarrierSet.inline.hpp"
 #include "gc/shenandoah/shenandoahClosures.inline.hpp"
 #include "gc/shenandoah/shenandoahConcurrentMark.hpp"
+#include "gc/shenandoah/shenandoahElasticTask.hpp"
 #include "gc/shenandoah/shenandoahGeneration.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahMark.inline.hpp"
@@ -43,21 +44,24 @@
 #include "runtime/threads.hpp"
 
 template <ShenandoahGenerationType GENERATION>
-class ShenandoahConcurrentMarkingTask : public WorkerTask {
-private:
+class ShenandoahConcurrentMarkingTask : public ShenandoahElasticTask {
   ShenandoahConcurrentMark* const _cm;
   ShenandoahTaskTerminator* const _terminator;
 
 public:
-  ShenandoahConcurrentMarkingTask(ShenandoahConcurrentMark* cm, ShenandoahTaskTerminator* terminator) :
-    WorkerTask("Shenandoah Concurrent Mark"), _cm(cm), _terminator(terminator) {
+  ShenandoahConcurrentMarkingTask(ShenandoahElasticTaskCoordinator* coordinator, ShenandoahConcurrentMark* cm, ShenandoahTaskTerminator* terminator)
+    : ShenandoahElasticTask(coordinator, "Shenandoah Concurrent Mark")
+    , _cm(cm), _terminator(terminator) {
   }
 
-  void work(uint worker_id) {
-    ShenandoahConcurrentWorkerSession worker_session(worker_id);
+protected:
+  void do_work(uint worker_id) override {
     ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_mark, ShenandoahPhaseTimings::Work, worker_id, true);
-    SuspendibleThreadSetJoiner stsj;
     _cm->mark_loop<GENERATION, /* cancellable = */ true>(worker_id, _terminator);
+  }
+
+  bool on_late_admission(uint worker_id) override {
+    return _terminator->try_join();
   }
 };
 
@@ -170,7 +174,7 @@ void ShenandoahConcurrentMark::mark_concurrent_roots() {
 void ShenandoahConcurrentMark::concurrent_mark() {
   ShenandoahHeap* const heap = ShenandoahHeap::heap();
   WorkerThreads* workers = heap->workers();
-  uint nworkers = workers->active_workers();
+  uint nworkers = workers->max_workers();
   task_queues()->resize(nworkers);
   if (old_task_queues() != nullptr) {
     old_task_queues()->resize(nworkers);
@@ -179,33 +183,37 @@ void ShenandoahConcurrentMark::concurrent_mark() {
   ShenandoahGenerationType gen_type = _generation->type();
   if (gen_type == YOUNG) {
     _remembered_set_scanner.reset();
+  } else if (gen_type == OLD) {
+    // resize may do nothing to our old queues because the number of online queues
+    // hasn't changed. However, the number of workers initially admitted might not
+    // be the same. For this reason, we must not leave incomplete stacks attached to
+    // queues for workers that were not admitted for this round of old marking.
+    task_queues()->flush();
   }
 
   ShenandoahSATBMarkQueueSet& qset = ShenandoahBarrierSet::satb_mark_queue_set();
   ShenandoahFlushSATBHandshakeClosure flush_satb(qset);
   for (uint flushes = 0; flushes < ShenandoahMaxSATBBufferFlushes; flushes++) {
+    ShenandoahElasticTaskCoordinator* coordinator = heap->control_thread()->reset_task_coordinator();
+    ShenandoahTaskTerminator terminator(coordinator->initial_admissions(), task_queues());
     switch (gen_type) {
       case YOUNG: {
-        ShenandoahTaskTerminator terminator(nworkers, task_queues());
-        ShenandoahConcurrentMarkingTask<YOUNG> task(this, &terminator);
+        ShenandoahConcurrentMarkingTask<YOUNG> task(coordinator, this, &terminator);
         workers->run_task(&task);
         break;
       }
       case OLD: {
-        ShenandoahTaskTerminator terminator(nworkers, task_queues());
-        ShenandoahConcurrentMarkingTask<OLD> task(this, &terminator);
+        ShenandoahConcurrentMarkingTask<OLD> task(coordinator, this, &terminator);
         workers->run_task(&task);
         break;
       }
       case GLOBAL: {
-        ShenandoahTaskTerminator terminator(nworkers, task_queues());
-        ShenandoahConcurrentMarkingTask<GLOBAL> task(this, &terminator);
+        ShenandoahConcurrentMarkingTask<GLOBAL> task(coordinator, this, &terminator);
         workers->run_task(&task);
         break;
       }
       case NON_GEN: {
-        ShenandoahTaskTerminator terminator(nworkers, task_queues());
-        ShenandoahConcurrentMarkingTask<NON_GEN> task(this, &terminator);
+        ShenandoahConcurrentMarkingTask<NON_GEN> task(coordinator, this, &terminator);
         workers->run_task(&task);
         break;
       }

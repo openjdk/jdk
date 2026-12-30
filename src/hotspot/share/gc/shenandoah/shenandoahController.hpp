@@ -87,17 +87,17 @@ protected:
   shenandoah_padding(3);
 
   // Written by control thread and mutators, clamped between ConcGCThreads and ParallelGCThreads.
-  Atomic<size_t> _concurrent_worker_count;
+  Atomic<size_t> _concurrent_workers_target;
   shenandoah_padding(4);
 
   // Increments the internal GC count.
   void update_gc_id();
 
   // Increase worker count when a stall is reported. Called from mutator thread.
-  void increase_concurrent_worker_count();
+  void increase_concurrent_workers_target();
 
   // Decrease worker count if no stalls were detected in a cycle. Called from control thread.
-  void decrease_concurrent_worker_count();
+  void decrease_concurrent_workers_target();
 
   // Returns the total number of allocation stalls during a cycle
   size_t alloc_stall_count() const {
@@ -131,8 +131,8 @@ public:
   void handle_alloc_failure_full();
 
   // Return suggested number of concurrent worker threads
-  size_t concurrent_worker_count() const {
-    return _concurrent_worker_count.load_relaxed();
+  size_t concurrent_workers_target() const {
+    return _concurrent_workers_target.load_relaxed();
   }
 
   // Return the value of a monotonic increasing GC count, maintained by the control thread.
