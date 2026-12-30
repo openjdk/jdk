@@ -45,7 +45,7 @@ public class EarlyClassInit {
             .setProductionChecker((OutputAnalyzer out) -> {
                     out.shouldContain("java.lang.Object (aot-inited, early)")
                        .shouldContain("No early init java.lang.ClassLoader: needs runtimeSetup()")
-                       .shouldContain("No early init java.security.SecureClassLoader: super type java.lang.ClassLoader not initialized")
+                       .shouldContain("No early init java.security.SecureClassLoader: needs runtimeSetup()")
                        .shouldContain("Calling java.lang.ClassLoader::runtimeSetup()")
                        .shouldContain("java.security.SecureClassLoader (aot-inited)");
                     out.shouldContain("HelloWorld");

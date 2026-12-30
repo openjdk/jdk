@@ -184,7 +184,7 @@ void ShenandoahPLAB::retire() {
   reset_promoted();
   set_actual_size(0);
   if (not_promoted > 0) {
-    log_debug(gc, plab)("Retire PLAB, unexpend unpromoted: %zu", not_promoted * HeapWordSize);
+    log_debug(gc, plab)("Retire PLAB, unexpend unpromoted: %zu", not_promoted);
     _heap->old_generation()->unexpend_promoted(not_promoted);
   }
 

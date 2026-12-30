@@ -4,1461 +4,1476 @@
     __ bind(back);
 
 // ArithOp
-    __ add(r26, r23, r13, Assembler::LSL, 32);         //       add     x26, x23, x13, LSL #32
-    __ sub(r12, r24, r9, Assembler::LSR, 37);          //       sub     x12, x24, x9, LSR #37
-    __ adds(r28, r15, r8, Assembler::ASR, 39);         //       adds    x28, x15, x8, ASR #39
-    __ subs(r7, r28, r30, Assembler::ASR, 57);         //       subs    x7, x28, x30, ASR #57
-    __ addw(r9, r22, r27, Assembler::ASR, 15);         //       add     w9, w22, w27, ASR #15
-    __ subw(r3, r13, r17, Assembler::ASR, 30);         //       sub     w3, w13, w17, ASR #30
-    __ addsw(r14, r26, r8, Assembler::ASR, 17);        //       adds    w14, w26, w8, ASR #17
-    __ subsw(r0, r22, r12, Assembler::ASR, 21);        //       subs    w0, w22, w12, ASR #21
-    __ andr(r0, r15, r26, Assembler::LSL, 20);         //       and     x0, x15, x26, LSL #20
-    __ orr(r26, r5, r17, Assembler::LSL, 61);          //       orr     x26, x5, x17, LSL #61
-    __ eor(r24, r13, r2, Assembler::LSL, 32);          //       eor     x24, x13, x2, LSL #32
-    __ ands(r28, r3, r17, Assembler::ASR, 35);         //       ands    x28, x3, x17, ASR #35
-    __ andw(r25, r16, r29, Assembler::LSR, 18);        //       and     w25, w16, w29, LSR #18
-    __ orrw(r13, r17, r11, Assembler::LSR, 9);         //       orr     w13, w17, w11, LSR #9
-    __ eorw(r5, r5, r17, Assembler::LSR, 15);          //       eor     w5, w5, w17, LSR #15
-    __ andsw(r2, r23, r27, Assembler::ASR, 26);        //       ands    w2, w23, w27, ASR #26
-    __ bic(r27, r28, r16, Assembler::LSR, 45);         //       bic     x27, x28, x16, LSR #45
-    __ orn(r8, r25, r26, Assembler::ASR, 37);          //       orn     x8, x25, x26, ASR #37
-    __ eon(r29, r17, r13, Assembler::LSR, 63);         //       eon     x29, x17, x13, LSR #63
-    __ bics(r28, r24, r2, Assembler::LSR, 31);         //       bics    x28, x24, x2, LSR #31
-    __ bicw(r19, r26, r7, Assembler::ASR, 3);          //       bic     w19, w26, w7, ASR #3
-    __ ornw(r6, r24, r10, Assembler::ASR, 3);          //       orn     w6, w24, w10, ASR #3
-    __ eonw(r4, r21, r1, Assembler::LSR, 29);          //       eon     w4, w21, w1, LSR #29
-    __ bicsw(r16, r21, r0, Assembler::LSR, 19);        //       bics    w16, w21, w0, LSR #19
+    __ add(r27, r12, r24, Assembler::LSR, 5);                        // add     x27, x12, x24, LSR #5
+    __ sub(r8, r30, r16, Assembler::LSR, 51);                        // sub     x8, x30, x16, LSR #51
+    __ adds(r29, r25, r26, Assembler::LSR, 61);                      // adds    x29, x25, x26, LSR #61
+    __ subs(r11, r17, r28, Assembler::LSL, 17);                      // subs    x11, x17, x28, LSL #17
+    __ addw(r9, r4, r24, Assembler::LSL, 16);                        // add     w9, w4, w24, LSL #16
+    __ subw(r29, r17, r22, Assembler::ASR, 9);                       // sub     w29, w17, w22, ASR #9
+    __ addsw(r9, r3, r23, Assembler::LSL, 21);                       // adds    w9, w3, w23, LSL #21
+    __ subsw(r15, r17, r3, Assembler::LSR, 27);                      // subs    w15, w17, w3, LSR #27
+    __ andr(r10, r19, r20, Assembler::LSL, 61);                      // and     x10, x19, x20, LSL #61
+    __ orr(r14, r27, r16, Assembler::LSR, 7);                        // orr     x14, x27, x16, LSR #7
+    __ eor(r25, r29, r17, Assembler::LSL, 11);                       // eor     x25, x29, x17, LSL #11
+    __ ands(r23, r26, r12, Assembler::ASR, 0);                       // ands    x23, x26, x12, ASR #0
+    __ andw(r19, r15, r26, Assembler::LSR, 15);                      // and     w19, w15, w26, LSR #15
+    __ orrw(r23, r10, r22, Assembler::LSL, 12);                      // orr     w23, w10, w22, LSL #12
+    __ eorw(r29, r17, r7, Assembler::LSL, 9);                        // eor     w29, w17, w7, LSL #9
+    __ andsw(r25, r17, r14, Assembler::LSL, 5);                      // ands    w25, w17, w14, LSL #5
+    __ bic(r10, r28, r16, Assembler::LSR, 13);                       // bic     x10, x28, x16, LSR #13
+    __ orn(r9, r17, r9, Assembler::ASR, 15);                         // orn     x9, x17, x9, ASR #15
+    __ eon(r17, r10, r26, Assembler::ASR, 26);                       // eon     x17, x10, x26, ASR #26
+    __ bics(r30, r25, r19, Assembler::ASR, 36);                      // bics    x30, x25, x19, ASR #36
+    __ bicw(r14, r2, r19, Assembler::LSR, 20);                       // bic     w14, w2, w19, LSR #20
+    __ ornw(r17, r7, r9, Assembler::LSL, 12);                        // orn     w17, w7, w9, LSL #12
+    __ eonw(r26, r5, r1, Assembler::ASR, 16);                        // eon     w26, w5, w1, ASR #16
+    __ bicsw(r15, r2, r2, Assembler::ASR, 8);                        // bics    w15, w2, w2, ASR #8
 
 // AddSubImmOp
-    __ addw(r17, r12, 379u);                           //       add     w17, w12, #379
-    __ addsw(r30, r1, 22u);                            //       adds    w30, w1, #22
-    __ subw(r29, r5, 126u);                            //       sub     w29, w5, #126
-    __ subsw(r6, r24, 960u);                           //       subs    w6, w24, #960
-    __ add(r0, r13, 104u);                             //       add     x0, x13, #104
-    __ adds(r8, r6, 663u);                             //       adds    x8, x6, #663
-    __ sub(r10, r5, 516u);                             //       sub     x10, x5, #516
-    __ subs(r1, r3, 1012u);                            //       subs    x1, x3, #1012
+    __ addw(r28, r4, 79u);                                           // add     w28, w4, #79
+    __ addsw(r26, r2, 801u);                                         // adds    w26, w2, #801
+    __ subw(r26, r22, 564u);                                         // sub     w26, w22, #564
+    __ subsw(r16, r25, 482u);                                        // subs    w16, w25, #482
+    __ add(r27, r6, 858u);                                           // add     x27, x6, #858
+    __ adds(r17, r8, 922u);                                          // adds    x17, x8, #922
+    __ sub(r15, r21, 731u);                                          // sub     x15, x21, #731
+    __ subs(r2, r10, 236u);                                          // subs    x2, x10, #236
 
 // LogicalImmOp
-    __ andw(r6, r11, 4294049777ull);                   //       and     w6, w11, #0xfff1fff1
-    __ orrw(r28, r5, 4294966791ull);                   //       orr     w28, w5, #0xfffffe07
-    __ eorw(r1, r20, 134217216ull);                    //       eor     w1, w20, #0x7fffe00
-    __ andsw(r7, r17, 1048576ull);                     //       ands    w7, w17, #0x100000
-    __ andr(r14, r12, 9223372036854775808ull);         //       and     x14, x12, #0x8000000000000000
-    __ orr(r9, r11, 562675075514368ull);               //       orr     x9, x11, #0x1ffc000000000
-    __ eor(r17, r0, 18014398509481728ull);             //       eor     x17, x0, #0x3fffffffffff00
-    __ ands(r1, r8, 18446744073705357315ull);          //       ands    x1, x8, #0xffffffffffc00003
+    __ andw(r15, r17, 268427264ull);                                 // and     w15, w17, #0xfffe000
+    __ orrw(r7, r0, 7864320ull);                                     // orr     w7, w0, #0x780000
+    __ eorw(r22, r7, 130023424ull);                                  // eor     w22, w7, #0x7c00000
+    __ andsw(r10, r13, 2097120ull);                                  // ands    w10, w13, #0x1fffe0
+    __ andr(r25, r4, 536608768ull);                                  // and     x25, x4, #0x1ffc0000
+    __ orr(r26, r17, 4194300ull);                                    // orr     x26, x17, #0x3ffffc
+    __ eor(r3, r20, 211106232532992ull);                             // eor     x3, x20, #0xc00000000000
+    __ ands(r12, r2, 70368743653376ull);                             // ands    x12, x2, #0x3ffffff80000
 
 // AbsOp
-    __ b(__ pc());                                     //       b       .
-    __ b(back);                                        //       b       back
-    __ b(forth);                                       //       b       forth
-    __ bl(__ pc());                                    //       bl      .
-    __ bl(back);                                       //       bl      back
-    __ bl(forth);                                      //       bl      forth
+    __ b(__ pc());                                                   // b       .
+    __ b(back);                                                      // b       back
+    __ b(forth);                                                     // b       forth
+    __ bl(__ pc());                                                  // bl      .
+    __ bl(back);                                                     // bl      back
+    __ bl(forth);                                                    // bl      forth
 
 // RegAndAbsOp
-    __ cbzw(r10, __ pc());                             //       cbz     w10, .
-    __ cbzw(r10, back);                                //       cbz     w10, back
-    __ cbzw(r10, forth);                               //       cbz     w10, forth
-    __ cbnzw(r8, __ pc());                             //       cbnz    w8, .
-    __ cbnzw(r8, back);                                //       cbnz    w8, back
-    __ cbnzw(r8, forth);                               //       cbnz    w8, forth
-    __ cbz(r11, __ pc());                              //       cbz     x11, .
-    __ cbz(r11, back);                                 //       cbz     x11, back
-    __ cbz(r11, forth);                                //       cbz     x11, forth
-    __ cbnz(r29, __ pc());                             //       cbnz    x29, .
-    __ cbnz(r29, back);                                //       cbnz    x29, back
-    __ cbnz(r29, forth);                               //       cbnz    x29, forth
-    __ adr(r19, __ pc());                              //       adr     x19, .
-    __ adr(r19, back);                                 //       adr     x19, back
-    __ adr(r19, forth);                                //       adr     x19, forth
-    __ _adrp(r19, __ pc());                            //       adrp    x19, .
+    __ cbzw(r1, __ pc());                                            // cbz     w1, .
+    __ cbzw(r1, back);                                               // cbz     w1, back
+    __ cbzw(r1, forth);                                              // cbz     w1, forth
+    __ cbnzw(r19, __ pc());                                          // cbnz    w19, .
+    __ cbnzw(r19, back);                                             // cbnz    w19, back
+    __ cbnzw(r19, forth);                                            // cbnz    w19, forth
+    __ cbz(r0, __ pc());                                             // cbz     x0, .
+    __ cbz(r0, back);                                                // cbz     x0, back
+    __ cbz(r0, forth);                                               // cbz     x0, forth
+    __ cbnz(r6, __ pc());                                            // cbnz    x6, .
+    __ cbnz(r6, back);                                               // cbnz    x6, back
+    __ cbnz(r6, forth);                                              // cbnz    x6, forth
+    __ adr(r30, __ pc());                                            // adr     x30, .
+    __ adr(r30, back);                                               // adr     x30, back
+    __ adr(r30, forth);                                              // adr     x30, forth
+    __ _adrp(r5, __ pc());                                           // adrp    x5, .
 
 // RegImmAbsOp
-    __ tbz(r22, 6, __ pc());                           //       tbz     x22, #6, .
-    __ tbz(r22, 6, back);                              //       tbz     x22, #6, back
-    __ tbz(r22, 6, forth);                             //       tbz     x22, #6, forth
-    __ tbnz(r12, 11, __ pc());                         //       tbnz    x12, #11, .
-    __ tbnz(r12, 11, back);                            //       tbnz    x12, #11, back
-    __ tbnz(r12, 11, forth);                           //       tbnz    x12, #11, forth
+    __ tbz(r22, 3, __ pc());                                         // tbz     x22, #3, .
+    __ tbz(r22, 3, back);                                            // tbz     x22, #3, back
+    __ tbz(r22, 3, forth);                                           // tbz     x22, #3, forth
+    __ tbnz(r15, 6, __ pc());                                        // tbnz    x15, #6, .
+    __ tbnz(r15, 6, back);                                           // tbnz    x15, #6, back
+    __ tbnz(r15, 6, forth);                                          // tbnz    x15, #6, forth
 
 // MoveWideImmOp
-    __ movnw(r0, 6301, 0);                             //       movn    w0, #6301, lsl 0
-    __ movzw(r7, 20886, 0);                            //       movz    w7, #20886, lsl 0
-    __ movkw(r27, 18617, 0);                           //       movk    w27, #18617, lsl 0
-    __ movn(r12, 22998, 16);                           //       movn    x12, #22998, lsl 16
-    __ movz(r20, 1532, 16);                            //       movz    x20, #1532, lsl 16
-    __ movk(r8, 5167, 32);                             //       movk    x8, #5167, lsl 32
+    __ movnw(r23, 4003, 0);                                          // movn    w23, #4003, lsl 0
+    __ movzw(r17, 27893, 0);                                         // movz    w17, #27893, lsl 0
+    __ movkw(r26, 17034, 0);                                         // movk    w26, #17034, lsl 0
+    __ movn(r7, 4716, 32);                                           // movn    x7, #4716, lsl 32
+    __ movz(r11, 28578, 16);                                         // movz    x11, #28578, lsl 16
+    __ movk(r1, 30613, 0);                                           // movk    x1, #30613, lsl 0
 
 // BitfieldOp
-    __ sbfm(r15, r17, 24, 28);                         //       sbfm    x15, x17, #24, #28
-    __ bfmw(r15, r9, 14, 25);                          //       bfm     w15, w9, #14, #25
-    __ ubfmw(r27, r25, 6, 31);                         //       ubfm    w27, w25, #6, #31
-    __ sbfm(r19, r2, 23, 31);                          //       sbfm    x19, x2, #23, #31
-    __ bfm(r12, r21, 10, 6);                           //       bfm     x12, x21, #10, #6
-    __ ubfm(r22, r0, 26, 16);                          //       ubfm    x22, x0, #26, #16
+    __ sbfm(r19, r3, 25, 12);                                        // sbfm    x19, x3, #25, #12
+    __ bfmw(r8, r11, 30, 10);                                        // bfm     w8, w11, #30, #10
+    __ ubfmw(r22, r21, 13, 3);                                       // ubfm    w22, w21, #13, #3
+    __ sbfm(r25, r21, 10, 10);                                       // sbfm    x25, x21, #10, #10
+    __ bfm(r10, r16, 16, 7);                                         // bfm     x10, x16, #16, #7
+    __ ubfm(r19, r29, 28, 11);                                       // ubfm    x19, x29, #28, #11
 
 // ExtractOp
-    __ extrw(r3, r3, r20, 27);                         //       extr    w3, w3, w20, #27
-    __ extr(r8, r30, r3, 54);                          //       extr    x8, x30, x3, #54
+    __ extrw(r0, r15, r21, 26);                                      // extr    w0, w15, w21, #26
+    __ extr(r28, r17, r27, 39);                                      // extr    x28, x17, x27, #39
 
 // CondBranchOp
-    __ br(Assembler::EQ, __ pc());                     //       b.EQ    .
-    __ br(Assembler::EQ, back);                        //       b.EQ    back
-    __ br(Assembler::EQ, forth);                       //       b.EQ    forth
-    __ br(Assembler::NE, __ pc());                     //       b.NE    .
-    __ br(Assembler::NE, back);                        //       b.NE    back
-    __ br(Assembler::NE, forth);                       //       b.NE    forth
-    __ br(Assembler::HS, __ pc());                     //       b.HS    .
-    __ br(Assembler::HS, back);                        //       b.HS    back
-    __ br(Assembler::HS, forth);                       //       b.HS    forth
-    __ br(Assembler::CS, __ pc());                     //       b.CS    .
-    __ br(Assembler::CS, back);                        //       b.CS    back
-    __ br(Assembler::CS, forth);                       //       b.CS    forth
-    __ br(Assembler::LO, __ pc());                     //       b.LO    .
-    __ br(Assembler::LO, back);                        //       b.LO    back
-    __ br(Assembler::LO, forth);                       //       b.LO    forth
-    __ br(Assembler::CC, __ pc());                     //       b.CC    .
-    __ br(Assembler::CC, back);                        //       b.CC    back
-    __ br(Assembler::CC, forth);                       //       b.CC    forth
-    __ br(Assembler::MI, __ pc());                     //       b.MI    .
-    __ br(Assembler::MI, back);                        //       b.MI    back
-    __ br(Assembler::MI, forth);                       //       b.MI    forth
-    __ br(Assembler::PL, __ pc());                     //       b.PL    .
-    __ br(Assembler::PL, back);                        //       b.PL    back
-    __ br(Assembler::PL, forth);                       //       b.PL    forth
-    __ br(Assembler::VS, __ pc());                     //       b.VS    .
-    __ br(Assembler::VS, back);                        //       b.VS    back
-    __ br(Assembler::VS, forth);                       //       b.VS    forth
-    __ br(Assembler::VC, __ pc());                     //       b.VC    .
-    __ br(Assembler::VC, back);                        //       b.VC    back
-    __ br(Assembler::VC, forth);                       //       b.VC    forth
-    __ br(Assembler::HI, __ pc());                     //       b.HI    .
-    __ br(Assembler::HI, back);                        //       b.HI    back
-    __ br(Assembler::HI, forth);                       //       b.HI    forth
-    __ br(Assembler::LS, __ pc());                     //       b.LS    .
-    __ br(Assembler::LS, back);                        //       b.LS    back
-    __ br(Assembler::LS, forth);                       //       b.LS    forth
-    __ br(Assembler::GE, __ pc());                     //       b.GE    .
-    __ br(Assembler::GE, back);                        //       b.GE    back
-    __ br(Assembler::GE, forth);                       //       b.GE    forth
-    __ br(Assembler::LT, __ pc());                     //       b.LT    .
-    __ br(Assembler::LT, back);                        //       b.LT    back
-    __ br(Assembler::LT, forth);                       //       b.LT    forth
-    __ br(Assembler::GT, __ pc());                     //       b.GT    .
-    __ br(Assembler::GT, back);                        //       b.GT    back
-    __ br(Assembler::GT, forth);                       //       b.GT    forth
-    __ br(Assembler::LE, __ pc());                     //       b.LE    .
-    __ br(Assembler::LE, back);                        //       b.LE    back
-    __ br(Assembler::LE, forth);                       //       b.LE    forth
-    __ br(Assembler::AL, __ pc());                     //       b.AL    .
-    __ br(Assembler::AL, back);                        //       b.AL    back
-    __ br(Assembler::AL, forth);                       //       b.AL    forth
-    __ br(Assembler::NV, __ pc());                     //       b.NV    .
-    __ br(Assembler::NV, back);                        //       b.NV    back
-    __ br(Assembler::NV, forth);                       //       b.NV    forth
+    __ br(Assembler::EQ, __ pc());                                   // b.EQ    .
+    __ br(Assembler::EQ, back);                                      // b.EQ    back
+    __ br(Assembler::EQ, forth);                                     // b.EQ    forth
+    __ br(Assembler::NE, __ pc());                                   // b.NE    .
+    __ br(Assembler::NE, back);                                      // b.NE    back
+    __ br(Assembler::NE, forth);                                     // b.NE    forth
+    __ br(Assembler::HS, __ pc());                                   // b.HS    .
+    __ br(Assembler::HS, back);                                      // b.HS    back
+    __ br(Assembler::HS, forth);                                     // b.HS    forth
+    __ br(Assembler::CS, __ pc());                                   // b.CS    .
+    __ br(Assembler::CS, back);                                      // b.CS    back
+    __ br(Assembler::CS, forth);                                     // b.CS    forth
+    __ br(Assembler::LO, __ pc());                                   // b.LO    .
+    __ br(Assembler::LO, back);                                      // b.LO    back
+    __ br(Assembler::LO, forth);                                     // b.LO    forth
+    __ br(Assembler::CC, __ pc());                                   // b.CC    .
+    __ br(Assembler::CC, back);                                      // b.CC    back
+    __ br(Assembler::CC, forth);                                     // b.CC    forth
+    __ br(Assembler::MI, __ pc());                                   // b.MI    .
+    __ br(Assembler::MI, back);                                      // b.MI    back
+    __ br(Assembler::MI, forth);                                     // b.MI    forth
+    __ br(Assembler::PL, __ pc());                                   // b.PL    .
+    __ br(Assembler::PL, back);                                      // b.PL    back
+    __ br(Assembler::PL, forth);                                     // b.PL    forth
+    __ br(Assembler::VS, __ pc());                                   // b.VS    .
+    __ br(Assembler::VS, back);                                      // b.VS    back
+    __ br(Assembler::VS, forth);                                     // b.VS    forth
+    __ br(Assembler::VC, __ pc());                                   // b.VC    .
+    __ br(Assembler::VC, back);                                      // b.VC    back
+    __ br(Assembler::VC, forth);                                     // b.VC    forth
+    __ br(Assembler::HI, __ pc());                                   // b.HI    .
+    __ br(Assembler::HI, back);                                      // b.HI    back
+    __ br(Assembler::HI, forth);                                     // b.HI    forth
+    __ br(Assembler::LS, __ pc());                                   // b.LS    .
+    __ br(Assembler::LS, back);                                      // b.LS    back
+    __ br(Assembler::LS, forth);                                     // b.LS    forth
+    __ br(Assembler::GE, __ pc());                                   // b.GE    .
+    __ br(Assembler::GE, back);                                      // b.GE    back
+    __ br(Assembler::GE, forth);                                     // b.GE    forth
+    __ br(Assembler::LT, __ pc());                                   // b.LT    .
+    __ br(Assembler::LT, back);                                      // b.LT    back
+    __ br(Assembler::LT, forth);                                     // b.LT    forth
+    __ br(Assembler::GT, __ pc());                                   // b.GT    .
+    __ br(Assembler::GT, back);                                      // b.GT    back
+    __ br(Assembler::GT, forth);                                     // b.GT    forth
+    __ br(Assembler::LE, __ pc());                                   // b.LE    .
+    __ br(Assembler::LE, back);                                      // b.LE    back
+    __ br(Assembler::LE, forth);                                     // b.LE    forth
+    __ br(Assembler::AL, __ pc());                                   // b.AL    .
+    __ br(Assembler::AL, back);                                      // b.AL    back
+    __ br(Assembler::AL, forth);                                     // b.AL    forth
+    __ br(Assembler::NV, __ pc());                                   // b.NV    .
+    __ br(Assembler::NV, back);                                      // b.NV    back
+    __ br(Assembler::NV, forth);                                     // b.NV    forth
 
 // ImmOp
-    __ svc(12999);                                     //       svc     #12999
-    __ hvc(2665);                                      //       hvc     #2665
-    __ smc(9002);                                      //       smc     #9002
-    __ brk(14843);                                     //       brk     #14843
-    __ hlt(25964);                                     //       hlt     #25964
-    __ udf(28225);                                     //       udf     #28225
+    __ svc(23406);                                                   // svc     #23406
+    __ hvc(25470);                                                   // hvc     #25470
+    __ smc(16445);                                                   // smc     #16445
+    __ brk(10054);                                                   // brk     #10054
+    __ hlt(815);                                                     // hlt     #815
+    __ udf(30012);                                                   // udf     #30012
 
 // Op
-    __ nop();                                          //       nop
-    __ yield();                                        //       yield
-    __ wfe();                                          //       wfe
-    __ sev();                                          //       sev
-    __ sevl();                                         //       sevl
-    __ autia1716();                                    //       autia1716
-    __ autiasp();                                      //       autiasp
-    __ autiaz();                                       //       autiaz
-    __ autib1716();                                    //       autib1716
-    __ autibsp();                                      //       autibsp
-    __ autibz();                                       //       autibz
-    __ pacia1716();                                    //       pacia1716
-    __ paciasp();                                      //       paciasp
-    __ paciaz();                                       //       paciaz
-    __ pacib1716();                                    //       pacib1716
-    __ pacibsp();                                      //       pacibsp
-    __ pacibz();                                       //       pacibz
-    __ eret();                                         //       eret
-    __ drps();                                         //       drps
-    __ isb();                                          //       isb
-    __ sb();                                           //       sb
+    __ nop();                                                        // nop
+    __ yield();                                                      // yield
+    __ wfe();                                                        // wfe
+    __ sev();                                                        // sev
+    __ sevl();                                                       // sevl
+    __ autia1716();                                                  // autia1716
+    __ autiasp();                                                    // autiasp
+    __ autiaz();                                                     // autiaz
+    __ autib1716();                                                  // autib1716
+    __ autibsp();                                                    // autibsp
+    __ autibz();                                                     // autibz
+    __ pacia1716();                                                  // pacia1716
+    __ paciasp();                                                    // paciasp
+    __ paciaz();                                                     // paciaz
+    __ pacib1716();                                                  // pacib1716
+    __ pacibsp();                                                    // pacibsp
+    __ pacibz();                                                     // pacibz
+    __ eret();                                                       // eret
+    __ drps();                                                       // drps
+    __ isb();                                                        // isb
+    __ sb();                                                         // sb
 
 // OneRegOp
-    __ wfet(r4);                                       //       wfet    x4
+    __ wfet(r23);                                                    // wfet    x23
 
 // PostfixExceptionOp
-    __ wfi();                                          //       wfi
-    __ xpaclri();                                      //       xpaclri
+    __ wfi();                                                        // wfi
+    __ xpaclri();                                                    // xpaclri
 
 // SystemOp
-    __ dsb(Assembler::ISHLD);                          //       dsb     ISHLD
-    __ dmb(Assembler::ISHST);                          //       dmb     ISHST
+    __ dsb(Assembler::OSHST);                                        // dsb     OSHST
+    __ dmb(Assembler::NSH);                                          // dmb     NSH
 
 // OneRegOp
-    __ br(r10);                                        //       br      x10
-    __ blr(r27);                                       //       blr     x27
-    __ paciza(r8);                                     //       paciza  x8
-    __ pacizb(r0);                                     //       pacizb  x0
-    __ pacdza(r1);                                     //       pacdza  x1
-    __ pacdzb(r21);                                    //       pacdzb  x21
-    __ autiza(r17);                                    //       autiza  x17
-    __ autizb(r29);                                    //       autizb  x29
-    __ autdza(r29);                                    //       autdza  x29
-    __ autdzb(r28);                                    //       autdzb  x28
-    __ xpacd(r1);                                      //       xpacd   x1
-    __ braaz(r23);                                     //       braaz   x23
-    __ brabz(r21);                                     //       brabz   x21
-    __ blraaz(r20);                                    //       blraaz  x20
-    __ blrabz(r22);                                    //       blrabz  x22
+    __ br(r23);                                                      // br      x23
+    __ blr(r1);                                                      // blr     x1
+    __ paciza(r17);                                                  // paciza  x17
+    __ pacizb(r8);                                                   // pacizb  x8
+    __ pacdza(r4);                                                   // pacdza  x4
+    __ pacdzb(r7);                                                   // pacdzb  x7
+    __ autiza(r24);                                                  // autiza  x24
+    __ autizb(r30);                                                  // autizb  x30
+    __ autdza(r15);                                                  // autdza  x15
+    __ autdzb(r11);                                                  // autdzb  x11
+    __ xpacd(r19);                                                   // xpacd   x19
+    __ braaz(r9);                                                    // braaz   x9
+    __ brabz(r21);                                                   // brabz   x21
+    __ blraaz(r11);                                                  // blraaz  x11
+    __ blrabz(r17);                                                  // blrabz  x17
 
 // SystemOneRegOp
-    __ msr(3, 4, 4, 1, r27);                           //       msr     fpsr, x27
+    __ msr(3, 4, 4, 1, r30);                                         // msr     fpsr, x30
 
 // SystemOneRegOp
-    __ msr(3, 4, 2, 0, r19);                           //       msr     nzcv, x19
+    __ msr(3, 4, 2, 0, r28);                                         // msr     nzcv, x28
 
 // OneRegSystemOp
-    __ mrs(3, 4, 4, 1, r11);                           //       mrs     x11, fpsr
+    __ mrs(3, 4, 4, 1, r20);                                         // mrs     x20, fpsr
 
 // OneRegSystemOp
-    __ mrs(3, 4, 2, 0, r16);                           //       mrs     x16, nzcv
+    __ mrs(3, 4, 2, 0, r27);                                         // mrs     x27, nzcv
 
 // OneRegSystemOp
-    __ mrs(3, 0, 0, 7, r6);                            //       mrs     x6, dczid_el0
+    __ mrs(3, 0, 0, 7, r19);                                         // mrs     x19, dczid_el0
 
 // OneRegSystemOp
-    __ mrs(3, 0, 0, 1, r17);                           //       mrs     x17, ctr_el0
+    __ mrs(3, 0, 0, 1, r4);                                          // mrs     x4, ctr_el0
 
 // OneRegSystemOp
-    __ mrs(3, 14, 0, 6, r0);                           //       mrs     x0, cntvctss_el0
+    __ mrs(3, 14, 0, 6, r22);                                        // mrs     x22, cntvctss_el0
 
 // PostfixExceptionOneRegOp
-    __ xpaci(r4);                                      //       xpaci   x4
+    __ xpaci(r9);                                                    // xpaci   x9
 
 // LoadStoreExclusiveOp
-    __ stxr(r10, r24, r22);                            //       stxr    w10, x24, [x22]
-    __ stlxr(r10, r19, r1);                            //       stlxr   w10, x19, [x1]
-    __ ldxr(r5, r30);                                  //       ldxr    x5, [x30]
-    __ ldaxr(r8, r12);                                 //       ldaxr   x8, [x12]
-    __ stlr(r17, r9);                                  //       stlr    x17, [x9]
-    __ ldar(r14, r7);                                  //       ldar    x14, [x7]
+    __ stxr(r12, r23, r13);                                          // stxr    w12, x23, [x13]
+    __ stlxr(r26, r20, r2);                                          // stlxr   w26, x20, [x2]
+    __ ldxr(r0, r19);                                                // ldxr    x0, [x19]
+    __ ldaxr(r6, r22);                                               // ldaxr   x6, [x22]
+    __ stlr(r10, r5);                                                // stlr    x10, [x5]
+    __ ldar(r7, r20);                                                // ldar    x7, [x20]
 
 // LoadStoreExclusiveOp
-    __ stxrw(r1, r5, r16);                             //       stxr    w1, w5, [x16]
-    __ stlxrw(r2, r12, r10);                           //       stlxr   w2, w12, [x10]
-    __ ldxrw(r12, r3);                                 //       ldxr    w12, [x3]
-    __ ldaxrw(r28, r14);                               //       ldaxr   w28, [x14]
-    __ stlrw(r26, r30);                                //       stlr    w26, [x30]
-    __ ldarw(r10, r14);                                //       ldar    w10, [x14]
+    __ stxrw(r14, r12, r22);                                         // stxr    w14, w12, [x22]
+    __ stlxrw(r28, r21, r17);                                        // stlxr   w28, w21, [x17]
+    __ ldxrw(r27, r13);                                              // ldxr    w27, [x13]
+    __ ldaxrw(r1, r12);                                              // ldaxr   w1, [x12]
+    __ stlrw(r27, r22);                                              // stlr    w27, [x22]
+    __ ldarw(r17, r13);                                              // ldar    w17, [x13]
 
 // LoadStoreExclusiveOp
-    __ stxrh(r21, r13, r9);                            //       stxrh   w21, w13, [x9]
-    __ stlxrh(r22, r27, r28);                          //       stlxrh  w22, w27, [x28]
-    __ ldxrh(r19, r11);                                //       ldxrh   w19, [x11]
-    __ ldaxrh(r30, r19);                               //       ldaxrh  w30, [x19]
-    __ stlrh(r2, r23);                                 //       stlrh   w2, [x23]
-    __ ldarh(r1, r0);                                  //       ldarh   w1, [x0]
+    __ stxrh(r24, r21, r22);                                         // stxrh   w24, w21, [x22]
+    __ stlxrh(r1, r5, r14);                                          // stlxrh  w1, w5, [x14]
+    __ ldxrh(r2, r8);                                                // ldxrh   w2, [x8]
+    __ ldaxrh(r22, r5);                                              // ldaxrh  w22, [x5]
+    __ stlrh(r14, r16);                                              // stlrh   w14, [x16]
+    __ ldarh(r28, r15);                                              // ldarh   w28, [x15]
 
 // LoadStoreExclusiveOp
-    __ stxrb(r12, r16, r13);                           //       stxrb   w12, w16, [x13]
-    __ stlxrb(r15, r17, r21);                          //       stlxrb  w15, w17, [x21]
-    __ ldxrb(r13, r11);                                //       ldxrb   w13, [x11]
-    __ ldaxrb(r30, r8);                                //       ldaxrb  w30, [x8]
-    __ stlrb(r24, r13);                                //       stlrb   w24, [x13]
-    __ ldarb(r11, r1);                                 //       ldarb   w11, [x1]
+    __ stxrb(r29, r17, r19);                                         // stxrb   w29, w17, [x19]
+    __ stlxrb(r24, r0, r28);                                         // stlxrb  w24, w0, [x28]
+    __ ldxrb(r1, r15);                                               // ldxrb   w1, [x15]
+    __ ldaxrb(r10, r9);                                              // ldaxrb  w10, [x9]
+    __ stlrb(r26, r14);                                              // stlrb   w26, [x14]
+    __ ldarb(r1, r25);                                               // ldarb   w1, [x25]
 
 // LoadStoreExclusiveOp
-    __ ldxp(r26, r21, r27);                            //       ldxp    x26, x21, [x27]
-    __ ldaxp(r13, r20, r3);                            //       ldaxp   x13, x20, [x3]
-    __ stxp(r12, r6, r1, r29);                         //       stxp    w12, x6, x1, [x29]
-    __ stlxp(r6, r4, r11, r16);                        //       stlxp   w6, x4, x11, [x16]
+    __ ldxp(r26, r28, r25);                                          // ldxp    x26, x28, [x25]
+    __ ldaxp(r13, r6, r17);                                          // ldaxp   x13, x6, [x17]
+    __ stxp(r30, r20, r2, r26);                                      // stxp    w30, x20, x2, [x26]
+    __ stlxp(r23, r4, r0, r12);                                      // stlxp   w23, x4, x0, [x12]
 
 // LoadStoreExclusiveOp
-    __ ldxpw(r4, r30, r12);                            //       ldxp    w4, w30, [x12]
-    __ ldaxpw(r21, r27, r15);                          //       ldaxp   w21, w27, [x15]
-    __ stxpw(r28, r9, r15, r20);                       //       stxp    w28, w9, w15, [x20]
-    __ stlxpw(r6, r17, r10, r29);                      //       stlxp   w6, w17, w10, [x29]
+    __ ldxpw(r30, r21, r13);                                         // ldxp    w30, w21, [x13]
+    __ ldaxpw(r10, r0, r6);                                          // ldaxp   w10, w0, [x6]
+    __ stxpw(r0, r22, r24, r26);                                     // stxp    w0, w22, w24, [x26]
+    __ stlxpw(r21, r16, r19, r3);                                    // stlxp   w21, w16, w19, [x3]
 
 // base_plus_unscaled_offset
 // LoadStoreOp
-    __ str(r25, Address(r27, -243));                   //       str     x25, [x27, -243]
-    __ strw(r4, Address(r2, 39));                      //       str     w4, [x2, 39]
-    __ strb(r23, Address(r4, 14));                     //       strb    w23, [x4, 14]
-    __ strh(r12, Address(r30, 23));                    //       strh    w12, [x30, 23]
-    __ ldr(r26, Address(r17, 51));                     //       ldr     x26, [x17, 51]
-    __ ldrw(r1, Address(r29, -50));                    //       ldr     w1, [x29, -50]
-    __ ldrb(r17, Address(r1, -9));                     //       ldrb    w17, [x1, -9]
-    __ ldrh(r10, Address(r11, -19));                   //       ldrh    w10, [x11, -19]
-    __ ldrsb(r21, Address(r11, -9));                   //       ldrsb   x21, [x11, -9]
-    __ ldrsh(r16, Address(r19, -52));                  //       ldrsh   x16, [x19, -52]
-    __ ldrshw(r28, Address(r24, 11));                  //       ldrsh   w28, [x24, 11]
-    __ ldrsw(r24, Address(r15, 53));                   //       ldrsw   x24, [x15, 53]
-    __ ldrd(v3, Address(r21, -139));                   //       ldr     d3, [x21, -139]
-    __ ldrs(v2, Address(r23, -123));                   //       ldr     s2, [x23, -123]
-    __ strd(v6, Address(r2, -245));                    //       str     d6, [x2, -245]
-    __ strs(v5, Address(r6, 52));                      //       str     s5, [x6, 52]
+    __ str(r15, Address(r6, 55));                                    // str     x15, [x6, 55]
+    __ strw(r27, Address(r27, -27));                                 // str     w27, [x27, -27]
+    __ strb(r8, Address(r8, 9));                                     // strb    w8, [x8, 9]
+    __ strh(r30, Address(r27, -59));                                 // strh    w30, [x27, -59]
+    __ ldr(r11, Address(r17, -235));                                 // ldr     x11, [x17, -235]
+    __ ldrw(r4, Address(r27, -83));                                  // ldr     w4, [x27, -83]
+    __ ldrb(r8, Address(r8, -11));                                   // ldrb    w8, [x8, -11]
+    __ ldrh(r15, Address(r5, 10));                                   // ldrh    w15, [x5, 10]
+    __ ldrsb(r26, Address(r23, -29));                                // ldrsb   x26, [x23, -29]
+    __ ldrsh(r26, Address(r10, -11));                                // ldrsh   x26, [x10, -11]
+    __ ldrshw(r9, Address(r25, -21));                                // ldrsh   w9, [x25, -21]
+    __ ldrsw(r25, Address(r10, 47));                                 // ldrsw   x25, [x10, 47]
 
 // pre
 // LoadStoreOp
-    __ str(r20, Address(__ pre(r5, -206)));            //       str     x20, [x5, -206]!
-    __ strw(r8, Address(__ pre(r12, -98)));            //       str     w8, [x12, -98]!
-    __ strb(r20, Address(__ pre(r2, -29)));            //       strb    w20, [x2, -29]!
-    __ strh(r14, Address(__ pre(r29, -59)));           //       strh    w14, [x29, -59]!
-    __ ldr(r13, Address(__ pre(r29, 8)));              //       ldr     x13, [x29, 8]!
-    __ ldrw(r24, Address(__ pre(r19, -35)));           //       ldr     w24, [x19, -35]!
-    __ ldrb(r3, Address(__ pre(r27, -10)));            //       ldrb    w3, [x27, -10]!
-    __ ldrh(r17, Address(__ pre(r1, -9)));             //       ldrh    w17, [x1, -9]!
-    __ ldrsb(r17, Address(__ pre(r19, -7)));           //       ldrsb   x17, [x19, -7]!
-    __ ldrsh(r21, Address(__ pre(r11, -26)));          //       ldrsh   x21, [x11, -26]!
-    __ ldrshw(r1, Address(__ pre(r9, -30)));           //       ldrsh   w1, [x9, -30]!
-    __ ldrsw(r21, Address(__ pre(r23, -124)));         //       ldrsw   x21, [x23, -124]!
-    __ ldrd(v24, Address(__ pre(r20, -17)));           //       ldr     d24, [x20, -17]!
-    __ ldrs(v22, Address(__ pre(r8, -65)));            //       ldr     s22, [x8, -65]!
-    __ strd(v6, Address(__ pre(r16, -86)));            //       str     d6, [x16, -86]!
-    __ strs(v5, Address(__ pre(r29, -54)));            //       str     s5, [x29, -54]!
+    __ str(r16, Address(__ pre(r9, -143)));                          // str     x16, [x9, -143]!
+    __ strw(r7, Address(__ pre(r8, 21)));                            // str     w7, [x8, 21]!
+    __ strb(r16, Address(__ pre(r14, -5)));                          // strb    w16, [x14, -5]!
+    __ strh(r26, Address(__ pre(r6, -49)));                          // strh    w26, [x6, -49]!
+    __ ldr(r15, Address(__ pre(r4, -155)));                          // ldr     x15, [x4, -155]!
+    __ ldrw(r21, Address(__ pre(r22, 46)));                          // ldr     w21, [x22, 46]!
+    __ ldrb(r16, Address(__ pre(r4, 7)));                            // ldrb    w16, [x4, 7]!
+    __ ldrh(r2, Address(__ pre(r16, -45)));                          // ldrh    w2, [x16, -45]!
+    __ ldrsb(r28, Address(__ pre(r14, -28)));                        // ldrsb   x28, [x14, -28]!
+    __ ldrsh(r2, Address(__ pre(r22, -45)));                         // ldrsh   x2, [x22, -45]!
+    __ ldrshw(r29, Address(__ pre(r20, 12)));                        // ldrsh   w29, [x20, 12]!
+    __ ldrsw(r5, Address(__ pre(r9, -29)));                          // ldrsw   x5, [x9, -29]!
 
 // post
 // LoadStoreOp
-    __ str(r29, Address(__ post(r28, -147)));          //       str     x29, [x28], -147
-    __ strw(r4, Address(__ post(r24, -87)));           //       str     w4, [x24], -87
-    __ strb(r13, Address(__ post(r9, -11)));           //       strb    w13, [x9], -11
-    __ strh(r26, Address(__ post(r7, -14)));           //       strh    w26, [x7], -14
-    __ ldr(r13, Address(__ post(r3, -229)));           //       ldr     x13, [x3], -229
-    __ ldrw(r1, Address(__ post(r5, 48)));             //       ldr     w1, [x5], 48
-    __ ldrb(r8, Address(__ post(r13, -17)));           //       ldrb    w8, [x13], -17
-    __ ldrh(r23, Address(__ post(r20, -53)));          //       ldrh    w23, [x20], -53
-    __ ldrsb(r20, Address(__ post(r6, -1)));           //       ldrsb   x20, [x6], -1
-    __ ldrsh(r9, Address(__ post(r17, -42)));          //       ldrsh   x9, [x17], -42
-    __ ldrshw(r21, Address(__ post(r6, -15)));         //       ldrsh   w21, [x6], -15
-    __ ldrsw(r10, Address(__ post(r13, -15)));         //       ldrsw   x10, [x13], -15
-    __ ldrd(v8, Address(__ post(r0, -66)));            //       ldr     d8, [x0], -66
-    __ ldrs(v10, Address(__ post(r17, -55)));          //       ldr     s10, [x17], -55
-    __ strd(v4, Address(__ post(r13, 2)));             //       str     d4, [x13], 2
-    __ strs(v13, Address(__ post(r0, -85)));           //       str     s13, [x0], -85
+    __ str(r26, Address(__ post(r12, -223)));                        // str     x26, [x12], -223
+    __ strw(r13, Address(__ post(r4, -67)));                         // str     w13, [x4], -67
+    __ strb(r20, Address(__ post(r14, -27)));                        // strb    w20, [x14], -27
+    __ strh(r10, Address(__ post(r3, -4)));                          // strh    w10, [x3], -4
+    __ ldr(r23, Address(__ post(r14, -157)));                        // ldr     x23, [x14], -157
+    __ ldrw(r9, Address(__ post(r30, -97)));                         // ldr     w9, [x30], -97
+    __ ldrb(r25, Address(__ post(r6, 1)));                           // ldrb    w25, [x6], 1
+    __ ldrh(r16, Address(__ post(r22, -59)));                        // ldrh    w16, [x22], -59
+    __ ldrsb(r13, Address(__ post(r29, -27)));                       // ldrsb   x13, [x29], -27
+    __ ldrsh(r0, Address(__ post(r26, -11)));                        // ldrsh   x0, [x26], -11
+    __ ldrshw(r2, Address(__ post(r3, -61)));                        // ldrsh   w2, [x3], -61
+    __ ldrsw(r20, Address(__ post(r29, -39)));                       // ldrsw   x20, [x29], -39
 
 // base_plus_reg
 // LoadStoreOp
-    __ str(r12, Address(r27, r6, Address::sxtw(0)));   //       str     x12, [x27, w6, sxtw #0]
-    __ strw(r0, Address(r8, r16, Address::lsl(0)));    //       str     w0, [x8, x16, lsl #0]
-    __ strb(r0, Address(r4, r26, Address::sxtx(0)));   //       strb    w0, [x4, x26, sxtx #0]
-    __ strh(r14, Address(r25, r5, Address::sxtw(1)));  //       strh    w14, [x25, w5, sxtw #1]
-    __ ldr(r9, Address(r4, r17, Address::uxtw(0)));    //       ldr     x9, [x4, w17, uxtw #0]
-    __ ldrw(r27, Address(r4, r7, Address::lsl(0)));    //       ldr     w27, [x4, x7, lsl #0]
-    __ ldrb(r15, Address(r17, r30, Address::sxtw(0))); //       ldrb    w15, [x17, w30, sxtw #0]
-    __ ldrh(r16, Address(r0, r22, Address::sxtw(0)));  //       ldrh    w16, [x0, w22, sxtw #0]
-    __ ldrsb(r22, Address(r10, r30, Address::sxtx(0))); //      ldrsb   x22, [x10, x30, sxtx #0]
-    __ ldrsh(r29, Address(r21, r10, Address::sxtx(1))); //      ldrsh   x29, [x21, x10, sxtx #1]
-    __ ldrshw(r3, Address(r11, r19, Address::uxtw(0))); //      ldrsh   w3, [x11, w19, uxtw #0]
-    __ ldrsw(r13, Address(r28, r29, Address::uxtw(2))); //      ldrsw   x13, [x28, w29, uxtw #2]
-    __ ldrd(v24, Address(r29, r5, Address::sxtx(3)));  //       ldr     d24, [x29, x5, sxtx #3]
-    __ ldrs(v6, Address(r8, r8, Address::sxtw(2)));    //       ldr     s6, [x8, w8, sxtw #2]
-    __ strd(v30, Address(r24, r24, Address::sxtw(0))); //       str     d30, [x24, w24, sxtw #0]
-    __ strs(v20, Address(r17, r12, Address::sxtx(2))); //       str     s20, [x17, x12, sxtx #2]
+    __ str(r11, Address(r4, r6, Address::uxtw(3)));                  // str     x11, [x4, w6, uxtw #3]
+    __ strw(r11, Address(r22, r0, Address::uxtw(2)));                // str     w11, [x22, w0, uxtw #2]
+    __ strb(r30, Address(r22, r30, Address::sxtw(0)));               // strb    w30, [x22, w30, sxtw #0]
+    __ strh(r5, Address(r9, r9, Address::uxtw(1)));                  // strh    w5, [x9, w9, uxtw #1]
+    __ ldr(r9, Address(r12, r28, Address::lsl(0)));                  // ldr     x9, [x12, x28, lsl #0]
+    __ ldrw(r22, Address(r11, r13, Address::sxtx(0)));               // ldr     w22, [x11, x13, sxtx #0]
+    __ ldrb(r20, Address(r2, r4, Address::sxtx(0)));                 // ldrb    w20, [x2, x4, sxtx #0]
+    __ ldrh(r0, Address(r11, r2, Address::sxtx(1)));                 // ldrh    w0, [x11, x2, sxtx #1]
+    __ ldrsb(r2, Address(r13, r30, Address::sxtw(0)));               // ldrsb   x2, [x13, w30, sxtw #0]
+    __ ldrsh(r5, Address(r30, r5, Address::sxtx(1)));                // ldrsh   x5, [x30, x5, sxtx #1]
+    __ ldrshw(r14, Address(r24, r13, Address::lsl(1)));              // ldrsh   w14, [x24, x13, lsl #1]
+    __ ldrsw(r0, Address(r20, r20, Address::sxtx(2)));               // ldrsw   x0, [x20, x20, sxtx #2]
 
 // base_plus_scaled_offset
 // LoadStoreOp
-    __ str(r13, Address(r19, 15936));                  //       str     x13, [x19, 15936]
-    __ strw(r19, Address(r23, 6816));                  //       str     w19, [x23, 6816]
-    __ strb(r23, Address(r29, 1566));                  //       strb    w23, [x29, 1566]
-    __ strh(r22, Address(r11, 4024));                  //       strh    w22, [x11, 4024]
-    __ ldr(r3, Address(r10, 15136));                   //       ldr     x3, [x10, 15136]
-    __ ldrw(r8, Address(r16, 7804));                   //       ldr     w8, [x16, 7804]
-    __ ldrb(r23, Address(r20, 1673));                  //       ldrb    w23, [x20, 1673]
-    __ ldrh(r2, Address(r1, 3994));                    //       ldrh    w2, [x1, 3994]
-    __ ldrsb(r4, Address(r17, 1801));                  //       ldrsb   x4, [x17, 1801]
-    __ ldrsh(r20, Address(r27, 3600));                 //       ldrsh   x20, [x27, 3600]
-    __ ldrshw(r25, Address(r14, 4048));                //       ldrsh   w25, [x14, 4048]
-    __ ldrsw(r26, Address(r10, 7512));                 //       ldrsw   x26, [x10, 7512]
-    __ ldrd(v9, Address(r3, 13872));                   //       ldr     d9, [x3, 13872]
-    __ ldrs(v28, Address(r12, 6460));                  //       ldr     s28, [x12, 6460]
-    __ strd(v11, Address(r23, 14768));                 //       str     d11, [x23, 14768]
-    __ strs(v15, Address(r3, 8012));                   //       str     s15, [x3, 8012]
+    __ str(r2, Address(r6, 14840));                                  // str     x2, [x6, 14840]
+    __ strw(r28, Address(r21, 6320));                                // str     w28, [x21, 6320]
+    __ strb(r23, Address(r21, 1835));                                // strb    w23, [x21, 1835]
+    __ strh(r25, Address(r8, 3420));                                 // strh    w25, [x8, 3420]
+    __ ldr(r13, Address(r8, 16368));                                 // ldr     x13, [x8, 16368]
+    __ ldrw(r30, Address(r27, 7864));                                // ldr     w30, [x27, 7864]
+    __ ldrb(r5, Address(r20, 1929));                                 // ldrb    w5, [x20, 1929]
+    __ ldrh(r11, Address(r3, 3964));                                 // ldrh    w11, [x3, 3964]
+    __ ldrsb(r20, Address(r20, 2025));                               // ldrsb   x20, [x20, 2025]
+    __ ldrsh(r0, Address(r30, 4076));                                // ldrsh   x0, [x30, 4076]
+    __ ldrshw(r11, Address(r11, 3404));                              // ldrsh   w11, [x11, 3404]
+    __ ldrsw(r24, Address(r1, 6492));                                // ldrsw   x24, [x1, 6492]
 
 // pcrel
 // LoadStoreOp
-    __ ldr(r10, __ pc());                              //       ldr     x10, .
-    __ ldrw(r16, __ pc());                             //       ldr     w16, .
+    __ ldr(r10, back);                                               // ldr     x10, back
+    __ ldrw(r6, __ pc());                                            // ldr     w6, .
 
 // LoadStoreOp
-    __ prfm(Address(r4, 99));                          //       prfm    PLDL1KEEP, [x4, 99]
+    __ prfm(Address(r29, -29));                                      // prfm    PLDL1KEEP, [x29, -29]
 
 // LoadStoreOp
-    __ prfm(__ pc());                                  //       prfm    PLDL1KEEP, .
+    __ prfm(__ pc());                                                // prfm    PLDL1KEEP, .
 
 // LoadStoreOp
-    __ prfm(Address(r4, r17, Address::sxtx(0)));       //       prfm    PLDL1KEEP, [x4, x17, sxtx #0]
+    __ prfm(Address(r2, r27, Address::lsl(3)));                      // prfm    PLDL1KEEP, [x2, x27, lsl #3]
 
 // LoadStoreOp
-    __ prfm(Address(r15, 13712));                      //       prfm    PLDL1KEEP, [x15, 13712]
+    __ prfm(Address(r2, 14928));                                     // prfm    PLDL1KEEP, [x2, 14928]
+
+// base_plus_unscaled_offset
+// LoadStoreFPOp
+    __ ldr(v2, __ S, Address(r17, -3));                              // ldr     s2, [x17, -3]
+    __ ldr(v27, __ D, Address(r1, -77));                             // ldr     d27, [x1, -77]
+    __ str(v20, __ S, Address(r19, 14));                             // str     s20, [x19, 14]
+    __ str(v5, __ D, Address(r17, -89));                             // str     d5, [x17, -89]
+
+// pre
+// LoadStoreFPOp
+    __ ldr(v16, __ S, Address(__ pre(r27, -80)));                    // ldr     s16, [x27, -80]!
+    __ ldr(v31, __ D, Address(__ pre(r11, -134)));                   // ldr     d31, [x11, -134]!
+    __ str(v15, __ S, Address(__ pre(r1, -2)));                      // str     s15, [x1, -2]!
+    __ str(v2, __ D, Address(__ pre(r26, -45)));                     // str     d2, [x26, -45]!
+
+// post
+// LoadStoreFPOp
+    __ ldr(v18, __ S, Address(__ post(r7, -57)));                    // ldr     s18, [x7], -57
+    __ ldr(v1, __ D, Address(__ post(r22, 53)));                     // ldr     d1, [x22], 53
+    __ str(v18, __ S, Address(__ post(r19, -84)));                   // str     s18, [x19], -84
+    __ str(v22, __ D, Address(__ post(r23, -231)));                  // str     d22, [x23], -231
+
+// base_plus_reg
+// LoadStoreFPOp
+    __ ldr(v19, __ S, Address(r21, r22, Address::lsl(0)));           // ldr     s19, [x21, x22, lsl #0]
+    __ ldr(v20, __ D, Address(r7, r11, Address::lsl(0)));            // ldr     d20, [x7, x11, lsl #0]
+    __ str(v13, __ S, Address(r17, r20, Address::uxtw(0)));          // str     s13, [x17, w20, uxtw #0]
+    __ str(v22, __ D, Address(r17, r24, Address::lsl(3)));           // str     d22, [x17, x24, lsl #3]
+
+// base_plus_scaled_offset
+// LoadStoreFPOp
+    __ ldr(v19, __ S, Address(r20, 7032));                           // ldr     s19, [x20, 7032]
+    __ ldr(v5, __ D, Address(r30, 16296));                           // ldr     d5, [x30, 16296]
+    __ str(v13, __ S, Address(r4, 6484));                            // str     s13, [x4, 6484]
+    __ str(v10, __ D, Address(r10, 15984));                          // str     d10, [x10, 15984]
 
 // AddSubCarryOp
-    __ adcw(r28, r10, r7);                             //       adc     w28, w10, w7
-    __ adcsw(r4, r15, r16);                            //       adcs    w4, w15, w16
-    __ sbcw(r2, r12, r20);                             //       sbc     w2, w12, w20
-    __ sbcsw(r29, r13, r13);                           //       sbcs    w29, w13, w13
-    __ adc(r14, r6, r12);                              //       adc     x14, x6, x12
-    __ adcs(r20, r12, r17);                            //       adcs    x20, x12, x17
-    __ sbc(r25, r30, r27);                             //       sbc     x25, x30, x27
-    __ sbcs(r11, r0, r17);                             //       sbcs    x11, x0, x17
+    __ adcw(r9, r0, r11);                                            // adc     w9, w0, w11
+    __ adcsw(r17, r17, r1);                                          // adcs    w17, w17, w1
+    __ sbcw(r23, r20, r4);                                           // sbc     w23, w20, w4
+    __ sbcsw(r11, r0, r15);                                          // sbcs    w11, w0, w15
+    __ adc(r20, r1, r0);                                             // adc     x20, x1, x0
+    __ adcs(r7, r1, r0);                                             // adcs    x7, x1, x0
+    __ sbc(r7, r30, r20);                                            // sbc     x7, x30, x20
+    __ sbcs(r10, r2, r26);                                           // sbcs    x10, x2, x26
 
 // AddSubExtendedOp
-    __ addw(r14, r7, r1, ext::sxtw, 2);                //       add     w14, w7, w1, sxtw #2
-    __ addsw(r29, r3, r27, ext::sxth, 1);              //       adds    w29, w3, w27, sxth #1
-    __ sub(r0, r13, r26, ext::sxtx, 2);                //       sub     x0, x13, x26, sxtx #2
-    __ subsw(r22, r17, r5, ext::uxtx, 2);              //       subs    w22, w17, w5, uxtx #2
-    __ add(r17, r30, r8, ext::sxtx, 3);                //       add     x17, x30, x8, sxtx #3
-    __ adds(r10, r19, r23, ext::sxtw, 3);              //       adds    x10, x19, x23, sxtw #3
-    __ sub(r6, r29, r5, ext::uxtw, 3);                 //       sub     x6, x29, x5, uxtw #3
-    __ subs(r19, r9, r13, ext::uxtw, 3);               //       subs    x19, x9, x13, uxtw #3
+    __ addw(r1, r11, r21, ext::uxtw, 4);                             // add     w1, w11, w21, uxtw #4
+    __ addsw(r28, r29, r6, ext::sxtw, 4);                            // adds    w28, w29, w6, sxtw #4
+    __ sub(r4, r11, r9, ext::sxth, 2);                               // sub     x4, x11, x9, sxth #2
+    __ subsw(r23, r25, r23, ext::sxtw, 4);                           // subs    w23, w25, w23, sxtw #4
+    __ add(r0, r13, r28, ext::sxtx, 3);                              // add     x0, x13, x28, sxtx #3
+    __ adds(r24, r1, r17, ext::sxtw, 1);                             // adds    x24, x1, x17, sxtw #1
+    __ sub(r30, r12, r5, ext::uxtw, 1);                              // sub     x30, x12, x5, uxtw #1
+    __ subs(r19, r27, r21, ext::uxth, 2);                            // subs    x19, x27, x21, uxth #2
 
 // ConditionalCompareOp
-    __ ccmnw(r22, r10, 2u, Assembler::VC);             //       ccmn    w22, w10, #2, VC
-    __ ccmpw(r13, r12, 10u, Assembler::LS);            //       ccmp    w13, w12, #10, LS
-    __ ccmn(r24, r16, 3u, Assembler::HS);              //       ccmn    x24, x16, #3, HS
-    __ ccmp(r7, r16, 14u, Assembler::CC);              //       ccmp    x7, x16, #14, CC
+    __ ccmnw(r10, r7, 0u, Assembler::PL);                            // ccmn    w10, w7, #0, PL
+    __ ccmpw(r30, r25, 2u, Assembler::CC);                           // ccmp    w30, w25, #2, CC
+    __ ccmn(r13, r29, 4u, Assembler::GT);                            // ccmn    x13, x29, #4, GT
+    __ ccmp(r19, r19, 10u, Assembler::VS);                           // ccmp    x19, x19, #10, VS
 
 // ConditionalCompareImmedOp
-    __ ccmnw(r22, 3, 5, Assembler::LS);                //       ccmn    w22, #3, #5, LS
-    __ ccmpw(r29, 27, 6, Assembler::LT);               //       ccmp    w29, #27, #6, LT
-    __ ccmn(r27, 10, 8, Assembler::CC);                //       ccmn    x27, #10, #8, CC
-    __ ccmp(r21, 23, 15, Assembler::GT);               //       ccmp    x21, #23, #15, GT
+    __ ccmnw(r25, 2, 0, Assembler::GE);                              // ccmn    w25, #2, #0, GE
+    __ ccmpw(r15, 18, 11, Assembler::HS);                            // ccmp    w15, #18, #11, HS
+    __ ccmn(r21, 15, 14, Assembler::LO);                             // ccmn    x21, #15, #14, LO
+    __ ccmp(r16, 25, 5, Assembler::LS);                              // ccmp    x16, #25, #5, LS
 
 // ConditionalSelectOp
-    __ cselw(r9, r27, r30, Assembler::CC);             //       csel    w9, w27, w30, CC
-    __ csincw(r29, r15, r29, Assembler::LE);           //       csinc   w29, w15, w29, LE
-    __ csinvw(r25, r21, r4, Assembler::EQ);            //       csinv   w25, w21, w4, EQ
-    __ csnegw(r17, r21, r29, Assembler::VS);           //       csneg   w17, w21, w29, VS
-    __ csel(r21, r20, r6, Assembler::HI);              //       csel    x21, x20, x6, HI
-    __ csinc(r30, r3, r21, Assembler::VC);             //       csinc   x30, x3, x21, VC
-    __ csinv(r11, r24, r0, Assembler::GT);             //       csinv   x11, x24, x0, GT
-    __ csneg(r25, r14, r3, Assembler::PL);             //       csneg   x25, x14, x3, PL
+    __ cselw(r10, r8, r25, Assembler::LE);                           // csel    w10, w8, w25, LE
+    __ csincw(r30, r12, r0, Assembler::VC);                          // csinc   w30, w12, w0, VC
+    __ csinvw(r16, r28, r9, Assembler::LE);                          // csinv   w16, w28, w9, LE
+    __ csnegw(r1, r24, r17, Assembler::VS);                          // csneg   w1, w24, w17, VS
+    __ csel(r29, r21, r1, Assembler::GT);                            // csel    x29, x21, x1, GT
+    __ csinc(r12, r23, r3, Assembler::GE);                           // csinc   x12, x23, x3, GE
+    __ csinv(r11, r15, r1, Assembler::EQ);                           // csinv   x11, x15, x1, EQ
+    __ csneg(r8, r23, r1, Assembler::VS);                            // csneg   x8, x23, x1, VS
 
 // TwoRegOp
-    __ rbitw(r17, r7);                                 //       rbit    w17, w7
-    __ rev16w(r15, r24);                               //       rev16   w15, w24
-    __ revw(r28, r17);                                 //       rev     w28, w17
-    __ clzw(r25, r2);                                  //       clz     w25, w2
-    __ clsw(r26, r28);                                 //       cls     w26, w28
-    __ rbit(r5, r25);                                  //       rbit    x5, x25
-    __ rev16(r26, r27);                                //       rev16   x26, x27
-    __ rev32(r16, r17);                                //       rev32   x16, x17
-    __ rev(r6, r21);                                   //       rev     x6, x21
-    __ clz(r12, r0);                                   //       clz     x12, x0
-    __ cls(r4, r12);                                   //       cls     x4, x12
-    __ pacia(r27, r17);                                //       pacia   x27, x17
-    __ pacib(r28, r28);                                //       pacib   x28, x28
-    __ pacda(r2, r17);                                 //       pacda   x2, x17
-    __ pacdb(r10, r15);                                //       pacdb   x10, x15
-    __ autia(r14, r14);                                //       autia   x14, x14
-    __ autib(r3, r25);                                 //       autib   x3, x25
-    __ autda(r15, r19);                                //       autda   x15, x19
-    __ autdb(r14, r5);                                 //       autdb   x14, x5
-    __ braa(r16, r4);                                  //       braa    x16, x4
-    __ brab(r26, r25);                                 //       brab    x26, x25
-    __ blraa(r4, r2);                                  //       blraa   x4, x2
-    __ blrab(r2, r12);                                 //       blrab   x2, x12
+    __ rbitw(r21, r21);                                              // rbit    w21, w21
+    __ rev16w(r17, r22);                                             // rev16   w17, w22
+    __ revw(r24, r29);                                               // rev     w24, w29
+    __ clzw(r9, r21);                                                // clz     w9, w21
+    __ clsw(r24, r6);                                                // cls     w24, w6
+    __ rbit(r24, r16);                                               // rbit    x24, x16
+    __ rev16(r16, r10);                                              // rev16   x16, x10
+    __ rev32(r12, r26);                                              // rev32   x12, x26
+    __ rev(r8, r6);                                                  // rev     x8, x6
+    __ clz(r3, r17);                                                 // clz     x3, x17
+    __ cls(r10, r25);                                                // cls     x10, x25
+    __ pacia(r30, r30);                                              // pacia   x30, x30
+    __ pacib(r29, r7);                                               // pacib   x29, x7
+    __ pacda(r17, r21);                                              // pacda   x17, x21
+    __ pacdb(r23, r17);                                              // pacdb   x23, x17
+    __ autia(r21, r28);                                              // autia   x21, x28
+    __ autib(r11, r5);                                               // autib   x11, x5
+    __ autda(r29, r27);                                              // autda   x29, x27
+    __ autdb(r28, r4);                                               // autdb   x28, x4
+    __ braa(r10, r27);                                               // braa    x10, x27
+    __ brab(r23, r26);                                               // brab    x23, x26
+    __ blraa(r0, r17);                                               // blraa   x0, x17
+    __ blrab(r26, r1);                                               // blrab   x26, x1
 
 // ThreeRegOp
-    __ udivw(r29, r17, r8);                            //       udiv    w29, w17, w8
-    __ sdivw(r7, r3, r4);                              //       sdiv    w7, w3, w4
-    __ lslvw(r25, r4, r26);                            //       lslv    w25, w4, w26
-    __ lsrvw(r25, r4, r17);                            //       lsrv    w25, w4, w17
-    __ asrvw(r0, r26, r17);                            //       asrv    w0, w26, w17
-    __ rorvw(r23, r15, r21);                           //       rorv    w23, w15, w21
-    __ udiv(r28, r17, r27);                            //       udiv    x28, x17, x27
-    __ sdiv(r10, r3, r0);                              //       sdiv    x10, x3, x0
-    __ lslv(r7, r25, r9);                              //       lslv    x7, x25, x9
-    __ lsrv(r6, r15, r29);                             //       lsrv    x6, x15, x29
-    __ asrv(r15, r10, r2);                             //       asrv    x15, x10, x2
-    __ rorv(r17, r7, r11);                             //       rorv    x17, x7, x11
-    __ umulh(r11, r23, r7);                            //       umulh   x11, x23, x7
-    __ smulh(r29, r23, r14);                           //       smulh   x29, x23, x14
+    __ udivw(r17, r4, r30);                                          // udiv    w17, w4, w30
+    __ sdivw(r11, r11, r9);                                          // sdiv    w11, w11, w9
+    __ lslvw(r20, r9, r10);                                          // lslv    w20, w9, w10
+    __ lsrvw(r15, r25, r12);                                         // lsrv    w15, w25, w12
+    __ asrvw(r19, r13, r5);                                          // asrv    w19, w13, w5
+    __ rorvw(r0, r25, r4);                                           // rorv    w0, w25, w4
+    __ udiv(r17, r1, r14);                                           // udiv    x17, x1, x14
+    __ sdiv(r4, r10, r29);                                           // sdiv    x4, x10, x29
+    __ lslv(r0, r30, r23);                                           // lslv    x0, x30, x23
+    __ lsrv(r15, r29, r30);                                          // lsrv    x15, x29, x30
+    __ asrv(r21, r26, r21);                                          // asrv    x21, x26, x21
+    __ rorv(r24, r8, r23);                                           // rorv    x24, x8, x23
+    __ umulh(r19, r6, r2);                                           // umulh   x19, x6, x2
+    __ smulh(r17, r29, r13);                                         // smulh   x17, x29, x13
 
 // FourRegMulOp
-    __ maddw(r27, r11, r11, r4);                       //       madd    w27, w11, w11, w4
-    __ msubw(r24, r12, r15, r14);                      //       msub    w24, w12, w15, w14
-    __ madd(r20, r11, r28, r13);                       //       madd    x20, x11, x28, x13
-    __ msub(r11, r12, r23, r30);                       //       msub    x11, x12, x23, x30
-    __ smaddl(r26, r14, r9, r13);                      //       smaddl  x26, w14, w9, x13
-    __ smsubl(r10, r7, r5, r29);                       //       smsubl  x10, w7, w5, x29
-    __ umaddl(r15, r3, r11, r12);                      //       umaddl  x15, w3, w11, x12
-    __ umsubl(r15, r30, r30, r17);                     //       umsubl  x15, w30, w30, x17
+    __ maddw(r8, r30, r26, r5);                                      // madd    w8, w30, w26, w5
+    __ msubw(r16, r5, r2, r21);                                      // msub    w16, w5, w2, w21
+    __ madd(r20, r5, r17, r3);                                       // madd    x20, x5, x17, x3
+    __ msub(r30, r16, r20, r25);                                     // msub    x30, x16, x20, x25
+    __ smaddl(r17, r19, r12, r24);                                   // smaddl  x17, w19, w12, x24
+    __ smsubl(r13, r8, r9, r9);                                      // smsubl  x13, w8, w9, x9
+    __ umaddl(r0, r13, r24, r26);                                    // umaddl  x0, w13, w24, x26
+    __ umsubl(r22, r8, r30, r8);                                     // umsubl  x22, w8, w30, x8
 
 // ThreeRegFloatOp
-    __ fabdh(v19, v21, v16);                           //       fabd    h19, h21, h16
-    __ fmulh(v15, v10, v21);                           //       fmul    h15, h10, h21
-    __ fdivh(v2, v10, v28);                            //       fdiv    h2, h10, h28
-    __ faddh(v7, v30, v31);                            //       fadd    h7, h30, h31
-    __ fsubh(v18, v1, v2);                             //       fsub    h18, h1, h2
-    __ fmaxh(v6, v10, v3);                             //       fmax    h6, h10, h3
-    __ fminh(v25, v11, v7);                            //       fmin    h25, h11, h7
-    __ fnmulh(v1, v12, v0);                            //       fnmul   h1, h12, h0
-    __ fabds(v3, v19, v29);                            //       fabd    s3, s19, s29
-    __ fmuls(v6, v23, v6);                             //       fmul    s6, s23, s6
-    __ fdivs(v0, v28, v27);                            //       fdiv    s0, s28, s27
-    __ fadds(v2, v5, v7);                              //       fadd    s2, s5, s7
-    __ fsubs(v29, v12, v25);                           //       fsub    s29, s12, s25
-    __ fmaxs(v13, v12, v24);                           //       fmax    s13, s12, s24
-    __ fmins(v19, v8, v18);                            //       fmin    s19, s8, s18
-    __ fnmuls(v22, v26, v21);                          //       fnmul   s22, s26, s21
-    __ fabdd(v20, v19, v2);                            //       fabd    d20, d19, d2
-    __ fmuld(v30, v22, v8);                            //       fmul    d30, d22, d8
-    __ fdivd(v22, v19, v21);                           //       fdiv    d22, d19, d21
-    __ faddd(v12, v18, v21);                           //       fadd    d12, d18, d21
-    __ fsubd(v6, v16, v3);                             //       fsub    d6, d16, d3
-    __ fmaxd(v3, v29, v3);                             //       fmax    d3, d29, d3
-    __ fmind(v28, v15, v14);                           //       fmin    d28, d15, d14
-    __ fnmuld(v10, v13, v12);                          //       fnmul   d10, d13, d12
+    __ fabdh(v20, v21, v12);                                         // fabd    h20, h21, h12
+    __ fmulh(v27, v9, v0);                                           // fmul    h27, h9, h0
+    __ fdivh(v9, v24, v23);                                          // fdiv    h9, h24, h23
+    __ faddh(v29, v2, v26);                                          // fadd    h29, h2, h26
+    __ fsubh(v14, v1, v23);                                          // fsub    h14, h1, h23
+    __ fmaxh(v10, v12, v22);                                         // fmax    h10, h12, h22
+    __ fminh(v31, v1, v15);                                          // fmin    h31, h1, h15
+    __ fnmulh(v15, v17, v11);                                        // fnmul   h15, h17, h11
+    __ fabds(v26, v4, v28);                                          // fabd    s26, s4, s28
+    __ fmuls(v15, v28, v6);                                          // fmul    s15, s28, s6
+    __ fdivs(v12, v10, v28);                                         // fdiv    s12, s10, s28
+    __ fadds(v4, v27, v25);                                          // fadd    s4, s27, s25
+    __ fsubs(v17, v16, v27);                                         // fsub    s17, s16, s27
+    __ fmaxs(v22, v20, v5);                                          // fmax    s22, s20, s5
+    __ fmins(v19, v1, v31);                                          // fmin    s19, s1, s31
+    __ fnmuls(v0, v16, v12);                                         // fnmul   s0, s16, s12
+    __ fabdd(v25, v24, v27);                                         // fabd    d25, d24, d27
+    __ fmuld(v24, v2, v29);                                          // fmul    d24, d2, d29
+    __ fdivd(v22, v8, v17);                                          // fdiv    d22, d8, d17
+    __ faddd(v20, v1, v25);                                          // fadd    d20, d1, d25
+    __ fsubd(v30, v8, v2);                                           // fsub    d30, d8, d2
+    __ fmaxd(v5, v22, v23);                                          // fmax    d5, d22, d23
+    __ fmind(v0, v4, v12);                                           // fmin    d0, d4, d12
+    __ fnmuld(v7, v30, v2);                                          // fnmul   d7, d30, d2
 
 // FourRegFloatOp
-    __ fmaddh(v18, v10, v26, v7);                      //       fmadd   h18, h10, h26, h7
-    __ fmadds(v7, v15, v29, v0);                       //       fmadd   s7, s15, s29, s0
-    __ fmsubs(v23, v0, v12, v24);                      //       fmsub   s23, s0, s12, s24
-    __ fnmadds(v14, v13, v8, v15);                     //       fnmadd  s14, s13, s8, s15
-    __ fnmadds(v7, v9, v20, v19);                      //       fnmadd  s7, s9, s20, s19
-    __ fmaddd(v29, v31, v16, v2);                      //       fmadd   d29, d31, d16, d2
-    __ fmsubd(v9, v16, v21, v30);                      //       fmsub   d9, d16, d21, d30
-    __ fnmaddd(v4, v1, v27, v25);                      //       fnmadd  d4, d1, d27, d25
-    __ fnmaddd(v24, v14, v21, v13);                    //       fnmadd  d24, d14, d21, d13
+    __ fmaddh(v20, v1, v20, v25);                                    // fmadd   h20, h1, h20, h25
+    __ fmadds(v8, v17, v26, v9);                                     // fmadd   s8, s17, s26, s9
+    __ fmsubs(v9, v25, v19, v3);                                     // fmsub   s9, s25, s19, s3
+    __ fnmadds(v10, v8, v8, v30);                                    // fnmadd  s10, s8, s8, s30
+    __ fnmadds(v2, v2, v24, v11);                                    // fnmadd  s2, s2, s24, s11
+    __ fmaddd(v22, v5, v5, v11);                                     // fmadd   d22, d5, d5, d11
+    __ fmsubd(v16, v12, v16, v20);                                   // fmsub   d16, d12, d16, d20
+    __ fnmaddd(v16, v16, v29, v9);                                   // fnmadd  d16, d16, d29, d9
+    __ fnmaddd(v28, v9, v2, v11);                                    // fnmadd  d28, d9, d2, d11
 
 // TwoRegFloatOp
-    __ fmovs(v6, v12);                                 //       fmov    s6, s12
-    __ fabss(v25, v25);                                //       fabs    s25, s25
-    __ fnegs(v30, v28);                                //       fneg    s30, s28
-    __ fsqrts(v21, v16);                               //       fsqrt   s21, s16
-    __ fcvts(v23, v5);                                 //       fcvt    d23, s5
-    __ fcvtsh(v29, v22);                               //       fcvt    h29, s22
-    __ fcvths(v19, v13);                               //       fcvt    s19, h13
-    __ fmovd(v20, v19);                                //       fmov    d20, d19
-    __ fabsd(v28, v18);                                //       fabs    d28, d18
-    __ fnegd(v6, v14);                                 //       fneg    d6, d14
-    __ fsqrtd(v7, v28);                                //       fsqrt   d7, d28
-    __ fcvtd(v26, v17);                                //       fcvt    s26, d17
-    __ fsqrth(v6, v1);                                 //       fsqrt   h6, h1
+    __ fmovs(v2, v20);                                               // fmov    s2, s20
+    __ fabss(v4, v12);                                               // fabs    s4, s12
+    __ fnegs(v29, v15);                                              // fneg    s29, s15
+    __ fsqrts(v29, v10);                                             // fsqrt   s29, s10
+    __ fcvts(v21, v8);                                               // fcvt    d21, s8
+    __ fcvtsh(v30, v3);                                              // fcvt    h30, s3
+    __ fcvths(v5, v21);                                              // fcvt    s5, h21
+    __ fmovd(v0, v5);                                                // fmov    d0, d5
+    __ fabsd(v6, v27);                                               // fabs    d6, d27
+    __ fnegd(v22, v28);                                              // fneg    d22, d28
+    __ fsqrtd(v21, v24);                                             // fsqrt   d21, d24
+    __ fcvtd(v23, v7);                                               // fcvt    s23, d7
+    __ fsqrth(v8, v20);                                              // fsqrt   h8, h20
 
 // FloatConvertOp
-    __ fcvtzsw(r4, v14);                               //       fcvtzs  w4, s14
-    __ fcvtzs(r20, v7);                                //       fcvtzs  x20, s7
-    __ fcvtzdw(r21, v27);                              //       fcvtzs  w21, d27
-    __ fcvtzd(r23, v13);                               //       fcvtzs  x23, d13
-    __ scvtfws(v20, r30);                              //       scvtf   s20, w30
-    __ scvtfs(v28, r10);                               //       scvtf   s28, x10
-    __ scvtfwd(v21, r5);                               //       scvtf   d21, w5
-    __ scvtfd(v17, r11);                               //       scvtf   d17, x11
-    __ fcvtassw(r13, v14);                             //       fcvtas  w13, s14
-    __ fcvtasd(r20, v27);                              //       fcvtas  x20, d27
-    __ fcvtmssw(r14, v4);                              //       fcvtms  w14, s4
-    __ fcvtmsd(r23, v24);                              //       fcvtms  x23, d24
-    __ fmovs(r29, v12);                                //       fmov    w29, s12
-    __ fmovd(r14, v17);                                //       fmov    x14, d17
-    __ fmovs(v28, r21);                                //       fmov    s28, w21
-    __ fmovd(v0, r6);                                  //       fmov    d0, x6
+    __ fcvtzsw(r29, v1);                                             // fcvtzs  w29, s1
+    __ fcvtzs(r5, v8);                                               // fcvtzs  x5, s8
+    __ fcvtzdw(r0, v21);                                             // fcvtzs  w0, d21
+    __ fcvtzd(r28, v12);                                             // fcvtzs  x28, d12
+    __ scvtfws(v2, r13);                                             // scvtf   s2, w13
+    __ scvtfs(v3, r22);                                              // scvtf   s3, x22
+    __ scvtfwd(v19, r25);                                            // scvtf   d19, w25
+    __ scvtfd(v24, r29);                                             // scvtf   d24, x29
+    __ fcvtassw(r1, v10);                                            // fcvtas  w1, s10
+    __ fcvtasd(r11, v4);                                             // fcvtas  x11, d4
+    __ fcvtmssw(r13, v3);                                            // fcvtms  w13, s3
+    __ fcvtmsd(r14, v22);                                            // fcvtms  x14, d22
+    __ fmovs(r19, v16);                                              // fmov    w19, s16
+    __ fmovd(r21, v19);                                              // fmov    x21, d19
+    __ fmovs(v29, r13);                                              // fmov    s29, w13
+    __ fmovd(v11, r0);                                               // fmov    d11, x0
 
 // TwoRegFloatOp
-    __ fcmps(v27, v18);                                //       fcmp    s27, s18
-    __ fcmpd(v27, v13);                                //       fcmp    d27, d13
-    __ fcmps(v6, 0.0);                                 //       fcmp    s6, #0.0
-    __ fcmpd(v0, 0.0);                                 //       fcmp    d0, #0.0
+    __ fcmps(v29, v16);                                              // fcmp    s29, s16
+    __ fcmpd(v12, v24);                                              // fcmp    d12, d24
+    __ fcmps(v4, 0.0);                                               // fcmp    s4, #0.0
+    __ fcmpd(v22, 0.0);                                              // fcmp    d22, #0.0
 
 // LoadStorePairOp
-    __ stpw(r4, r19, Address(r15, 128));               //       stp     w4, w19, [x15, #128]
-    __ ldpw(r14, r0, Address(r30, -112));              //       ldp     w14, w0, [x30, #-112]
-    __ ldpsw(r24, r7, Address(r23, -96));              //       ldpsw   x24, x7, [x23, #-96]
-    __ stp(r0, r26, Address(r15, 128));                //       stp     x0, x26, [x15, #128]
-    __ ldp(r26, r6, Address(r8, -208));                //       ldp     x26, x6, [x8, #-208]
+    __ stpw(r3, r0, Address(r11, -208));                             // stp     w3, w0, [x11, #-208]
+    __ ldpw(r23, r21, Address(r19, -256));                           // ldp     w23, w21, [x19, #-256]
+    __ ldpsw(r17, r24, Address(r25, -256));                          // ldpsw   x17, x24, [x25, #-256]
+    __ stp(r15, r15, Address(r2, 96));                               // stp     x15, x15, [x2, #96]
+    __ ldp(r26, r28, Address(r12, -240));                            // ldp     x26, x28, [x12, #-240]
 
 // LoadStorePairOp
-    __ stpw(r15, r10, Address(__ pre(r7, -112)));      //       stp     w15, w10, [x7, #-112]!
-    __ ldpw(r1, r30, Address(__ pre(r14, -224)));      //       ldp     w1, w30, [x14, #-224]!
-    __ ldpsw(r20, r29, Address(__ pre(r23, -144)));    //       ldpsw   x20, x29, [x23, #-144]!
-    __ stp(r3, r13, Address(__ pre(r8, 96)));          //       stp     x3, x13, [x8, #96]!
-    __ ldp(r5, r25, Address(__ pre(r16, -112)));       //       ldp     x5, x25, [x16, #-112]!
+    __ stpw(r0, r20, Address(__ pre(r4, -128)));                     // stp     w0, w20, [x4, #-128]!
+    __ ldpw(r3, r15, Address(__ pre(r1, -224)));                     // ldp     w3, w15, [x1, #-224]!
+    __ ldpsw(r26, r9, Address(__ pre(r1, -192)));                    // ldpsw   x26, x9, [x1, #-192]!
+    __ stp(r12, r10, Address(__ pre(r20, -256)));                    // stp     x12, x10, [x20, #-256]!
+    __ ldp(r25, r30, Address(__ pre(r5, 96)));                       // ldp     x25, x30, [x5, #96]!
 
 // LoadStorePairOp
-    __ stpw(r17, r5, Address(__ post(r0, -128)));      //       stp     w17, w5, [x0], #-128
-    __ ldpw(r19, r12, Address(__ post(r24, 80)));      //       ldp     w19, w12, [x24], #80
-    __ ldpsw(r17, r14, Address(__ post(r15, -240)));   //       ldpsw   x17, x14, [x15], #-240
-    __ stp(r10, r17, Address(__ post(r30, 48)));       //       stp     x10, x17, [x30], #48
-    __ ldp(r23, r10, Address(__ post(r8, 16)));        //       ldp     x23, x10, [x8], #16
+    __ stpw(r21, r7, Address(__ post(r22, 64)));                     // stp     w21, w7, [x22], #64
+    __ ldpw(r29, r21, Address(__ post(r22, -96)));                   // ldp     w29, w21, [x22], #-96
+    __ ldpsw(r21, r9, Address(__ post(r10, -64)));                   // ldpsw   x21, x9, [x10], #-64
+    __ stp(r30, r7, Address(__ post(r8, -176)));                     // stp     x30, x7, [x8], #-176
+    __ ldp(r11, r29, Address(__ post(r19, -176)));                   // ldp     x11, x29, [x19], #-176
 
 // LoadStorePairOp
-    __ stnpw(r10, r30, Address(r26, 128));             //       stnp    w10, w30, [x26, #128]
-    __ ldnpw(r20, r24, Address(r8, -176));             //       ldnp    w20, w24, [x8, #-176]
-    __ stnp(r25, r9, Address(r21, -224));              //       stnp    x25, x9, [x21, #-224]
-    __ ldnp(r3, r22, Address(r9, 112));                //       ldnp    x3, x22, [x9, #112]
+    __ stnpw(r12, r17, Address(r24, -192));                          // stnp    w12, w17, [x24, #-192]
+    __ ldnpw(r0, r22, Address(r17, -256));                           // ldnp    w0, w22, [x17, #-256]
+    __ stnp(r22, r25, Address(r5, -64));                             // stnp    x22, x25, [x5, #-64]
+    __ ldnp(r10, r16, Address(r26, -192));                           // ldnp    x10, x16, [x26, #-192]
 
 // LdStNEONOp
-    __ ld1(v31, __ T8B, Address(r30));                 //       ld1     {v31.8B}, [x30]
-    __ ld1(v21, v22, __ T16B, Address(__ post(r5, 32))); //     ld1     {v21.16B, v22.16B}, [x5], 32
-    __ ld1(v25, v26, v27, __ T1D, Address(__ post(r9, r16))); //        ld1     {v25.1D, v26.1D, v27.1D}, [x9], x16
-    __ ld1(v16, v17, v18, v19, __ T8H, Address(__ post(r12, 64))); //   ld1     {v16.8H, v17.8H, v18.8H, v19.8H}, [x12], 64
-    __ ld1r(v24, __ T8B, Address(r7));                 //       ld1r    {v24.8B}, [x7]
-    __ ld1r(v27, __ T4S, Address(__ post(r16, 4)));    //       ld1r    {v27.4S}, [x16], 4
-    __ ld1r(v26, __ T1D, Address(__ post(r11, r7)));   //       ld1r    {v26.1D}, [x11], x7
-    __ ld2(v31, v0, __ T2D, Address(r12));             //       ld2     {v31.2D, v0.2D}, [x12]
-    __ ld2(v16, v17, __ T4H, Address(__ post(r9, 16))); //      ld2     {v16.4H, v17.4H}, [x9], 16
-    __ ld2r(v31, v0, __ T16B, Address(r6));            //       ld2r    {v31.16B, v0.16B}, [x6]
-    __ ld2r(v7, v8, __ T2S, Address(__ post(r23, 8))); //       ld2r    {v7.2S, v8.2S}, [x23], 8
-    __ ld2r(v4, v5, __ T2D, Address(__ post(r6, r1))); //       ld2r    {v4.2D, v5.2D}, [x6], x1
-    __ ld3(v4, v5, v6, __ T4S, Address(__ post(r19, r15))); //  ld3     {v4.4S, v5.4S, v6.4S}, [x19], x15
-    __ ld3(v25, v26, v27, __ T2S, Address(r14));       //       ld3     {v25.2S, v26.2S, v27.2S}, [x14]
-    __ ld3r(v26, v27, v28, __ T8H, Address(r28));      //       ld3r    {v26.8H, v27.8H, v28.8H}, [x28]
-    __ ld3r(v26, v27, v28, __ T4S, Address(__ post(r5, 12))); //        ld3r    {v26.4S, v27.4S, v28.4S}, [x5], 12
-    __ ld3r(v2, v3, v4, __ T1D, Address(__ post(r14, r10))); // ld3r    {v2.1D, v3.1D, v4.1D}, [x14], x10
-    __ ld4(v30, v31, v0, v1, __ T8H, Address(__ post(r6, 64))); //      ld4     {v30.8H, v31.8H, v0.8H, v1.8H}, [x6], 64
-    __ ld4(v26, v27, v28, v29, __ T8B, Address(__ post(r11, r25))); //  ld4     {v26.8B, v27.8B, v28.8B, v29.8B}, [x11], x25
-    __ ld4r(v17, v18, v19, v20, __ T8B, Address(r12)); //       ld4r    {v17.8B, v18.8B, v19.8B, v20.8B}, [x12]
-    __ ld4r(v18, v19, v20, v21, __ T4H, Address(__ post(r10, 8))); //   ld4r    {v18.4H, v19.4H, v20.4H, v21.4H}, [x10], 8
-    __ ld4r(v13, v14, v15, v16, __ T2S, Address(__ post(r29, r26))); // ld4r    {v13.2S, v14.2S, v15.2S, v16.2S}, [x29], x26
+    __ ld1(v1, __ T8B, Address(r0));                                 // ld1     {v1.8B}, [x0]
+    __ ld1(v13, v14, __ T16B, Address(__ post(r13, 32)));            // ld1     {v13.16B, v14.16B}, [x13], 32
+    __ ld1(v27, v28, v29, __ T1D, Address(__ post(r17, r12)));       // ld1     {v27.1D, v28.1D, v29.1D}, [x17], x12
+    __ ld1(v16, v17, v18, v19, __ T8H, Address(__ post(r7, 64)));    // ld1     {v16.8H, v17.8H, v18.8H, v19.8H}, [x7], 64
+    __ ld1r(v2, __ T8B, Address(r8));                                // ld1r    {v2.8B}, [x8]
+    __ ld1r(v1, __ T4S, Address(__ post(r19, 4)));                   // ld1r    {v1.4S}, [x19], 4
+    __ ld1r(v10, __ T1D, Address(__ post(r24, r13)));                // ld1r    {v10.1D}, [x24], x13
+    __ ld2(v9, v10, __ T2D, Address(r10));                           // ld2     {v9.2D, v10.2D}, [x10]
+    __ ld2(v20, v21, __ T4H, Address(__ post(r20, 16)));             // ld2     {v20.4H, v21.4H}, [x20], 16
+    __ ld2r(v17, v18, __ T16B, Address(r9));                         // ld2r    {v17.16B, v18.16B}, [x9]
+    __ ld2r(v1, v2, __ T2S, Address(__ post(r12, 8)));               // ld2r    {v1.2S, v2.2S}, [x12], 8
+    __ ld2r(v10, v11, __ T2D, Address(__ post(r13, r17)));           // ld2r    {v10.2D, v11.2D}, [x13], x17
+    __ ld3(v18, v19, v20, __ T4S, Address(__ post(r4, r6)));         // ld3     {v18.4S, v19.4S, v20.4S}, [x4], x6
+    __ ld3(v21, v22, v23, __ T2S, Address(r22));                     // ld3     {v21.2S, v22.2S, v23.2S}, [x22]
+    __ ld3r(v22, v23, v24, __ T8H, Address(r17));                    // ld3r    {v22.8H, v23.8H, v24.8H}, [x17]
+    __ ld3r(v9, v10, v11, __ T4S, Address(__ post(r12, 12)));        // ld3r    {v9.4S, v10.4S, v11.4S}, [x12], 12
+    __ ld3r(v17, v18, v19, __ T1D, Address(__ post(r0, r17)));       // ld3r    {v17.1D, v18.1D, v19.1D}, [x0], x17
+    __ ld4(v23, v24, v25, v26, __ T8H, Address(__ post(r22, 64)));   // ld4     {v23.8H, v24.8H, v25.8H, v26.8H}, [x22], 64
+    __ ld4(v31, v0, v1, v2, __ T8B, Address(__ post(r26, r23)));     // ld4     {v31.8B, v0.8B, v1.8B, v2.8B}, [x26], x23
+    __ ld4r(v10, v11, v12, v13, __ T8B, Address(r25));               // ld4r    {v10.8B, v11.8B, v12.8B, v13.8B}, [x25]
+    __ ld4r(v1, v2, v3, v4, __ T4H, Address(__ post(r28, 8)));       // ld4r    {v1.4H, v2.4H, v3.4H, v4.4H}, [x28], 8
+    __ ld4r(v25, v26, v27, v28, __ T2S, Address(__ post(r17, r4)));  // ld4r    {v25.2S, v26.2S, v27.2S, v28.2S}, [x17], x4
 
 // NEONReduceInstruction
-    __ addv(v10, __ T8B, v11);                         //       addv    b10, v11.8B
-    __ addv(v29, __ T16B, v30);                        //       addv    b29, v30.16B
-    __ addv(v29, __ T4H, v30);                         //       addv    h29, v30.4H
-    __ addv(v19, __ T8H, v20);                         //       addv    h19, v20.8H
-    __ addv(v22, __ T4S, v23);                         //       addv    s22, v23.4S
-    __ smaxv(v10, __ T8B, v11);                        //       smaxv   b10, v11.8B
-    __ smaxv(v4, __ T16B, v5);                         //       smaxv   b4, v5.16B
-    __ smaxv(v31, __ T4H, v0);                         //       smaxv   h31, v0.4H
-    __ smaxv(v21, __ T8H, v22);                        //       smaxv   h21, v22.8H
-    __ smaxv(v8, __ T4S, v9);                          //       smaxv   s8, v9.4S
-    __ fmaxv(v31, __ T4S, v0);                         //       fmaxv   s31, v0.4S
-    __ sminv(v19, __ T8B, v20);                        //       sminv   b19, v20.8B
-    __ uminv(v10, __ T8B, v11);                        //       uminv   b10, v11.8B
-    __ sminv(v28, __ T16B, v29);                       //       sminv   b28, v29.16B
-    __ uminv(v2, __ T16B, v3);                         //       uminv   b2, v3.16B
-    __ sminv(v25, __ T4H, v26);                        //       sminv   h25, v26.4H
-    __ uminv(v5, __ T4H, v6);                          //       uminv   h5, v6.4H
-    __ sminv(v3, __ T8H, v4);                          //       sminv   h3, v4.8H
-    __ uminv(v8, __ T8H, v9);                          //       uminv   h8, v9.8H
-    __ sminv(v22, __ T4S, v23);                        //       sminv   s22, v23.4S
-    __ uminv(v19, __ T4S, v20);                        //       uminv   s19, v20.4S
-    __ fminv(v13, __ T4S, v14);                        //       fminv   s13, v14.4S
-    __ fmaxp(v5, v6, __ S);                            //       fmaxp   s5, v6.2S
-    __ fmaxp(v29, v30, __ D);                          //       fmaxp   d29, v30.2D
-    __ fminp(v24, v25, __ S);                          //       fminp   s24, v25.2S
-    __ fminp(v21, v22, __ D);                          //       fminp   d21, v22.2D
+    __ addv(v21, __ T8B, v22);                                       // addv    b21, v22.8B
+    __ addv(v14, __ T16B, v15);                                      // addv    b14, v15.16B
+    __ addv(v29, __ T4H, v30);                                       // addv    h29, v30.4H
+    __ addv(v2, __ T8H, v3);                                         // addv    h2, v3.8H
+    __ addv(v30, __ T4S, v31);                                       // addv    s30, v31.4S
+    __ smaxv(v6, __ T8B, v7);                                        // smaxv   b6, v7.8B
+    __ smaxv(v17, __ T16B, v18);                                     // smaxv   b17, v18.16B
+    __ smaxv(v31, __ T4H, v0);                                       // smaxv   h31, v0.4H
+    __ smaxv(v25, __ T8H, v26);                                      // smaxv   h25, v26.8H
+    __ smaxv(v30, __ T4S, v31);                                      // smaxv   s30, v31.4S
+    __ fmaxv(v16, __ T4S, v17);                                      // fmaxv   s16, v17.4S
+    __ sminv(v11, __ T8B, v12);                                      // sminv   b11, v12.8B
+    __ uminv(v14, __ T8B, v15);                                      // uminv   b14, v15.8B
+    __ sminv(v23, __ T16B, v24);                                     // sminv   b23, v24.16B
+    __ uminv(v10, __ T16B, v11);                                     // uminv   b10, v11.16B
+    __ sminv(v19, __ T4H, v20);                                      // sminv   h19, v20.4H
+    __ uminv(v9, __ T4H, v10);                                       // uminv   h9, v10.4H
+    __ sminv(v29, __ T8H, v30);                                      // sminv   h29, v30.8H
+    __ uminv(v4, __ T8H, v5);                                        // uminv   h4, v5.8H
+    __ sminv(v4, __ T4S, v5);                                        // sminv   s4, v5.4S
+    __ uminv(v30, __ T4S, v31);                                      // uminv   s30, v31.4S
+    __ fminv(v25, __ T4S, v26);                                      // fminv   s25, v26.4S
+    __ fmaxp(v26, v27, __ S);                                        // fmaxp   s26, v27.2S
+    __ fmaxp(v5, v6, __ D);                                          // fmaxp   d5, v6.2D
+    __ fminp(v16, v17, __ S);                                        // fminp   s16, v17.2S
+    __ fminp(v30, v31, __ D);                                        // fminp   d30, v31.2D
 
 // NEONFloatCompareWithZero
-    __ fcm(Assembler::GT, v26, __ T2S, v27);           //       fcmgt   v26.2S, v27.2S, #0.0
-    __ fcm(Assembler::GT, v24, __ T4S, v25);           //       fcmgt   v24.4S, v25.4S, #0.0
-    __ fcm(Assembler::GT, v3, __ T2D, v4);             //       fcmgt   v3.2D, v4.2D, #0.0
-    __ fcm(Assembler::GE, v24, __ T2S, v25);           //       fcmge   v24.2S, v25.2S, #0.0
-    __ fcm(Assembler::GE, v26, __ T4S, v27);           //       fcmge   v26.4S, v27.4S, #0.0
-    __ fcm(Assembler::GE, v23, __ T2D, v24);           //       fcmge   v23.2D, v24.2D, #0.0
-    __ fcm(Assembler::EQ, v15, __ T2S, v16);           //       fcmeq   v15.2S, v16.2S, #0.0
-    __ fcm(Assembler::EQ, v21, __ T4S, v22);           //       fcmeq   v21.4S, v22.4S, #0.0
-    __ fcm(Assembler::EQ, v3, __ T2D, v4);             //       fcmeq   v3.2D, v4.2D, #0.0
-    __ fcm(Assembler::LT, v24, __ T2S, v25);           //       fcmlt   v24.2S, v25.2S, #0.0
-    __ fcm(Assembler::LT, v8, __ T4S, v9);             //       fcmlt   v8.4S, v9.4S, #0.0
-    __ fcm(Assembler::LT, v25, __ T2D, v26);           //       fcmlt   v25.2D, v26.2D, #0.0
-    __ fcm(Assembler::LE, v20, __ T2S, v21);           //       fcmle   v20.2S, v21.2S, #0.0
-    __ fcm(Assembler::LE, v16, __ T4S, v17);           //       fcmle   v16.4S, v17.4S, #0.0
-    __ fcm(Assembler::LE, v17, __ T2D, v18);           //       fcmle   v17.2D, v18.2D, #0.0
+    __ fcm(Assembler::GT, v14, __ T2S, v15);                         // fcmgt   v14.2S, v15.2S, #0.0
+    __ fcm(Assembler::GT, v7, __ T4S, v8);                           // fcmgt   v7.4S, v8.4S, #0.0
+    __ fcm(Assembler::GT, v18, __ T2D, v19);                         // fcmgt   v18.2D, v19.2D, #0.0
+    __ fcm(Assembler::GE, v9, __ T2S, v10);                          // fcmge   v9.2S, v10.2S, #0.0
+    __ fcm(Assembler::GE, v23, __ T4S, v24);                         // fcmge   v23.4S, v24.4S, #0.0
+    __ fcm(Assembler::GE, v6, __ T2D, v7);                           // fcmge   v6.2D, v7.2D, #0.0
+    __ fcm(Assembler::EQ, v8, __ T2S, v9);                           // fcmeq   v8.2S, v9.2S, #0.0
+    __ fcm(Assembler::EQ, v3, __ T4S, v4);                           // fcmeq   v3.4S, v4.4S, #0.0
+    __ fcm(Assembler::EQ, v8, __ T2D, v9);                           // fcmeq   v8.2D, v9.2D, #0.0
+    __ fcm(Assembler::LT, v12, __ T2S, v13);                         // fcmlt   v12.2S, v13.2S, #0.0
+    __ fcm(Assembler::LT, v0, __ T4S, v1);                           // fcmlt   v0.4S, v1.4S, #0.0
+    __ fcm(Assembler::LT, v2, __ T2D, v3);                           // fcmlt   v2.2D, v3.2D, #0.0
+    __ fcm(Assembler::LE, v25, __ T2S, v26);                         // fcmle   v25.2S, v26.2S, #0.0
+    __ fcm(Assembler::LE, v31, __ T4S, v0);                          // fcmle   v31.4S, v0.4S, #0.0
+    __ fcm(Assembler::LE, v6, __ T2D, v7);                           // fcmle   v6.2D, v7.2D, #0.0
 
 // TwoRegNEONOp
-    __ absr(v2, __ T8B, v3);                           //       abs     v2.8B, v3.8B
-    __ absr(v1, __ T16B, v2);                          //       abs     v1.16B, v2.16B
-    __ absr(v0, __ T4H, v1);                           //       abs     v0.4H, v1.4H
-    __ absr(v24, __ T8H, v25);                         //       abs     v24.8H, v25.8H
-    __ absr(v4, __ T2S, v5);                           //       abs     v4.2S, v5.2S
-    __ absr(v3, __ T4S, v4);                           //       abs     v3.4S, v4.4S
-    __ absr(v12, __ T2D, v13);                         //       abs     v12.2D, v13.2D
-    __ fabs(v31, __ T2S, v0);                          //       fabs    v31.2S, v0.2S
-    __ fabs(v28, __ T4S, v29);                         //       fabs    v28.4S, v29.4S
-    __ fabs(v10, __ T2D, v11);                         //       fabs    v10.2D, v11.2D
-    __ fabs(v26, __ T4H, v27);                         //       fabs    v26.4H, v27.4H
-    __ fabs(v2, __ T8H, v3);                           //       fabs    v2.8H, v3.8H
-    __ fneg(v12, __ T2S, v13);                         //       fneg    v12.2S, v13.2S
-    __ fneg(v18, __ T4S, v19);                         //       fneg    v18.4S, v19.4S
-    __ fneg(v31, __ T2D, v0);                          //       fneg    v31.2D, v0.2D
-    __ fneg(v1, __ T4H, v2);                           //       fneg    v1.4H, v2.4H
-    __ fneg(v13, __ T8H, v14);                         //       fneg    v13.8H, v14.8H
-    __ fsqrt(v29, __ T2S, v30);                        //       fsqrt   v29.2S, v30.2S
-    __ fsqrt(v0, __ T4S, v1);                          //       fsqrt   v0.4S, v1.4S
-    __ fsqrt(v19, __ T2D, v20);                        //       fsqrt   v19.2D, v20.2D
-    __ fsqrt(v12, __ T4H, v13);                        //       fsqrt   v12.4H, v13.4H
-    __ fsqrt(v17, __ T8H, v18);                        //       fsqrt   v17.8H, v18.8H
-    __ notr(v22, __ T8B, v23);                         //       not     v22.8B, v23.8B
-    __ notr(v13, __ T16B, v14);                        //       not     v13.16B, v14.16B
+    __ absr(v30, __ T8B, v31);                                       // abs     v30.8B, v31.8B
+    __ absr(v22, __ T16B, v23);                                      // abs     v22.16B, v23.16B
+    __ absr(v21, __ T4H, v22);                                       // abs     v21.4H, v22.4H
+    __ absr(v6, __ T8H, v7);                                         // abs     v6.8H, v7.8H
+    __ absr(v0, __ T2S, v1);                                         // abs     v0.2S, v1.2S
+    __ absr(v15, __ T4S, v16);                                       // abs     v15.4S, v16.4S
+    __ absr(v14, __ T2D, v15);                                       // abs     v14.2D, v15.2D
+    __ fabs(v31, __ T2S, v0);                                        // fabs    v31.2S, v0.2S
+    __ fabs(v19, __ T4S, v20);                                       // fabs    v19.4S, v20.4S
+    __ fabs(v17, __ T2D, v18);                                       // fabs    v17.2D, v18.2D
+    __ fabs(v14, __ T4H, v15);                                       // fabs    v14.4H, v15.4H
+    __ fabs(v0, __ T8H, v1);                                         // fabs    v0.8H, v1.8H
+    __ fneg(v31, __ T2S, v0);                                        // fneg    v31.2S, v0.2S
+    __ fneg(v22, __ T4S, v23);                                       // fneg    v22.4S, v23.4S
+    __ fneg(v21, __ T2D, v22);                                       // fneg    v21.2D, v22.2D
+    __ fneg(v5, __ T4H, v6);                                         // fneg    v5.4H, v6.4H
+    __ fneg(v4, __ T8H, v5);                                         // fneg    v4.8H, v5.8H
+    __ fsqrt(v19, __ T2S, v20);                                      // fsqrt   v19.2S, v20.2S
+    __ fsqrt(v27, __ T4S, v28);                                      // fsqrt   v27.4S, v28.4S
+    __ fsqrt(v14, __ T2D, v15);                                      // fsqrt   v14.2D, v15.2D
+    __ fsqrt(v23, __ T4H, v24);                                      // fsqrt   v23.4H, v24.4H
+    __ fsqrt(v24, __ T8H, v25);                                      // fsqrt   v24.8H, v25.8H
+    __ notr(v9, __ T8B, v10);                                        // not     v9.8B, v10.8B
+    __ notr(v14, __ T16B, v15);                                      // not     v14.16B, v15.16B
 
 // ThreeRegNEONOp
-    __ andr(v28, __ T8B, v29, v30);                    //       and     v28.8B, v29.8B, v30.8B
-    __ andr(v30, __ T16B, v31, v0);                    //       and     v30.16B, v31.16B, v0.16B
-    __ orr(v31, __ T8B, v0, v1);                       //       orr     v31.8B, v0.8B, v1.8B
-    __ orr(v1, __ T16B, v2, v3);                       //       orr     v1.16B, v2.16B, v3.16B
-    __ eor(v26, __ T8B, v27, v28);                     //       eor     v26.8B, v27.8B, v28.8B
-    __ eor(v28, __ T16B, v29, v30);                    //       eor     v28.16B, v29.16B, v30.16B
-    __ addv(v4, __ T8B, v5, v6);                       //       add     v4.8B, v5.8B, v6.8B
-    __ addv(v30, __ T16B, v31, v0);                    //       add     v30.16B, v31.16B, v0.16B
-    __ addv(v4, __ T4H, v5, v6);                       //       add     v4.4H, v5.4H, v6.4H
-    __ addv(v6, __ T8H, v7, v8);                       //       add     v6.8H, v7.8H, v8.8H
-    __ addv(v30, __ T2S, v31, v0);                     //       add     v30.2S, v31.2S, v0.2S
-    __ addv(v26, __ T4S, v27, v28);                    //       add     v26.4S, v27.4S, v28.4S
-    __ addv(v18, __ T2D, v19, v20);                    //       add     v18.2D, v19.2D, v20.2D
-    __ sqaddv(v9, __ T8B, v10, v11);                   //       sqadd   v9.8B, v10.8B, v11.8B
-    __ sqaddv(v8, __ T16B, v9, v10);                   //       sqadd   v8.16B, v9.16B, v10.16B
-    __ sqaddv(v12, __ T4H, v13, v14);                  //       sqadd   v12.4H, v13.4H, v14.4H
-    __ sqaddv(v0, __ T8H, v1, v2);                     //       sqadd   v0.8H, v1.8H, v2.8H
-    __ sqaddv(v20, __ T2S, v21, v22);                  //       sqadd   v20.2S, v21.2S, v22.2S
-    __ sqaddv(v1, __ T4S, v2, v3);                     //       sqadd   v1.4S, v2.4S, v3.4S
-    __ sqaddv(v24, __ T2D, v25, v26);                  //       sqadd   v24.2D, v25.2D, v26.2D
-    __ uqaddv(v2, __ T8B, v3, v4);                     //       uqadd   v2.8B, v3.8B, v4.8B
-    __ uqaddv(v0, __ T16B, v1, v2);                    //       uqadd   v0.16B, v1.16B, v2.16B
-    __ uqaddv(v9, __ T4H, v10, v11);                   //       uqadd   v9.4H, v10.4H, v11.4H
-    __ uqaddv(v24, __ T8H, v25, v26);                  //       uqadd   v24.8H, v25.8H, v26.8H
-    __ uqaddv(v26, __ T2S, v27, v28);                  //       uqadd   v26.2S, v27.2S, v28.2S
-    __ uqaddv(v16, __ T4S, v17, v18);                  //       uqadd   v16.4S, v17.4S, v18.4S
-    __ uqaddv(v30, __ T2D, v31, v0);                   //       uqadd   v30.2D, v31.2D, v0.2D
-    __ fadd(v3, __ T2S, v4, v5);                       //       fadd    v3.2S, v4.2S, v5.2S
-    __ fadd(v10, __ T4S, v11, v12);                    //       fadd    v10.4S, v11.4S, v12.4S
-    __ fadd(v23, __ T2D, v24, v25);                    //       fadd    v23.2D, v24.2D, v25.2D
-    __ fadd(v10, __ T4H, v11, v12);                    //       fadd    v10.4H, v11.4H, v12.4H
-    __ fadd(v4, __ T8H, v5, v6);                       //       fadd    v4.8H, v5.8H, v6.8H
-    __ subv(v18, __ T8B, v19, v20);                    //       sub     v18.8B, v19.8B, v20.8B
-    __ subv(v2, __ T16B, v3, v4);                      //       sub     v2.16B, v3.16B, v4.16B
-    __ subv(v11, __ T4H, v12, v13);                    //       sub     v11.4H, v12.4H, v13.4H
-    __ subv(v8, __ T8H, v9, v10);                      //       sub     v8.8H, v9.8H, v10.8H
-    __ subv(v10, __ T2S, v11, v12);                    //       sub     v10.2S, v11.2S, v12.2S
-    __ subv(v15, __ T4S, v16, v17);                    //       sub     v15.4S, v16.4S, v17.4S
-    __ subv(v17, __ T2D, v18, v19);                    //       sub     v17.2D, v18.2D, v19.2D
-    __ sqsubv(v2, __ T8B, v3, v4);                     //       sqsub   v2.8B, v3.8B, v4.8B
-    __ sqsubv(v10, __ T16B, v11, v12);                 //       sqsub   v10.16B, v11.16B, v12.16B
-    __ sqsubv(v12, __ T4H, v13, v14);                  //       sqsub   v12.4H, v13.4H, v14.4H
-    __ sqsubv(v12, __ T8H, v13, v14);                  //       sqsub   v12.8H, v13.8H, v14.8H
-    __ sqsubv(v15, __ T2S, v16, v17);                  //       sqsub   v15.2S, v16.2S, v17.2S
-    __ sqsubv(v13, __ T4S, v14, v15);                  //       sqsub   v13.4S, v14.4S, v15.4S
-    __ sqsubv(v2, __ T2D, v3, v4);                     //       sqsub   v2.2D, v3.2D, v4.2D
-    __ uqsubv(v7, __ T8B, v8, v9);                     //       uqsub   v7.8B, v8.8B, v9.8B
-    __ uqsubv(v20, __ T16B, v21, v22);                 //       uqsub   v20.16B, v21.16B, v22.16B
-    __ uqsubv(v26, __ T4H, v27, v28);                  //       uqsub   v26.4H, v27.4H, v28.4H
-    __ uqsubv(v16, __ T8H, v17, v18);                  //       uqsub   v16.8H, v17.8H, v18.8H
-    __ uqsubv(v4, __ T2S, v5, v6);                     //       uqsub   v4.2S, v5.2S, v6.2S
-    __ uqsubv(v2, __ T4S, v3, v4);                     //       uqsub   v2.4S, v3.4S, v4.4S
-    __ uqsubv(v4, __ T2D, v5, v6);                     //       uqsub   v4.2D, v5.2D, v6.2D
-    __ fsub(v12, __ T2S, v13, v14);                    //       fsub    v12.2S, v13.2S, v14.2S
-    __ fsub(v18, __ T4S, v19, v20);                    //       fsub    v18.4S, v19.4S, v20.4S
-    __ fsub(v21, __ T2D, v22, v23);                    //       fsub    v21.2D, v22.2D, v23.2D
-    __ fsub(v16, __ T4H, v17, v18);                    //       fsub    v16.4H, v17.4H, v18.4H
-    __ fsub(v18, __ T8H, v19, v20);                    //       fsub    v18.8H, v19.8H, v20.8H
-    __ mulv(v11, __ T8B, v12, v13);                    //       mul     v11.8B, v12.8B, v13.8B
-    __ mulv(v21, __ T16B, v22, v23);                   //       mul     v21.16B, v22.16B, v23.16B
-    __ mulv(v23, __ T4H, v24, v25);                    //       mul     v23.4H, v24.4H, v25.4H
-    __ mulv(v12, __ T8H, v13, v14);                    //       mul     v12.8H, v13.8H, v14.8H
-    __ mulv(v26, __ T2S, v27, v28);                    //       mul     v26.2S, v27.2S, v28.2S
-    __ mulv(v23, __ T4S, v24, v25);                    //       mul     v23.4S, v24.4S, v25.4S
-    __ fabd(v28, __ T2S, v29, v30);                    //       fabd    v28.2S, v29.2S, v30.2S
-    __ fabd(v14, __ T4S, v15, v16);                    //       fabd    v14.4S, v15.4S, v16.4S
-    __ fabd(v11, __ T2D, v12, v13);                    //       fabd    v11.2D, v12.2D, v13.2D
-    __ fabd(v24, __ T4H, v25, v26);                    //       fabd    v24.4H, v25.4H, v26.4H
-    __ fabd(v1, __ T8H, v2, v3);                       //       fabd    v1.8H, v2.8H, v3.8H
-    __ faddp(v12, __ T2S, v13, v14);                   //       faddp   v12.2S, v13.2S, v14.2S
-    __ faddp(v31, __ T4S, v0, v1);                     //       faddp   v31.4S, v0.4S, v1.4S
-    __ faddp(v10, __ T2D, v11, v12);                   //       faddp   v10.2D, v11.2D, v12.2D
-    __ faddp(v16, __ T4H, v17, v18);                   //       faddp   v16.4H, v17.4H, v18.4H
-    __ faddp(v7, __ T8H, v8, v9);                      //       faddp   v7.8H, v8.8H, v9.8H
-    __ fmul(v2, __ T2S, v3, v4);                       //       fmul    v2.2S, v3.2S, v4.2S
-    __ fmul(v3, __ T4S, v4, v5);                       //       fmul    v3.4S, v4.4S, v5.4S
-    __ fmul(v13, __ T2D, v14, v15);                    //       fmul    v13.2D, v14.2D, v15.2D
-    __ fmul(v19, __ T4H, v20, v21);                    //       fmul    v19.4H, v20.4H, v21.4H
-    __ fmul(v17, __ T8H, v18, v19);                    //       fmul    v17.8H, v18.8H, v19.8H
-    __ mlav(v16, __ T4H, v17, v18);                    //       mla     v16.4H, v17.4H, v18.4H
-    __ mlav(v3, __ T8H, v4, v5);                       //       mla     v3.8H, v4.8H, v5.8H
-    __ mlav(v1, __ T2S, v2, v3);                       //       mla     v1.2S, v2.2S, v3.2S
-    __ mlav(v11, __ T4S, v12, v13);                    //       mla     v11.4S, v12.4S, v13.4S
-    __ fmla(v30, __ T2S, v31, v0);                     //       fmla    v30.2S, v31.2S, v0.2S
-    __ fmla(v5, __ T4S, v6, v7);                       //       fmla    v5.4S, v6.4S, v7.4S
-    __ fmla(v8, __ T2D, v9, v10);                      //       fmla    v8.2D, v9.2D, v10.2D
-    __ fmla(v15, __ T4H, v16, v17);                    //       fmla    v15.4H, v16.4H, v17.4H
-    __ fmla(v29, __ T8H, v30, v31);                    //       fmla    v29.8H, v30.8H, v31.8H
-    __ mlsv(v30, __ T4H, v31, v0);                     //       mls     v30.4H, v31.4H, v0.4H
-    __ mlsv(v0, __ T8H, v1, v2);                       //       mls     v0.8H, v1.8H, v2.8H
-    __ mlsv(v20, __ T2S, v21, v22);                    //       mls     v20.2S, v21.2S, v22.2S
-    __ mlsv(v7, __ T4S, v8, v9);                       //       mls     v7.4S, v8.4S, v9.4S
-    __ fmls(v20, __ T2S, v21, v22);                    //       fmls    v20.2S, v21.2S, v22.2S
-    __ fmls(v23, __ T4S, v24, v25);                    //       fmls    v23.4S, v24.4S, v25.4S
-    __ fmls(v28, __ T2D, v29, v30);                    //       fmls    v28.2D, v29.2D, v30.2D
-    __ fmls(v21, __ T4H, v22, v23);                    //       fmls    v21.4H, v22.4H, v23.4H
-    __ fmls(v27, __ T8H, v28, v29);                    //       fmls    v27.8H, v28.8H, v29.8H
-    __ fdiv(v25, __ T2S, v26, v27);                    //       fdiv    v25.2S, v26.2S, v27.2S
-    __ fdiv(v5, __ T4S, v6, v7);                       //       fdiv    v5.4S, v6.4S, v7.4S
-    __ fdiv(v1, __ T2D, v2, v3);                       //       fdiv    v1.2D, v2.2D, v3.2D
-    __ fdiv(v23, __ T4H, v24, v25);                    //       fdiv    v23.4H, v24.4H, v25.4H
-    __ fdiv(v16, __ T8H, v17, v18);                    //       fdiv    v16.8H, v17.8H, v18.8H
-    __ maxv(v31, __ T8B, v0, v1);                      //       smax    v31.8B, v0.8B, v1.8B
-    __ maxv(v5, __ T16B, v6, v7);                      //       smax    v5.16B, v6.16B, v7.16B
-    __ maxv(v12, __ T4H, v13, v14);                    //       smax    v12.4H, v13.4H, v14.4H
-    __ maxv(v9, __ T8H, v10, v11);                     //       smax    v9.8H, v10.8H, v11.8H
-    __ maxv(v28, __ T2S, v29, v30);                    //       smax    v28.2S, v29.2S, v30.2S
-    __ maxv(v15, __ T4S, v16, v17);                    //       smax    v15.4S, v16.4S, v17.4S
-    __ umaxv(v29, __ T8B, v30, v31);                   //       umax    v29.8B, v30.8B, v31.8B
-    __ umaxv(v22, __ T16B, v23, v24);                  //       umax    v22.16B, v23.16B, v24.16B
-    __ umaxv(v31, __ T4H, v0, v1);                     //       umax    v31.4H, v0.4H, v1.4H
-    __ umaxv(v19, __ T8H, v20, v21);                   //       umax    v19.8H, v20.8H, v21.8H
-    __ umaxv(v31, __ T2S, v0, v1);                     //       umax    v31.2S, v0.2S, v1.2S
-    __ umaxv(v5, __ T4S, v6, v7);                      //       umax    v5.4S, v6.4S, v7.4S
-    __ smaxp(v14, __ T8B, v15, v16);                   //       smaxp   v14.8B, v15.8B, v16.8B
-    __ smaxp(v18, __ T16B, v19, v20);                  //       smaxp   v18.16B, v19.16B, v20.16B
-    __ smaxp(v31, __ T4H, v0, v1);                     //       smaxp   v31.4H, v0.4H, v1.4H
-    __ smaxp(v18, __ T8H, v19, v20);                   //       smaxp   v18.8H, v19.8H, v20.8H
-    __ smaxp(v27, __ T2S, v28, v29);                   //       smaxp   v27.2S, v28.2S, v29.2S
-    __ smaxp(v20, __ T4S, v21, v22);                   //       smaxp   v20.4S, v21.4S, v22.4S
-    __ fmax(v16, __ T2S, v17, v18);                    //       fmax    v16.2S, v17.2S, v18.2S
-    __ fmax(v12, __ T4S, v13, v14);                    //       fmax    v12.4S, v13.4S, v14.4S
-    __ fmax(v11, __ T2D, v12, v13);                    //       fmax    v11.2D, v12.2D, v13.2D
-    __ fmax(v9, __ T4H, v10, v11);                     //       fmax    v9.4H, v10.4H, v11.4H
-    __ fmax(v6, __ T8H, v7, v8);                       //       fmax    v6.8H, v7.8H, v8.8H
-    __ minv(v30, __ T8B, v31, v0);                     //       smin    v30.8B, v31.8B, v0.8B
-    __ minv(v17, __ T16B, v18, v19);                   //       smin    v17.16B, v18.16B, v19.16B
-    __ minv(v27, __ T4H, v28, v29);                    //       smin    v27.4H, v28.4H, v29.4H
-    __ minv(v28, __ T8H, v29, v30);                    //       smin    v28.8H, v29.8H, v30.8H
-    __ minv(v30, __ T2S, v31, v0);                     //       smin    v30.2S, v31.2S, v0.2S
-    __ minv(v7, __ T4S, v8, v9);                       //       smin    v7.4S, v8.4S, v9.4S
-    __ uminv(v10, __ T8B, v11, v12);                   //       umin    v10.8B, v11.8B, v12.8B
-    __ uminv(v20, __ T16B, v21, v22);                  //       umin    v20.16B, v21.16B, v22.16B
-    __ uminv(v10, __ T4H, v11, v12);                   //       umin    v10.4H, v11.4H, v12.4H
-    __ uminv(v4, __ T8H, v5, v6);                      //       umin    v4.8H, v5.8H, v6.8H
-    __ uminv(v24, __ T2S, v25, v26);                   //       umin    v24.2S, v25.2S, v26.2S
-    __ uminv(v17, __ T4S, v18, v19);                   //       umin    v17.4S, v18.4S, v19.4S
-    __ sminp(v17, __ T8B, v18, v19);                   //       sminp   v17.8B, v18.8B, v19.8B
-    __ sminp(v22, __ T16B, v23, v24);                  //       sminp   v22.16B, v23.16B, v24.16B
-    __ sminp(v3, __ T4H, v4, v5);                      //       sminp   v3.4H, v4.4H, v5.4H
-    __ sminp(v29, __ T8H, v30, v31);                   //       sminp   v29.8H, v30.8H, v31.8H
-    __ sminp(v15, __ T2S, v16, v17);                   //       sminp   v15.2S, v16.2S, v17.2S
-    __ sminp(v22, __ T4S, v23, v24);                   //       sminp   v22.4S, v23.4S, v24.4S
-    __ uminp(v19, __ T8B, v20, v21);                   //       uminp   v19.8B, v20.8B, v21.8B
-    __ uminp(v19, __ T16B, v20, v21);                  //       uminp   v19.16B, v20.16B, v21.16B
-    __ uminp(v22, __ T4H, v23, v24);                   //       uminp   v22.4H, v23.4H, v24.4H
-    __ uminp(v2, __ T8H, v3, v4);                      //       uminp   v2.8H, v3.8H, v4.8H
-    __ uminp(v15, __ T2S, v16, v17);                   //       uminp   v15.2S, v16.2S, v17.2S
-    __ uminp(v6, __ T4S, v7, v8);                      //       uminp   v6.4S, v7.4S, v8.4S
-    __ umaxp(v12, __ T8B, v13, v14);                   //       umaxp   v12.8B, v13.8B, v14.8B
-    __ umaxp(v16, __ T16B, v17, v18);                  //       umaxp   v16.16B, v17.16B, v18.16B
-    __ umaxp(v11, __ T4H, v12, v13);                   //       umaxp   v11.4H, v12.4H, v13.4H
-    __ umaxp(v13, __ T8H, v14, v15);                   //       umaxp   v13.8H, v14.8H, v15.8H
-    __ umaxp(v23, __ T2S, v24, v25);                   //       umaxp   v23.2S, v24.2S, v25.2S
-    __ umaxp(v1, __ T4S, v2, v3);                      //       umaxp   v1.4S, v2.4S, v3.4S
-    __ sqdmulh(v30, __ T4H, v31, v0);                  //       sqdmulh v30.4H, v31.4H, v0.4H
-    __ sqdmulh(v19, __ T8H, v20, v21);                 //       sqdmulh v19.8H, v20.8H, v21.8H
-    __ sqdmulh(v5, __ T2S, v6, v7);                    //       sqdmulh v5.2S, v6.2S, v7.2S
-    __ sqdmulh(v17, __ T4S, v18, v19);                 //       sqdmulh v17.4S, v18.4S, v19.4S
-    __ shsubv(v2, __ T8B, v3, v4);                     //       shsub   v2.8B, v3.8B, v4.8B
-    __ shsubv(v16, __ T16B, v17, v18);                 //       shsub   v16.16B, v17.16B, v18.16B
-    __ shsubv(v22, __ T4H, v23, v24);                  //       shsub   v22.4H, v23.4H, v24.4H
-    __ shsubv(v13, __ T8H, v14, v15);                  //       shsub   v13.8H, v14.8H, v15.8H
-    __ shsubv(v10, __ T2S, v11, v12);                  //       shsub   v10.2S, v11.2S, v12.2S
-    __ shsubv(v21, __ T4S, v22, v23);                  //       shsub   v21.4S, v22.4S, v23.4S
-    __ fmin(v29, __ T2S, v30, v31);                    //       fmin    v29.2S, v30.2S, v31.2S
-    __ fmin(v27, __ T4S, v28, v29);                    //       fmin    v27.4S, v28.4S, v29.4S
-    __ fmin(v12, __ T2D, v13, v14);                    //       fmin    v12.2D, v13.2D, v14.2D
-    __ fmin(v27, __ T4H, v28, v29);                    //       fmin    v27.4H, v28.4H, v29.4H
-    __ fmin(v3, __ T8H, v4, v5);                       //       fmin    v3.8H, v4.8H, v5.8H
-    __ facgt(v1, __ T2S, v2, v3);                      //       facgt   v1.2S, v2.2S, v3.2S
-    __ facgt(v31, __ T4S, v0, v1);                     //       facgt   v31.4S, v0.4S, v1.4S
-    __ facgt(v24, __ T2D, v25, v26);                   //       facgt   v24.2D, v25.2D, v26.2D
-    __ facgt(v19, __ T4H, v20, v21);                   //       facgt   v19.4H, v20.4H, v21.4H
-    __ facgt(v17, __ T8H, v18, v19);                   //       facgt   v17.8H, v18.8H, v19.8H
+    __ andr(v18, __ T8B, v19, v20);                                  // and     v18.8B, v19.8B, v20.8B
+    __ andr(v12, __ T16B, v13, v14);                                 // and     v12.16B, v13.16B, v14.16B
+    __ orr(v30, __ T8B, v31, v0);                                    // orr     v30.8B, v31.8B, v0.8B
+    __ orr(v22, __ T16B, v23, v24);                                  // orr     v22.16B, v23.16B, v24.16B
+    __ eor(v18, __ T8B, v19, v20);                                   // eor     v18.8B, v19.8B, v20.8B
+    __ eor(v24, __ T16B, v25, v26);                                  // eor     v24.16B, v25.16B, v26.16B
+    __ addv(v8, __ T8B, v9, v10);                                    // add     v8.8B, v9.8B, v10.8B
+    __ addv(v7, __ T16B, v8, v9);                                    // add     v7.16B, v8.16B, v9.16B
+    __ addv(v25, __ T4H, v26, v27);                                  // add     v25.4H, v26.4H, v27.4H
+    __ addv(v22, __ T8H, v23, v24);                                  // add     v22.8H, v23.8H, v24.8H
+    __ addv(v30, __ T2S, v31, v0);                                   // add     v30.2S, v31.2S, v0.2S
+    __ addv(v14, __ T4S, v15, v16);                                  // add     v14.4S, v15.4S, v16.4S
+    __ addv(v23, __ T2D, v24, v25);                                  // add     v23.2D, v24.2D, v25.2D
+    __ sqaddv(v22, __ T8B, v23, v24);                                // sqadd   v22.8B, v23.8B, v24.8B
+    __ sqaddv(v27, __ T16B, v28, v29);                               // sqadd   v27.16B, v28.16B, v29.16B
+    __ sqaddv(v17, __ T4H, v18, v19);                                // sqadd   v17.4H, v18.4H, v19.4H
+    __ sqaddv(v22, __ T8H, v23, v24);                                // sqadd   v22.8H, v23.8H, v24.8H
+    __ sqaddv(v25, __ T2S, v26, v27);                                // sqadd   v25.2S, v26.2S, v27.2S
+    __ sqaddv(v18, __ T4S, v19, v20);                                // sqadd   v18.4S, v19.4S, v20.4S
+    __ sqaddv(v6, __ T2D, v7, v8);                                   // sqadd   v6.2D, v7.2D, v8.2D
+    __ uqaddv(v30, __ T8B, v31, v0);                                 // uqadd   v30.8B, v31.8B, v0.8B
+    __ uqaddv(v18, __ T16B, v19, v20);                               // uqadd   v18.16B, v19.16B, v20.16B
+    __ uqaddv(v7, __ T4H, v8, v9);                                   // uqadd   v7.4H, v8.4H, v9.4H
+    __ uqaddv(v28, __ T8H, v29, v30);                                // uqadd   v28.8H, v29.8H, v30.8H
+    __ uqaddv(v9, __ T2S, v10, v11);                                 // uqadd   v9.2S, v10.2S, v11.2S
+    __ uqaddv(v22, __ T4S, v23, v24);                                // uqadd   v22.4S, v23.4S, v24.4S
+    __ uqaddv(v15, __ T2D, v16, v17);                                // uqadd   v15.2D, v16.2D, v17.2D
+    __ fadd(v11, __ T2S, v12, v13);                                  // fadd    v11.2S, v12.2S, v13.2S
+    __ fadd(v21, __ T4S, v22, v23);                                  // fadd    v21.4S, v22.4S, v23.4S
+    __ fadd(v31, __ T2D, v0, v1);                                    // fadd    v31.2D, v0.2D, v1.2D
+    __ fadd(v14, __ T4H, v15, v16);                                  // fadd    v14.4H, v15.4H, v16.4H
+    __ fadd(v7, __ T8H, v8, v9);                                     // fadd    v7.8H, v8.8H, v9.8H
+    __ subv(v24, __ T8B, v25, v26);                                  // sub     v24.8B, v25.8B, v26.8B
+    __ subv(v24, __ T16B, v25, v26);                                 // sub     v24.16B, v25.16B, v26.16B
+    __ subv(v29, __ T4H, v30, v31);                                  // sub     v29.4H, v30.4H, v31.4H
+    __ subv(v29, __ T8H, v30, v31);                                  // sub     v29.8H, v30.8H, v31.8H
+    __ subv(v14, __ T2S, v15, v16);                                  // sub     v14.2S, v15.2S, v16.2S
+    __ subv(v25, __ T4S, v26, v27);                                  // sub     v25.4S, v26.4S, v27.4S
+    __ subv(v19, __ T2D, v20, v21);                                  // sub     v19.2D, v20.2D, v21.2D
+    __ sqsubv(v31, __ T8B, v0, v1);                                  // sqsub   v31.8B, v0.8B, v1.8B
+    __ sqsubv(v14, __ T16B, v15, v16);                               // sqsub   v14.16B, v15.16B, v16.16B
+    __ sqsubv(v20, __ T4H, v21, v22);                                // sqsub   v20.4H, v21.4H, v22.4H
+    __ sqsubv(v0, __ T8H, v1, v2);                                   // sqsub   v0.8H, v1.8H, v2.8H
+    __ sqsubv(v5, __ T2S, v6, v7);                                   // sqsub   v5.2S, v6.2S, v7.2S
+    __ sqsubv(v30, __ T4S, v31, v0);                                 // sqsub   v30.4S, v31.4S, v0.4S
+    __ sqsubv(v20, __ T2D, v21, v22);                                // sqsub   v20.2D, v21.2D, v22.2D
+    __ uqsubv(v25, __ T8B, v26, v27);                                // uqsub   v25.8B, v26.8B, v27.8B
+    __ uqsubv(v14, __ T16B, v15, v16);                               // uqsub   v14.16B, v15.16B, v16.16B
+    __ uqsubv(v27, __ T4H, v28, v29);                                // uqsub   v27.4H, v28.4H, v29.4H
+    __ uqsubv(v3, __ T8H, v4, v5);                                   // uqsub   v3.8H, v4.8H, v5.8H
+    __ uqsubv(v2, __ T2S, v3, v4);                                   // uqsub   v2.2S, v3.2S, v4.2S
+    __ uqsubv(v26, __ T4S, v27, v28);                                // uqsub   v26.4S, v27.4S, v28.4S
+    __ uqsubv(v5, __ T2D, v6, v7);                                   // uqsub   v5.2D, v6.2D, v7.2D
+    __ fsub(v16, __ T2S, v17, v18);                                  // fsub    v16.2S, v17.2S, v18.2S
+    __ fsub(v12, __ T4S, v13, v14);                                  // fsub    v12.4S, v13.4S, v14.4S
+    __ fsub(v20, __ T2D, v21, v22);                                  // fsub    v20.2D, v21.2D, v22.2D
+    __ fsub(v11, __ T4H, v12, v13);                                  // fsub    v11.4H, v12.4H, v13.4H
+    __ fsub(v7, __ T8H, v8, v9);                                     // fsub    v7.8H, v8.8H, v9.8H
+    __ mulv(v11, __ T8B, v12, v13);                                  // mul     v11.8B, v12.8B, v13.8B
+    __ mulv(v23, __ T16B, v24, v25);                                 // mul     v23.16B, v24.16B, v25.16B
+    __ mulv(v1, __ T4H, v2, v3);                                     // mul     v1.4H, v2.4H, v3.4H
+    __ mulv(v14, __ T8H, v15, v16);                                  // mul     v14.8H, v15.8H, v16.8H
+    __ mulv(v2, __ T2S, v3, v4);                                     // mul     v2.2S, v3.2S, v4.2S
+    __ mulv(v0, __ T4S, v1, v2);                                     // mul     v0.4S, v1.4S, v2.4S
+    __ fabd(v24, __ T2S, v25, v26);                                  // fabd    v24.2S, v25.2S, v26.2S
+    __ fabd(v0, __ T4S, v1, v2);                                     // fabd    v0.4S, v1.4S, v2.4S
+    __ fabd(v8, __ T2D, v9, v10);                                    // fabd    v8.2D, v9.2D, v10.2D
+    __ fabd(v7, __ T4H, v8, v9);                                     // fabd    v7.4H, v8.4H, v9.4H
+    __ fabd(v12, __ T8H, v13, v14);                                  // fabd    v12.8H, v13.8H, v14.8H
+    __ faddp(v5, __ T2S, v6, v7);                                    // faddp   v5.2S, v6.2S, v7.2S
+    __ faddp(v29, __ T4S, v30, v31);                                 // faddp   v29.4S, v30.4S, v31.4S
+    __ faddp(v12, __ T2D, v13, v14);                                 // faddp   v12.2D, v13.2D, v14.2D
+    __ faddp(v0, __ T4H, v1, v2);                                    // faddp   v0.4H, v1.4H, v2.4H
+    __ faddp(v26, __ T8H, v27, v28);                                 // faddp   v26.8H, v27.8H, v28.8H
+    __ fmul(v4, __ T2S, v5, v6);                                     // fmul    v4.2S, v5.2S, v6.2S
+    __ fmul(v11, __ T4S, v12, v13);                                  // fmul    v11.4S, v12.4S, v13.4S
+    __ fmul(v14, __ T2D, v15, v16);                                  // fmul    v14.2D, v15.2D, v16.2D
+    __ fmul(v14, __ T4H, v15, v16);                                  // fmul    v14.4H, v15.4H, v16.4H
+    __ fmul(v26, __ T8H, v27, v28);                                  // fmul    v26.8H, v27.8H, v28.8H
+    __ mlav(v24, __ T4H, v25, v26);                                  // mla     v24.4H, v25.4H, v26.4H
+    __ mlav(v30, __ T8H, v31, v0);                                   // mla     v30.8H, v31.8H, v0.8H
+    __ mlav(v0, __ T2S, v1, v2);                                     // mla     v0.2S, v1.2S, v2.2S
+    __ mlav(v27, __ T4S, v28, v29);                                  // mla     v27.4S, v28.4S, v29.4S
+    __ fmla(v13, __ T2S, v14, v15);                                  // fmla    v13.2S, v14.2S, v15.2S
+    __ fmla(v24, __ T4S, v25, v26);                                  // fmla    v24.4S, v25.4S, v26.4S
+    __ fmla(v2, __ T2D, v3, v4);                                     // fmla    v2.2D, v3.2D, v4.2D
+    __ fmla(v17, __ T4H, v18, v19);                                  // fmla    v17.4H, v18.4H, v19.4H
+    __ fmla(v1, __ T8H, v2, v3);                                     // fmla    v1.8H, v2.8H, v3.8H
+    __ mlsv(v22, __ T4H, v23, v24);                                  // mls     v22.4H, v23.4H, v24.4H
+    __ mlsv(v23, __ T8H, v24, v25);                                  // mls     v23.8H, v24.8H, v25.8H
+    __ mlsv(v21, __ T2S, v22, v23);                                  // mls     v21.2S, v22.2S, v23.2S
+    __ mlsv(v29, __ T4S, v30, v31);                                  // mls     v29.4S, v30.4S, v31.4S
+    __ fmls(v8, __ T2S, v9, v10);                                    // fmls    v8.2S, v9.2S, v10.2S
+    __ fmls(v5, __ T4S, v6, v7);                                     // fmls    v5.4S, v6.4S, v7.4S
+    __ fmls(v16, __ T2D, v17, v18);                                  // fmls    v16.2D, v17.2D, v18.2D
+    __ fmls(v6, __ T4H, v7, v8);                                     // fmls    v6.4H, v7.4H, v8.4H
+    __ fmls(v6, __ T8H, v7, v8);                                     // fmls    v6.8H, v7.8H, v8.8H
+    __ fdiv(v17, __ T2S, v18, v19);                                  // fdiv    v17.2S, v18.2S, v19.2S
+    __ fdiv(v1, __ T4S, v2, v3);                                     // fdiv    v1.4S, v2.4S, v3.4S
+    __ fdiv(v9, __ T2D, v10, v11);                                   // fdiv    v9.2D, v10.2D, v11.2D
+    __ fdiv(v8, __ T4H, v9, v10);                                    // fdiv    v8.4H, v9.4H, v10.4H
+    __ fdiv(v24, __ T8H, v25, v26);                                  // fdiv    v24.8H, v25.8H, v26.8H
+    __ maxv(v13, __ T8B, v14, v15);                                  // smax    v13.8B, v14.8B, v15.8B
+    __ maxv(v20, __ T16B, v21, v22);                                 // smax    v20.16B, v21.16B, v22.16B
+    __ maxv(v12, __ T4H, v13, v14);                                  // smax    v12.4H, v13.4H, v14.4H
+    __ maxv(v26, __ T8H, v27, v28);                                  // smax    v26.8H, v27.8H, v28.8H
+    __ maxv(v7, __ T2S, v8, v9);                                     // smax    v7.2S, v8.2S, v9.2S
+    __ maxv(v6, __ T4S, v7, v8);                                     // smax    v6.4S, v7.4S, v8.4S
+    __ umaxv(v30, __ T8B, v31, v0);                                  // umax    v30.8B, v31.8B, v0.8B
+    __ umaxv(v7, __ T16B, v8, v9);                                   // umax    v7.16B, v8.16B, v9.16B
+    __ umaxv(v28, __ T4H, v29, v30);                                 // umax    v28.4H, v29.4H, v30.4H
+    __ umaxv(v30, __ T8H, v31, v0);                                  // umax    v30.8H, v31.8H, v0.8H
+    __ umaxv(v11, __ T2S, v12, v13);                                 // umax    v11.2S, v12.2S, v13.2S
+    __ umaxv(v29, __ T4S, v30, v31);                                 // umax    v29.4S, v30.4S, v31.4S
+    __ smaxp(v21, __ T8B, v22, v23);                                 // smaxp   v21.8B, v22.8B, v23.8B
+    __ smaxp(v8, __ T16B, v9, v10);                                  // smaxp   v8.16B, v9.16B, v10.16B
+    __ smaxp(v26, __ T4H, v27, v28);                                 // smaxp   v26.4H, v27.4H, v28.4H
+    __ smaxp(v16, __ T8H, v17, v18);                                 // smaxp   v16.8H, v17.8H, v18.8H
+    __ smaxp(v24, __ T2S, v25, v26);                                 // smaxp   v24.2S, v25.2S, v26.2S
+    __ smaxp(v5, __ T4S, v6, v7);                                    // smaxp   v5.4S, v6.4S, v7.4S
+    __ fmax(v21, __ T2S, v22, v23);                                  // fmax    v21.2S, v22.2S, v23.2S
+    __ fmax(v14, __ T4S, v15, v16);                                  // fmax    v14.4S, v15.4S, v16.4S
+    __ fmax(v29, __ T2D, v30, v31);                                  // fmax    v29.2D, v30.2D, v31.2D
+    __ fmax(v15, __ T4H, v16, v17);                                  // fmax    v15.4H, v16.4H, v17.4H
+    __ fmax(v22, __ T8H, v23, v24);                                  // fmax    v22.8H, v23.8H, v24.8H
+    __ minv(v30, __ T8B, v31, v0);                                   // smin    v30.8B, v31.8B, v0.8B
+    __ minv(v26, __ T16B, v27, v28);                                 // smin    v26.16B, v27.16B, v28.16B
+    __ minv(v1, __ T4H, v2, v3);                                     // smin    v1.4H, v2.4H, v3.4H
+    __ minv(v28, __ T8H, v29, v30);                                  // smin    v28.8H, v29.8H, v30.8H
+    __ minv(v0, __ T2S, v1, v2);                                     // smin    v0.2S, v1.2S, v2.2S
+    __ minv(v25, __ T4S, v26, v27);                                  // smin    v25.4S, v26.4S, v27.4S
+    __ uminv(v28, __ T8B, v29, v30);                                 // umin    v28.8B, v29.8B, v30.8B
+    __ uminv(v14, __ T16B, v15, v16);                                // umin    v14.16B, v15.16B, v16.16B
+    __ uminv(v27, __ T4H, v28, v29);                                 // umin    v27.4H, v28.4H, v29.4H
+    __ uminv(v15, __ T8H, v16, v17);                                 // umin    v15.8H, v16.8H, v17.8H
+    __ uminv(v16, __ T2S, v17, v18);                                 // umin    v16.2S, v17.2S, v18.2S
+    __ uminv(v30, __ T4S, v31, v0);                                  // umin    v30.4S, v31.4S, v0.4S
+    __ sminp(v30, __ T8B, v31, v0);                                  // sminp   v30.8B, v31.8B, v0.8B
+    __ sminp(v9, __ T16B, v10, v11);                                 // sminp   v9.16B, v10.16B, v11.16B
+    __ sminp(v14, __ T4H, v15, v16);                                 // sminp   v14.4H, v15.4H, v16.4H
+    __ sminp(v28, __ T8H, v29, v30);                                 // sminp   v28.8H, v29.8H, v30.8H
+    __ sminp(v18, __ T2S, v19, v20);                                 // sminp   v18.2S, v19.2S, v20.2S
+    __ sminp(v23, __ T4S, v24, v25);                                 // sminp   v23.4S, v24.4S, v25.4S
+    __ uminp(v31, __ T8B, v0, v1);                                   // uminp   v31.8B, v0.8B, v1.8B
+    __ uminp(v9, __ T16B, v10, v11);                                 // uminp   v9.16B, v10.16B, v11.16B
+    __ uminp(v5, __ T4H, v6, v7);                                    // uminp   v5.4H, v6.4H, v7.4H
+    __ uminp(v12, __ T8H, v13, v14);                                 // uminp   v12.8H, v13.8H, v14.8H
+    __ uminp(v19, __ T2S, v20, v21);                                 // uminp   v19.2S, v20.2S, v21.2S
+    __ uminp(v7, __ T4S, v8, v9);                                    // uminp   v7.4S, v8.4S, v9.4S
+    __ umaxp(v3, __ T8B, v4, v5);                                    // umaxp   v3.8B, v4.8B, v5.8B
+    __ umaxp(v9, __ T16B, v10, v11);                                 // umaxp   v9.16B, v10.16B, v11.16B
+    __ umaxp(v21, __ T4H, v22, v23);                                 // umaxp   v21.4H, v22.4H, v23.4H
+    __ umaxp(v2, __ T8H, v3, v4);                                    // umaxp   v2.8H, v3.8H, v4.8H
+    __ umaxp(v21, __ T2S, v22, v23);                                 // umaxp   v21.2S, v22.2S, v23.2S
+    __ umaxp(v10, __ T4S, v11, v12);                                 // umaxp   v10.4S, v11.4S, v12.4S
+    __ sqdmulh(v29, __ T4H, v30, v31);                               // sqdmulh v29.4H, v30.4H, v31.4H
+    __ sqdmulh(v24, __ T8H, v25, v26);                               // sqdmulh v24.8H, v25.8H, v26.8H
+    __ sqdmulh(v12, __ T2S, v13, v14);                               // sqdmulh v12.2S, v13.2S, v14.2S
+    __ sqdmulh(v26, __ T4S, v27, v28);                               // sqdmulh v26.4S, v27.4S, v28.4S
+    __ shsubv(v31, __ T8B, v0, v1);                                  // shsub   v31.8B, v0.8B, v1.8B
+    __ shsubv(v12, __ T16B, v13, v14);                               // shsub   v12.16B, v13.16B, v14.16B
+    __ shsubv(v10, __ T4H, v11, v12);                                // shsub   v10.4H, v11.4H, v12.4H
+    __ shsubv(v25, __ T8H, v26, v27);                                // shsub   v25.8H, v26.8H, v27.8H
+    __ shsubv(v3, __ T2S, v4, v5);                                   // shsub   v3.2S, v4.2S, v5.2S
+    __ shsubv(v21, __ T4S, v22, v23);                                // shsub   v21.4S, v22.4S, v23.4S
+    __ fmin(v12, __ T2S, v13, v14);                                  // fmin    v12.2S, v13.2S, v14.2S
+    __ fmin(v20, __ T4S, v21, v22);                                  // fmin    v20.4S, v21.4S, v22.4S
+    __ fmin(v11, __ T2D, v12, v13);                                  // fmin    v11.2D, v12.2D, v13.2D
+    __ fmin(v27, __ T4H, v28, v29);                                  // fmin    v27.4H, v28.4H, v29.4H
+    __ fmin(v9, __ T8H, v10, v11);                                   // fmin    v9.8H, v10.8H, v11.8H
+    __ facgt(v31, __ T2S, v0, v1);                                   // facgt   v31.2S, v0.2S, v1.2S
+    __ facgt(v13, __ T4S, v14, v15);                                 // facgt   v13.4S, v14.4S, v15.4S
+    __ facgt(v28, __ T2D, v29, v30);                                 // facgt   v28.2D, v29.2D, v30.2D
+    __ facgt(v2, __ T4H, v3, v4);                                    // facgt   v2.4H, v3.4H, v4.4H
+    __ facgt(v15, __ T8H, v16, v17);                                 // facgt   v15.8H, v16.8H, v17.8H
 
 // VectorScalarNEONInstruction
-    __ fmlavs(v14, __ T2S, v15, v16, 0);               //       fmla    v14.2S, v15.2S, v16.S[0]
-    __ mulvs(v7, __ T4S, v8, v9, 3);                   //       mul     v7.4S, v8.4S, v9.S[3]
-    __ fmlavs(v10, __ T2D, v11, v12, 0);               //       fmla    v10.2D, v11.2D, v12.D[0]
-    __ fmlsvs(v15, __ T2S, v0, v1, 1);                 //       fmls    v15.2S, v0.2S, v1.S[1]
-    __ mulvs(v1, __ T4S, v2, v3, 3);                   //       mul     v1.4S, v2.4S, v3.S[3]
-    __ fmlsvs(v13, __ T2D, v14, v15, 1);               //       fmls    v13.2D, v14.2D, v15.D[1]
-    __ fmulxvs(v5, __ T2S, v6, v7, 1);                 //       fmulx   v5.2S, v6.2S, v7.S[1]
-    __ mulvs(v9, __ T4S, v10, v11, 2);                 //       mul     v9.4S, v10.4S, v11.S[2]
-    __ fmulxvs(v9, __ T2D, v10, v11, 0);               //       fmulx   v9.2D, v10.2D, v11.D[0]
-    __ mulvs(v12, __ T4H, v13, v14, 0);                //       mul     v12.4H, v13.4H, v14.H[0]
-    __ mulvs(v11, __ T8H, v12, v13, 6);                //       mul     v11.8H, v12.8H, v13.H[6]
-    __ mulvs(v9, __ T2S, v10, v11, 0);                 //       mul     v9.2S, v10.2S, v11.S[0]
-    __ mulvs(v2, __ T4S, v3, v4, 1);                   //       mul     v2.4S, v3.4S, v4.S[1]
+    __ fmlavs(v10, __ T2S, v11, v12, 1);                             // fmla    v10.2S, v11.2S, v12.S[1]
+    __ mulvs(v0, __ T4S, v1, v2, 1);                                 // mul     v0.4S, v1.4S, v2.S[1]
+    __ fmlavs(v1, __ T2D, v2, v3, 0);                                // fmla    v1.2D, v2.2D, v3.D[0]
+    __ fmlsvs(v7, __ T2S, v8, v9, 0);                                // fmls    v7.2S, v8.2S, v9.S[0]
+    __ mulvs(v7, __ T4S, v8, v9, 3);                                 // mul     v7.4S, v8.4S, v9.S[3]
+    __ fmlsvs(v13, __ T2D, v14, v15, 0);                             // fmls    v13.2D, v14.2D, v15.D[0]
+    __ fmulxvs(v10, __ T2S, v11, v12, 1);                            // fmulx   v10.2S, v11.2S, v12.S[1]
+    __ mulvs(v6, __ T4S, v7, v8, 3);                                 // mul     v6.4S, v7.4S, v8.S[3]
+    __ fmulxvs(v11, __ T2D, v12, v13, 0);                            // fmulx   v11.2D, v12.2D, v13.D[0]
+    __ mulvs(v14, __ T4H, v15, v0, 2);                               // mul     v14.4H, v15.4H, v0.H[2]
+    __ mulvs(v14, __ T8H, v15, v0, 6);                               // mul     v14.8H, v15.8H, v0.H[6]
+    __ mulvs(v14, __ T2S, v15, v0, 1);                               // mul     v14.2S, v15.2S, v0.S[1]
+    __ mulvs(v4, __ T4S, v5, v6, 0);                                 // mul     v4.4S, v5.4S, v6.S[0]
 
 // NEONVectorCompare
-    __ cm(Assembler::GT, v28, __ T8B, v29, v30);       //       cmgt    v28.8B, v29.8B, v30.8B
-    __ cm(Assembler::GT, v30, __ T16B, v31, v0);       //       cmgt    v30.16B, v31.16B, v0.16B
-    __ cm(Assembler::GT, v29, __ T4H, v30, v31);       //       cmgt    v29.4H, v30.4H, v31.4H
-    __ cm(Assembler::GT, v16, __ T8H, v17, v18);       //       cmgt    v16.8H, v17.8H, v18.8H
-    __ cm(Assembler::GT, v27, __ T2S, v28, v29);       //       cmgt    v27.2S, v28.2S, v29.2S
-    __ cm(Assembler::GT, v6, __ T4S, v7, v8);          //       cmgt    v6.4S, v7.4S, v8.4S
-    __ cm(Assembler::GT, v9, __ T2D, v10, v11);        //       cmgt    v9.2D, v10.2D, v11.2D
-    __ cm(Assembler::GE, v29, __ T8B, v30, v31);       //       cmge    v29.8B, v30.8B, v31.8B
-    __ cm(Assembler::GE, v18, __ T16B, v19, v20);      //       cmge    v18.16B, v19.16B, v20.16B
-    __ cm(Assembler::GE, v7, __ T4H, v8, v9);          //       cmge    v7.4H, v8.4H, v9.4H
-    __ cm(Assembler::GE, v4, __ T8H, v5, v6);          //       cmge    v4.8H, v5.8H, v6.8H
-    __ cm(Assembler::GE, v7, __ T2S, v8, v9);          //       cmge    v7.2S, v8.2S, v9.2S
-    __ cm(Assembler::GE, v15, __ T4S, v16, v17);       //       cmge    v15.4S, v16.4S, v17.4S
-    __ cm(Assembler::GE, v9, __ T2D, v10, v11);        //       cmge    v9.2D, v10.2D, v11.2D
-    __ cm(Assembler::EQ, v23, __ T8B, v24, v25);       //       cmeq    v23.8B, v24.8B, v25.8B
-    __ cm(Assembler::EQ, v8, __ T16B, v9, v10);        //       cmeq    v8.16B, v9.16B, v10.16B
-    __ cm(Assembler::EQ, v2, __ T4H, v3, v4);          //       cmeq    v2.4H, v3.4H, v4.4H
-    __ cm(Assembler::EQ, v28, __ T8H, v29, v30);       //       cmeq    v28.8H, v29.8H, v30.8H
-    __ cm(Assembler::EQ, v21, __ T2S, v22, v23);       //       cmeq    v21.2S, v22.2S, v23.2S
-    __ cm(Assembler::EQ, v31, __ T4S, v0, v1);         //       cmeq    v31.4S, v0.4S, v1.4S
-    __ cm(Assembler::EQ, v5, __ T2D, v6, v7);          //       cmeq    v5.2D, v6.2D, v7.2D
-    __ cm(Assembler::HI, v27, __ T8B, v28, v29);       //       cmhi    v27.8B, v28.8B, v29.8B
-    __ cm(Assembler::HI, v0, __ T16B, v1, v2);         //       cmhi    v0.16B, v1.16B, v2.16B
-    __ cm(Assembler::HI, v17, __ T4H, v18, v19);       //       cmhi    v17.4H, v18.4H, v19.4H
-    __ cm(Assembler::HI, v15, __ T8H, v16, v17);       //       cmhi    v15.8H, v16.8H, v17.8H
-    __ cm(Assembler::HI, v4, __ T2S, v5, v6);          //       cmhi    v4.2S, v5.2S, v6.2S
-    __ cm(Assembler::HI, v26, __ T4S, v27, v28);       //       cmhi    v26.4S, v27.4S, v28.4S
-    __ cm(Assembler::HI, v8, __ T2D, v9, v10);         //       cmhi    v8.2D, v9.2D, v10.2D
-    __ cm(Assembler::HS, v28, __ T8B, v29, v30);       //       cmhs    v28.8B, v29.8B, v30.8B
-    __ cm(Assembler::HS, v22, __ T16B, v23, v24);      //       cmhs    v22.16B, v23.16B, v24.16B
-    __ cm(Assembler::HS, v27, __ T4H, v28, v29);       //       cmhs    v27.4H, v28.4H, v29.4H
-    __ cm(Assembler::HS, v27, __ T8H, v28, v29);       //       cmhs    v27.8H, v28.8H, v29.8H
-    __ cm(Assembler::HS, v25, __ T2S, v26, v27);       //       cmhs    v25.2S, v26.2S, v27.2S
-    __ cm(Assembler::HS, v23, __ T4S, v24, v25);       //       cmhs    v23.4S, v24.4S, v25.4S
-    __ cm(Assembler::HS, v0, __ T2D, v1, v2);          //       cmhs    v0.2D, v1.2D, v2.2D
-    __ fcm(Assembler::EQ, v4, __ T2S, v5, v6);         //       fcmeq   v4.2S, v5.2S, v6.2S
-    __ fcm(Assembler::EQ, v6, __ T4S, v7, v8);         //       fcmeq   v6.4S, v7.4S, v8.4S
-    __ fcm(Assembler::EQ, v18, __ T2D, v19, v20);      //       fcmeq   v18.2D, v19.2D, v20.2D
-    __ fcm(Assembler::GT, v0, __ T2S, v1, v2);         //       fcmgt   v0.2S, v1.2S, v2.2S
-    __ fcm(Assembler::GT, v4, __ T4S, v5, v6);         //       fcmgt   v4.4S, v5.4S, v6.4S
-    __ fcm(Assembler::GT, v15, __ T2D, v16, v17);      //       fcmgt   v15.2D, v16.2D, v17.2D
-    __ fcm(Assembler::GE, v1, __ T2S, v2, v3);         //       fcmge   v1.2S, v2.2S, v3.2S
-    __ fcm(Assembler::GE, v10, __ T4S, v11, v12);      //       fcmge   v10.4S, v11.4S, v12.4S
-    __ fcm(Assembler::GE, v7, __ T2D, v8, v9);         //       fcmge   v7.2D, v8.2D, v9.2D
+    __ cm(Assembler::GT, v14, __ T8B, v15, v16);                     // cmgt    v14.8B, v15.8B, v16.8B
+    __ cm(Assembler::GT, v7, __ T16B, v8, v9);                       // cmgt    v7.16B, v8.16B, v9.16B
+    __ cm(Assembler::GT, v9, __ T4H, v10, v11);                      // cmgt    v9.4H, v10.4H, v11.4H
+    __ cm(Assembler::GT, v25, __ T8H, v26, v27);                     // cmgt    v25.8H, v26.8H, v27.8H
+    __ cm(Assembler::GT, v29, __ T2S, v30, v31);                     // cmgt    v29.2S, v30.2S, v31.2S
+    __ cm(Assembler::GT, v13, __ T4S, v14, v15);                     // cmgt    v13.4S, v14.4S, v15.4S
+    __ cm(Assembler::GT, v23, __ T2D, v24, v25);                     // cmgt    v23.2D, v24.2D, v25.2D
+    __ cm(Assembler::GE, v2, __ T8B, v3, v4);                        // cmge    v2.8B, v3.8B, v4.8B
+    __ cm(Assembler::GE, v1, __ T16B, v2, v3);                       // cmge    v1.16B, v2.16B, v3.16B
+    __ cm(Assembler::GE, v25, __ T4H, v26, v27);                     // cmge    v25.4H, v26.4H, v27.4H
+    __ cm(Assembler::GE, v13, __ T8H, v14, v15);                     // cmge    v13.8H, v14.8H, v15.8H
+    __ cm(Assembler::GE, v5, __ T2S, v6, v7);                        // cmge    v5.2S, v6.2S, v7.2S
+    __ cm(Assembler::GE, v26, __ T4S, v27, v28);                     // cmge    v26.4S, v27.4S, v28.4S
+    __ cm(Assembler::GE, v26, __ T2D, v27, v28);                     // cmge    v26.2D, v27.2D, v28.2D
+    __ cm(Assembler::EQ, v13, __ T8B, v14, v15);                     // cmeq    v13.8B, v14.8B, v15.8B
+    __ cm(Assembler::EQ, v0, __ T16B, v1, v2);                       // cmeq    v0.16B, v1.16B, v2.16B
+    __ cm(Assembler::EQ, v8, __ T4H, v9, v10);                       // cmeq    v8.4H, v9.4H, v10.4H
+    __ cm(Assembler::EQ, v31, __ T8H, v0, v1);                       // cmeq    v31.8H, v0.8H, v1.8H
+    __ cm(Assembler::EQ, v19, __ T2S, v20, v21);                     // cmeq    v19.2S, v20.2S, v21.2S
+    __ cm(Assembler::EQ, v24, __ T4S, v25, v26);                     // cmeq    v24.4S, v25.4S, v26.4S
+    __ cm(Assembler::EQ, v4, __ T2D, v5, v6);                        // cmeq    v4.2D, v5.2D, v6.2D
+    __ cm(Assembler::HI, v5, __ T8B, v6, v7);                        // cmhi    v5.8B, v6.8B, v7.8B
+    __ cm(Assembler::HI, v31, __ T16B, v0, v1);                      // cmhi    v31.16B, v0.16B, v1.16B
+    __ cm(Assembler::HI, v0, __ T4H, v1, v2);                        // cmhi    v0.4H, v1.4H, v2.4H
+    __ cm(Assembler::HI, v13, __ T8H, v14, v15);                     // cmhi    v13.8H, v14.8H, v15.8H
+    __ cm(Assembler::HI, v26, __ T2S, v27, v28);                     // cmhi    v26.2S, v27.2S, v28.2S
+    __ cm(Assembler::HI, v23, __ T4S, v24, v25);                     // cmhi    v23.4S, v24.4S, v25.4S
+    __ cm(Assembler::HI, v19, __ T2D, v20, v21);                     // cmhi    v19.2D, v20.2D, v21.2D
+    __ cm(Assembler::HS, v5, __ T8B, v6, v7);                        // cmhs    v5.8B, v6.8B, v7.8B
+    __ cm(Assembler::HS, v1, __ T16B, v2, v3);                       // cmhs    v1.16B, v2.16B, v3.16B
+    __ cm(Assembler::HS, v15, __ T4H, v16, v17);                     // cmhs    v15.4H, v16.4H, v17.4H
+    __ cm(Assembler::HS, v1, __ T8H, v2, v3);                        // cmhs    v1.8H, v2.8H, v3.8H
+    __ cm(Assembler::HS, v23, __ T2S, v24, v25);                     // cmhs    v23.2S, v24.2S, v25.2S
+    __ cm(Assembler::HS, v9, __ T4S, v10, v11);                      // cmhs    v9.4S, v10.4S, v11.4S
+    __ cm(Assembler::HS, v29, __ T2D, v30, v31);                     // cmhs    v29.2D, v30.2D, v31.2D
+    __ fcm(Assembler::EQ, v16, __ T2S, v17, v18);                    // fcmeq   v16.2S, v17.2S, v18.2S
+    __ fcm(Assembler::EQ, v7, __ T4S, v8, v9);                       // fcmeq   v7.4S, v8.4S, v9.4S
+    __ fcm(Assembler::EQ, v28, __ T2D, v29, v30);                    // fcmeq   v28.2D, v29.2D, v30.2D
+    __ fcm(Assembler::GT, v17, __ T2S, v18, v19);                    // fcmgt   v17.2S, v18.2S, v19.2S
+    __ fcm(Assembler::GT, v14, __ T4S, v15, v16);                    // fcmgt   v14.4S, v15.4S, v16.4S
+    __ fcm(Assembler::GT, v24, __ T2D, v25, v26);                    // fcmgt   v24.2D, v25.2D, v26.2D
+    __ fcm(Assembler::GE, v24, __ T2S, v25, v26);                    // fcmge   v24.2S, v25.2S, v26.2S
+    __ fcm(Assembler::GE, v21, __ T4S, v22, v23);                    // fcmge   v21.4S, v22.4S, v23.4S
+    __ fcm(Assembler::GE, v14, __ T2D, v15, v16);                    // fcmge   v14.2D, v15.2D, v16.2D
 
 // SVEComparisonWithZero
-    __ sve_fcm(Assembler::EQ, p2, __ D, p1, z10, 0.0); //       fcmeq   p2.d, p1/z, z10.d, #0.0
-    __ sve_fcm(Assembler::GT, p10, __ D, p1, z23, 0.0); //      fcmgt   p10.d, p1/z, z23.d, #0.0
-    __ sve_fcm(Assembler::GE, p5, __ D, p7, z8, 0.0);  //       fcmge   p5.d, p7/z, z8.d, #0.0
-    __ sve_fcm(Assembler::LT, p3, __ S, p3, z17, 0.0); //       fcmlt   p3.s, p3/z, z17.s, #0.0
-    __ sve_fcm(Assembler::LE, p15, __ S, p6, z29, 0.0); //      fcmle   p15.s, p6/z, z29.s, #0.0
-    __ sve_fcm(Assembler::NE, p11, __ S, p3, z29, 0.0); //      fcmne   p11.s, p3/z, z29.s, #0.0
+    __ sve_fcm(Assembler::EQ, p8, __ S, p2, z5, 0.0);                // fcmeq   p8.s, p2/z, z5.s, #0.0
+    __ sve_fcm(Assembler::GT, p10, __ S, p7, z31, 0.0);              // fcmgt   p10.s, p7/z, z31.s, #0.0
+    __ sve_fcm(Assembler::GE, p13, __ D, p0, z20, 0.0);              // fcmge   p13.d, p0/z, z20.d, #0.0
+    __ sve_fcm(Assembler::LT, p3, __ S, p2, z27, 0.0);               // fcmlt   p3.s, p2/z, z27.s, #0.0
+    __ sve_fcm(Assembler::LE, p0, __ D, p3, z7, 0.0);                // fcmle   p0.d, p3/z, z7.d, #0.0
+    __ sve_fcm(Assembler::NE, p1, __ D, p6, z17, 0.0);               // fcmne   p1.d, p6/z, z17.d, #0.0
 
 // SVEComparisonWithImm
-    __ sve_cmp(Assembler::EQ, p14, __ D, p1, z17, -14); //      cmpeq   p14.d, p1/z, z17.d, #-14
-    __ sve_cmp(Assembler::GT, p7, __ S, p2, z10, 11);  //       cmpgt   p7.s, p2/z, z10.s, #11
-    __ sve_cmp(Assembler::GE, p11, __ B, p5, z12, 1);  //       cmpge   p11.b, p5/z, z12.b, #1
-    __ sve_cmp(Assembler::LT, p2, __ S, p4, z1, 2);    //       cmplt   p2.s, p4/z, z1.s, #2
-    __ sve_cmp(Assembler::LE, p6, __ H, p0, z14, 1);   //       cmple   p6.h, p0/z, z14.h, #1
-    __ sve_cmp(Assembler::NE, p1, __ S, p1, z21, -10); //       cmpne   p1.s, p1/z, z21.s, #-10
-    __ sve_cmp(Assembler::HS, p3, __ H, p7, z19, 70);  //       cmphs   p3.h, p7/z, z19.h, #70
-    __ sve_cmp(Assembler::HI, p8, __ B, p7, z6, 12);   //       cmphi   p8.b, p7/z, z6.b, #12
-    __ sve_cmp(Assembler::LS, p2, __ S, p5, z6, 55);   //       cmpls   p2.s, p5/z, z6.s, #55
-    __ sve_cmp(Assembler::LO, p6, __ H, p6, z20, 81);  //       cmplo   p6.h, p6/z, z20.h, #81
+    __ sve_cmp(Assembler::EQ, p3, __ S, p5, z22, -4);                // cmpeq   p3.s, p5/z, z22.s, #-4
+    __ sve_cmp(Assembler::GT, p1, __ B, p2, z21, 15);                // cmpgt   p1.b, p2/z, z21.b, #15
+    __ sve_cmp(Assembler::GE, p0, __ S, p2, z16, 6);                 // cmpge   p0.s, p2/z, z16.s, #6
+    __ sve_cmp(Assembler::LT, p3, __ B, p4, z26, -10);               // cmplt   p3.b, p4/z, z26.b, #-10
+    __ sve_cmp(Assembler::LE, p2, __ D, p0, z8, -2);                 // cmple   p2.d, p0/z, z8.d, #-2
+    __ sve_cmp(Assembler::NE, p11, __ H, p2, z6, -2);                // cmpne   p11.h, p2/z, z6.h, #-2
+    __ sve_cmp(Assembler::HS, p12, __ D, p5, z12, 40);               // cmphs   p12.d, p5/z, z12.d, #40
+    __ sve_cmp(Assembler::HI, p8, __ H, p3, z22, 119);               // cmphi   p8.h, p3/z, z22.h, #119
+    __ sve_cmp(Assembler::LS, p10, __ S, p0, z8, 21);                // cmpls   p10.s, p0/z, z8.s, #21
+    __ sve_cmp(Assembler::LO, p10, __ S, p0, z19, 21);               // cmplo   p10.s, p0/z, z19.s, #21
 
 // SpecialCases
-    __ ccmn(zr, zr, 3u, Assembler::LE);                //       ccmn    xzr, xzr, #3, LE
-    __ ccmnw(zr, zr, 5u, Assembler::EQ);               //       ccmn    wzr, wzr, #5, EQ
-    __ ccmp(zr, 1, 4u, Assembler::NE);                 //       ccmp    xzr, 1, #4, NE
-    __ ccmpw(zr, 2, 2, Assembler::GT);                 //       ccmp    wzr, 2, #2, GT
-    __ extr(zr, zr, zr, 0);                            //       extr    xzr, xzr, xzr, 0
-    __ stlxp(r0, zr, zr, sp);                          //       stlxp   w0, xzr, xzr, [sp]
-    __ stlxpw(r2, zr, zr, r3);                         //       stlxp   w2, wzr, wzr, [x3]
-    __ stxp(r4, zr, zr, r5);                           //       stxp    w4, xzr, xzr, [x5]
-    __ stxpw(r6, zr, zr, sp);                          //       stxp    w6, wzr, wzr, [sp]
-    __ dup(v0, __ T16B, zr);                           //       dup     v0.16b, wzr
-    __ dup(v0, __ S, v1);                              //       dup     s0, v1.s[0]
-    __ mov(v1, __ D, 0, zr);                           //       mov     v1.d[0], xzr
-    __ mov(v1, __ S, 1, zr);                           //       mov     v1.s[1], wzr
-    __ mov(v1, __ H, 2, zr);                           //       mov     v1.h[2], wzr
-    __ mov(v1, __ B, 3, zr);                           //       mov     v1.b[3], wzr
-    __ smov(r0, v1, __ S, 0);                          //       smov    x0, v1.s[0]
-    __ smov(r0, v1, __ H, 1);                          //       smov    x0, v1.h[1]
-    __ smov(r0, v1, __ B, 2);                          //       smov    x0, v1.b[2]
-    __ umov(r0, v1, __ D, 0);                          //       umov    x0, v1.d[0]
-    __ umov(r0, v1, __ S, 1);                          //       umov    w0, v1.s[1]
-    __ umov(r0, v1, __ H, 2);                          //       umov    w0, v1.h[2]
-    __ umov(r0, v1, __ B, 3);                          //       umov    w0, v1.b[3]
-    __ fmovhid(r0, v1);                                //       fmov    x0, v1.d[1]
-    __ fmovs(v9, __ T2S, 0.5f);                        //       fmov    v9.2s, 0.5
-    __ fmovd(v14, __ T2D, 0.5f);                       //       fmov    v14.2d, 0.5
-    __ ld1(v31, v0, __ T2D, Address(__ post(r1, r0))); //       ld1     {v31.2d, v0.2d}, [x1], x0
-    __ fcvtzs(v0, __ T2S, v1);                         //       fcvtzs  v0.2s, v1.2s
-    __ fcvtzs(v0, __ T4H, v1);                         //       fcvtzs  v0.4h, v1.4h
-    __ fcvtzs(v0, __ T8H, v1);                         //       fcvtzs  v0.8h, v1.8h
-    __ fcvtas(v2, __ T4S, v3);                         //       fcvtas  v2.4s, v3.4s
-    __ fcvtas(v2, __ T4H, v3);                         //       fcvtas  v2.4h, v3.4h
-    __ fcvtas(v2, __ T8H, v3);                         //       fcvtas  v2.8h, v3.8h
-    __ fcvtms(v4, __ T2D, v5);                         //       fcvtms  v4.2d, v5.2d
-    __ fcvtms(v4, __ T4H, v5);                         //       fcvtms  v4.4h, v5.4h
-    __ fcvtms(v4, __ T8H, v5);                         //       fcvtms  v4.8h, v5.8h
-    __ sve_cpy(z0, __ S, p0, v1);                      //       mov     z0.s, p0/m, s1
-    __ sve_cpy(z0, __ B, p0, 127, true);               //       mov     z0.b, p0/m, 127
-    __ sve_cpy(z1, __ H, p0, -128, true);              //       mov     z1.h, p0/m, -128
-    __ sve_cpy(z2, __ S, p0, 32512, true);             //       mov     z2.s, p0/m, 32512
-    __ sve_cpy(z5, __ D, p0, -32768, false);           //       mov     z5.d, p0/z, -32768
-    __ sve_cpy(z10, __ B, p0, -1, false);              //       mov     z10.b, p0/z, -1
-    __ sve_cpy(z11, __ S, p0, -1, false);              //       mov     z11.s, p0/z, -1
-    __ sve_cpy(z11, __ S, p0, 0.5);                    //       fcpy    z11.s, p0/m, #0.5
-    __ sve_cpy(z11, __ S, p0, -1.0);                   //       fcpy    z11.s, p0/m, #-1.0
-    __ sve_inc(r0, __ S);                              //       incw    x0
-    __ sve_dec(r1, __ H);                              //       dech    x1
-    __ sve_lsl(z0, __ B, z1, 7);                       //       lsl     z0.b, z1.b, #7
-    __ sve_lsl(z21, __ H, z1, 15);                     //       lsl     z21.h, z1.h, #15
-    __ sve_lsl(z0, __ S, z1, 31);                      //       lsl     z0.s, z1.s, #31
-    __ sve_lsl(z0, __ D, z1, 63);                      //       lsl     z0.d, z1.d, #63
-    __ sve_lsr(z0, __ B, z1, 7);                       //       lsr     z0.b, z1.b, #7
-    __ sve_asr(z0, __ H, z11, 15);                     //       asr     z0.h, z11.h, #15
-    __ sve_lsr(z30, __ S, z1, 31);                     //       lsr     z30.s, z1.s, #31
-    __ sve_asr(z0, __ D, z1, 63);                      //       asr     z0.d, z1.d, #63
-    __ sve_lsl(z0, __ B, p0, 0);                       //       lsl     z0.b, p0/m, z0.b, #0
-    __ sve_lsl(z0, __ B, p0, 5);                       //       lsl     z0.b, p0/m, z0.b, #5
-    __ sve_lsl(z1, __ H, p1, 15);                      //       lsl     z1.h, p1/m, z1.h, #15
-    __ sve_lsl(z2, __ S, p2, 31);                      //       lsl     z2.s, p2/m, z2.s, #31
-    __ sve_lsl(z3, __ D, p3, 63);                      //       lsl     z3.d, p3/m, z3.d, #63
-    __ sve_lsr(z0, __ B, p0, 1);                       //       lsr     z0.b, p0/m, z0.b, #1
-    __ sve_lsr(z0, __ B, p0, 8);                       //       lsr     z0.b, p0/m, z0.b, #8
-    __ sve_lsr(z1, __ H, p1, 15);                      //       lsr     z1.h, p1/m, z1.h, #15
-    __ sve_lsr(z2, __ S, p2, 7);                       //       lsr     z2.s, p2/m, z2.s, #7
-    __ sve_lsr(z2, __ S, p2, 31);                      //       lsr     z2.s, p2/m, z2.s, #31
-    __ sve_lsr(z3, __ D, p3, 63);                      //       lsr     z3.d, p3/m, z3.d, #63
-    __ sve_asr(z0, __ B, p0, 1);                       //       asr     z0.b, p0/m, z0.b, #1
-    __ sve_asr(z0, __ B, p0, 7);                       //       asr     z0.b, p0/m, z0.b, #7
-    __ sve_asr(z1, __ H, p1, 5);                       //       asr     z1.h, p1/m, z1.h, #5
-    __ sve_asr(z1, __ H, p1, 15);                      //       asr     z1.h, p1/m, z1.h, #15
-    __ sve_asr(z2, __ S, p2, 31);                      //       asr     z2.s, p2/m, z2.s, #31
-    __ sve_asr(z3, __ D, p3, 63);                      //       asr     z3.d, p3/m, z3.d, #63
-    __ sve_addvl(sp, r0, 31);                          //       addvl   sp, x0, #31
-    __ sve_addpl(r1, sp, -32);                         //       addpl   x1, sp, -32
-    __ sve_cntp(r8, __ B, p0, p1);                     //       cntp    x8, p0, p1.b
-    __ sve_dup(z0, __ B, 127);                         //       dup     z0.b, 127
-    __ sve_dup(z1, __ H, -128);                        //       dup     z1.h, -128
-    __ sve_dup(z2, __ S, 32512);                       //       dup     z2.s, 32512
-    __ sve_dup(z7, __ D, -32768);                      //       dup     z7.d, -32768
-    __ sve_dup(z10, __ B, -1);                         //       dup     z10.b, -1
-    __ sve_dup(z11, __ S, -1);                         //       dup     z11.s, -1
-    __ sve_ld1b(z0, __ B, p0, Address(sp));            //       ld1b    {z0.b}, p0/z, [sp]
-    __ sve_ld1b(z0, __ H, p1, Address(sp));            //       ld1b    {z0.h}, p1/z, [sp]
-    __ sve_ld1b(z0, __ S, p2, Address(sp, r8));        //       ld1b    {z0.s}, p2/z, [sp, x8]
-    __ sve_ld1b(z0, __ D, p3, Address(sp, 7));         //       ld1b    {z0.d}, p3/z, [sp, #7, MUL VL]
-    __ sve_ld1h(z10, __ H, p1, Address(sp, -8));       //       ld1h    {z10.h}, p1/z, [sp, #-8, MUL VL]
-    __ sve_ld1w(z20, __ S, p2, Address(r0, 7));        //       ld1w    {z20.s}, p2/z, [x0, #7, MUL VL]
-    __ sve_ld1b(z30, __ B, p3, Address(sp, r8));       //       ld1b    {z30.b}, p3/z, [sp, x8]
-    __ sve_ld1w(z0, __ S, p4, Address(sp, r28));       //       ld1w    {z0.s}, p4/z, [sp, x28, LSL #2]
-    __ sve_ld1d(z11, __ D, p5, Address(r0, r1));       //       ld1d    {z11.d}, p5/z, [x0, x1, LSL #3]
-    __ sve_st1b(z22, __ B, p6, Address(sp));           //       st1b    {z22.b}, p6, [sp]
-    __ sve_st1b(z31, __ B, p7, Address(sp, -8));       //       st1b    {z31.b}, p7, [sp, #-8, MUL VL]
-    __ sve_st1b(z0, __ H, p1, Address(sp));            //       st1b    {z0.h}, p1, [sp]
-    __ sve_st1b(z0, __ S, p2, Address(sp, r8));        //       st1b    {z0.s}, p2, [sp, x8]
-    __ sve_st1b(z0, __ D, p3, Address(sp));            //       st1b    {z0.d}, p3, [sp]
-    __ sve_st1w(z0, __ S, p1, Address(r0, 7));         //       st1w    {z0.s}, p1, [x0, #7, MUL VL]
-    __ sve_st1b(z0, __ B, p2, Address(sp, r1));        //       st1b    {z0.b}, p2, [sp, x1]
-    __ sve_st1h(z0, __ H, p3, Address(sp, r8));        //       st1h    {z0.h}, p3, [sp, x8, LSL #1]
-    __ sve_st1d(z0, __ D, p4, Address(r0, r17));       //       st1d    {z0.d}, p4, [x0, x17, LSL #3]
-    __ sve_ldr(z0, Address(sp));                       //       ldr     z0, [sp]
-    __ sve_ldr(z31, Address(sp, -256));                //       ldr     z31, [sp, #-256, MUL VL]
-    __ sve_str(z8, Address(r8, 255));                  //       str     z8, [x8, #255, MUL VL]
-    __ sve_cntb(r9);                                   //       cntb    x9
-    __ sve_cnth(r10);                                  //       cnth    x10
-    __ sve_cntw(r11);                                  //       cntw    x11
-    __ sve_cntd(r12);                                  //       cntd    x12
-    __ sve_brka(p2, p0, p2, false);                    //       brka    p2.b, p0/z, p2.b
-    __ sve_brka(p1, p2, p3, true);                     //       brka    p1.b, p2/m, p3.b
-    __ sve_brkb(p1, p2, p3, false);                    //       brkb    p1.b, p2/z, p3.b
-    __ sve_brkb(p2, p3, p4, true);                     //       brkb    p2.b, p3/m, p4.b
-    __ sve_rev(p0, __ B, p1);                          //       rev     p0.b, p1.b
-    __ sve_rev(p1, __ H, p2);                          //       rev     p1.h, p2.h
-    __ sve_rev(p2, __ S, p3);                          //       rev     p2.s, p3.s
-    __ sve_rev(p3, __ D, p4);                          //       rev     p3.d, p4.d
-    __ sve_incp(r0, __ B, p2);                         //       incp    x0, p2.b
-    __ sve_whilelt(p0, __ B, r1, r28);                 //       whilelt p0.b, x1, x28
-    __ sve_whilele(p2, __ H, r11, r8);                 //       whilele p2.h, x11, x8
-    __ sve_whilelo(p3, __ S, r7, r2);                  //       whilelo p3.s, x7, x2
-    __ sve_whilels(p4, __ D, r17, r10);                //       whilels p4.d, x17, x10
-    __ sve_whileltw(p1, __ B, r1, r28);                //       whilelt p1.b, w1, w28
-    __ sve_whilelew(p2, __ H, r11, r8);                //       whilele p2.h, w11, w8
-    __ sve_whilelow(p3, __ S, r7, r2);                 //       whilelo p3.s, w7, w2
-    __ sve_whilelsw(p4, __ D, r17, r10);               //       whilels p4.d, w17, w10
-    __ sve_sel(z0, __ B, p0, z1, z2);                  //       sel     z0.b, p0, z1.b, z2.b
-    __ sve_sel(z4, __ D, p0, z5, z6);                  //       sel     z4.d, p0, z5.d, z6.d
-    __ sve_cmp(Assembler::EQ, p1, __ B, p0, z0, z1);   //       cmpeq   p1.b, p0/z, z0.b, z1.b
-    __ sve_cmp(Assembler::NE, p1, __ H, p0, z2, z3);   //       cmpne   p1.h, p0/z, z2.h, z3.h
-    __ sve_cmp(Assembler::GE, p1, __ S, p2, z4, z5);   //       cmpge   p1.s, p2/z, z4.s, z5.s
-    __ sve_cmp(Assembler::GT, p1, __ D, p3, z6, z7);   //       cmpgt   p1.d, p3/z, z6.d, z7.d
-    __ sve_cmp(Assembler::HI, p1, __ S, p2, z4, z5);   //       cmphi   p1.s, p2/z, z4.s, z5.s
-    __ sve_cmp(Assembler::HS, p1, __ D, p3, z6, z7);   //       cmphs   p1.d, p3/z, z6.d, z7.d
-    __ sve_cmp(Assembler::EQ, p1, __ B, p4, z0, 15);   //       cmpeq   p1.b, p4/z, z0.b, #15
-    __ sve_cmp(Assembler::NE, p1, __ H, p0, z2, -16);  //       cmpne   p1.h, p0/z, z2.h, #-16
-    __ sve_cmp(Assembler::LE, p1, __ S, p1, z4, 0);    //       cmple   p1.s, p1/z, z4.s, #0
-    __ sve_cmp(Assembler::LT, p1, __ D, p2, z6, -1);   //       cmplt   p1.d, p2/z, z6.d, #-1
-    __ sve_cmp(Assembler::GE, p1, __ S, p3, z4, 5);    //       cmpge   p1.s, p3/z, z4.s, #5
-    __ sve_cmp(Assembler::GT, p1, __ B, p4, z6, -2);   //       cmpgt   p1.b, p4/z, z6.b, #-2
-    __ sve_fcm(Assembler::EQ, p1, __ S, p0, z0, z1);   //       fcmeq   p1.s, p0/z, z0.s, z1.s
-    __ sve_fcm(Assembler::NE, p1, __ D, p0, z2, z3);   //       fcmne   p1.d, p0/z, z2.d, z3.d
-    __ sve_fcm(Assembler::GT, p1, __ S, p2, z4, z5);   //       fcmgt   p1.s, p2/z, z4.s, z5.s
-    __ sve_fcm(Assembler::GE, p1, __ D, p3, z6, z7);   //       fcmge   p1.d, p3/z, z6.d, z7.d
-    __ sve_uunpkhi(z0, __ H, z1);                      //       uunpkhi z0.h, z1.b
-    __ sve_uunpklo(z4, __ S, z5);                      //       uunpklo z4.s, z5.h
-    __ sve_sunpkhi(z6, __ D, z7);                      //       sunpkhi z6.d, z7.s
-    __ sve_sunpklo(z10, __ H, z11);                    //       sunpklo z10.h, z11.b
-    __ sve_scvtf(z1, __ D, p0, z0, __ S);              //       scvtf   z1.d, p0/m, z0.s
-    __ sve_scvtf(z3, __ D, p1, z2, __ D);              //       scvtf   z3.d, p1/m, z2.d
-    __ sve_scvtf(z6, __ S, p2, z1, __ D);              //       scvtf   z6.s, p2/m, z1.d
-    __ sve_scvtf(z6, __ S, p3, z1, __ S);              //       scvtf   z6.s, p3/m, z1.s
-    __ sve_scvtf(z6, __ H, p3, z1, __ S);              //       scvtf   z6.h, p3/m, z1.s
-    __ sve_scvtf(z6, __ H, p3, z1, __ D);              //       scvtf   z6.h, p3/m, z1.d
-    __ sve_scvtf(z6, __ H, p3, z1, __ H);              //       scvtf   z6.h, p3/m, z1.h
-    __ sve_fcvt(z5, __ D, p3, z4, __ S);               //       fcvt    z5.d, p3/m, z4.s
-    __ sve_fcvt(z1, __ S, p3, z0, __ D);               //       fcvt    z1.s, p3/m, z0.d
-    __ sve_fcvt(z5, __ S, p3, z4, __ H);               //       fcvt    z5.s, p3/m, z4.h
-    __ sve_fcvt(z1, __ H, p3, z0, __ S);               //       fcvt    z1.h, p3/m, z0.s
-    __ sve_fcvt(z5, __ D, p3, z4, __ H);               //       fcvt    z5.d, p3/m, z4.h
-    __ sve_fcvt(z1, __ H, p3, z0, __ D);               //       fcvt    z1.h, p3/m, z0.d
-    __ sve_fcvtzs(z19, __ D, p2, z1, __ D);            //       fcvtzs  z19.d, p2/m, z1.d
-    __ sve_fcvtzs(z9, __ S, p1, z8, __ S);             //       fcvtzs  z9.s, p1/m, z8.s
-    __ sve_fcvtzs(z1, __ S, p2, z0, __ D);             //       fcvtzs  z1.s, p2/m, z0.d
-    __ sve_fcvtzs(z1, __ D, p3, z0, __ S);             //       fcvtzs  z1.d, p3/m, z0.s
-    __ sve_fcvtzs(z1, __ S, p4, z18, __ H);            //       fcvtzs  z1.s, p4/m, z18.h
-    __ sve_lasta(r0, __ B, p0, z15);                   //       lasta   w0, p0, z15.b
-    __ sve_lastb(r1, __ B, p1, z16);                   //       lastb   w1, p1, z16.b
-    __ sve_lasta(v0, __ B, p0, z15);                   //       lasta   b0, p0, z15.b
-    __ sve_lastb(v1, __ B, p1, z16);                   //       lastb   b1, p1, z16.b
-    __ sve_index(z6, __ S, 1, 1);                      //       index   z6.s, #1, #1
-    __ sve_index(z6, __ B, r5, 2);                     //       index   z6.b, w5, #2
-    __ sve_index(z6, __ H, r5, 3);                     //       index   z6.h, w5, #3
-    __ sve_index(z6, __ S, r5, 4);                     //       index   z6.s, w5, #4
-    __ sve_index(z7, __ D, r5, 5);                     //       index   z7.d, x5, #5
-    __ sve_cpy(z7, __ H, p3, r5);                      //       cpy     z7.h, p3/m, w5
-    __ sve_tbl(z16, __ S, z17, z18);                   //       tbl     z16.s, {z17.s}, z18.s
-    __ sve_tbl(z16, __ B, z17, z18, z16);              //       tbl     z16.b, {z17.b, z18.b}, z16.b
-    __ sve_tbl(z16, __ H, z17, z18, z16);              //       tbl     z16.h, {z17.h, z18.h}, z16.h
-    __ sve_tbl(z16, __ S, z17, z18, z16);              //       tbl     z16.s, {z17.s, z18.s}, z16.s
-    __ sve_tbl(z16, __ D, z17, z18, z16);              //       tbl     z16.d, {z17.d, z18.d}, z16.d
-    __ sve_ld1w_gather(z15, p0, r5, z16);              //       ld1w    {z15.s}, p0/z, [x5, z16.s, uxtw #2]
-    __ sve_ld1d_gather(z15, p0, r5, z16);              //       ld1d    {z15.d}, p0/z, [x5, z16.d, uxtw #3]
-    __ sve_st1w_scatter(z15, p0, r5, z16);             //       st1w    {z15.s}, p0, [x5, z16.s, uxtw #2]
-    __ sve_st1d_scatter(z15, p0, r5, z16);             //       st1d    {z15.d}, p0, [x5, z16.d, uxtw #3]
-    __ sve_and(p0, p1, p2, p3);                        //       and     p0.b, p1/z, p2.b, p3.b
-    __ sve_ands(p4, p5, p6, p0);                       //       ands    p4.b, p5/z, p6.b, p0.b
-    __ sve_eor(p0, p1, p2, p3);                        //       eor     p0.b, p1/z, p2.b, p3.b
-    __ sve_eors(p5, p6, p0, p1);                       //       eors    p5.b, p6/z, p0.b, p1.b
-    __ sve_orr(p0, p1, p2, p3);                        //       orr     p0.b, p1/z, p2.b, p3.b
-    __ sve_orrs(p9, p1, p4, p5);                       //       orrs    p9.b, p1/z, p4.b, p5.b
-    __ sve_bic(p10, p7, p9, p11);                      //       bic     p10.b, p7/z, p9.b, p11.b
-    __ sve_ptest(p7, p1);                              //       ptest   p7, p1.b
-    __ sve_ptrue(p1, __ B);                            //       ptrue   p1.b
-    __ sve_ptrue(p1, __ B, 0b00001);                   //       ptrue   p1.b, vl1
-    __ sve_ptrue(p1, __ B, 0b00101);                   //       ptrue   p1.b, vl5
-    __ sve_ptrue(p1, __ B, 0b01001);                   //       ptrue   p1.b, vl16
-    __ sve_ptrue(p1, __ B, 0b01101);                   //       ptrue   p1.b, vl256
-    __ sve_ptrue(p2, __ H);                            //       ptrue   p2.h
-    __ sve_ptrue(p2, __ H, 0b00010);                   //       ptrue   p2.h, vl2
-    __ sve_ptrue(p2, __ H, 0b00110);                   //       ptrue   p2.h, vl6
-    __ sve_ptrue(p2, __ H, 0b01010);                   //       ptrue   p2.h, vl32
-    __ sve_ptrue(p3, __ S);                            //       ptrue   p3.s
-    __ sve_ptrue(p3, __ S, 0b00011);                   //       ptrue   p3.s, vl3
-    __ sve_ptrue(p3, __ S, 0b00111);                   //       ptrue   p3.s, vl7
-    __ sve_ptrue(p3, __ S, 0b01011);                   //       ptrue   p3.s, vl64
-    __ sve_ptrue(p4, __ D);                            //       ptrue   p4.d
-    __ sve_ptrue(p4, __ D, 0b00100);                   //       ptrue   p4.d, vl4
-    __ sve_ptrue(p4, __ D, 0b01000);                   //       ptrue   p4.d, vl8
-    __ sve_ptrue(p4, __ D, 0b01100);                   //       ptrue   p4.d, vl128
-    __ sve_pfalse(p7);                                 //       pfalse  p7.b
-    __ sve_uzp1(p0, __ B, p0, p1);                     //       uzp1    p0.b, p0.b, p1.b
-    __ sve_uzp1(p0, __ H, p0, p1);                     //       uzp1    p0.h, p0.h, p1.h
-    __ sve_uzp1(p0, __ S, p0, p1);                     //       uzp1    p0.s, p0.s, p1.s
-    __ sve_uzp1(p0, __ D, p0, p1);                     //       uzp1    p0.d, p0.d, p1.d
-    __ sve_uzp2(p0, __ B, p0, p1);                     //       uzp2    p0.b, p0.b, p1.b
-    __ sve_uzp2(p0, __ H, p0, p1);                     //       uzp2    p0.h, p0.h, p1.h
-    __ sve_uzp2(p0, __ S, p0, p1);                     //       uzp2    p0.s, p0.s, p1.s
-    __ sve_uzp2(p0, __ D, p0, p1);                     //       uzp2    p0.d, p0.d, p1.d
-    __ sve_punpklo(p1, p0);                            //       punpklo p1.h, p0.b
-    __ sve_punpkhi(p1, p0);                            //       punpkhi p1.h, p0.b
-    __ sve_compact(z16, __ S, z16, p1);                //       compact z16.s, p1, z16.s
-    __ sve_compact(z16, __ D, z16, p1);                //       compact z16.d, p1, z16.d
-    __ sve_movprfx(z17, z1);                           //       movprfx z17, z1
-    __ sve_ext(z17, z16, 63);                          //       ext     z17.b, z17.b, z16.b, #63
-    __ sve_fac(Assembler::GT, p1, __ H, p2, z4, z5);   //       facgt   p1.h, p2/z, z4.h, z5.h
-    __ sve_fac(Assembler::GT, p1, __ S, p2, z4, z5);   //       facgt   p1.s, p2/z, z4.s, z5.s
-    __ sve_fac(Assembler::GT, p1, __ D, p2, z4, z5);   //       facgt   p1.d, p2/z, z4.d, z5.d
-    __ sve_fac(Assembler::GE, p1, __ H, p2, z4, z5);   //       facge   p1.h, p2/z, z4.h, z5.h
-    __ sve_fac(Assembler::GE, p1, __ S, p2, z4, z5);   //       facge   p1.s, p2/z, z4.s, z5.s
-    __ sve_fac(Assembler::GE, p1, __ D, p2, z4, z5);   //       facge   p1.d, p2/z, z4.d, z5.d
-    __ sve_splice(z0, __ B, p0, z1);                   //       splice  z0.b, p0, z0.b, z1.b
-    __ sve_splice(z0, __ H, p0, z1);                   //       splice  z0.h, p0, z0.h, z1.h
-    __ sve_splice(z0, __ S, p0, z1);                   //       splice  z0.s, p0, z0.s, z1.s
-    __ sve_splice(z0, __ D, p0, z1);                   //       splice  z0.d, p0, z0.d, z1.d
-    __ sve_histcnt(z16, __ S, p0, z16, z16);           //       histcnt z16.s, p0/z, z16.s, z16.s
-    __ sve_histcnt(z17, __ D, p0, z17, z17);           //       histcnt z17.d, p0/z, z17.d, z17.d
-    __ sve_umullb(z16, __ H, z17, z18);                //       umullb  z16.h, z17.b, z18.b
-    __ sve_umullt(z19, __ S, z20, z21);                //       umullt  z19.s, z20.h, z21.h
-    __ sve_smullb(z22, __ D, z23, z24);                //       smullb  z22.d, z23.s, z24.s
-    __ sve_smullt(z25, __ H, z26, z27);                //       smullt  z25.h, z26.b, z27.b
+    __ ccmn(zr, zr, 3u, Assembler::LE);                              // ccmn    xzr, xzr, #3, LE
+    __ ccmnw(zr, zr, 5u, Assembler::EQ);                             // ccmn    wzr, wzr, #5, EQ
+    __ ccmp(zr, 1, 4u, Assembler::NE);                               // ccmp    xzr, 1, #4, NE
+    __ ccmpw(zr, 2, 2, Assembler::GT);                               // ccmp    wzr, 2, #2, GT
+    __ extr(zr, zr, zr, 0);                                          // extr    xzr, xzr, xzr, 0
+    __ stlxp(r0, zr, zr, sp);                                        // stlxp   w0, xzr, xzr, [sp]
+    __ stlxpw(r2, zr, zr, r3);                                       // stlxp   w2, wzr, wzr, [x3]
+    __ stxp(r4, zr, zr, r5);                                         // stxp    w4, xzr, xzr, [x5]
+    __ stxpw(r6, zr, zr, sp);                                        // stxp    w6, wzr, wzr, [sp]
+    __ dup(v0, __ T16B, zr);                                         // dup     v0.16b, wzr
+    __ dup(v0, __ S, v1);                                            // dup     s0, v1.s[0]
+    __ mov(v1, __ D, 0, zr);                                         // mov     v1.d[0], xzr
+    __ mov(v1, __ S, 1, zr);                                         // mov     v1.s[1], wzr
+    __ mov(v1, __ H, 2, zr);                                         // mov     v1.h[2], wzr
+    __ mov(v1, __ B, 3, zr);                                         // mov     v1.b[3], wzr
+    __ smov(r0, v1, __ S, 0);                                        // smov    x0, v1.s[0]
+    __ smov(r0, v1, __ H, 1);                                        // smov    x0, v1.h[1]
+    __ smov(r0, v1, __ B, 2);                                        // smov    x0, v1.b[2]
+    __ umov(r0, v1, __ D, 0);                                        // umov    x0, v1.d[0]
+    __ umov(r0, v1, __ S, 1);                                        // umov    w0, v1.s[1]
+    __ umov(r0, v1, __ H, 2);                                        // umov    w0, v1.h[2]
+    __ umov(r0, v1, __ B, 3);                                        // umov    w0, v1.b[3]
+    __ fmovhid(r0, v1);                                              // fmov    x0, v1.d[1]
+    __ fmovs(v9, __ T2S, 0.5f);                                      // fmov    v9.2s, 0.5
+    __ fmovd(v14, __ T2D, 0.5f);                                     // fmov    v14.2d, 0.5
+    __ ld1(v31, v0, __ T2D, Address(__ post(r1, r0)));               // ld1     {v31.2d, v0.2d}, [x1], x0
+    __ fcvtzs(v0, __ T2S, v1);                                       // fcvtzs  v0.2s, v1.2s
+    __ fcvtzs(v0, __ T4H, v1);                                       // fcvtzs  v0.4h, v1.4h
+    __ fcvtzs(v0, __ T8H, v1);                                       // fcvtzs  v0.8h, v1.8h
+    __ fcvtas(v2, __ T4S, v3);                                       // fcvtas  v2.4s, v3.4s
+    __ fcvtas(v2, __ T4H, v3);                                       // fcvtas  v2.4h, v3.4h
+    __ fcvtas(v2, __ T8H, v3);                                       // fcvtas  v2.8h, v3.8h
+    __ fcvtms(v4, __ T2D, v5);                                       // fcvtms  v4.2d, v5.2d
+    __ fcvtms(v4, __ T4H, v5);                                       // fcvtms  v4.4h, v5.4h
+    __ fcvtms(v4, __ T8H, v5);                                       // fcvtms  v4.8h, v5.8h
+    __ sve_cpy(z0, __ S, p0, v1);                                    // mov     z0.s, p0/m, s1
+    __ sve_cpy(z0, __ B, p0, 127, true);                             // mov     z0.b, p0/m, 127
+    __ sve_cpy(z1, __ H, p0, -128, true);                            // mov     z1.h, p0/m, -128
+    __ sve_cpy(z2, __ S, p0, 32512, true);                           // mov     z2.s, p0/m, 32512
+    __ sve_cpy(z5, __ D, p0, -32768, false);                         // mov     z5.d, p0/z, -32768
+    __ sve_cpy(z10, __ B, p0, -1, false);                            // mov     z10.b, p0/z, -1
+    __ sve_cpy(z11, __ S, p0, -1, false);                            // mov     z11.s, p0/z, -1
+    __ sve_cpy(z11, __ S, p0, 0.5);                                  // fcpy    z11.s, p0/m, #0.5
+    __ sve_cpy(z11, __ S, p0, -1.0);                                 // fcpy    z11.s, p0/m, #-1.0
+    __ sve_inc(r0, __ S);                                            // incw    x0
+    __ sve_dec(r1, __ H);                                            // dech    x1
+    __ sve_lsl(z0, __ B, z1, 7);                                     // lsl     z0.b, z1.b, #7
+    __ sve_lsl(z21, __ H, z1, 15);                                   // lsl     z21.h, z1.h, #15
+    __ sve_lsl(z0, __ S, z1, 31);                                    // lsl     z0.s, z1.s, #31
+    __ sve_lsl(z0, __ D, z1, 63);                                    // lsl     z0.d, z1.d, #63
+    __ sve_lsr(z0, __ B, z1, 7);                                     // lsr     z0.b, z1.b, #7
+    __ sve_asr(z0, __ H, z11, 15);                                   // asr     z0.h, z11.h, #15
+    __ sve_lsr(z30, __ S, z1, 31);                                   // lsr     z30.s, z1.s, #31
+    __ sve_asr(z0, __ D, z1, 63);                                    // asr     z0.d, z1.d, #63
+    __ sve_lsl(z0, __ B, p0, 0);                                     // lsl     z0.b, p0/m, z0.b, #0
+    __ sve_lsl(z0, __ B, p0, 5);                                     // lsl     z0.b, p0/m, z0.b, #5
+    __ sve_lsl(z1, __ H, p1, 15);                                    // lsl     z1.h, p1/m, z1.h, #15
+    __ sve_lsl(z2, __ S, p2, 31);                                    // lsl     z2.s, p2/m, z2.s, #31
+    __ sve_lsl(z3, __ D, p3, 63);                                    // lsl     z3.d, p3/m, z3.d, #63
+    __ sve_lsr(z0, __ B, p0, 1);                                     // lsr     z0.b, p0/m, z0.b, #1
+    __ sve_lsr(z0, __ B, p0, 8);                                     // lsr     z0.b, p0/m, z0.b, #8
+    __ sve_lsr(z1, __ H, p1, 15);                                    // lsr     z1.h, p1/m, z1.h, #15
+    __ sve_lsr(z2, __ S, p2, 7);                                     // lsr     z2.s, p2/m, z2.s, #7
+    __ sve_lsr(z2, __ S, p2, 31);                                    // lsr     z2.s, p2/m, z2.s, #31
+    __ sve_lsr(z3, __ D, p3, 63);                                    // lsr     z3.d, p3/m, z3.d, #63
+    __ sve_asr(z0, __ B, p0, 1);                                     // asr     z0.b, p0/m, z0.b, #1
+    __ sve_asr(z0, __ B, p0, 7);                                     // asr     z0.b, p0/m, z0.b, #7
+    __ sve_asr(z1, __ H, p1, 5);                                     // asr     z1.h, p1/m, z1.h, #5
+    __ sve_asr(z1, __ H, p1, 15);                                    // asr     z1.h, p1/m, z1.h, #15
+    __ sve_asr(z2, __ S, p2, 31);                                    // asr     z2.s, p2/m, z2.s, #31
+    __ sve_asr(z3, __ D, p3, 63);                                    // asr     z3.d, p3/m, z3.d, #63
+    __ sve_addvl(sp, r0, 31);                                        // addvl   sp, x0, #31
+    __ sve_addpl(r1, sp, -32);                                       // addpl   x1, sp, -32
+    __ sve_cntp(r8, __ B, p0, p1);                                   // cntp    x8, p0, p1.b
+    __ sve_dup(z0, __ B, 127);                                       // dup     z0.b, 127
+    __ sve_dup(z1, __ H, -128);                                      // dup     z1.h, -128
+    __ sve_dup(z2, __ S, 32512);                                     // dup     z2.s, 32512
+    __ sve_dup(z7, __ D, -32768);                                    // dup     z7.d, -32768
+    __ sve_dup(z10, __ B, -1);                                       // dup     z10.b, -1
+    __ sve_dup(z11, __ S, -1);                                       // dup     z11.s, -1
+    __ sve_ld1b(z0, __ B, p0, Address(sp));                          // ld1b    {z0.b}, p0/z, [sp]
+    __ sve_ld1b(z0, __ H, p1, Address(sp));                          // ld1b    {z0.h}, p1/z, [sp]
+    __ sve_ld1b(z0, __ S, p2, Address(sp, r8));                      // ld1b    {z0.s}, p2/z, [sp, x8]
+    __ sve_ld1b(z0, __ D, p3, Address(sp, 7));                       // ld1b    {z0.d}, p3/z, [sp, #7, MUL VL]
+    __ sve_ld1h(z10, __ H, p1, Address(sp, -8));                     // ld1h    {z10.h}, p1/z, [sp, #-8, MUL VL]
+    __ sve_ld1w(z20, __ S, p2, Address(r0, 7));                      // ld1w    {z20.s}, p2/z, [x0, #7, MUL VL]
+    __ sve_ld1b(z30, __ B, p3, Address(sp, r8));                     // ld1b    {z30.b}, p3/z, [sp, x8]
+    __ sve_ld1w(z0, __ S, p4, Address(sp, r28));                     // ld1w    {z0.s}, p4/z, [sp, x28, LSL #2]
+    __ sve_ld1d(z11, __ D, p5, Address(r0, r1));                     // ld1d    {z11.d}, p5/z, [x0, x1, LSL #3]
+    __ sve_st1b(z22, __ B, p6, Address(sp));                         // st1b    {z22.b}, p6, [sp]
+    __ sve_st1b(z31, __ B, p7, Address(sp, -8));                     // st1b    {z31.b}, p7, [sp, #-8, MUL VL]
+    __ sve_st1b(z0, __ H, p1, Address(sp));                          // st1b    {z0.h}, p1, [sp]
+    __ sve_st1b(z0, __ S, p2, Address(sp, r8));                      // st1b    {z0.s}, p2, [sp, x8]
+    __ sve_st1b(z0, __ D, p3, Address(sp));                          // st1b    {z0.d}, p3, [sp]
+    __ sve_st1w(z0, __ S, p1, Address(r0, 7));                       // st1w    {z0.s}, p1, [x0, #7, MUL VL]
+    __ sve_st1b(z0, __ B, p2, Address(sp, r1));                      // st1b    {z0.b}, p2, [sp, x1]
+    __ sve_st1h(z0, __ H, p3, Address(sp, r8));                      // st1h    {z0.h}, p3, [sp, x8, LSL #1]
+    __ sve_st1d(z0, __ D, p4, Address(r0, r17));                     // st1d    {z0.d}, p4, [x0, x17, LSL #3]
+    __ sve_ldr(z0, Address(sp));                                     // ldr     z0, [sp]
+    __ sve_ldr(z31, Address(sp, -256));                              // ldr     z31, [sp, #-256, MUL VL]
+    __ sve_str(z8, Address(r8, 255));                                // str     z8, [x8, #255, MUL VL]
+    __ sve_cntb(r9);                                                 // cntb    x9
+    __ sve_cnth(r10);                                                // cnth    x10
+    __ sve_cntw(r11);                                                // cntw    x11
+    __ sve_cntd(r12);                                                // cntd    x12
+    __ sve_brka(p2, p0, p2, false);                                  // brka    p2.b, p0/z, p2.b
+    __ sve_brka(p1, p2, p3, true);                                   // brka    p1.b, p2/m, p3.b
+    __ sve_brkb(p1, p2, p3, false);                                  // brkb    p1.b, p2/z, p3.b
+    __ sve_brkb(p2, p3, p4, true);                                   // brkb    p2.b, p3/m, p4.b
+    __ sve_rev(p0, __ B, p1);                                        // rev     p0.b, p1.b
+    __ sve_rev(p1, __ H, p2);                                        // rev     p1.h, p2.h
+    __ sve_rev(p2, __ S, p3);                                        // rev     p2.s, p3.s
+    __ sve_rev(p3, __ D, p4);                                        // rev     p3.d, p4.d
+    __ sve_incp(r0, __ B, p2);                                       // incp    x0, p2.b
+    __ sve_whilelt(p0, __ B, r1, r28);                               // whilelt p0.b, x1, x28
+    __ sve_whilele(p2, __ H, r11, r8);                               // whilele p2.h, x11, x8
+    __ sve_whilelo(p3, __ S, r7, r2);                                // whilelo p3.s, x7, x2
+    __ sve_whilels(p4, __ D, r17, r10);                              // whilels p4.d, x17, x10
+    __ sve_whileltw(p1, __ B, r1, r28);                              // whilelt p1.b, w1, w28
+    __ sve_whilelew(p2, __ H, r11, r8);                              // whilele p2.h, w11, w8
+    __ sve_whilelow(p3, __ S, r7, r2);                               // whilelo p3.s, w7, w2
+    __ sve_whilelsw(p4, __ D, r17, r10);                             // whilels p4.d, w17, w10
+    __ sve_sel(z0, __ B, p0, z1, z2);                                // sel     z0.b, p0, z1.b, z2.b
+    __ sve_sel(z4, __ D, p0, z5, z6);                                // sel     z4.d, p0, z5.d, z6.d
+    __ sve_cmp(Assembler::EQ, p1, __ B, p0, z0, z1);                 // cmpeq   p1.b, p0/z, z0.b, z1.b
+    __ sve_cmp(Assembler::NE, p1, __ H, p0, z2, z3);                 // cmpne   p1.h, p0/z, z2.h, z3.h
+    __ sve_cmp(Assembler::GE, p1, __ S, p2, z4, z5);                 // cmpge   p1.s, p2/z, z4.s, z5.s
+    __ sve_cmp(Assembler::GT, p1, __ D, p3, z6, z7);                 // cmpgt   p1.d, p3/z, z6.d, z7.d
+    __ sve_cmp(Assembler::HI, p1, __ S, p2, z4, z5);                 // cmphi   p1.s, p2/z, z4.s, z5.s
+    __ sve_cmp(Assembler::HS, p1, __ D, p3, z6, z7);                 // cmphs   p1.d, p3/z, z6.d, z7.d
+    __ sve_cmp(Assembler::EQ, p1, __ B, p4, z0, 15);                 // cmpeq   p1.b, p4/z, z0.b, #15
+    __ sve_cmp(Assembler::NE, p1, __ H, p0, z2, -16);                // cmpne   p1.h, p0/z, z2.h, #-16
+    __ sve_cmp(Assembler::LE, p1, __ S, p1, z4, 0);                  // cmple   p1.s, p1/z, z4.s, #0
+    __ sve_cmp(Assembler::LT, p1, __ D, p2, z6, -1);                 // cmplt   p1.d, p2/z, z6.d, #-1
+    __ sve_cmp(Assembler::GE, p1, __ S, p3, z4, 5);                  // cmpge   p1.s, p3/z, z4.s, #5
+    __ sve_cmp(Assembler::GT, p1, __ B, p4, z6, -2);                 // cmpgt   p1.b, p4/z, z6.b, #-2
+    __ sve_fcm(Assembler::EQ, p1, __ S, p0, z0, z1);                 // fcmeq   p1.s, p0/z, z0.s, z1.s
+    __ sve_fcm(Assembler::NE, p1, __ D, p0, z2, z3);                 // fcmne   p1.d, p0/z, z2.d, z3.d
+    __ sve_fcm(Assembler::GT, p1, __ S, p2, z4, z5);                 // fcmgt   p1.s, p2/z, z4.s, z5.s
+    __ sve_fcm(Assembler::GE, p1, __ D, p3, z6, z7);                 // fcmge   p1.d, p3/z, z6.d, z7.d
+    __ sve_uunpkhi(z0, __ H, z1);                                    // uunpkhi z0.h, z1.b
+    __ sve_uunpklo(z4, __ S, z5);                                    // uunpklo z4.s, z5.h
+    __ sve_sunpkhi(z6, __ D, z7);                                    // sunpkhi z6.d, z7.s
+    __ sve_sunpklo(z10, __ H, z11);                                  // sunpklo z10.h, z11.b
+    __ sve_scvtf(z1, __ D, p0, z0, __ S);                            // scvtf   z1.d, p0/m, z0.s
+    __ sve_scvtf(z3, __ D, p1, z2, __ D);                            // scvtf   z3.d, p1/m, z2.d
+    __ sve_scvtf(z6, __ S, p2, z1, __ D);                            // scvtf   z6.s, p2/m, z1.d
+    __ sve_scvtf(z6, __ S, p3, z1, __ S);                            // scvtf   z6.s, p3/m, z1.s
+    __ sve_scvtf(z6, __ H, p3, z1, __ S);                            // scvtf   z6.h, p3/m, z1.s
+    __ sve_scvtf(z6, __ H, p3, z1, __ D);                            // scvtf   z6.h, p3/m, z1.d
+    __ sve_scvtf(z6, __ H, p3, z1, __ H);                            // scvtf   z6.h, p3/m, z1.h
+    __ sve_fcvt(z5, __ D, p3, z4, __ S);                             // fcvt    z5.d, p3/m, z4.s
+    __ sve_fcvt(z1, __ S, p3, z0, __ D);                             // fcvt    z1.s, p3/m, z0.d
+    __ sve_fcvt(z5, __ S, p3, z4, __ H);                             // fcvt    z5.s, p3/m, z4.h
+    __ sve_fcvt(z1, __ H, p3, z0, __ S);                             // fcvt    z1.h, p3/m, z0.s
+    __ sve_fcvt(z5, __ D, p3, z4, __ H);                             // fcvt    z5.d, p3/m, z4.h
+    __ sve_fcvt(z1, __ H, p3, z0, __ D);                             // fcvt    z1.h, p3/m, z0.d
+    __ sve_fcvtzs(z19, __ D, p2, z1, __ D);                          // fcvtzs  z19.d, p2/m, z1.d
+    __ sve_fcvtzs(z9, __ S, p1, z8, __ S);                           // fcvtzs  z9.s, p1/m, z8.s
+    __ sve_fcvtzs(z1, __ S, p2, z0, __ D);                           // fcvtzs  z1.s, p2/m, z0.d
+    __ sve_fcvtzs(z1, __ D, p3, z0, __ S);                           // fcvtzs  z1.d, p3/m, z0.s
+    __ sve_fcvtzs(z1, __ S, p4, z18, __ H);                          // fcvtzs  z1.s, p4/m, z18.h
+    __ sve_lasta(r0, __ B, p0, z15);                                 // lasta   w0, p0, z15.b
+    __ sve_lastb(r1, __ B, p1, z16);                                 // lastb   w1, p1, z16.b
+    __ sve_lasta(v0, __ B, p0, z15);                                 // lasta   b0, p0, z15.b
+    __ sve_lastb(v1, __ B, p1, z16);                                 // lastb   b1, p1, z16.b
+    __ sve_index(z6, __ S, 1, 1);                                    // index   z6.s, #1, #1
+    __ sve_index(z6, __ B, r5, 2);                                   // index   z6.b, w5, #2
+    __ sve_index(z6, __ H, r5, 3);                                   // index   z6.h, w5, #3
+    __ sve_index(z6, __ S, r5, 4);                                   // index   z6.s, w5, #4
+    __ sve_index(z7, __ D, r5, 5);                                   // index   z7.d, x5, #5
+    __ sve_cpy(z7, __ H, p3, r5);                                    // cpy     z7.h, p3/m, w5
+    __ sve_tbl(z16, __ S, z17, z18);                                 // tbl     z16.s, {z17.s}, z18.s
+    __ sve_tbl(z16, __ B, z17, z18, z16);                            // tbl     z16.b, {z17.b, z18.b}, z16.b
+    __ sve_tbl(z16, __ H, z17, z18, z16);                            // tbl     z16.h, {z17.h, z18.h}, z16.h
+    __ sve_tbl(z16, __ S, z17, z18, z16);                            // tbl     z16.s, {z17.s, z18.s}, z16.s
+    __ sve_tbl(z16, __ D, z17, z18, z16);                            // tbl     z16.d, {z17.d, z18.d}, z16.d
+    __ sve_ld1w_gather(z15, p0, r5, z16);                            // ld1w    {z15.s}, p0/z, [x5, z16.s, uxtw #2]
+    __ sve_ld1d_gather(z15, p0, r5, z16);                            // ld1d    {z15.d}, p0/z, [x5, z16.d, uxtw #3]
+    __ sve_st1w_scatter(z15, p0, r5, z16);                           // st1w    {z15.s}, p0, [x5, z16.s, uxtw #2]
+    __ sve_st1d_scatter(z15, p0, r5, z16);                           // st1d    {z15.d}, p0, [x5, z16.d, uxtw #3]
+    __ sve_and(p0, p1, p2, p3);                                      // and     p0.b, p1/z, p2.b, p3.b
+    __ sve_ands(p4, p5, p6, p0);                                     // ands    p4.b, p5/z, p6.b, p0.b
+    __ sve_eor(p0, p1, p2, p3);                                      // eor     p0.b, p1/z, p2.b, p3.b
+    __ sve_eors(p5, p6, p0, p1);                                     // eors    p5.b, p6/z, p0.b, p1.b
+    __ sve_orr(p0, p1, p2, p3);                                      // orr     p0.b, p1/z, p2.b, p3.b
+    __ sve_orrs(p9, p1, p4, p5);                                     // orrs    p9.b, p1/z, p4.b, p5.b
+    __ sve_bic(p10, p7, p9, p11);                                    // bic     p10.b, p7/z, p9.b, p11.b
+    __ sve_ptest(p7, p1);                                            // ptest   p7, p1.b
+    __ sve_ptrue(p1, __ B);                                          // ptrue   p1.b
+    __ sve_ptrue(p1, __ B, 0b00001);                                 // ptrue   p1.b, vl1
+    __ sve_ptrue(p1, __ B, 0b00101);                                 // ptrue   p1.b, vl5
+    __ sve_ptrue(p1, __ B, 0b01001);                                 // ptrue   p1.b, vl16
+    __ sve_ptrue(p1, __ B, 0b01101);                                 // ptrue   p1.b, vl256
+    __ sve_ptrue(p2, __ H);                                          // ptrue   p2.h
+    __ sve_ptrue(p2, __ H, 0b00010);                                 // ptrue   p2.h, vl2
+    __ sve_ptrue(p2, __ H, 0b00110);                                 // ptrue   p2.h, vl6
+    __ sve_ptrue(p2, __ H, 0b01010);                                 // ptrue   p2.h, vl32
+    __ sve_ptrue(p3, __ S);                                          // ptrue   p3.s
+    __ sve_ptrue(p3, __ S, 0b00011);                                 // ptrue   p3.s, vl3
+    __ sve_ptrue(p3, __ S, 0b00111);                                 // ptrue   p3.s, vl7
+    __ sve_ptrue(p3, __ S, 0b01011);                                 // ptrue   p3.s, vl64
+    __ sve_ptrue(p4, __ D);                                          // ptrue   p4.d
+    __ sve_ptrue(p4, __ D, 0b00100);                                 // ptrue   p4.d, vl4
+    __ sve_ptrue(p4, __ D, 0b01000);                                 // ptrue   p4.d, vl8
+    __ sve_ptrue(p4, __ D, 0b01100);                                 // ptrue   p4.d, vl128
+    __ sve_pfalse(p7);                                               // pfalse  p7.b
+    __ sve_uzp1(p0, __ B, p0, p1);                                   // uzp1    p0.b, p0.b, p1.b
+    __ sve_uzp1(p0, __ H, p0, p1);                                   // uzp1    p0.h, p0.h, p1.h
+    __ sve_uzp1(p0, __ S, p0, p1);                                   // uzp1    p0.s, p0.s, p1.s
+    __ sve_uzp1(p0, __ D, p0, p1);                                   // uzp1    p0.d, p0.d, p1.d
+    __ sve_uzp2(p0, __ B, p0, p1);                                   // uzp2    p0.b, p0.b, p1.b
+    __ sve_uzp2(p0, __ H, p0, p1);                                   // uzp2    p0.h, p0.h, p1.h
+    __ sve_uzp2(p0, __ S, p0, p1);                                   // uzp2    p0.s, p0.s, p1.s
+    __ sve_uzp2(p0, __ D, p0, p1);                                   // uzp2    p0.d, p0.d, p1.d
+    __ sve_punpklo(p1, p0);                                          // punpklo p1.h, p0.b
+    __ sve_punpkhi(p1, p0);                                          // punpkhi p1.h, p0.b
+    __ sve_compact(z16, __ S, z16, p1);                              // compact z16.s, p1, z16.s
+    __ sve_compact(z16, __ D, z16, p1);                              // compact z16.d, p1, z16.d
+    __ sve_movprfx(z17, z1);                                         // movprfx z17, z1
+    __ sve_ext(z17, z16, 63);                                        // ext     z17.b, z17.b, z16.b, #63
+    __ sve_fac(Assembler::GT, p1, __ H, p2, z4, z5);                 // facgt   p1.h, p2/z, z4.h, z5.h
+    __ sve_fac(Assembler::GT, p1, __ S, p2, z4, z5);                 // facgt   p1.s, p2/z, z4.s, z5.s
+    __ sve_fac(Assembler::GT, p1, __ D, p2, z4, z5);                 // facgt   p1.d, p2/z, z4.d, z5.d
+    __ sve_fac(Assembler::GE, p1, __ H, p2, z4, z5);                 // facge   p1.h, p2/z, z4.h, z5.h
+    __ sve_fac(Assembler::GE, p1, __ S, p2, z4, z5);                 // facge   p1.s, p2/z, z4.s, z5.s
+    __ sve_fac(Assembler::GE, p1, __ D, p2, z4, z5);                 // facge   p1.d, p2/z, z4.d, z5.d
+    __ sve_splice(z0, __ B, p0, z1);                                 // splice  z0.b, p0, z0.b, z1.b
+    __ sve_splice(z0, __ H, p0, z1);                                 // splice  z0.h, p0, z0.h, z1.h
+    __ sve_splice(z0, __ S, p0, z1);                                 // splice  z0.s, p0, z0.s, z1.s
+    __ sve_splice(z0, __ D, p0, z1);                                 // splice  z0.d, p0, z0.d, z1.d
+    __ sve_histcnt(z16, __ S, p0, z16, z16);                         // histcnt z16.s, p0/z, z16.s, z16.s
+    __ sve_histcnt(z17, __ D, p0, z17, z17);                         // histcnt z17.d, p0/z, z17.d, z17.d
+    __ sve_umullb(z16, __ H, z17, z18);                              // umullb  z16.h, z17.b, z18.b
+    __ sve_umullt(z19, __ S, z20, z21);                              // umullt  z19.s, z20.h, z21.h
+    __ sve_smullb(z22, __ D, z23, z24);                              // smullb  z22.d, z23.s, z24.s
+    __ sve_smullt(z25, __ H, z26, z27);                              // smullt  z25.h, z26.b, z27.b
 
 // FloatImmediateOp
-    __ fmovd(v0, 2.0);                                 //       fmov d0, #2.0
-    __ fmovd(v0, 2.125);                               //       fmov d0, #2.125
-    __ fmovd(v0, 4.0);                                 //       fmov d0, #4.0
-    __ fmovd(v0, 4.25);                                //       fmov d0, #4.25
-    __ fmovd(v0, 8.0);                                 //       fmov d0, #8.0
-    __ fmovd(v0, 8.5);                                 //       fmov d0, #8.5
-    __ fmovd(v0, 16.0);                                //       fmov d0, #16.0
-    __ fmovd(v0, 17.0);                                //       fmov d0, #17.0
-    __ fmovd(v0, 0.125);                               //       fmov d0, #0.125
-    __ fmovd(v0, 0.1328125);                           //       fmov d0, #0.1328125
-    __ fmovd(v0, 0.25);                                //       fmov d0, #0.25
-    __ fmovd(v0, 0.265625);                            //       fmov d0, #0.265625
-    __ fmovd(v0, 0.5);                                 //       fmov d0, #0.5
-    __ fmovd(v0, 0.53125);                             //       fmov d0, #0.53125
-    __ fmovd(v0, 1.0);                                 //       fmov d0, #1.0
-    __ fmovd(v0, 1.0625);                              //       fmov d0, #1.0625
-    __ fmovd(v0, -2.0);                                //       fmov d0, #-2.0
-    __ fmovd(v0, -2.125);                              //       fmov d0, #-2.125
-    __ fmovd(v0, -4.0);                                //       fmov d0, #-4.0
-    __ fmovd(v0, -4.25);                               //       fmov d0, #-4.25
-    __ fmovd(v0, -8.0);                                //       fmov d0, #-8.0
-    __ fmovd(v0, -8.5);                                //       fmov d0, #-8.5
-    __ fmovd(v0, -16.0);                               //       fmov d0, #-16.0
-    __ fmovd(v0, -17.0);                               //       fmov d0, #-17.0
-    __ fmovd(v0, -0.125);                              //       fmov d0, #-0.125
-    __ fmovd(v0, -0.1328125);                          //       fmov d0, #-0.1328125
-    __ fmovd(v0, -0.25);                               //       fmov d0, #-0.25
-    __ fmovd(v0, -0.265625);                           //       fmov d0, #-0.265625
-    __ fmovd(v0, -0.5);                                //       fmov d0, #-0.5
-    __ fmovd(v0, -0.53125);                            //       fmov d0, #-0.53125
-    __ fmovd(v0, -1.0);                                //       fmov d0, #-1.0
-    __ fmovd(v0, -1.0625);                             //       fmov d0, #-1.0625
+    __ fmovd(v0, 2.0);                                               // fmov d0, #2.0
+    __ fmovd(v0, 2.125);                                             // fmov d0, #2.125
+    __ fmovd(v0, 4.0);                                               // fmov d0, #4.0
+    __ fmovd(v0, 4.25);                                              // fmov d0, #4.25
+    __ fmovd(v0, 8.0);                                               // fmov d0, #8.0
+    __ fmovd(v0, 8.5);                                               // fmov d0, #8.5
+    __ fmovd(v0, 16.0);                                              // fmov d0, #16.0
+    __ fmovd(v0, 17.0);                                              // fmov d0, #17.0
+    __ fmovd(v0, 0.125);                                             // fmov d0, #0.125
+    __ fmovd(v0, 0.1328125);                                         // fmov d0, #0.1328125
+    __ fmovd(v0, 0.25);                                              // fmov d0, #0.25
+    __ fmovd(v0, 0.265625);                                          // fmov d0, #0.265625
+    __ fmovd(v0, 0.5);                                               // fmov d0, #0.5
+    __ fmovd(v0, 0.53125);                                           // fmov d0, #0.53125
+    __ fmovd(v0, 1.0);                                               // fmov d0, #1.0
+    __ fmovd(v0, 1.0625);                                            // fmov d0, #1.0625
+    __ fmovd(v0, -2.0);                                              // fmov d0, #-2.0
+    __ fmovd(v0, -2.125);                                            // fmov d0, #-2.125
+    __ fmovd(v0, -4.0);                                              // fmov d0, #-4.0
+    __ fmovd(v0, -4.25);                                             // fmov d0, #-4.25
+    __ fmovd(v0, -8.0);                                              // fmov d0, #-8.0
+    __ fmovd(v0, -8.5);                                              // fmov d0, #-8.5
+    __ fmovd(v0, -16.0);                                             // fmov d0, #-16.0
+    __ fmovd(v0, -17.0);                                             // fmov d0, #-17.0
+    __ fmovd(v0, -0.125);                                            // fmov d0, #-0.125
+    __ fmovd(v0, -0.1328125);                                        // fmov d0, #-0.1328125
+    __ fmovd(v0, -0.25);                                             // fmov d0, #-0.25
+    __ fmovd(v0, -0.265625);                                         // fmov d0, #-0.265625
+    __ fmovd(v0, -0.5);                                              // fmov d0, #-0.5
+    __ fmovd(v0, -0.53125);                                          // fmov d0, #-0.53125
+    __ fmovd(v0, -1.0);                                              // fmov d0, #-1.0
+    __ fmovd(v0, -1.0625);                                           // fmov d0, #-1.0625
 
 // LSEOp
-    __ swp(Assembler::xword, r19, r0, r11);            //       swp     x19, x0, [x11]
-    __ ldadd(Assembler::xword, r24, r6, r20);          //       ldadd   x24, x6, [x20]
-    __ ldbic(Assembler::xword, zr, r14, r16);          //       ldclr   xzr, x14, [x16]
-    __ ldeor(Assembler::xword, r6, r0, r7);            //       ldeor   x6, x0, [x7]
-    __ ldorr(Assembler::xword, r15, r19, r26);         //       ldset   x15, x19, [x26]
-    __ ldsmin(Assembler::xword, r9, r10, r23);         //       ldsmin  x9, x10, [x23]
-    __ ldsmax(Assembler::xword, r21, r22, r28);        //       ldsmax  x21, x22, [x28]
-    __ ldumin(Assembler::xword, r2, r3, r15);          //       ldumin  x2, x3, [x15]
-    __ ldumax(Assembler::xword, r19, r20, r7);         //       ldumax  x19, x20, [x7]
+    __ swp(Assembler::xword, r0, r16, r7);                           // swp     x0, x16, [x7]
+    __ ldadd(Assembler::xword, r10, r17, r12);                       // ldadd   x10, x17, [x12]
+    __ ldbic(Assembler::xword, r22, r28, r5);                        // ldclr   x22, x28, [x5]
+    __ ldeor(Assembler::xword, r26, r26, r7);                        // ldeor   x26, x26, [x7]
+    __ ldorr(Assembler::xword, r5, r29, r20);                        // ldset   x5, x29, [x20]
+    __ ldsmin(Assembler::xword, r11, r16, r15);                      // ldsmin  x11, x16, [x15]
+    __ ldsmax(Assembler::xword, r27, r16, r2);                       // ldsmax  x27, x16, [x2]
+    __ ldumin(Assembler::xword, r1, r0, r17);                        // ldumin  x1, x0, [x17]
+    __ ldumax(Assembler::xword, r4, r20, r20);                       // ldumax  x4, x20, [x20]
 
 // LSEOp
-    __ swpa(Assembler::xword, r4, r29, r7);            //       swpa    x4, x29, [x7]
-    __ ldadda(Assembler::xword, r0, r9, r16);          //       ldadda  x0, x9, [x16]
-    __ ldbica(Assembler::xword, r20, r23, r4);         //       ldclra  x20, x23, [x4]
-    __ ldeora(Assembler::xword, r16, r10, r23);        //       ldeora  x16, x10, [x23]
-    __ ldorra(Assembler::xword, r11, r25, r6);         //       ldseta  x11, x25, [x6]
-    __ ldsmina(Assembler::xword, zr, r16, r13);        //       ldsmina xzr, x16, [x13]
-    __ ldsmaxa(Assembler::xword, r23, r12, r1);        //       ldsmaxa x23, x12, [x1]
-    __ ldumina(Assembler::xword, r14, r9, r21);        //       ldumina x14, x9, [x21]
-    __ ldumaxa(Assembler::xword, r16, r26, r15);       //       ldumaxa x16, x26, [x15]
+    __ swpa(Assembler::xword, r16, r3, r15);                         // swpa    x16, x3, [x15]
+    __ ldadda(Assembler::xword, r8, r16, r3);                        // ldadda  x8, x16, [x3]
+    __ ldbica(Assembler::xword, r24, r26, r17);                      // ldclra  x24, x26, [x17]
+    __ ldeora(Assembler::xword, r14, r16, r20);                      // ldeora  x14, x16, [x20]
+    __ ldorra(Assembler::xword, zr, r28, r7);                        // ldseta  xzr, x28, [x7]
+    __ ldsmina(Assembler::xword, r27, r23, r10);                     // ldsmina x27, x23, [x10]
+    __ ldsmaxa(Assembler::xword, r3, r14, r30);                      // ldsmaxa x3, x14, [x30]
+    __ ldumina(Assembler::xword, r24, r1, r15);                      // ldumina x24, x1, [x15]
+    __ ldumaxa(Assembler::xword, r5, r19, r6);                       // ldumaxa x5, x19, [x6]
 
 // LSEOp
-    __ swpal(Assembler::xword, r4, r4, r15);           //       swpal   x4, x4, [x15]
-    __ ldaddal(Assembler::xword, r8, r6, r30);         //       ldaddal x8, x6, [x30]
-    __ ldbical(Assembler::xword, r4, r29, r17);        //       ldclral x4, x29, [x17]
-    __ ldeoral(Assembler::xword, r29, r26, r9);        //       ldeoral x29, x26, [x9]
-    __ ldorral(Assembler::xword, r15, r2, r11);        //       ldsetal x15, x2, [x11]
-    __ ldsminal(Assembler::xword, r29, r3, r7);        //       ldsminal        x29, x3, [x7]
-    __ ldsmaxal(Assembler::xword, r1, r27, r21);       //       ldsmaxal        x1, x27, [x21]
-    __ lduminal(Assembler::xword, r16, r14, r8);       //       lduminal        x16, x14, [x8]
-    __ ldumaxal(Assembler::xword, r16, r22, r25);      //       ldumaxal        x16, x22, [x25]
+    __ swpal(Assembler::xword, r11, r8, r28);                        // swpal   x11, x8, [x28]
+    __ ldaddal(Assembler::xword, r0, r23, r26);                      // ldaddal x0, x23, [x26]
+    __ ldbical(Assembler::xword, r7, r15, sp);                       // ldclral x7, x15, [sp]
+    __ ldeoral(Assembler::xword, r16, r17, r25);                     // ldeoral x16, x17, [x25]
+    __ ldorral(Assembler::xword, r27, r30, r3);                      // ldsetal x27, x30, [x3]
+    __ ldsminal(Assembler::xword, r10, r22, r12);                    // ldsminal        x10, x22, [x12]
+    __ ldsmaxal(Assembler::xword, r15, r9, r14);                     // ldsmaxal        x15, x9, [x14]
+    __ lduminal(Assembler::xword, r19, r9, r11);                     // lduminal        x19, x9, [x11]
+    __ ldumaxal(Assembler::xword, r16, r1, r11);                     // ldumaxal        x16, x1, [x11]
 
 // LSEOp
-    __ swpl(Assembler::xword, r5, r20, r21);           //       swpl    x5, x20, [x21]
-    __ ldaddl(Assembler::xword, r16, r23, r16);        //       ldaddl  x16, x23, [x16]
-    __ ldbicl(Assembler::xword, r30, r20, r20);        //       ldclrl  x30, x20, [x20]
-    __ ldeorl(Assembler::xword, r0, r4, r19);          //       ldeorl  x0, x4, [x19]
-    __ ldorrl(Assembler::xword, r24, r4, r20);         //       ldsetl  x24, x4, [x20]
-    __ ldsminl(Assembler::xword, r4, r24, r26);        //       ldsminl x4, x24, [x26]
-    __ ldsmaxl(Assembler::xword, r19, r2, r8);         //       ldsmaxl x19, x2, [x8]
-    __ lduminl(Assembler::xword, r8, r14, r24);        //       lduminl x8, x14, [x24]
-    __ ldumaxl(Assembler::xword, r16, zr, r22);        //       ldumaxl x16, xzr, [x22]
+    __ swpl(Assembler::xword, r14, r26, r10);                        // swpl    x14, x26, [x10]
+    __ ldaddl(Assembler::xword, r15, r8, r10);                       // ldaddl  x15, x8, [x10]
+    __ ldbicl(Assembler::xword, r15, r19, r1);                       // ldclrl  x15, x19, [x1]
+    __ ldeorl(Assembler::xword, r29, r12, r3);                       // ldeorl  x29, x12, [x3]
+    __ ldorrl(Assembler::xword, r26, r10, r24);                      // ldsetl  x26, x10, [x24]
+    __ ldsminl(Assembler::xword, r24, r13, r24);                     // ldsminl x24, x13, [x24]
+    __ ldsmaxl(Assembler::xword, zr, r6, r8);                        // ldsmaxl xzr, x6, [x8]
+    __ lduminl(Assembler::xword, r5, r0, r5);                        // lduminl x5, x0, [x5]
+    __ ldumaxl(Assembler::xword, r0, r15, r25);                      // ldumaxl x0, x15, [x25]
 
 // LSEOp
-    __ swp(Assembler::word, r4, zr, r1);               //       swp     w4, wzr, [x1]
-    __ ldadd(Assembler::word, r10, r20, r12);          //       ldadd   w10, w20, [x12]
-    __ ldbic(Assembler::word, r0, r9, r7);             //       ldclr   w0, w9, [x7]
-    __ ldeor(Assembler::word, r24, r16, r4);           //       ldeor   w24, w16, [x4]
-    __ ldorr(Assembler::word, r27, r6, r10);           //       ldset   w27, w6, [x10]
-    __ ldsmin(Assembler::word, r27, r24, r13);         //       ldsmin  w27, w24, [x13]
-    __ ldsmax(Assembler::word, r16, zr, r22);          //       ldsmax  w16, wzr, [x22]
-    __ ldumin(Assembler::word, r22, r20, sp);          //       ldumin  w22, w20, [sp]
-    __ ldumax(Assembler::word, r29, r9, r14);          //       ldumax  w29, w9, [x14]
+    __ swp(Assembler::word, r28, r17, r26);                          // swp     w28, w17, [x26]
+    __ ldadd(Assembler::word, r22, r25, r16);                        // ldadd   w22, w25, [x16]
+    __ ldbic(Assembler::word, r4, r10, r15);                         // ldclr   w4, w10, [x15]
+    __ ldeor(Assembler::word, r13, r2, r3);                          // ldeor   w13, w2, [x3]
+    __ ldorr(Assembler::word, r4, r28, r15);                         // ldset   w4, w28, [x15]
+    __ ldsmin(Assembler::word, r28, r8, r15);                        // ldsmin  w28, w8, [x15]
+    __ ldsmax(Assembler::word, r0, r9, r22);                         // ldsmax  w0, w9, [x22]
+    __ ldumin(Assembler::word, r22, r23, r19);                       // ldumin  w22, w23, [x19]
+    __ ldumax(Assembler::word, r16, r8, r1);                         // ldumax  w16, w8, [x1]
 
 // LSEOp
-    __ swpa(Assembler::word, r20, r7, r20);            //       swpa    w20, w7, [x20]
-    __ ldadda(Assembler::word, r28, r9, r11);          //       ldadda  w28, w9, [x11]
-    __ ldbica(Assembler::word, r14, r12, r20);         //       ldclra  w14, w12, [x20]
-    __ ldeora(Assembler::word, r1, r24, r9);           //       ldeora  w1, w24, [x9]
-    __ ldorra(Assembler::word, r19, r13, r19);         //       ldseta  w19, w13, [x19]
-    __ ldsmina(Assembler::word, r16, r16, r5);         //       ldsmina w16, w16, [x5]
-    __ ldsmaxa(Assembler::word, r0, r3, r12);          //       ldsmaxa w0, w3, [x12]
-    __ ldumina(Assembler::word, r8, r15, r15);         //       ldumina w8, w15, [x15]
-    __ ldumaxa(Assembler::word, r16, r4, r15);         //       ldumaxa w16, w4, [x15]
+    __ swpa(Assembler::word, r30, r12, r25);                         // swpa    w30, w12, [x25]
+    __ ldadda(Assembler::word, r21, r30, r19);                       // ldadda  w21, w30, [x19]
+    __ ldbica(Assembler::word, r28, r8, r30);                        // ldclra  w28, w8, [x30]
+    __ ldeora(Assembler::word, r16, r21, r22);                       // ldeora  w16, w21, [x22]
+    __ ldorra(Assembler::word, r24, r25, r25);                       // ldseta  w24, w25, [x25]
+    __ ldsmina(Assembler::word, r19, r15, r12);                      // ldsmina w19, w15, [x12]
+    __ ldsmaxa(Assembler::word, r27, r13, r16);                      // ldsmaxa w27, w13, [x16]
+    __ ldumina(Assembler::word, r10, r8, r30);                       // ldumina w10, w8, [x30]
+    __ ldumaxa(Assembler::word, r21, r16, r27);                      // ldumaxa w21, w16, [x27]
 
 // LSEOp
-    __ swpal(Assembler::word, r30, r5, r0);            //       swpal   w30, w5, [x0]
-    __ ldaddal(Assembler::word, r10, r22, r27);        //       ldaddal w10, w22, [x27]
-    __ ldbical(Assembler::word, r3, r0, r9);           //       ldclral w3, w0, [x9]
-    __ ldeoral(Assembler::word, r19, r29, r10);        //       ldeoral w19, w29, [x10]
-    __ ldorral(Assembler::word, r24, r4, r20);         //       ldsetal w24, w4, [x20]
-    __ ldsminal(Assembler::word, r7, r24, r29);        //       ldsminal        w7, w24, [x29]
-    __ ldsmaxal(Assembler::word, r14, r21, r11);       //       ldsmaxal        w14, w21, [x11]
-    __ lduminal(Assembler::word, r27, r13, r15);       //       lduminal        w27, w13, [x15]
-    __ ldumaxal(Assembler::word, zr, r17, r14);        //       ldumaxal        wzr, w17, [x14]
+    __ swpal(Assembler::word, r19, r29, r3);                         // swpal   w19, w29, [x3]
+    __ ldaddal(Assembler::word, r12, r16, r29);                      // ldaddal w12, w16, [x29]
+    __ ldbical(Assembler::word, r4, r1, r12);                        // ldclral w4, w1, [x12]
+    __ ldeoral(Assembler::word, r6, r16, r0);                        // ldeoral w6, w16, [x0]
+    __ ldorral(Assembler::word, r13, r11, r11);                      // ldsetal w13, w11, [x11]
+    __ ldsminal(Assembler::word, r23, r17, r0);                      // ldsminal        w23, w17, [x0]
+    __ ldsmaxal(Assembler::word, r1, r1, r10);                       // ldsmaxal        w1, w1, [x10]
+    __ lduminal(Assembler::word, r19, r15, r25);                     // lduminal        w19, w15, [x25]
+    __ ldumaxal(Assembler::word, zr, r23, r22);                      // ldumaxal        wzr, w23, [x22]
 
 // LSEOp
-    __ swpl(Assembler::word, r3, r30, r16);            //       swpl    w3, w30, [x16]
-    __ ldaddl(Assembler::word, r22, r20, r7);          //       ldaddl  w22, w20, [x7]
-    __ ldbicl(Assembler::word, r20, r3, r1);           //       ldclrl  w20, w3, [x1]
-    __ ldeorl(Assembler::word, r26, r19, r9);          //       ldeorl  w26, w19, [x9]
-    __ ldorrl(Assembler::word, r16, r17, r21);         //       ldsetl  w16, w17, [x21]
-    __ ldsminl(Assembler::word, r0, r4, r2);           //       ldsminl w0, w4, [x2]
-    __ ldsmaxl(Assembler::word, r24, r14, r6);         //       ldsmaxl w24, w14, [x6]
-    __ lduminl(Assembler::word, r11, r21, r14);        //       lduminl w11, w21, [x14]
-    __ ldumaxl(Assembler::word, r17, r30, r12);        //       ldumaxl w17, w30, [x12]
+    __ swpl(Assembler::word, r5, r27, r7);                           // swpl    w5, w27, [x7]
+    __ ldaddl(Assembler::word, r1, r11, r0);                         // ldaddl  w1, w11, [x0]
+    __ ldbicl(Assembler::word, r17, r22, r13);                       // ldclrl  w17, w22, [x13]
+    __ ldeorl(Assembler::word, r24, r12, r20);                       // ldeorl  w24, w12, [x20]
+    __ ldorrl(Assembler::word, r11, r11, sp);                        // ldsetl  w11, w11, [sp]
+    __ ldsminl(Assembler::word, r9, r26, r14);                       // ldsminl w9, w26, [x14]
+    __ ldsmaxl(Assembler::word, r0, r3, r27);                        // ldsmaxl w0, w3, [x27]
+    __ lduminl(Assembler::word, r2, r8, r5);                         // lduminl w2, w8, [x5]
+    __ ldumaxl(Assembler::word, r26, r19, r21);                      // ldumaxl w26, w19, [x21]
 
 // SHA3SIMDOp
-    __ bcax(v3, __ T16B, v3, v23, v9);                 //       bcax            v3.16B, v3.16B, v23.16B, v9.16B
-    __ eor3(v3, __ T16B, v24, v28, v3);                //       eor3            v3.16B, v24.16B, v28.16B, v3.16B
-    __ rax1(v19, __ T2D, v23, v7);                     //       rax1            v19.2D, v23.2D, v7.2D
-    __ xar(v26, __ T2D, v21, v14, 10);                 //       xar             v26.2D, v21.2D, v14.2D, #10
+    __ bcax(v12, __ T16B, v3, v21, v8);                              // bcax            v12.16B, v3.16B, v21.16B, v8.16B
+    __ eor3(v20, __ T16B, v17, v31, v30);                            // eor3            v20.16B, v17.16B, v31.16B, v30.16B
+    __ rax1(v21, __ T2D, v17, v4);                                   // rax1            v21.2D, v17.2D, v4.2D
+    __ xar(v29, __ T2D, v10, v6, 33);                                // xar             v29.2D, v10.2D, v6.2D, #33
 
 // SHA512SIMDOp
-    __ sha512h(v8, __ T2D, v26, v5);                   //       sha512h         q8, q26, v5.2D
-    __ sha512h2(v22, __ T2D, v18, v17);                //       sha512h2                q22, q18, v17.2D
-    __ sha512su0(v0, __ T2D, v3);                      //       sha512su0               v0.2D, v3.2D
-    __ sha512su1(v9, __ T2D, v20, v12);                //       sha512su1               v9.2D, v20.2D, v12.2D
+    __ sha512h(v25, __ T2D, v28, v26);                               // sha512h         q25, q28, v26.2D
+    __ sha512h2(v10, __ T2D, v26, v8);                               // sha512h2                q10, q26, v8.2D
+    __ sha512su0(v7, __ T2D, v7);                                    // sha512su0               v7.2D, v7.2D
+    __ sha512su1(v11, __ T2D, v30, v18);                             // sha512su1               v11.2D, v30.2D, v18.2D
 
 // SVEBinaryImmOp
-    __ sve_add(z8, __ H, 118u);                        //       add     z8.h, z8.h, #0x76
-    __ sve_sub(z19, __ S, 94u);                        //       sub     z19.s, z19.s, #0x5e
-    __ sve_and(z13, __ D, 18446744073709289487u);      //       and     z13.d, z13.d, #0xfffffffffffc000f
-    __ sve_eor(z19, __ H, 32256u);                     //       eor     z19.h, z19.h, #0x7e00
-    __ sve_orr(z27, __ S, 4261413375u);                //       orr     z27.s, z27.s, #0xfe0001ff
+    __ sve_add(z6, __ D, 134u);                                      // add     z6.d, z6.d, #0x86
+    __ sve_sub(z17, __ B, 182u);                                     // sub     z17.b, z17.b, #0xb6
+    __ sve_and(z4, __ B, 239u);                                      // and     z4.b, z4.b, #0xef
+    __ sve_eor(z0, __ H, 33279u);                                    // eor     z0.h, z0.h, #0x81ff
+    __ sve_orr(z24, __ D, 18302628885642084351u);                    // orr     z24.d, z24.d, #0xfe000000007fffff
 
 // SVEBinaryImmOp
-    __ sve_add(z8, __ H, 41u);                         //       add     z8.h, z8.h, #0x29
-    __ sve_sub(z28, __ D, 82u);                        //       sub     z28.d, z28.d, #0x52
-    __ sve_and(z0, __ H, 57343u);                      //       and     z0.h, z0.h, #0xdfff
-    __ sve_eor(z21, __ B, 191u);                       //       eor     z21.b, z21.b, #0xbf
-    __ sve_orr(z26, __ B, 254u);                       //       orr     z26.b, z26.b, #0xfe
+    __ sve_add(z8, __ B, 200u);                                      // add     z8.b, z8.b, #0xc8
+    __ sve_sub(z14, __ B, 107u);                                     // sub     z14.b, z14.b, #0x6b
+    __ sve_and(z26, __ B, 239u);                                     // and     z26.b, z26.b, #0xef
+    __ sve_eor(z25, __ H, 33279u);                                   // eor     z25.h, z25.h, #0x81ff
+    __ sve_orr(z25, __ B, 191u);                                     // orr     z25.b, z25.b, #0xbf
 
 // SVEBinaryImmOp
-    __ sve_add(z19, __ S, 8u);                         //       add     z19.s, z19.s, #0x8
-    __ sve_sub(z13, __ H, 244u);                       //       sub     z13.h, z13.h, #0xf4
-    __ sve_and(z14, __ B, 1u);                         //       and     z14.b, z14.b, #0x1
-    __ sve_eor(z31, __ S, 4227858559u);                //       eor     z31.s, z31.s, #0xfc00007f
-    __ sve_orr(z30, __ H, 56u);                        //       orr     z30.h, z30.h, #0x38
+    __ sve_add(z9, __ H, 106u);                                      // add     z9.h, z9.h, #0x6a
+    __ sve_sub(z10, __ B, 240u);                                     // sub     z10.b, z10.b, #0xf0
+    __ sve_and(z18, __ S, 536870910u);                               // and     z18.s, z18.s, #0x1ffffffe
+    __ sve_eor(z25, __ B, 191u);                                     // eor     z25.b, z25.b, #0xbf
+    __ sve_orr(z4, __ B, 62u);                                       // orr     z4.b, z4.b, #0x3e
 
 // SVEBinaryImmOp
-    __ sve_add(z0, __ H, 190u);                        //       add     z0.h, z0.h, #0xbe
-    __ sve_sub(z23, __ B, 157u);                       //       sub     z23.b, z23.b, #0x9d
-    __ sve_and(z26, __ D, 576456354256912384u);        //       and     z26.d, z26.d, #0x7fffc0000000000
-    __ sve_eor(z22, __ S, 496u);                       //       eor     z22.s, z22.s, #0x1f0
-    __ sve_orr(z11, __ S, 4042322160u);                //       orr     z11.s, z11.s, #0xf0f0f0f0
+    __ sve_add(z9, __ H, 58u);                                       // add     z9.h, z9.h, #0x3a
+    __ sve_sub(z21, __ B, 165u);                                     // sub     z21.b, z21.b, #0xa5
+    __ sve_and(z9, __ S, 1048576u);                                  // and     z9.s, z9.s, #0x100000
+    __ sve_eor(z23, __ H, 49663u);                                   // eor     z23.h, z23.h, #0xc1ff
+    __ sve_orr(z21, __ D, 1099507433472u);                           // orr     z21.d, z21.d, #0xffffc00000
 
 // SVEBinaryImmOp
-    __ sve_add(z24, __ D, 72u);                        //       add     z24.d, z24.d, #0x48
-    __ sve_sub(z31, __ S, 160u);                       //       sub     z31.s, z31.s, #0xa0
-    __ sve_and(z20, __ S, 4164941887u);                //       and     z20.s, z20.s, #0xf83ff83f
-    __ sve_eor(z13, __ D, 18446744073709289487u);      //       eor     z13.d, z13.d, #0xfffffffffffc000f
-    __ sve_orr(z31, __ D, 17870287719452639231u);      //       orr     z31.d, z31.d, #0xf80003ffffffffff
+    __ sve_add(z5, __ S, 224u);                                      // add     z5.s, z5.s, #0xe0
+    __ sve_sub(z24, __ D, 245u);                                     // sub     z24.d, z24.d, #0xf5
+    __ sve_and(z27, __ B, 62u);                                      // and     z27.b, z27.b, #0x3e
+    __ sve_eor(z25, __ S, 491520u);                                  // eor     z25.s, z25.s, #0x78000
+    __ sve_orr(z9, __ H, 32768u);                                    // orr     z9.h, z9.h, #0x8000
 
 // SVEBinaryImmOp
-    __ sve_add(z15, __ H, 107u);                       //       add     z15.h, z15.h, #0x6b
-    __ sve_sub(z29, __ S, 43u);                        //       sub     z29.s, z29.s, #0x2b
-    __ sve_and(z1, __ H, 56u);                         //       and     z1.h, z1.h, #0x38
-    __ sve_eor(z7, __ H, 49155u);                      //       eor     z7.h, z7.h, #0xc003
-    __ sve_orr(z4, __ D, 66977792u);                   //       orr     z4.d, z4.d, #0x3fe0000
+    __ sve_add(z7, __ B, 137u);                                      // add     z7.b, z7.b, #0x89
+    __ sve_sub(z19, __ S, 244u);                                     // sub     z19.s, z19.s, #0xf4
+    __ sve_and(z25, __ S, 4294967293u);                              // and     z25.s, z25.s, #0xfffffffd
+    __ sve_eor(z22, __ H, 65283u);                                   // eor     z22.h, z22.h, #0xff03
+    __ sve_orr(z24, __ S, 4294967293u);                              // orr     z24.s, z24.s, #0xfffffffd
 
 // SVEVectorOp
-    __ sve_add(z3, __ S, z30, z1);                     //       add     z3.s, z30.s, z1.s
-    __ sve_sub(z5, __ D, z20, z31);                    //       sub     z5.d, z20.d, z31.d
-    __ sve_fadd(z13, __ S, z13, z9);                   //       fadd    z13.s, z13.s, z9.s
-    __ sve_fmul(z30, __ D, z1, z15);                   //       fmul    z30.d, z1.d, z15.d
-    __ sve_fsub(z3, __ S, z3, z26);                    //       fsub    z3.s, z3.s, z26.s
-    __ sve_sqadd(z25, __ D, z9, z1);                   //       sqadd   z25.d, z9.d, z1.d
-    __ sve_sqsub(z10, __ S, z14, z1);                  //       sqsub   z10.s, z14.s, z1.s
-    __ sve_uqadd(z26, __ S, z7, z29);                  //       uqadd   z26.s, z7.s, z29.s
-    __ sve_uqsub(z17, __ H, z6, z28);                  //       uqsub   z17.h, z6.h, z28.h
-    __ sve_abs(z1, __ H, p7, z11);                     //       abs     z1.h, p7/m, z11.h
-    __ sve_add(z1, __ D, p0, z1);                      //       add     z1.d, p0/m, z1.d, z1.d
-    __ sve_and(z27, __ B, p3, z2);                     //       and     z27.b, p3/m, z27.b, z2.b
-    __ sve_asr(z30, __ B, p4, z25);                    //       asr     z30.b, p4/m, z30.b, z25.b
-    __ sve_bic(z2, __ D, p6, z3);                      //       bic     z2.d, p6/m, z2.d, z3.d
-    __ sve_clz(z29, __ S, p3, z3);                     //       clz     z29.s, p3/m, z3.s
-    __ sve_cnt(z14, __ S, p4, z28);                    //       cnt     z14.s, p4/m, z28.s
-    __ sve_eor(z4, __ S, p2, z27);                     //       eor     z4.s, p2/m, z4.s, z27.s
-    __ sve_lsl(z2, __ D, p4, z1);                      //       lsl     z2.d, p4/m, z2.d, z1.d
-    __ sve_lsr(z7, __ D, p5, z31);                     //       lsr     z7.d, p5/m, z7.d, z31.d
-    __ sve_mul(z16, __ S, p2, z22);                    //       mul     z16.s, p2/m, z16.s, z22.s
-    __ sve_sdiv(z29, __ S, p1, z22);                   //       sdiv    z29.s, p1/m, z29.s, z22.s
-    __ sve_udiv(z12, __ S, p6, z11);                   //       udiv    z12.s, p6/m, z12.s, z11.s
-    __ sve_neg(z11, __ B, p2, z0);                     //       neg     z11.b, p2/m, z0.b
-    __ sve_not(z23, __ B, p5, z20);                    //       not     z23.b, p5/m, z20.b
-    __ sve_orr(z3, __ B, p3, z15);                     //       orr     z3.b, p3/m, z3.b, z15.b
-    __ sve_rbit(z30, __ B, p6, z27);                   //       rbit    z30.b, p6/m, z27.b
-    __ sve_revb(z21, __ D, p6, z10);                   //       revb    z21.d, p6/m, z10.d
-    __ sve_smax(z3, __ H, p6, z4);                     //       smax    z3.h, p6/m, z3.h, z4.h
-    __ sve_smin(z6, __ B, p0, z21);                    //       smin    z6.b, p0/m, z6.b, z21.b
-    __ sve_umax(z25, __ D, p6, z30);                   //       umax    z25.d, p6/m, z25.d, z30.d
-    __ sve_umin(z31, __ H, p4, z1);                    //       umin    z31.h, p4/m, z31.h, z1.h
-    __ sve_sub(z12, __ H, p7, z13);                    //       sub     z12.h, p7/m, z12.h, z13.h
-    __ sve_fabs(z25, __ D, p7, z1);                    //       fabs    z25.d, p7/m, z1.d
-    __ sve_fadd(z23, __ S, p7, z20);                   //       fadd    z23.s, p7/m, z23.s, z20.s
-    __ sve_fdiv(z21, __ D, p1, z31);                   //       fdiv    z21.d, p1/m, z21.d, z31.d
-    __ sve_fmax(z27, __ D, p5, z8);                    //       fmax    z27.d, p5/m, z27.d, z8.d
-    __ sve_fmin(z26, __ S, p5, z5);                    //       fmin    z26.s, p5/m, z26.s, z5.s
-    __ sve_fmul(z18, __ D, p4, z13);                   //       fmul    z18.d, p4/m, z18.d, z13.d
-    __ sve_fneg(z21, __ D, p2, z0);                    //       fneg    z21.d, p2/m, z0.d
-    __ sve_frintm(z10, __ D, p7, z7);                  //       frintm  z10.d, p7/m, z7.d
-    __ sve_frintn(z6, __ D, p7, z20);                  //       frintn  z6.d, p7/m, z20.d
-    __ sve_frintp(z28, __ S, p3, z17);                 //       frintp  z28.s, p3/m, z17.s
-    __ sve_fsqrt(z19, __ S, p2, z26);                  //       fsqrt   z19.s, p2/m, z26.s
-    __ sve_fsub(z24, __ S, p0, z11);                   //       fsub    z24.s, p0/m, z24.s, z11.s
-    __ sve_fmad(z28, __ D, p5, z23, z20);              //       fmad    z28.d, p5/m, z23.d, z20.d
-    __ sve_fmla(z23, __ S, p5, z29, z24);              //       fmla    z23.s, p5/m, z29.s, z24.s
-    __ sve_fmls(z27, __ S, p1, z23, z13);              //       fmls    z27.s, p1/m, z23.s, z13.s
-    __ sve_fmsb(z4, __ D, p3, z31, z26);               //       fmsb    z4.d, p3/m, z31.d, z26.d
-    __ sve_fnmad(z20, __ D, p1, z2, z29);              //       fnmad   z20.d, p1/m, z2.d, z29.d
-    __ sve_fnmsb(z0, __ S, p7, z23, z3);               //       fnmsb   z0.s, p7/m, z23.s, z3.s
-    __ sve_fnmla(z5, __ D, p2, z28, z13);              //       fnmla   z5.d, p2/m, z28.d, z13.d
-    __ sve_fnmls(z13, __ S, p3, z8, z10);              //       fnmls   z13.s, p3/m, z8.s, z10.s
-    __ sve_mla(z9, __ S, p4, z0, z29);                 //       mla     z9.s, p4/m, z0.s, z29.s
-    __ sve_mls(z16, __ S, p3, z23, z24);               //       mls     z16.s, p3/m, z23.s, z24.s
-    __ sve_and(z30, z13, z2);                          //       and     z30.d, z13.d, z2.d
-    __ sve_eor(z22, z0, z15);                          //       eor     z22.d, z0.d, z15.d
-    __ sve_orr(z30, z11, z15);                         //       orr     z30.d, z11.d, z15.d
-    __ sve_bic(z23, z22, z15);                         //       bic     z23.d, z22.d, z15.d
-    __ sve_uzp1(z18, __ H, z0, z11);                   //       uzp1    z18.h, z0.h, z11.h
-    __ sve_uzp2(z2, __ H, z3, z25);                    //       uzp2    z2.h, z3.h, z25.h
-    __ sve_fabd(z4, __ S, p7, z10);                    //       fabd    z4.s, p7/m, z4.s, z10.s
-    __ sve_bext(z22, __ D, z4, z25);                   //       bext    z22.d, z4.d, z25.d
-    __ sve_bdep(z15, __ D, z22, z23);                  //       bdep    z15.d, z22.d, z23.d
-    __ sve_bsl(z24, z11, z16);                         //       bsl     z24.d, z24.d, z11.d, z16.d
-    __ sve_eor3(z17, z28, z3);                         //       eor3    z17.d, z17.d, z28.d, z3.d
-    __ sve_sqadd(z16, __ B, p1, z29);                  //       sqadd   z16.b, p1/m, z16.b, z29.b
-    __ sve_sqsub(z0, __ B, p3, z18);                   //       sqsub   z0.b, p3/m, z0.b, z18.b
-    __ sve_uqadd(z20, __ B, p4, z18);                  //       uqadd   z20.b, p4/m, z20.b, z18.b
-    __ sve_uqsub(z11, __ H, p1, z14);                  //       uqsub   z11.h, p1/m, z11.h, z14.h
+    __ sve_add(z0, __ D, z15, z4);                                   // add     z0.d, z15.d, z4.d
+    __ sve_sub(z7, __ H, z23, z27);                                  // sub     z7.h, z23.h, z27.h
+    __ sve_fadd(z1, __ D, z7, z2);                                   // fadd    z1.d, z7.d, z2.d
+    __ sve_fmul(z2, __ D, z23, z11);                                 // fmul    z2.d, z23.d, z11.d
+    __ sve_fsub(z17, __ D, z31, z30);                                // fsub    z17.d, z31.d, z30.d
+    __ sve_sqadd(z0, __ S, z15, z30);                                // sqadd   z0.s, z15.s, z30.s
+    __ sve_sqsub(z10, __ H, z2, z30);                                // sqsub   z10.h, z2.h, z30.h
+    __ sve_uqadd(z24, __ H, z18, z30);                               // uqadd   z24.h, z18.h, z30.h
+    __ sve_uqsub(z1, __ D, z29, z11);                                // uqsub   z1.d, z29.d, z11.d
+    __ sve_abs(z20, __ H, p5, z27);                                  // abs     z20.h, p5/m, z27.h
+    __ sve_add(z27, __ S, p6, z15);                                  // add     z27.s, p6/m, z27.s, z15.s
+    __ sve_and(z24, __ H, p4, z15);                                  // and     z24.h, p4/m, z24.h, z15.h
+    __ sve_asr(z16, __ D, p3, z23);                                  // asr     z16.d, p3/m, z16.d, z23.d
+    __ sve_bic(z15, __ S, p5, z9);                                   // bic     z15.s, p5/m, z15.s, z9.s
+    __ sve_clz(z15, __ H, p2, z16);                                  // clz     z15.h, p2/m, z16.h
+    __ sve_cnt(z7, __ H, p7, z30);                                   // cnt     z7.h, p7/m, z30.h
+    __ sve_eor(z11, __ B, p5, z15);                                  // eor     z11.b, p5/m, z11.b, z15.b
+    __ sve_lsl(z31, __ D, p3, z18);                                  // lsl     z31.d, p3/m, z31.d, z18.d
+    __ sve_lsr(z17, __ D, p3, z22);                                  // lsr     z17.d, p3/m, z17.d, z22.d
+    __ sve_mul(z20, __ H, p0, z2);                                   // mul     z20.h, p0/m, z20.h, z2.h
+    __ sve_sdiv(z12, __ S, p2, z29);                                 // sdiv    z12.s, p2/m, z12.s, z29.s
+    __ sve_udiv(z16, __ D, p4, z31);                                 // udiv    z16.d, p4/m, z16.d, z31.d
+    __ sve_neg(z20, __ B, p6, z3);                                   // neg     z20.b, p6/m, z3.b
+    __ sve_not(z3, __ S, p5, z10);                                   // not     z3.s, p5/m, z10.s
+    __ sve_orr(z28, __ D, p4, z26);                                  // orr     z28.d, p4/m, z28.d, z26.d
+    __ sve_rbit(z23, __ B, p3, z5);                                  // rbit    z23.b, p3/m, z5.b
+    __ sve_revb(z5, __ D, p0, z21);                                  // revb    z5.d, p0/m, z21.d
+    __ sve_smax(z6, __ B, p3, z1);                                   // smax    z6.b, p3/m, z6.b, z1.b
+    __ sve_smin(z6, __ D, p4, z5);                                   // smin    z6.d, p4/m, z6.d, z5.d
+    __ sve_umax(z8, __ S, p3, z17);                                  // umax    z8.s, p3/m, z8.s, z17.s
+    __ sve_umin(z10, __ H, p2, z14);                                 // umin    z10.h, p2/m, z10.h, z14.h
+    __ sve_sub(z8, __ D, p3, z16);                                   // sub     z8.d, p3/m, z8.d, z16.d
+    __ sve_fabs(z19, __ S, p2, z17);                                 // fabs    z19.s, p2/m, z17.s
+    __ sve_fadd(z5, __ S, p2, z26);                                  // fadd    z5.s, p2/m, z5.s, z26.s
+    __ sve_fdiv(z12, __ D, p0, z22);                                 // fdiv    z12.d, p0/m, z12.d, z22.d
+    __ sve_fmax(z8, __ D, p4, z5);                                   // fmax    z8.d, p4/m, z8.d, z5.d
+    __ sve_fmin(z14, __ S, p0, z9);                                  // fmin    z14.s, p0/m, z14.s, z9.s
+    __ sve_fmul(z0, __ S, p6, z8);                                   // fmul    z0.s, p6/m, z0.s, z8.s
+    __ sve_fneg(z31, __ S, p0, z20);                                 // fneg    z31.s, p0/m, z20.s
+    __ sve_frintm(z11, __ D, p7, z20);                               // frintm  z11.d, p7/m, z20.d
+    __ sve_frintn(z14, __ S, p4, z12);                               // frintn  z14.s, p4/m, z12.s
+    __ sve_frintp(z22, __ D, p7, z17);                               // frintp  z22.d, p7/m, z17.d
+    __ sve_fsqrt(z18, __ D, p3, z18);                                // fsqrt   z18.d, p3/m, z18.d
+    __ sve_fsub(z4, __ S, p2, z24);                                  // fsub    z4.s, p2/m, z4.s, z24.s
+    __ sve_fmad(z6, __ D, p2, z29, z9);                              // fmad    z6.d, p2/m, z29.d, z9.d
+    __ sve_fmla(z16, __ D, p3, z11, z4);                             // fmla    z16.d, p3/m, z11.d, z4.d
+    __ sve_fmls(z28, __ D, p5, z24, z3);                             // fmls    z28.d, p5/m, z24.d, z3.d
+    __ sve_fmsb(z24, __ S, p6, z8, z9);                              // fmsb    z24.s, p6/m, z8.s, z9.s
+    __ sve_fnmad(z19, __ D, p7, z26, z13);                           // fnmad   z19.d, p7/m, z26.d, z13.d
+    __ sve_fnmsb(z13, __ D, p6, z5, z6);                             // fnmsb   z13.d, p6/m, z5.d, z6.d
+    __ sve_fnmla(z7, __ S, p7, z10, z2);                             // fnmla   z7.s, p7/m, z10.s, z2.s
+    __ sve_fnmls(z14, __ D, p3, z6, z24);                            // fnmls   z14.d, p3/m, z6.d, z24.d
+    __ sve_mla(z4, __ D, p3, z12, z13);                              // mla     z4.d, p3/m, z12.d, z13.d
+    __ sve_mls(z5, __ H, p3, z6, z8);                                // mls     z5.h, p3/m, z6.h, z8.h
+    __ sve_and(z27, z25, z16);                                       // and     z27.d, z25.d, z16.d
+    __ sve_eor(z1, z22, z22);                                        // eor     z1.d, z22.d, z22.d
+    __ sve_orr(z2, z12, z28);                                        // orr     z2.d, z12.d, z28.d
+    __ sve_bic(z13, z0, z9);                                         // bic     z13.d, z0.d, z9.d
+    __ sve_uzp1(z29, __ S, z30, z5);                                 // uzp1    z29.s, z30.s, z5.s
+    __ sve_uzp2(z18, __ S, z25, z21);                                // uzp2    z18.s, z25.s, z21.s
+    __ sve_fabd(z5, __ D, p1, z31);                                  // fabd    z5.d, p1/m, z5.d, z31.d
+    __ sve_bext(z5, __ D, z14, z8);                                  // bext    z5.d, z14.d, z8.d
+    __ sve_bdep(z15, __ S, z1, z31);                                 // bdep    z15.s, z1.s, z31.s
+    __ sve_bsl(z9, z23, z9);                                         // bsl     z9.d, z9.d, z23.d, z9.d
+    __ sve_eor3(z20, z20, z4);                                       // eor3    z20.d, z20.d, z20.d, z4.d
+    __ sve_sqadd(z12, __ D, p3, z18);                                // sqadd   z12.d, p3/m, z12.d, z18.d
+    __ sve_sqsub(z24, __ H, p6, z2);                                 // sqsub   z24.h, p6/m, z24.h, z2.h
+    __ sve_uqadd(z28, __ H, p1, z18);                                // uqadd   z28.h, p1/m, z28.h, z18.h
+    __ sve_uqsub(z12, __ H, p7, z22);                                // uqsub   z12.h, p7/m, z12.h, z22.h
 
 // SVEReductionOp
-    __ sve_andv(v10, __ B, p7, z19);                   //       andv b10, p7, z19.b
-    __ sve_orv(v21, __ D, p7, z11);                    //       orv d21, p7, z11.d
-    __ sve_eorv(v21, __ B, p3, z12);                   //       eorv b21, p3, z12.b
-    __ sve_smaxv(v13, __ S, p2, z15);                  //       smaxv s13, p2, z15.s
-    __ sve_sminv(v28, __ D, p1, z25);                  //       sminv d28, p1, z25.d
-    __ sve_umaxv(v20, __ B, p1, z2);                   //       umaxv b20, p1, z2.b
-    __ sve_uminv(v10, __ H, p2, z25);                  //       uminv h10, p2, z25.h
-    __ sve_fminv(v5, __ D, p7, z22);                   //       fminv d5, p7, z22.d
-    __ sve_fmaxv(v15, __ S, p0, z18);                  //       fmaxv s15, p0, z18.s
-    __ sve_fadda(v10, __ S, p0, z10);                  //       fadda s10, p0, s10, z10.s
-    __ sve_uaddv(v11, __ H, p5, z3);                   //       uaddv d11, p5, z3.h
+    __ sve_andv(v9, __ H, p6, z16);                                  // andv h9, p6, z16.h
+    __ sve_orv(v7, __ D, p2, z8);                                    // orv d7, p2, z8.d
+    __ sve_eorv(v27, __ S, p2, z2);                                  // eorv s27, p2, z2.s
+    __ sve_smaxv(v30, __ B, p1, z23);                                // smaxv b30, p1, z23.b
+    __ sve_sminv(v6, __ B, p7, z15);                                 // sminv b6, p7, z15.b
+    __ sve_umaxv(v1, __ S, p1, z29);                                 // umaxv s1, p1, z29.s
+    __ sve_uminv(v16, __ H, p6, z10);                                // uminv h16, p6, z10.h
+    __ sve_fminv(v7, __ S, p2, z31);                                 // fminv s7, p2, z31.s
+    __ sve_fmaxv(v0, __ S, p3, z9);                                  // fmaxv s0, p3, z9.s
+    __ sve_fadda(v9, __ S, p2, z4);                                  // fadda s9, p2, s9, z4.s
+    __ sve_uaddv(v17, __ D, p1, z17);                                // uaddv d17, p1, z17.d
 
 // AddWideNEONOp
-    __ saddwv(v24, v25, __ T8H, v26, __ T8B);          //       saddw   v24.8H, v25.8H, v26.8B
-    __ saddwv2(v9, v10, __ T8H, v11, __ T16B);         //       saddw2  v9.8H, v10.8H, v11.16B
-    __ saddwv(v27, v28, __ T4S, v29, __ T4H);          //       saddw   v27.4S, v28.4S, v29.4H
-    __ saddwv2(v27, v28, __ T4S, v29, __ T8H);         //       saddw2  v27.4S, v28.4S, v29.8H
-    __ saddwv(v6, v7, __ T2D, v8, __ T2S);             //       saddw   v6.2D, v7.2D, v8.2S
-    __ saddwv2(v20, v21, __ T2D, v22, __ T4S);         //       saddw2  v20.2D, v21.2D, v22.4S
-    __ uaddwv(v20, v21, __ T8H, v22, __ T8B);          //       uaddw   v20.8H, v21.8H, v22.8B
-    __ uaddwv2(v5, v6, __ T8H, v7, __ T16B);           //       uaddw2  v5.8H, v6.8H, v7.16B
-    __ uaddwv(v17, v18, __ T4S, v19, __ T4H);          //       uaddw   v17.4S, v18.4S, v19.4H
-    __ uaddwv2(v15, v16, __ T4S, v17, __ T8H);         //       uaddw2  v15.4S, v16.4S, v17.8H
-    __ uaddwv(v7, v8, __ T2D, v9, __ T2S);             //       uaddw   v7.2D, v8.2D, v9.2S
-    __ uaddwv2(v22, v23, __ T2D, v24, __ T4S);         //       uaddw2  v22.2D, v23.2D, v24.4S
+    __ saddwv(v16, v17, __ T8H, v18, __ T8B);                        // saddw   v16.8H, v17.8H, v18.8B
+    __ saddwv2(v26, v27, __ T8H, v28, __ T16B);                      // saddw2  v26.8H, v27.8H, v28.16B
+    __ saddwv(v2, v3, __ T4S, v4, __ T4H);                           // saddw   v2.4S, v3.4S, v4.4H
+    __ saddwv2(v4, v5, __ T4S, v6, __ T8H);                          // saddw2  v4.4S, v5.4S, v6.8H
+    __ saddwv(v9, v10, __ T2D, v11, __ T2S);                         // saddw   v9.2D, v10.2D, v11.2S
+    __ saddwv2(v28, v29, __ T2D, v30, __ T4S);                       // saddw2  v28.2D, v29.2D, v30.4S
+    __ uaddwv(v3, v4, __ T8H, v5, __ T8B);                           // uaddw   v3.8H, v4.8H, v5.8B
+    __ uaddwv2(v22, v23, __ T8H, v24, __ T16B);                      // uaddw2  v22.8H, v23.8H, v24.16B
+    __ uaddwv(v21, v22, __ T4S, v23, __ T4H);                        // uaddw   v21.4S, v22.4S, v23.4H
+    __ uaddwv2(v16, v17, __ T4S, v18, __ T8H);                       // uaddw2  v16.4S, v17.4S, v18.8H
+    __ uaddwv(v26, v27, __ T2D, v28, __ T2S);                        // uaddw   v26.2D, v27.2D, v28.2S
+    __ uaddwv2(v24, v25, __ T2D, v26, __ T4S);                       // uaddw2  v24.2D, v25.2D, v26.4S
 
     __ bind(forth);
 
@@ -1467,325 +1482,325 @@
 
   static const unsigned int insns[] =
   {
-    0x8b0d82fa,     0xcb49970c,     0xab889dfc,     0xeb9ee787,
-    0x0b9b3ec9,     0x4b9179a3,     0x2b88474e,     0x6b8c56c0,
-    0x8a1a51e0,     0xaa11f4ba,     0xca0281b8,     0xea918c7c,
-    0x0a5d4a19,     0x2a4b262d,     0x4a513ca5,     0x6a9b6ae2,
-    0x8a70b79b,     0xaaba9728,     0xca6dfe3d,     0xea627f1c,
-    0x0aa70f53,     0x2aaa0f06,     0x4a6176a4,     0x6a604eb0,
-    0x1105ed91,     0x3100583e,     0x5101f8bd,     0x710f0306,
-    0x9101a1a0,     0xb10a5cc8,     0xd10810aa,     0xf10fd061,
-    0x120cb166,     0x321764bc,     0x52174681,     0x720c0227,
-    0x9241018e,     0xb25a2969,     0xd278b411,     0xf26aad01,
-    0x14000000,     0x17ffffd7,     0x140004d3,     0x94000000,
-    0x97ffffd4,     0x940004d0,     0x3400000a,     0x34fffa2a,
-    0x340099aa,     0x35000008,     0x35fff9c8,     0x35009948,
-    0xb400000b,     0xb4fff96b,     0xb40098eb,     0xb500001d,
-    0xb5fff91d,     0xb500989d,     0x10000013,     0x10fff8b3,
-    0x10009833,     0x90000013,     0x36300016,     0x3637f836,
-    0x363097b6,     0x3758000c,     0x375ff7cc,     0x3758974c,
-    0x128313a0,     0x528a32c7,     0x7289173b,     0x92ab3acc,
-    0xd2a0bf94,     0xf2c285e8,     0x9358722f,     0x330e652f,
-    0x53067f3b,     0x93577c53,     0xb34a1aac,     0xd35a4016,
-    0x13946c63,     0x93c3dbc8,     0x54000000,     0x54fff5a0,
-    0x54009520,     0x54000001,     0x54fff541,     0x540094c1,
-    0x54000002,     0x54fff4e2,     0x54009462,     0x54000002,
-    0x54fff482,     0x54009402,     0x54000003,     0x54fff423,
-    0x540093a3,     0x54000003,     0x54fff3c3,     0x54009343,
-    0x54000004,     0x54fff364,     0x540092e4,     0x54000005,
-    0x54fff305,     0x54009285,     0x54000006,     0x54fff2a6,
-    0x54009226,     0x54000007,     0x54fff247,     0x540091c7,
-    0x54000008,     0x54fff1e8,     0x54009168,     0x54000009,
-    0x54fff189,     0x54009109,     0x5400000a,     0x54fff12a,
-    0x540090aa,     0x5400000b,     0x54fff0cb,     0x5400904b,
-    0x5400000c,     0x54fff06c,     0x54008fec,     0x5400000d,
-    0x54fff00d,     0x54008f8d,     0x5400000e,     0x54ffefae,
-    0x54008f2e,     0x5400000f,     0x54ffef4f,     0x54008ecf,
-    0xd40658e1,     0xd4014d22,     0xd4046543,     0xd4273f60,
-    0xd44cad80,     0x00006e41,     0xd503201f,     0xd503203f,
-    0xd503205f,     0xd503209f,     0xd50320bf,     0xd503219f,
-    0xd50323bf,     0xd503239f,     0xd50321df,     0xd50323ff,
-    0xd50323df,     0xd503211f,     0xd503233f,     0xd503231f,
-    0xd503215f,     0xd503237f,     0xd503235f,     0xd69f03e0,
-    0xd6bf03e0,     0xd5033fdf,     0xd50330ff,     0xd5031004,
-    0xd503207f,     0xd50320ff,     0xd503399f,     0xd5033abf,
-    0xd61f0140,     0xd63f0360,     0xdac123e8,     0xdac127e0,
-    0xdac12be1,     0xdac12ff5,     0xdac133f1,     0xdac137fd,
-    0xdac13bfd,     0xdac13ffc,     0xdac147e1,     0xd61f0aff,
-    0xd61f0ebf,     0xd63f0a9f,     0xd63f0edf,     0xd51b443b,
-    0xd51b4213,     0xd53b442b,     0xd53b4210,     0xd53b00e6,
-    0xd53b0031,     0xd53be0c0,     0xdac143e4,     0xc80a7ed8,
-    0xc80afc33,     0xc85f7fc5,     0xc85ffd88,     0xc89ffd31,
-    0xc8dffcee,     0x88017e05,     0x8802fd4c,     0x885f7c6c,
-    0x885ffddc,     0x889fffda,     0x88dffdca,     0x48157d2d,
-    0x4816ff9b,     0x485f7d73,     0x485ffe7e,     0x489ffee2,
-    0x48dffc01,     0x080c7db0,     0x080ffeb1,     0x085f7d6d,
-    0x085ffd1e,     0x089ffdb8,     0x08dffc2b,     0xc87f577a,
-    0xc87fd06d,     0xc82c07a6,     0xc826ae04,     0x887f7984,
-    0x887fedf5,     0x883c3e89,     0x8826abb1,     0xf810d379,
-    0xb8027044,     0x39003897,     0x780173cc,     0xf843323a,
-    0xb85ce3a1,     0x385f7031,     0x785ed16a,     0x389f7175,
-    0x789cc270,     0x78c0b31c,     0xb88351f8,     0xfc5752a3,
-    0xbc5852e2,     0xfc10b046,     0xbd0034c5,     0xf8132cb4,
-    0xb819ed88,     0x381e3c54,     0x781c5fae,     0xf8408fad,
-    0xb85dde78,     0x385f6f63,     0x785f7c31,     0x389f9e71,
-    0x789e6d75,     0x78de2d21,     0xb8984ef5,     0xfc5efe98,
-    0xbc5bfd16,     0xfc1aae06,     0xbc1cafa5,     0xf816d79d,
-    0xb81a9704,     0x381f552d,     0x781f24fa,     0xf851b46d,
-    0xb84304a1,     0x385ef5a8,     0x785cb697,     0x389ff4d4,
-    0x789d6629,     0x78df14d5,     0xb89f15aa,     0xfc5be408,
-    0xbc5c962a,     0xfc0025a4,     0xbc1ab40d,     0xf826cb6c,
-    0xb8306900,     0x383af880,     0x7825db2e,     0xf8714889,
-    0xb867689b,     0x387eda2f,     0x7876c810,     0x38bef956,
-    0x78aafabd,     0x78f34963,     0xb8bd5b8d,     0xfc65fbb8,
-    0xbc68d906,     0xfc38cb1e,     0xbc2cfa34,     0xf91f226d,
-    0xb91aa2f3,     0x39187bb7,     0x791f7176,     0xf95d9143,
-    0xb95e7e08,     0x395a2697,     0x795f3422,     0x399c2624,
-    0x799c2374,     0x79dfa1d9,     0xb99d595a,     0xfd5b1869,
-    0xbd593d9c,     0xfd1cdaeb,     0xbd1f4c6f,     0x5800000a,
-    0x18000010,     0xf8863080,     0xd8000000,     0xf8b1e880,
-    0xf99ac9e0,     0x1a07015c,     0x3a1001e4,     0x5a140182,
-    0x7a0d01bd,     0x9a0c00ce,     0xba110194,     0xda1b03d9,
-    0xfa11000b,     0x0b21c8ee,     0x2b3ba47d,     0xcb3ae9a0,
-    0x6b256a36,     0x8b28efd1,     0xab37ce6a,     0xcb254fa6,
-    0xeb2d4d33,     0x3a4a72c2,     0x7a4c91aa,     0xba502303,
-    0xfa5030ee,     0x3a439ac5,     0x7a5bbba6,     0xba4a3b68,
-    0xfa57caaf,     0x1a9e3369,     0x1a9dd5fd,     0x5a8402b9,
-    0x5a9d66b1,     0x9a868295,     0x9a95747e,     0xda80c30b,
-    0xda8355d9,     0x5ac000f1,     0x5ac0070f,     0x5ac00a3c,
-    0x5ac01059,     0x5ac0179a,     0xdac00325,     0xdac0077a,
-    0xdac00a30,     0xdac00ea6,     0xdac0100c,     0xdac01584,
-    0xdac1023b,     0xdac1079c,     0xdac10a22,     0xdac10dea,
-    0xdac111ce,     0xdac11723,     0xdac11a6f,     0xdac11cae,
-    0xd71f0a04,     0xd71f0f59,     0xd73f0882,     0xd73f0c4c,
-    0x1ac80a3d,     0x1ac40c67,     0x1ada2099,     0x1ad12499,
-    0x1ad12b40,     0x1ad52df7,     0x9adb0a3c,     0x9ac00c6a,
-    0x9ac92327,     0x9add25e6,     0x9ac2294f,     0x9acb2cf1,
-    0x9bc77eeb,     0x9b4e7efd,     0x1b0b117b,     0x1b0fb998,
-    0x9b1c3574,     0x9b17f98b,     0x9b2935da,     0x9b25f4ea,
-    0x9bab306f,     0x9bbec7cf,     0x7ed016b3,     0x1ef5094f,
-    0x1efc1942,     0x1eff2bc7,     0x1ee23832,     0x1ee34946,
-    0x1ee75979,     0x1ee08981,     0x7ebdd663,     0x1e260ae6,
-    0x1e3b1b80,     0x1e2728a2,     0x1e39399d,     0x1e38498d,
-    0x1e325913,     0x1e358b56,     0x7ee2d674,     0x1e680ade,
-    0x1e751a76,     0x1e752a4c,     0x1e633a06,     0x1e634ba3,
-    0x1e6e59fc,     0x1e6c89aa,     0x1fda1d52,     0x1f1d01e7,
-    0x1f0ce017,     0x1f283dae,     0x1f344d27,     0x1f500bfd,
-    0x1f55fa09,     0x1f7b6424,     0x1f7535d8,     0x1e204186,
-    0x1e20c339,     0x1e21439e,     0x1e21c215,     0x1e22c0b7,
-    0x1e23c2dd,     0x1ee241b3,     0x1e604274,     0x1e60c25c,
-    0x1e6141c6,     0x1e61c387,     0x1e62423a,     0x1ee1c026,
-    0x1e3801c4,     0x9e3800f4,     0x1e780375,     0x9e7801b7,
-    0x1e2203d4,     0x9e22015c,     0x1e6200b5,     0x9e620171,
-    0x1e2401cd,     0x9e640374,     0x1e30008e,     0x9e700317,
-    0x1e26019d,     0x9e66022e,     0x1e2702bc,     0x9e6700c0,
-    0x1e322360,     0x1e6d2360,     0x1e2020c8,     0x1e602008,
-    0x29104de4,     0x297203ce,     0x69741ef8,     0xa90869e0,
-    0xa973191a,     0x29b228ef,     0x29e479c1,     0x69ee76f4,
-    0xa9863503,     0xa9f96605,     0x28b01411,     0x28ca3313,
-    0x68e239f1,     0xa88347ca,     0xa8c12917,     0x28107b4a,
-    0x286a6114,     0xa83226b9,     0xa8475923,     0x0c4073df,
-    0x4cdfa0b5,     0x0cd06d39,     0x4cdf2590,     0x0d40c0f8,
-    0x4ddfca1b,     0x0dc7cd7a,     0x4c408d9f,     0x0cdf8530,
-    0x4d60c0df,     0x0dffcae7,     0x4de1ccc4,     0x4ccf4a64,
-    0x0c4049d9,     0x4d40e79a,     0x4ddfe8ba,     0x0dcaedc2,
-    0x4cdf04de,     0x0cd9017a,     0x0d60e191,     0x0dffe552,
-    0x0dfaebad,     0x0e31b96a,     0x4e31bbdd,     0x0e71bbdd,
-    0x4e71ba93,     0x4eb1baf6,     0x0e30a96a,     0x4e30a8a4,
-    0x0e70a81f,     0x4e70aad5,     0x4eb0a928,     0x6e30f81f,
-    0x0e31aa93,     0x2e31a96a,     0x4e31abbc,     0x6e31a862,
-    0x0e71ab59,     0x2e71a8c5,     0x4e71a883,     0x6e71a928,
-    0x4eb1aaf6,     0x6eb1aa93,     0x6eb0f9cd,     0x7e30f8c5,
-    0x7e70fbdd,     0x7eb0fb38,     0x7ef0fad5,     0x0ea0cb7a,
-    0x4ea0cb38,     0x4ee0c883,     0x2ea0cb38,     0x6ea0cb7a,
-    0x6ee0cb17,     0x0ea0da0f,     0x4ea0dad5,     0x4ee0d883,
-    0x0ea0eb38,     0x4ea0e928,     0x4ee0eb59,     0x2ea0dab4,
-    0x6ea0da30,     0x6ee0da51,     0x0e20b862,     0x4e20b841,
-    0x0e60b820,     0x4e60bb38,     0x0ea0b8a4,     0x4ea0b883,
-    0x4ee0b9ac,     0x0ea0f81f,     0x4ea0fbbc,     0x4ee0f96a,
-    0x0ef8fb7a,     0x4ef8f862,     0x2ea0f9ac,     0x6ea0fa72,
-    0x6ee0f81f,     0x2ef8f841,     0x6ef8f9cd,     0x2ea1fbdd,
-    0x6ea1f820,     0x6ee1fa93,     0x2ef9f9ac,     0x6ef9fa51,
-    0x2e205af6,     0x6e2059cd,     0x0e3e1fbc,     0x4e201ffe,
-    0x0ea11c1f,     0x4ea31c41,     0x2e3c1f7a,     0x6e3e1fbc,
-    0x0e2684a4,     0x4e2087fe,     0x0e6684a4,     0x4e6884e6,
-    0x0ea087fe,     0x4ebc877a,     0x4ef48672,     0x0e2b0d49,
-    0x4e2a0d28,     0x0e6e0dac,     0x4e620c20,     0x0eb60eb4,
-    0x4ea30c41,     0x4efa0f38,     0x2e240c62,     0x6e220c20,
-    0x2e6b0d49,     0x6e7a0f38,     0x2ebc0f7a,     0x6eb20e30,
-    0x6ee00ffe,     0x0e25d483,     0x4e2cd56a,     0x4e79d717,
-    0x0e4c156a,     0x4e4614a4,     0x2e348672,     0x6e248462,
-    0x2e6d858b,     0x6e6a8528,     0x2eac856a,     0x6eb1860f,
-    0x6ef38651,     0x0e242c62,     0x4e2c2d6a,     0x0e6e2dac,
-    0x4e6e2dac,     0x0eb12e0f,     0x4eaf2dcd,     0x4ee42c62,
-    0x2e292d07,     0x6e362eb4,     0x2e7c2f7a,     0x6e722e30,
-    0x2ea62ca4,     0x6ea42c62,     0x6ee62ca4,     0x0eaed5ac,
-    0x4eb4d672,     0x4ef7d6d5,     0x0ed21630,     0x4ed41672,
-    0x0e2d9d8b,     0x4e379ed5,     0x0e799f17,     0x4e6e9dac,
-    0x0ebc9f7a,     0x4eb99f17,     0x2ebed7bc,     0x6eb0d5ee,
-    0x6eedd58b,     0x2eda1738,     0x6ec31441,     0x2e2ed5ac,
-    0x6e21d41f,     0x6e6cd56a,     0x2e521630,     0x6e491507,
-    0x2e24dc62,     0x6e25dc83,     0x6e6fddcd,     0x2e551e93,
-    0x6e531e51,     0x0e729630,     0x4e659483,     0x0ea39441,
-    0x4ead958b,     0x0e20cffe,     0x4e27ccc5,     0x4e6acd28,
-    0x0e510e0f,     0x4e5f0fdd,     0x2e6097fe,     0x6e629420,
-    0x2eb696b4,     0x6ea99507,     0x0eb6ceb4,     0x4eb9cf17,
-    0x4efecfbc,     0x0ed70ed5,     0x4edd0f9b,     0x2e3bff59,
-    0x6e27fcc5,     0x6e63fc41,     0x2e593f17,     0x6e523e30,
-    0x0e21641f,     0x4e2764c5,     0x0e6e65ac,     0x4e6b6549,
-    0x0ebe67bc,     0x4eb1660f,     0x2e3f67dd,     0x6e3866f6,
-    0x2e61641f,     0x6e756693,     0x2ea1641f,     0x6ea764c5,
-    0x0e30a5ee,     0x4e34a672,     0x0e61a41f,     0x4e74a672,
-    0x0ebda79b,     0x4eb6a6b4,     0x0e32f630,     0x4e2ef5ac,
-    0x4e6df58b,     0x0e4b3549,     0x4e4834e6,     0x0e206ffe,
-    0x4e336e51,     0x0e7d6f9b,     0x4e7e6fbc,     0x0ea06ffe,
-    0x4ea96d07,     0x2e2c6d6a,     0x6e366eb4,     0x2e6c6d6a,
-    0x6e666ca4,     0x2eba6f38,     0x6eb36e51,     0x0e33ae51,
-    0x4e38aef6,     0x0e65ac83,     0x4e7fafdd,     0x0eb1ae0f,
-    0x4eb8aef6,     0x2e35ae93,     0x6e35ae93,     0x2e78aef6,
-    0x6e64ac62,     0x2eb1ae0f,     0x6ea8ace6,     0x2e2ea5ac,
-    0x6e32a630,     0x2e6da58b,     0x6e6fa5cd,     0x2eb9a717,
-    0x6ea3a441,     0x0e60b7fe,     0x4e75b693,     0x0ea7b4c5,
-    0x4eb3b651,     0x0e242462,     0x4e322630,     0x0e7826f6,
-    0x4e6f25cd,     0x0eac256a,     0x4eb726d5,     0x0ebff7dd,
-    0x4ebdf79b,     0x4eeef5ac,     0x0edd379b,     0x4ec53483,
-    0x2ea3ec41,     0x6ea1ec1f,     0x6efaef38,     0x2ed52e93,
-    0x6ed32e51,     0x0f9011ee,     0x4fa98907,     0x4fcc116a,
-    0x0fa1500f,     0x4fa38841,     0x4fcf59cd,     0x2fa790c5,
-    0x4f8b8949,     0x6fcb9149,     0x0f4e81ac,     0x4f6d898b,
-    0x0f8b8149,     0x4fa48062,     0x0e3e37bc,     0x4e2037fe,
-    0x0e7f37dd,     0x4e723630,     0x0ebd379b,     0x4ea834e6,
-    0x4eeb3549,     0x0e3f3fdd,     0x4e343e72,     0x0e693d07,
-    0x4e663ca4,     0x0ea93d07,     0x4eb13e0f,     0x4eeb3d49,
-    0x2e398f17,     0x6e2a8d28,     0x2e648c62,     0x6e7e8fbc,
-    0x2eb78ed5,     0x6ea18c1f,     0x6ee78cc5,     0x2e3d379b,
-    0x6e223420,     0x2e733651,     0x6e71360f,     0x2ea634a4,
-    0x6ebc377a,     0x6eea3528,     0x2e3e3fbc,     0x6e383ef6,
-    0x2e7d3f9b,     0x6e7d3f9b,     0x2ebb3f59,     0x6eb93f17,
-    0x6ee23c20,     0x0e26e4a4,     0x4e28e4e6,     0x4e74e672,
-    0x2ea2e420,     0x6ea6e4a4,     0x6ef1e60f,     0x2e23e441,
-    0x6e2ce56a,     0x6e69e507,     0x65d22542,     0x65d026fa,
-    0x65d03d05,     0x65912e23,     0x65913bbf,     0x65932fab,
-    0x25d2862e,     0x258b0957,     0x2501158b,     0x25823022,
-    0x254121d6,     0x259686b1,     0x24719e63,     0x24231cd8,
-    0x24adf4d2,     0x24747a86,     0xba5fd3e3,     0x3a5f03e5,
-    0xfa411be4,     0x7a42cbe2,     0x93df03ff,     0xc820ffff,
-    0x8822fc7f,     0xc8247cbf,     0x88267fff,     0x4e010fe0,
-    0x5e040420,     0x4e081fe1,     0x4e0c1fe1,     0x4e0a1fe1,
-    0x4e071fe1,     0x4e042c20,     0x4e062c20,     0x4e052c20,
-    0x4e083c20,     0x0e0c3c20,     0x0e0a3c20,     0x0e073c20,
-    0x9eae0020,     0x0f03f409,     0x6f03f40e,     0x4cc0ac3f,
-    0x0ea1b820,     0x0ef9b820,     0x4ef9b820,     0x4e21c862,
-    0x0e79c862,     0x4e79c862,     0x4e61b8a4,     0x0e79b8a4,
-    0x4e79b8a4,     0x05a08020,     0x05104fe0,     0x05505001,
-    0x05906fe2,     0x05d03005,     0x05101fea,     0x05901feb,
-    0x0590cc0b,     0x0590de0b,     0x04b0e3e0,     0x0470e7e1,
-    0x042f9c20,     0x043f9c35,     0x047f9c20,     0x04ff9c20,
-    0x04299420,     0x04319160,     0x0461943e,     0x04a19020,
-    0x04038100,     0x040381a0,     0x040387e1,     0x04438be2,
-    0x04c38fe3,     0x040181e0,     0x04018100,     0x04018621,
-    0x04418b22,     0x04418822,     0x04818c23,     0x040081e0,
-    0x04008120,     0x04008761,     0x04008621,     0x04408822,
-    0x04808c23,     0x042053ff,     0x047f5401,     0x25208028,
-    0x2538cfe0,     0x2578d001,     0x25b8efe2,     0x25f8f007,
-    0x2538dfea,     0x25b8dfeb,     0xa400a3e0,     0xa420a7e0,
-    0xa4484be0,     0xa467afe0,     0xa4a8a7ea,     0xa547a814,
-    0xa4084ffe,     0xa55c53e0,     0xa5e1540b,     0xe400fbf6,
-    0xe408ffff,     0xe420e7e0,     0xe4484be0,     0xe460efe0,
-    0xe547e400,     0xe4014be0,     0xe4a84fe0,     0xe5f15000,
-    0x858043e0,     0x85a043ff,     0xe59f5d08,     0x0420e3e9,
-    0x0460e3ea,     0x04a0e3eb,     0x04e0e3ec,     0x25104042,
-    0x25104871,     0x25904861,     0x25904c92,     0x05344020,
-    0x05744041,     0x05b44062,     0x05f44083,     0x252c8840,
-    0x253c1420,     0x25681572,     0x25a21ce3,     0x25ea1e34,
-    0x253c0421,     0x25680572,     0x25a20ce3,     0x25ea0e34,
-    0x0522c020,     0x05e6c0a4,     0x2401a001,     0x2443a051,
-    0x24858881,     0x24c78cd1,     0x24850891,     0x24c70cc1,
-    0x250f9001,     0x25508051,     0x25802491,     0x25df28c1,
-    0x25850c81,     0x251e10d1,     0x65816001,     0x65c36051,
-    0x65854891,     0x65c74cc1,     0x05733820,     0x05b238a4,
-    0x05f138e6,     0x0570396a,     0x65d0a001,     0x65d6a443,
-    0x65d4a826,     0x6594ac26,     0x6554ac26,     0x6556ac26,
-    0x6552ac26,     0x65cbac85,     0x65caac01,     0x6589ac85,
-    0x6588ac01,     0x65c9ac85,     0x65c8ac01,     0x65dea833,
-    0x659ca509,     0x65d8a801,     0x65dcac01,     0x655cb241,
-    0x0520a1e0,     0x0521a601,     0x052281e0,     0x05238601,
-    0x04a14026,     0x042244a6,     0x046344a6,     0x04a444a6,
-    0x04e544a7,     0x0568aca7,     0x05b23230,     0x05302a30,
-    0x05702a30,     0x05b02a30,     0x05f02a30,     0x853040af,
-    0xc5b040af,     0xe57080af,     0xe5b080af,     0x25034440,
-    0x254054c4,     0x25034640,     0x25415a05,     0x25834440,
-    0x25c54489,     0x250b5d3a,     0x2550dc20,     0x2518e3e1,
-    0x2518e021,     0x2518e0a1,     0x2518e121,     0x2518e1a1,
-    0x2558e3e2,     0x2558e042,     0x2558e0c2,     0x2558e142,
-    0x2598e3e3,     0x2598e063,     0x2598e0e3,     0x2598e163,
-    0x25d8e3e4,     0x25d8e084,     0x25d8e104,     0x25d8e184,
-    0x2518e407,     0x05214800,     0x05614800,     0x05a14800,
-    0x05e14800,     0x05214c00,     0x05614c00,     0x05a14c00,
-    0x05e14c00,     0x05304001,     0x05314001,     0x05a18610,
-    0x05e18610,     0x0420bc31,     0x05271e11,     0x6545e891,
-    0x6585e891,     0x65c5e891,     0x6545c891,     0x6585c891,
-    0x65c5c891,     0x052c8020,     0x056c8020,     0x05ac8020,
-    0x05ec8020,     0x45b0c210,     0x45f1c231,     0x45527a30,
-    0x45957e93,     0x45d872f6,     0x455b7759,     0x1e601000,
-    0x1e603000,     0x1e621000,     0x1e623000,     0x1e641000,
-    0x1e643000,     0x1e661000,     0x1e663000,     0x1e681000,
-    0x1e683000,     0x1e6a1000,     0x1e6a3000,     0x1e6c1000,
-    0x1e6c3000,     0x1e6e1000,     0x1e6e3000,     0x1e701000,
-    0x1e703000,     0x1e721000,     0x1e723000,     0x1e741000,
-    0x1e743000,     0x1e761000,     0x1e763000,     0x1e781000,
-    0x1e783000,     0x1e7a1000,     0x1e7a3000,     0x1e7c1000,
-    0x1e7c3000,     0x1e7e1000,     0x1e7e3000,     0xf8338160,
-    0xf8380286,     0xf83f120e,     0xf82620e0,     0xf82f3353,
-    0xf82952ea,     0xf8354396,     0xf82271e3,     0xf83360f4,
-    0xf8a480fd,     0xf8a00209,     0xf8b41097,     0xf8b022ea,
-    0xf8ab30d9,     0xf8bf51b0,     0xf8b7402c,     0xf8ae72a9,
-    0xf8b061fa,     0xf8e481e4,     0xf8e803c6,     0xf8e4123d,
-    0xf8fd213a,     0xf8ef3162,     0xf8fd50e3,     0xf8e142bb,
-    0xf8f0710e,     0xf8f06336,     0xf86582b4,     0xf8700217,
-    0xf87e1294,     0xf8602264,     0xf8783284,     0xf8645358,
-    0xf8734102,     0xf868730e,     0xf87062df,     0xb824803f,
-    0xb82a0194,     0xb82010e9,     0xb8382090,     0xb83b3146,
-    0xb83b51b8,     0xb83042df,     0xb83673f4,     0xb83d61c9,
-    0xb8b48287,     0xb8bc0169,     0xb8ae128c,     0xb8a12138,
-    0xb8b3326d,     0xb8b050b0,     0xb8a04183,     0xb8a871ef,
-    0xb8b061e4,     0xb8fe8005,     0xb8ea0376,     0xb8e31120,
-    0xb8f3215d,     0xb8f83284,     0xb8e753b8,     0xb8ee4175,
-    0xb8fb71ed,     0xb8ff61d1,     0xb863821e,     0xb87600f4,
-    0xb8741023,     0xb87a2133,     0xb87032b1,     0xb8605044,
-    0xb87840ce,     0xb86b71d5,     0xb871619e,     0xce372463,
-    0xce1c0f03,     0xce678ef3,     0xce8e2aba,     0xce658348,
-    0xce718656,     0xcec08060,     0xce6c8a89,     0x2560cec8,
-    0x25a1cbd3,     0x0583762d,     0x05403cb3,     0x050039fb,
-    0x2560c528,     0x25e1ca5c,     0x058015c0,     0x05400ed5,
-    0x05003eda,     0x25a0c113,     0x2561de8d,     0x0580060e,
-    0x0540319f,     0x05006c5e,     0x2560d7c0,     0x2521d3b7,
-    0x0582b21a,     0x0540e096,     0x0500266b,     0x25e0c918,
-    0x25a1d41f,     0x05802d54,     0x0543762d,     0x05022ddf,
-    0x2560cd6f,     0x25a1c57d,     0x05806c41,     0x05401467,
-    0x05037904,     0x04a103c3,     0x04ff0685,     0x658901ad,
-    0x65cf083e,     0x659a0463,     0x04e11139,     0x04a119ca,
-    0x04bd14fa,     0x047c1cd1,     0x0456bd61,     0x04c00021,
-    0x041a0c5b,     0x0410933e,     0x04db1862,     0x0499ac7d,
-    0x049ab38e,     0x04990b64,     0x04d39022,     0x04d197e7,
-    0x04900ad0,     0x049406dd,     0x0495196c,     0x0417a80b,
-    0x041eb697,     0x04180de3,     0x05279b7e,     0x05e49955,
-    0x04481883,     0x040a02a6,     0x04c91bd9,     0x044b103f,
-    0x04411dac,     0x04dcbc39,     0x65809e97,     0x65cd87f5,
-    0x65c6951b,     0x658794ba,     0x65c291b2,     0x04dda815,
-    0x65c2bcea,     0x65c0be86,     0x6581ae3c,     0x658dab53,
-    0x65818178,     0x65f496fc,     0x65b817b7,     0x65ad26fb,
-    0x65faafe4,     0x65fdc454,     0x65a3fee0,     0x65ed4b85,
-    0x65aa6d0d,     0x049d5009,     0x04986ef0,     0x042231be,
-    0x04af3016,     0x046f317e,     0x04ef32d7,     0x056b6812,
-    0x05796c62,     0x65889d44,     0x45d9b096,     0x45d7b6cf,
-    0x042b3e18,     0x043c3871,     0x441887b0,     0x441a8e40,
-    0x44199254,     0x445b85cb,     0x041a3e6a,     0x04d83d75,
-    0x04192d95,     0x048829ed,     0x04ca273c,     0x04092454,
-    0x044b2b2a,     0x65c73ec5,     0x6586224f,     0x6598214a,
-    0x0441346b,     0x0e3a1338,     0x4e2b1149,     0x0e7d139b,
-    0x4e7d139b,     0x0ea810e6,     0x4eb612b4,     0x2e3612b4,
-    0x6e2710c5,     0x2e731251,     0x6e71120f,     0x2ea91107,
-    0x6eb812f6,
+    0x8b58159b,    0xcb50cfc8,    0xab5af73d,    0xeb1c462b,
+    0x0b184089,    0x4b96263d,    0x2b175469,    0x6b436e2f,
+    0x8a14f66a,    0xaa501f6e,    0xca112fb9,    0xea8c0357,
+    0x0a5a3df3,    0x2a163157,    0x4a07263d,    0x6a0e1639,
+    0x8a70378a,    0xaaa93e29,    0xcaba6951,    0xeab3933e,
+    0x0a73504e,    0x2a2930f1,    0x4aa140ba,    0x6aa2204f,
+    0x11013c9c,    0x310c845a,    0x5108d2da,    0x71078b30,
+    0x910d68db,    0xb10e6911,    0xd10b6eaf,    0xf103b142,
+    0x12133a2f,    0x320d0c07,    0x520a10f6,    0x721b3daa,
+    0x926e2899,    0xb27e4e3a,    0xd2520683,    0xf26d684c,
+    0x14000000,    0x17ffffd7,    0x140004d3,    0x94000000,
+    0x97ffffd4,    0x940004d0,    0x34000001,    0x34fffa21,
+    0x340099a1,    0x35000013,    0x35fff9d3,    0x35009953,
+    0xb4000000,    0xb4fff960,    0xb40098e0,    0xb5000006,
+    0xb5fff906,    0xb5009886,    0x1000001e,    0x10fff8be,
+    0x1000983e,    0x90000005,    0x36180016,    0x361ff836,
+    0x361897b6,    0x3730000f,    0x3737f7cf,    0x3730974f,
+    0x1281f477,    0x528d9eb1,    0x7288515a,    0x92c24d87,
+    0xd2adf44b,    0xf28ef2a1,    0x93593073,    0x331e2968,
+    0x530d0eb6,    0x934a2ab9,    0xb3501e0a,    0xd35c2fb3,
+    0x139569e0,    0x93db9e3c,    0x54000000,    0x54fff5a0,
+    0x54009520,    0x54000001,    0x54fff541,    0x540094c1,
+    0x54000002,    0x54fff4e2,    0x54009462,    0x54000002,
+    0x54fff482,    0x54009402,    0x54000003,    0x54fff423,
+    0x540093a3,    0x54000003,    0x54fff3c3,    0x54009343,
+    0x54000004,    0x54fff364,    0x540092e4,    0x54000005,
+    0x54fff305,    0x54009285,    0x54000006,    0x54fff2a6,
+    0x54009226,    0x54000007,    0x54fff247,    0x540091c7,
+    0x54000008,    0x54fff1e8,    0x54009168,    0x54000009,
+    0x54fff189,    0x54009109,    0x5400000a,    0x54fff12a,
+    0x540090aa,    0x5400000b,    0x54fff0cb,    0x5400904b,
+    0x5400000c,    0x54fff06c,    0x54008fec,    0x5400000d,
+    0x54fff00d,    0x54008f8d,    0x5400000e,    0x54ffefae,
+    0x54008f2e,    0x5400000f,    0x54ffef4f,    0x54008ecf,
+    0xd40b6dc1,    0xd40c6fc2,    0xd40807a3,    0xd424e8c0,
+    0xd44065e0,    0x0000753c,    0xd503201f,    0xd503203f,
+    0xd503205f,    0xd503209f,    0xd50320bf,    0xd503219f,
+    0xd50323bf,    0xd503239f,    0xd50321df,    0xd50323ff,
+    0xd50323df,    0xd503211f,    0xd503233f,    0xd503231f,
+    0xd503215f,    0xd503237f,    0xd503235f,    0xd69f03e0,
+    0xd6bf03e0,    0xd5033fdf,    0xd50330ff,    0xd5031017,
+    0xd503207f,    0xd50320ff,    0xd503329f,    0xd50337bf,
+    0xd61f02e0,    0xd63f0020,    0xdac123f1,    0xdac127e8,
+    0xdac12be4,    0xdac12fe7,    0xdac133f8,    0xdac137fe,
+    0xdac13bef,    0xdac13feb,    0xdac147f3,    0xd61f093f,
+    0xd61f0ebf,    0xd63f097f,    0xd63f0e3f,    0xd51b443e,
+    0xd51b421c,    0xd53b4434,    0xd53b421b,    0xd53b00f3,
+    0xd53b0024,    0xd53be0d6,    0xdac143e9,    0xc80c7db7,
+    0xc81afc54,    0xc85f7e60,    0xc85ffec6,    0xc89ffcaa,
+    0xc8dffe87,    0x880e7ecc,    0x881cfe35,    0x885f7dbb,
+    0x885ffd81,    0x889ffedb,    0x88dffdb1,    0x48187ed5,
+    0x4801fdc5,    0x485f7d02,    0x485ffcb6,    0x489ffe0e,
+    0x48dffdfc,    0x081d7e71,    0x0818ff80,    0x085f7de1,
+    0x085ffd2a,    0x089ffdda,    0x08dfff21,    0xc87f733a,
+    0xc87f9a2d,    0xc83e0b54,    0xc8378184,    0x887f55be,
+    0x887f80ca,    0x88206356,    0x8835cc70,    0xf80370cf,
+    0xb81e537b,    0x39002508,    0x781c537e,    0xf851522b,
+    0xb85ad364,    0x385f5108,    0x794014af,    0x389e32fa,
+    0x789f515a,    0x78deb329,    0xb882f159,    0xf8171d30,
+    0xb8015d07,    0x381fbdd0,    0x781cfcda,    0xf8565c8f,
+    0xb842eed5,    0x38407c90,    0x785d3e02,    0x389e4ddc,
+    0x789d3ec2,    0x78c0ce9d,    0xb89e3d25,    0xf812159a,
+    0xb81bd48d,    0x381e55d4,    0x781fc46a,    0xf85635d7,
+    0xb859f7c9,    0x384014d9,    0x785c56d0,    0x389e57ad,
+    0x789f5740,    0x78dc3462,    0xb89d97b4,    0xf826588b,
+    0xb8205acb,    0x383edade,    0x78295925,    0xf87c6989,
+    0xb86de976,    0x3864f854,    0x7862f960,    0x38bed9a2,
+    0x78a5fbc5,    0x78ed7b0e,    0xb8b4fa80,    0xf91cfcc2,
+    0xb918b2bc,    0x391caeb7,    0x791ab919,    0xf95ff90d,
+    0xb95ebb7e,    0x395e2685,    0x795ef86b,    0x399fa694,
+    0x799fdbc0,    0x79da996b,    0xb9995c38,    0x58ffdcaa,
+    0x18000006,    0xf89e33a0,    0xd8000000,    0xf8bb7840,
+    0xf99d2840,    0xbc5fd222,    0xfc5b303b,    0xbc00e274,
+    0xfc1a7225,    0xbc5b0f70,    0xfc57ad7f,    0xbc1fec2f,
+    0xfc1d3f42,    0xbc5c74f2,    0xfc4356c1,    0xbc1ac672,
+    0xfc1196f6,    0xbc766ab3,    0xfc6b68f4,    0xbc344a2d,
+    0xfc387a36,    0xbd5b7a93,    0xfd5fd7c5,    0xbd19548d,
+    0xfd1f394a,    0x1a0b0009,    0x3a010231,    0x5a040297,
+    0x7a0f000b,    0x9a000034,    0xba000027,    0xda1403c7,
+    0xfa1a004a,    0x0b355161,    0x2b26d3bc,    0xcb29a964,
+    0x6b37d337,    0x8b3ceda0,    0xab31c438,    0xcb25459e,
+    0xeb352b73,    0x3a475140,    0x7a5933c2,    0xba5dc1a4,
+    0xfa53626a,    0x3a42ab20,    0x7a5229eb,    0xba4f3aae,
+    0xfa599a05,    0x1a99d10a,    0x1a80759e,    0x5a89d390,
+    0x5a916701,    0x9a81c2bd,    0x9a83a6ec,    0xda8101eb,
+    0xda8166e8,    0x5ac002b5,    0x5ac006d1,    0x5ac00bb8,
+    0x5ac012a9,    0x5ac014d8,    0xdac00218,    0xdac00550,
+    0xdac00b4c,    0xdac00cc8,    0xdac01223,    0xdac0172a,
+    0xdac103de,    0xdac104fd,    0xdac10ab1,    0xdac10e37,
+    0xdac11395,    0xdac114ab,    0xdac11b7d,    0xdac11c9c,
+    0xd71f095b,    0xd71f0efa,    0xd73f0811,    0xd73f0f41,
+    0x1ade0891,    0x1ac90d6b,    0x1aca2134,    0x1acc272f,
+    0x1ac529b3,    0x1ac42f20,    0x9ace0831,    0x9add0d44,
+    0x9ad723c0,    0x9ade27af,    0x9ad52b55,    0x9ad72d18,
+    0x9bc27cd3,    0x9b4d7fb1,    0x1b1a17c8,    0x1b02d4b0,
+    0x9b110cb4,    0x9b14e61e,    0x9b2c6271,    0x9b29a50d,
+    0x9bb869a0,    0x9bbea116,    0x7ecc16b4,    0x1ee0093b,
+    0x1ef71b09,    0x1efa285d,    0x1ef7382e,    0x1ef6498a,
+    0x1eef583f,    0x1eeb8a2f,    0x7ebcd49a,    0x1e260b8f,
+    0x1e3c194c,    0x1e392b64,    0x1e3b3a11,    0x1e254a96,
+    0x1e3f5833,    0x1e2c8a00,    0x7efbd719,    0x1e7d0858,
+    0x1e711916,    0x1e792834,    0x1e62391e,    0x1e774ac5,
+    0x1e6c5880,    0x1e628bc7,    0x1fd46434,    0x1f1a2628,
+    0x1f138f29,    0x1f28790a,    0x1f382c42,    0x1f452cb6,
+    0x1f50d190,    0x1f7d2610,    0x1f622d3c,    0x1e204282,
+    0x1e20c184,    0x1e2141fd,    0x1e21c15d,    0x1e22c115,
+    0x1e23c07e,    0x1ee242a5,    0x1e6040a0,    0x1e60c366,
+    0x1e614396,    0x1e61c315,    0x1e6240f7,    0x1ee1c288,
+    0x1e38003d,    0x9e380105,    0x1e7802a0,    0x9e78019c,
+    0x1e2201a2,    0x9e2202c3,    0x1e620333,    0x9e6203b8,
+    0x1e240141,    0x9e64008b,    0x1e30006d,    0x9e7002ce,
+    0x1e260213,    0x9e660275,    0x1e2701bd,    0x9e67000b,
+    0x1e3023a0,    0x1e782180,    0x1e202088,    0x1e6022c8,
+    0x29260163,    0x29605677,    0x69606331,    0xa9063c4f,
+    0xa971719a,    0x29b05080,    0x29e43c23,    0x69e8243a,
+    0xa9b02a8c,    0xa9c678b9,    0x28881ed5,    0x28f456dd,
+    0x68f82555,    0xa8b51d1e,    0xa8f5766b,    0x2828470c,
+    0x28605a20,    0xa83c64b6,    0xa874434a,    0x0c407001,
+    0x4cdfa1ad,    0x0ccc6e3b,    0x4cdf24f0,    0x0d40c102,
+    0x4ddfca61,    0x0dcdcf0a,    0x4c408d49,    0x0cdf8694,
+    0x4d60c131,    0x0dffc981,    0x4df1cdaa,    0x4cc64892,
+    0x0c404ad5,    0x4d40e636,    0x4ddfe989,    0x0dd1ec11,
+    0x4cdf06d7,    0x0cd7035f,    0x0d60e32a,    0x0dffe781,
+    0x0de4ea39,    0x0e31bad5,    0x4e31b9ee,    0x0e71bbdd,
+    0x4e71b862,    0x4eb1bbfe,    0x0e30a8e6,    0x4e30aa51,
+    0x0e70a81f,    0x4e70ab59,    0x4eb0abfe,    0x6e30fa30,
+    0x0e31a98b,    0x2e31a9ee,    0x4e31ab17,    0x6e31a96a,
+    0x0e71aa93,    0x2e71a949,    0x4e71abdd,    0x6e71a8a4,
+    0x4eb1a8a4,    0x6eb1abfe,    0x6eb0fb59,    0x7e30fb7a,
+    0x7e70f8c5,    0x7eb0fa30,    0x7ef0fbfe,    0x0ea0c9ee,
+    0x4ea0c907,    0x4ee0ca72,    0x2ea0c949,    0x6ea0cb17,
+    0x6ee0c8e6,    0x0ea0d928,    0x4ea0d883,    0x4ee0d928,
+    0x0ea0e9ac,    0x4ea0e820,    0x4ee0e862,    0x2ea0db59,
+    0x6ea0d81f,    0x6ee0d8e6,    0x0e20bbfe,    0x4e20baf6,
+    0x0e60bad5,    0x4e60b8e6,    0x0ea0b820,    0x4ea0ba0f,
+    0x4ee0b9ee,    0x0ea0f81f,    0x4ea0fa93,    0x4ee0fa51,
+    0x0ef8f9ee,    0x4ef8f820,    0x2ea0f81f,    0x6ea0faf6,
+    0x6ee0fad5,    0x2ef8f8c5,    0x6ef8f8a4,    0x2ea1fa93,
+    0x6ea1fb9b,    0x6ee1f9ee,    0x2ef9fb17,    0x6ef9fb38,
+    0x2e205949,    0x6e2059ee,    0x0e341e72,    0x4e2e1dac,
+    0x0ea01ffe,    0x4eb81ef6,    0x2e341e72,    0x6e3a1f38,
+    0x0e2a8528,    0x4e298507,    0x0e7b8759,    0x4e7886f6,
+    0x0ea087fe,    0x4eb085ee,    0x4ef98717,    0x0e380ef6,
+    0x4e3d0f9b,    0x0e730e51,    0x4e780ef6,    0x0ebb0f59,
+    0x4eb40e72,    0x4ee80ce6,    0x2e200ffe,    0x6e340e72,
+    0x2e690d07,    0x6e7e0fbc,    0x2eab0d49,    0x6eb80ef6,
+    0x6ef10e0f,    0x0e2dd58b,    0x4e37d6d5,    0x4e61d41f,
+    0x0e5015ee,    0x4e491507,    0x2e3a8738,    0x6e3a8738,
+    0x2e7f87dd,    0x6e7f87dd,    0x2eb085ee,    0x6ebb8759,
+    0x6ef58693,    0x0e212c1f,    0x4e302dee,    0x0e762eb4,
+    0x4e622c20,    0x0ea72cc5,    0x4ea02ffe,    0x4ef62eb4,
+    0x2e3b2f59,    0x6e302dee,    0x2e7d2f9b,    0x6e652c83,
+    0x2ea42c62,    0x6ebc2f7a,    0x6ee72cc5,    0x0eb2d630,
+    0x4eaed5ac,    0x4ef6d6b4,    0x0ecd158b,    0x4ec91507,
+    0x0e2d9d8b,    0x4e399f17,    0x0e639c41,    0x4e709dee,
+    0x0ea49c62,    0x4ea29c20,    0x2ebad738,    0x6ea2d420,
+    0x6eead528,    0x2ec91507,    0x6ece15ac,    0x2e27d4c5,
+    0x6e3fd7dd,    0x6e6ed5ac,    0x2e421420,    0x6e5c177a,
+    0x2e26dca4,    0x6e2ddd8b,    0x6e70ddee,    0x2e501dee,
+    0x6e5c1f7a,    0x0e7a9738,    0x4e6097fe,    0x0ea29420,
+    0x4ebd979b,    0x0e2fcdcd,    0x4e3acf38,    0x4e64cc62,
+    0x0e530e51,    0x4e430c41,    0x2e7896f6,    0x6e799717,
+    0x2eb796d5,    0x6ebf97dd,    0x0eaacd28,    0x4ea7ccc5,
+    0x4ef2ce30,    0x0ec80ce6,    0x4ec80ce6,    0x2e33fe51,
+    0x6e23fc41,    0x6e6bfd49,    0x2e4a3d28,    0x6e5a3f38,
+    0x0e2f65cd,    0x4e3666b4,    0x0e6e65ac,    0x4e7c677a,
+    0x0ea96507,    0x4ea864e6,    0x2e2067fe,    0x6e296507,
+    0x2e7e67bc,    0x6e6067fe,    0x2ead658b,    0x6ebf67dd,
+    0x0e37a6d5,    0x4e2aa528,    0x0e7ca77a,    0x4e72a630,
+    0x0ebaa738,    0x4ea7a4c5,    0x0e37f6d5,    0x4e30f5ee,
+    0x4e7ff7dd,    0x0e51360f,    0x4e5836f6,    0x0e206ffe,
+    0x4e3c6f7a,    0x0e636c41,    0x4e7e6fbc,    0x0ea26c20,
+    0x4ebb6f59,    0x2e3e6fbc,    0x6e306dee,    0x2e7d6f9b,
+    0x6e716e0f,    0x2eb26e30,    0x6ea06ffe,    0x0e20affe,
+    0x4e2bad49,    0x0e70adee,    0x4e7eafbc,    0x0eb4ae72,
+    0x4eb9af17,    0x2e21ac1f,    0x6e2bad49,    0x2e67acc5,
+    0x6e6eadac,    0x2eb5ae93,    0x6ea9ad07,    0x2e25a483,
+    0x6e2ba549,    0x2e77a6d5,    0x6e64a462,    0x2eb7a6d5,
+    0x6eaca56a,    0x0e7fb7dd,    0x4e7ab738,    0x0eaeb5ac,
+    0x4ebcb77a,    0x0e21241f,    0x4e2e25ac,    0x0e6c256a,
+    0x4e7b2759,    0x0ea52483,    0x4eb726d5,    0x0eaef5ac,
+    0x4eb6f6b4,    0x4eedf58b,    0x0edd379b,    0x4ecb3549,
+    0x2ea1ec1f,    0x6eafedcd,    0x6efeefbc,    0x2ec42c62,
+    0x6ed12e0f,    0x0fac116a,    0x4fa28020,    0x4fc31041,
+    0x0f895107,    0x4fa98907,    0x4fcf51cd,    0x2fac916a,
+    0x4fa888e6,    0x6fcd918b,    0x0f6081ee,    0x4f6089ee,
+    0x0fa081ee,    0x4f8680a4,    0x0e3035ee,    0x4e293507,
+    0x0e6b3549,    0x4e7b3759,    0x0ebf37dd,    0x4eaf35cd,
+    0x4ef93717,    0x0e243c62,    0x4e233c41,    0x0e7b3f59,
+    0x4e6f3dcd,    0x0ea73cc5,    0x4ebc3f7a,    0x4efc3f7a,
+    0x2e2f8dcd,    0x6e228c20,    0x2e6a8d28,    0x6e618c1f,
+    0x2eb58e93,    0x6eba8f38,    0x6ee68ca4,    0x2e2734c5,
+    0x6e21341f,    0x2e623420,    0x6e6f35cd,    0x2ebc377a,
+    0x6eb93717,    0x6ef53693,    0x2e273cc5,    0x6e233c41,
+    0x2e713e0f,    0x6e633c41,    0x2eb93f17,    0x6eab3d49,
+    0x6eff3fdd,    0x0e32e630,    0x4e29e507,    0x4e7ee7bc,
+    0x2eb3e651,    0x6eb0e5ee,    0x6efae738,    0x2e3ae738,
+    0x6e37e6d5,    0x6e70e5ee,    0x659228a8,    0x65903ffa,
+    0x65d0228d,    0x65912b63,    0x65d12cf0,    0x65d33a21,
+    0x259c96c3,    0x250f0ab1,    0x25860a00,    0x25163343,
+    0x25de2112,    0x255e88db,    0x24ea158c,    0x247dced8,
+    0x24a5611a,    0x24a5626a,    0xba5fd3e3,    0x3a5f03e5,
+    0xfa411be4,    0x7a42cbe2,    0x93df03ff,    0xc820ffff,
+    0x8822fc7f,    0xc8247cbf,    0x88267fff,    0x4e010fe0,
+    0x5e040420,    0x4e081fe1,    0x4e0c1fe1,    0x4e0a1fe1,
+    0x4e071fe1,    0x4e042c20,    0x4e062c20,    0x4e052c20,
+    0x4e083c20,    0x0e0c3c20,    0x0e0a3c20,    0x0e073c20,
+    0x9eae0020,    0x0f03f409,    0x6f03f40e,    0x4cc0ac3f,
+    0x0ea1b820,    0x0ef9b820,    0x4ef9b820,    0x4e21c862,
+    0x0e79c862,    0x4e79c862,    0x4e61b8a4,    0x0e79b8a4,
+    0x4e79b8a4,    0x05a08020,    0x05104fe0,    0x05505001,
+    0x05906fe2,    0x05d03005,    0x05101fea,    0x05901feb,
+    0x0590cc0b,    0x0590de0b,    0x04b0e3e0,    0x0470e7e1,
+    0x042f9c20,    0x043f9c35,    0x047f9c20,    0x04ff9c20,
+    0x04299420,    0x04319160,    0x0461943e,    0x04a19020,
+    0x04038100,    0x040381a0,    0x040387e1,    0x04438be2,
+    0x04c38fe3,    0x040181e0,    0x04018100,    0x04018621,
+    0x04418b22,    0x04418822,    0x04818c23,    0x040081e0,
+    0x04008120,    0x04008761,    0x04008621,    0x04408822,
+    0x04808c23,    0x042053ff,    0x047f5401,    0x25208028,
+    0x2538cfe0,    0x2578d001,    0x25b8efe2,    0x25f8f007,
+    0x2538dfea,    0x25b8dfeb,    0xa400a3e0,    0xa420a7e0,
+    0xa4484be0,    0xa467afe0,    0xa4a8a7ea,    0xa547a814,
+    0xa4084ffe,    0xa55c53e0,    0xa5e1540b,    0xe400fbf6,
+    0xe408ffff,    0xe420e7e0,    0xe4484be0,    0xe460efe0,
+    0xe547e400,    0xe4014be0,    0xe4a84fe0,    0xe5f15000,
+    0x858043e0,    0x85a043ff,    0xe59f5d08,    0x0420e3e9,
+    0x0460e3ea,    0x04a0e3eb,    0x04e0e3ec,    0x25104042,
+    0x25104871,    0x25904861,    0x25904c92,    0x05344020,
+    0x05744041,    0x05b44062,    0x05f44083,    0x252c8840,
+    0x253c1420,    0x25681572,    0x25a21ce3,    0x25ea1e34,
+    0x253c0421,    0x25680572,    0x25a20ce3,    0x25ea0e34,
+    0x0522c020,    0x05e6c0a4,    0x2401a001,    0x2443a051,
+    0x24858881,    0x24c78cd1,    0x24850891,    0x24c70cc1,
+    0x250f9001,    0x25508051,    0x25802491,    0x25df28c1,
+    0x25850c81,    0x251e10d1,    0x65816001,    0x65c36051,
+    0x65854891,    0x65c74cc1,    0x05733820,    0x05b238a4,
+    0x05f138e6,    0x0570396a,    0x65d0a001,    0x65d6a443,
+    0x65d4a826,    0x6594ac26,    0x6554ac26,    0x6556ac26,
+    0x6552ac26,    0x65cbac85,    0x65caac01,    0x6589ac85,
+    0x6588ac01,    0x65c9ac85,    0x65c8ac01,    0x65dea833,
+    0x659ca509,    0x65d8a801,    0x65dcac01,    0x655cb241,
+    0x0520a1e0,    0x0521a601,    0x052281e0,    0x05238601,
+    0x04a14026,    0x042244a6,    0x046344a6,    0x04a444a6,
+    0x04e544a7,    0x0568aca7,    0x05b23230,    0x05302a30,
+    0x05702a30,    0x05b02a30,    0x05f02a30,    0x853040af,
+    0xc5b040af,    0xe57080af,    0xe5b080af,    0x25034440,
+    0x254054c4,    0x25034640,    0x25415a05,    0x25834440,
+    0x25c54489,    0x250b5d3a,    0x2550dc20,    0x2518e3e1,
+    0x2518e021,    0x2518e0a1,    0x2518e121,    0x2518e1a1,
+    0x2558e3e2,    0x2558e042,    0x2558e0c2,    0x2558e142,
+    0x2598e3e3,    0x2598e063,    0x2598e0e3,    0x2598e163,
+    0x25d8e3e4,    0x25d8e084,    0x25d8e104,    0x25d8e184,
+    0x2518e407,    0x05214800,    0x05614800,    0x05a14800,
+    0x05e14800,    0x05214c00,    0x05614c00,    0x05a14c00,
+    0x05e14c00,    0x05304001,    0x05314001,    0x05a18610,
+    0x05e18610,    0x0420bc31,    0x05271e11,    0x6545e891,
+    0x6585e891,    0x65c5e891,    0x6545c891,    0x6585c891,
+    0x65c5c891,    0x052c8020,    0x056c8020,    0x05ac8020,
+    0x05ec8020,    0x45b0c210,    0x45f1c231,    0x45527a30,
+    0x45957e93,    0x45d872f6,    0x455b7759,    0x1e601000,
+    0x1e603000,    0x1e621000,    0x1e623000,    0x1e641000,
+    0x1e643000,    0x1e661000,    0x1e663000,    0x1e681000,
+    0x1e683000,    0x1e6a1000,    0x1e6a3000,    0x1e6c1000,
+    0x1e6c3000,    0x1e6e1000,    0x1e6e3000,    0x1e701000,
+    0x1e703000,    0x1e721000,    0x1e723000,    0x1e741000,
+    0x1e743000,    0x1e761000,    0x1e763000,    0x1e781000,
+    0x1e783000,    0x1e7a1000,    0x1e7a3000,    0x1e7c1000,
+    0x1e7c3000,    0x1e7e1000,    0x1e7e3000,    0xf82080f0,
+    0xf82a0191,    0xf83610bc,    0xf83a20fa,    0xf825329d,
+    0xf82b51f0,    0xf83b4050,    0xf8217220,    0xf8246294,
+    0xf8b081e3,    0xf8a80070,    0xf8b8123a,    0xf8ae2290,
+    0xf8bf30fc,    0xf8bb5157,    0xf8a343ce,    0xf8b871e1,
+    0xf8a560d3,    0xf8eb8388,    0xf8e00357,    0xf8e713ef,
+    0xf8f02331,    0xf8fb307e,    0xf8ea5196,    0xf8ef41c9,
+    0xf8f37169,    0xf8f06161,    0xf86e815a,    0xf86f0148,
+    0xf86f1033,    0xf87d206c,    0xf87a330a,    0xf878530d,
+    0xf87f4106,    0xf86570a0,    0xf860632f,    0xb83c8351,
+    0xb8360219,    0xb82411ea,    0xb82d2062,    0xb82431fc,
+    0xb83c51e8,    0xb82042c9,    0xb8367277,    0xb8306028,
+    0xb8be832c,    0xb8b5027e,    0xb8bc13c8,    0xb8b022d5,
+    0xb8b83339,    0xb8b3518f,    0xb8bb420d,    0xb8aa73c8,
+    0xb8b56370,    0xb8f3807d,    0xb8ec03b0,    0xb8e41181,
+    0xb8e62010,    0xb8ed316b,    0xb8f75011,    0xb8e14141,
+    0xb8f3732f,    0xb8ff62d7,    0xb86580fb,    0xb861000b,
+    0xb87111b6,    0xb878228c,    0xb86b33eb,    0xb86951da,
+    0xb8604363,    0xb86270a8,    0xb87a62b3,    0xce35206c,
+    0xce1f7a34,    0xce648e35,    0xce86855d,    0xce7a8399,
+    0xce68874a,    0xcec080e7,    0xce728bcb,    0x25e0d0c6,
+    0x2521d6d1,    0x05801ec4,    0x05400d20,    0x05023bb8,
+    0x2520d908,    0x2521cd6e,    0x05801eda,    0x05400d39,
+    0x05000ed9,    0x2560cd49,    0x2521de0a,    0x0580fb72,
+    0x05400ed9,    0x05003e84,    0x2560c749,    0x2521d4b5,
+    0x05806009,    0x05401557,    0x05035235,    0x25a0dc05,
+    0x25e1deb8,    0x05803e9b,    0x05408879,    0x05000c09,
+    0x2520d127,    0x25a1de93,    0x0580f3d9,    0x05404536,
+    0x0500f3d8,    0x04e401e0,    0x047b06e7,    0x65c200e1,
+    0x65cb0ae2,    0x65de07f1,    0x04be11e0,    0x047e184a,
+    0x047e1658,    0x04eb1fa1,    0x0456b774,    0x048019fb,
+    0x045a11f8,    0x04d08ef0,    0x049b152f,    0x0459aa0f,
+    0x045abfc7,    0x041915eb,    0x04d38e5f,    0x04d18ed1,
+    0x04500054,    0x04940bac,    0x04d513f0,    0x0417b874,
+    0x049eb543,    0x04d8135c,    0x05278cb7,    0x05e482a5,
+    0x04080c26,    0x04ca10a6,    0x04890e28,    0x044b09ca,
+    0x04c10e08,    0x049caa33,    0x65808b45,    0x65cd82cc,
+    0x65c690a8,    0x6587812e,    0x65829900,    0x049da29f,
+    0x65c2be8b,    0x6580b18e,    0x65c1be36,    0x65cdae52,
+    0x65818b04,    0x65e98ba6,    0x65e40d70,    0x65e3371c,
+    0x65a9b918,    0x65eddf53,    0x65e6f8ad,    0x65a25d47,
+    0x65f86cce,    0x04cd4d84,    0x04486cc5,    0x0430333b,
+    0x04b632c1,    0x047c3182,    0x04e9300d,    0x05a56bdd,
+    0x05b56f32,    0x65c887e5,    0x45c8b1c5,    0x459fb42f,
+    0x04373d29,    0x04343894,    0x44d88e4c,    0x445a9858,
+    0x4459865c,    0x445b9ecc,    0x045a3a09,    0x04d82907,
+    0x0499285b,    0x040826fe,    0x040a3de6,    0x048927a1,
+    0x044b3950,    0x65872be7,    0x65862d20,    0x65982889,
+    0x04c12631,    0x0e321230,    0x4e3c137a,    0x0e641062,
+    0x4e6610a4,    0x0eab1149,    0x4ebe13bc,    0x2e251083,
+    0x6e3812f6,    0x2e7712d5,    0x6e721230,    0x2ebc137a,
+    0x6eba1338,
   };
 // END  Generated code -- do not edit

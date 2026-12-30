@@ -27,7 +27,6 @@
 
 #include "gc/g1/g1BlockOffsetTable.hpp"
 #include "gc/g1/g1HeapRegionTracer.hpp"
-#include "gc/g1/g1HeapRegionTraceType.hpp"
 #include "gc/g1/g1HeapRegionType.hpp"
 #include "gc/g1/g1SurvRateGroup.hpp"
 #include "gc/shared/ageTable.hpp"
@@ -52,9 +51,6 @@ class nmethod;
                 (_hr_)->hrm_index(), \
                 (_hr_)->get_short_type_str(), \
                 p2i((_hr_)->bottom()), p2i((_hr_)->top()), p2i((_hr_)->end())
-
-// sentinel value for hrm_index
-#define G1_NO_HRM_INDEX ((uint) -1)
 
 // A G1HeapRegion is the smallest piece of a G1CollectedHeap that
 // can be collected independently.
@@ -87,6 +83,13 @@ class G1HeapRegion : public CHeapObj<mtGC> {
   HeapWord* _pre_dummy_top;
 
 public:
+  // Valid region indexes range from 0 .. MaxNumRegions-1.
+  // We restrict to INT_MAX because we internally need the NoRegionIdx sentinel internally.
+  // For simplicity, limit to 2^31 regions which allow more than enough maximum heap size.
+  static const uint MaxNumRegions = 1u << 31;
+  // Sentinel value for an invalid region index.
+  static const uint InvalidRegionIdx = UINT_MAX;
+
   HeapWord* bottom() const         { return _bottom; }
   HeapWord* end() const            { return _end;    }
 
@@ -252,7 +255,7 @@ private:
   // Number of objects in this region that are currently pinned.
   Atomic<size_t> _pinned_object_count;
 
-  void report_region_type_change(G1HeapRegionTraceType::Type to);
+  void report_region_type_change(const G1HeapRegionType& to);
 
   template <class Closure, bool in_gc_pause>
   inline HeapWord* oops_on_memregion_iterate(MemRegion mr, Closure* cl);
@@ -378,7 +381,7 @@ public:
 
   const char* get_type_str() const { return _type.get_str(); }
   const char* get_short_type_str() const { return _type.get_short_str(); }
-  G1HeapRegionTraceType::Type get_trace_type() { return _type.get_trace_type(); }
+  const G1HeapRegionType& region_type() const { return _type; }
 
   bool is_free() const { return _type.is_free(); }
 
@@ -528,7 +531,7 @@ public:
   inline static bool is_in_parsable_area(const void* const addr, const void* const pb);
 
   // Update the region state after a failed evacuation.
-  void handle_evacuation_failure(bool retain);
+  void handle_evacuation_failure();
 
   // Iterate over the objects overlapping the given memory region, applying cl
   // to all references in the region.  This is a helper for

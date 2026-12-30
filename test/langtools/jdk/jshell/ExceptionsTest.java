@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -255,7 +255,8 @@ public class ExceptionsTest extends KullaTesting {
         SnippetEvent se = assertEvalException("Class.forName(\"fail.Fail\")");
         assertExceptionMatch(se,
                 new ExceptionInfo(ExceptionInInitializerError.class, null,
-                        new StackTraceElement("java.lang.Class", "forName0",  "Class.java", -2),
+                        new StackTraceElement("java.lang.Class", "implForName0",  "Class.java", -2),
+                        new StackTraceElement("java.lang.Class", "implForName",  "Class.java", -2),
                         new StackTraceElement("java.lang.Class", "forName", "Class.java", -2),
                         new StackTraceElement("java.lang.Class", "forName", "Class.java", -2),
                         newStackTraceElement("", "", se.snippet(), 1)));

@@ -31,6 +31,7 @@ import java.util.Base64;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.ReentrantLock;
@@ -142,8 +143,15 @@ class Http2ClientImpl {
                     try {
                         if (conn != null) {
                             try {
-                                conn.reserveStream(true, exchange.pushEnabled());
-                                exchange.connectionAborter.clear(conn.connection);
+                                if (conn.reserveStream(true, exchange.pushEnabled())) {
+                                    exchange.connectionAborter.clear(conn.connection);
+                                } else {
+                                    exchange.markUnprocessedByPeer();
+                                    Http2TerminationCause termination = Http2TerminationCause
+                                            .forException(new IOException("Failed to reserve stream 1"));
+                                    conn.close(termination);
+                                    throw new CompletionException(termination.getCloseCause());
+                                }
                             } catch (IOException e) {
                                 throw new UncheckedIOException(e); // shouldn't happen
                             }

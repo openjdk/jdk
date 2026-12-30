@@ -24,9 +24,9 @@
 #include "gc/z/zAdaptiveHeap.inline.hpp"
 #include "gc/z/zLargePages.hpp"
 #include "hugepages.hpp"
-#include "os_linux.hpp"
 #include "runtime/globals.hpp"
 #include "runtime/globals_extension.hpp"
+#include "utilities/align.hpp"
 
 #include <sys/mman.h>
 
@@ -61,18 +61,21 @@ bool ZLargePages::pd_collapse(void* addr, size_t bytes) {
 
 static bool madv_collapse_available() {
   const size_t size = 2 * M;
-  void* const res = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  const size_t chunk_size = 2 * size;
+  char* const res = (char*)::mmap(nullptr, chunk_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 
   if (res == MAP_FAILED) {
     return false;
   }
 
+  char* const aligned = align_up(res, size);
+
   assert(size >= os::vm_page_size(), "Unexpected page size");
-  os::pretouch_memory(res, (void*)(((char*)res) + os::vm_page_size()));
+  os::pretouch_memory(aligned, aligned + os::vm_page_size());
 
-  const bool result = ZLargePages::pd_collapse(res, size);
+  const bool result = ZLargePages::pd_collapse(aligned, size);
 
-  munmap(res, size);
+  ::munmap(res, chunk_size);
 
   return result;
 }
@@ -88,7 +91,7 @@ void ZLargePages::pd_initialize() {
     return ZMemoryHeating && madv_collapse_available();
   };
 
-  if (os::Linux::thp_requested()) {
+  if (HugePages::is_thp_requested_on()) {
     if (can_collapse()) {
       _state = Collapse;
       return;
@@ -98,6 +101,8 @@ void ZLargePages::pd_initialize() {
     _state = _os_enforced_transparent_mode ? Disabled : Transparent;
     return;
   }
+
+  assert(!UseTransparentHugePages, "Currently only set by user-request");
 
   if (UseLargePages) {
     if (!ZAdaptiveHeapSizing || ZAdaptiveHeap::explicit_max_capacity()) {
@@ -109,15 +114,7 @@ void ZLargePages::pd_initialize() {
                           "Disabling the use of explicit large pages for the heap");
   }
 
-  // Because os::Linux::large_page_init does not set the origin, we cannot tell
-  // whether the user explicitly disabled large pages or explicitly requested
-  // large pages which the OS configuration did not support.
-  // Look into adding a similar cached user request as os::Linux::thp_requested
-  // for UseLargePages.
-  const bool large_pages_explicitly_disabled = !FLAG_IS_DEFAULT(UseLargePages) && !UseLargePages;
-  const bool thp_explicitly_disabled = !FLAG_IS_DEFAULT(UseTransparentHugePages) && !UseTransparentHugePages;
-
-  if (!large_pages_explicitly_disabled && !thp_explicitly_disabled && can_collapse()) {
+  if (!HugePages::is_requested_off() && !HugePages::is_thp_requested_off() && can_collapse()) {
     _state = Collapse;
     return;
   }

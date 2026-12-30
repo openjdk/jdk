@@ -91,18 +91,7 @@ AOTCodeEntry* find_aot_code_entry(const methodHandle& method, int comp_level,
           compile_reason == CompileTask::Reason_Tiered  ||
           compile_reason == CompileTask::Reason_MustBeCompiled);
   if (AOTCodeCache::is_using_code()) {
-    AOTCodeEntry* aot_code_entry = AOTCodeCache::find_code_entry(method, comp_level);
-    // There is harmless concurrency here when reading fields in the AOTCodeEntry.
-    // The _loaded field is monotonic, going true in ciEnv::register_aot_method under
-    // MethodCompileQueue_lock.  We might race with other threads which quickly queue
-    // and then load the method, and harmlessly conclude that this code entry is
-    // still loadable.  Even if we manage to queue a second load concurrently,
-    // CompileBroker::compile_method_base checks, under the MCQ lock, with
-    // compilation_is_in_queue and compilation_is_complete, to avoid duplicate work.
-    if (aot_code_entry != nullptr && !aot_code_entry->is_loaded() &&
-        !aot_code_entry->not_entrant() && !aot_code_entry->is_verified()) {
-      return aot_code_entry;
-    }
+    return AOTCodeCache::find_code_entry(method, comp_level);
   }
   return nullptr;
 }
@@ -117,9 +106,16 @@ void CompilationPolicy::maybe_compile_early(const methodHandle& m, MethodTrainin
   // Consider replacing conservatively compiled AOT Preload code with faster AOT code or normal JITed code
   nmethod* nm = m->code();
   bool recompile = (nm != nullptr) && nm->aot_preloaded();
+  // Method::set_code() publishes Method::_code before updating highest_comp_level.
+  // As a result, highest_comp_level() can temporarily be lower than nm->comp_level().
   CompLevel cur_level = static_cast<CompLevel>(m->highest_comp_level());
+  if (nm != nullptr) {
+    cur_level = MAX2(cur_level, static_cast<CompLevel>(nm->comp_level()));
+  }
   CompLevel next_level = trained_transition(m, cur_level, mtd, THREAD);
-  if ((next_level != cur_level || recompile) && can_be_compiled(m, next_level) && !CompileBroker::compilation_is_in_queue(m)) {
+  if ((next_level != cur_level || recompile) &&
+      is_compile(next_level) && can_be_compiled(m, next_level) &&
+      !CompileBroker::compilation_is_in_queue(m)) {
     // We are here because some of CTD have all init dependencies satisfied.
     CompileTrainingData* ctd = mtd->compile_data_for_aot_code(next_level);
     if (ctd == nullptr || (ctd->init_deps_left_acquire() > 0)) {
@@ -227,7 +223,7 @@ void CompilationPolicy::replay_training_at_init_impl(InstanceKlass* klass, JavaT
 void CompilationPolicy::replay_training_at_init(InstanceKlass* klass, JavaThread* current) {
   assert(klass->is_initialized(), "");
   if (TrainingData::have_data() && klass->in_aot_cache() &&
-      !CDSConfig::is_dumping_final_static_archive()) { // No need during assembly phase
+      !CDSConfig::is_dumping_aot_cache()) { // No need during assembly phase
     _training_replay_queue.push(klass, TrainingReplayQueue_lock, current);
   }
 }
@@ -413,7 +409,7 @@ double CompilationPolicy::threshold_scale(CompLevel level, int feedback_k) {
     // than specified by IncreaseFirstTierCompileThresholdAt percentage.
     // The main intention is to keep enough free space for C2 compiled code
     // to achieve peak performance if the code cache is under stress.
-    if (CompilerConfig::is_tiered() && !CompilationModeFlag::disable_intermediate() && is_c1_compile(level))  {
+    if (CompilerConfig::is_tiered() && is_c1_compile(level)) {
       double current_reverse_free_ratio = CodeCache::reverse_free_ratio();
       if (current_reverse_free_ratio > _increase_threshold_at_ratio) {
         k *= exp(current_reverse_free_ratio - _increase_threshold_at_ratio);
@@ -688,14 +684,13 @@ bool CompilationPolicy::verify_level(CompLevel level) {
   if (level == CompLevel_none) {
     return true;
   }
-  if (CompilationModeFlag::normal()) {
-    return true;
-  } else if (CompilationModeFlag::quick_only()) {
+  if (CompilerConfig::is_c1_simple_only()) {
     return level == CompLevel_simple;
-  } else if (CompilationModeFlag::high_only()) {
+  }
+  if (CompilerConfig::is_c2_only()) {
     return level == CompLevel_full_optimization;
   }
-  return false;
+  return is_compile(level);
 }
 #endif
 
@@ -720,20 +715,8 @@ CompLevel CompilationPolicy::highest_compile_level() {
   }
 
   // Fix it up if after the clamping it has become invalid.
-  // Bring it monotonically down depending on the next available level for
-  // the compilation mode.
-  if (!CompilationModeFlag::normal()) {
-    // a) quick_only - levels 2,3,4 are invalid; levels -1,0,1 are valid;
-    // b) high_only - levels 1,2,3 are invalid; levels -1,0,4 are valid;
-    if (CompilationModeFlag::quick_only()) {
-      if (level == CompLevel_limited_profile || level == CompLevel_full_profile || level == CompLevel_full_optimization) {
-        level = CompLevel_simple;
-      }
-    } else if (CompilationModeFlag::high_only()) {
-      if (level == CompLevel_simple || level == CompLevel_limited_profile || level == CompLevel_full_profile) {
-        level = CompLevel_none;
-      }
-    }
+  if (CompilerConfig::is_c2_only() && is_c1_compile(level)) {
+    level = CompLevel_none;
   }
 
   assert(verify_level(level), "Invalid highest compilation level: %d", level);
@@ -747,15 +730,7 @@ CompLevel CompilationPolicy::limit_level(CompLevel level) {
 }
 
 CompLevel CompilationPolicy::initial_compile_level(const methodHandle& method) {
-  CompLevel level = CompLevel_any;
-  if (CompilationModeFlag::normal()) {
-    level = CompLevel_full_profile;
-  } else if (CompilationModeFlag::quick_only()) {
-    level = CompLevel_simple;
-  } else if (CompilationModeFlag::high_only()) {
-    level = CompLevel_full_optimization;
-  }
-  assert(level != CompLevel_any, "Unhandled compilation mode");
+  CompLevel level = CompilerConfig::is_c2_only() ? CompLevel_full_optimization : CompLevel_full_profile;
   return limit_level(level);
 }
 
@@ -918,7 +893,7 @@ nmethod* CompilationPolicy::event(const methodHandle& method, const methodHandle
     method_back_branch_event(method, inlinee, bci, comp_level, nm, THREAD);
     // Check if event led to a higher level OSR compilation
     CompLevel expected_comp_level = MIN2(CompLevel_full_optimization, static_cast<CompLevel>(comp_level + 1));
-    if (!CompilationModeFlag::disable_intermediate() && inlinee->is_not_osr_compilable(expected_comp_level)) {
+    if (!CompilerConfig::is_c2_only() && inlinee->is_not_osr_compilable(expected_comp_level)) {
       // It's not possible to reach the expected level so fall back to simple.
       expected_comp_level = CompLevel_simple;
     }
@@ -961,20 +936,28 @@ void CompilationPolicy::compile(const methodHandle& mh, int bci, CompLevel level
     return;
   }
 
+  if (mh->method_holder()->is_not_initialized()) {
+    // 'is_not_initialized' means not only '!is_initialized', but also that
+    // initialization has not been started yet ('!being_initialized')
+    // Do not compile methods in uninitialized classes.
+    // A non-static method of an interface can be called before the interface is initialized.
+    return;
+  }
+
   // Check if the method can be compiled. Additional logic for TieredCompilation:
   // If it cannot be compiled with C1, continue profiling in the interpreter
   // and then compile with C2 (the transition function will request that,
   // see common() ). If the method cannot be compiled with C2 but still can with C1, compile it with
   // pure C1.
   if ((bci == InvocationEntryBci && !can_be_compiled(mh, level))) {
-    if (!CompilationModeFlag::disable_intermediate() &&
+    if (!CompilerConfig::is_c2_only() &&
         level == CompLevel_full_optimization && can_be_compiled(mh, CompLevel_simple)) {
       compile(mh, bci, CompLevel_simple, THREAD);
     }
     return;
   }
   if ((bci != InvocationEntryBci && !can_be_osr_compiled(mh, level))) {
-    if (!CompilationModeFlag::disable_intermediate() &&
+    if (!CompilerConfig::is_c2_only() &&
         level == CompLevel_full_optimization && can_be_osr_compiled(mh, CompLevel_simple)) {
       nmethod* osr_nm = mh->lookup_osr_nmethod_for(bci, CompLevel_simple, false);
       if (osr_nm != nullptr && osr_nm->comp_level() > CompLevel_simple) {
@@ -1137,7 +1120,7 @@ bool CompilationPolicy::is_mature(MethodData* mdo) {
 // start profiling without waiting for the compiled method to arrive.
 // We also take the load on compilers into the account.
 bool CompilationPolicy::should_create_mdo(const methodHandle& method, CompLevel cur_level) {
-  if (cur_level != CompLevel_none || CompilationModeFlag::quick_only() || !ProfileInterpreter) {
+  if (cur_level != CompLevel_none || CompilerConfig::is_c1_simple_only() || !ProfileInterpreter) {
     return false;
   }
 
@@ -1198,10 +1181,13 @@ void CompilationPolicy::create_mdo(const methodHandle& mh, JavaThread* THREAD) {
   }
 }
 
+// Each trained transition reads CURRENT from a single training iteration.
+// The dump merges NEXT into CURRENT at a safepoint.
 CompLevel CompilationPolicy::trained_transition_from_none(const methodHandle& method, CompLevel cur_level, MethodTrainingData* mtd, JavaThread* THREAD) {
   precond(mtd != nullptr);
   precond(cur_level == CompLevel_none);
 
+  NoSafepointVerifier nsv;
   if (mtd->only_inlined() && !mtd->saw_level(CompLevel_full_optimization)) {
     return CompLevel_none;
   }
@@ -1242,6 +1228,7 @@ CompLevel CompilationPolicy::trained_transition_from_none(const methodHandle& me
   // With SkipTier2IfPossible and all deps satisfied, go to level 4 immediately
   if (SkipTier2IfPossible && ctd->init_deps_left_acquire() == 0) {
     if (method->method_data() == nullptr) {
+      PauseNoSafepointVerifier pnsv(&nsv);
       create_mdo(method, THREAD);
     }
     return CompLevel_full_optimization;
@@ -1256,6 +1243,7 @@ CompLevel CompilationPolicy::trained_transition_from_limited_profile(const metho
   precond(mtd != nullptr);
   precond(cur_level == CompLevel_limited_profile);
 
+  NoSafepointVerifier nsv;
   // One of the main reasons that we can get here is that we're waiting for the stored C2 code to become ready.
 
   // But first, check if we have a saved profile
@@ -1270,6 +1258,7 @@ CompLevel CompilationPolicy::trained_transition_from_limited_profile(const metho
   CompileTrainingData* ctd = mtd->last_toplevel_compile(CompLevel_full_optimization);
   if (ctd != nullptr && ctd->init_deps_left_acquire() == 0) {
     if (method->method_data() == nullptr) {
+      PauseNoSafepointVerifier pnsv(&nsv);
       create_mdo(method, THREAD);
     }
     return CompLevel_full_optimization;
@@ -1284,6 +1273,7 @@ CompLevel CompilationPolicy::trained_transition_from_full_profile(const methodHa
   precond(mtd != nullptr);
   precond(cur_level == CompLevel_full_profile);
 
+  NoSafepointVerifier nsv;
   CompLevel highest_training_level = static_cast<CompLevel>(mtd->highest_top_level());
   // We have method at the full profile level and we also know that it's possibly an important method.
   if (highest_training_level == CompLevel_full_optimization && !mtd->only_inlined()) {
@@ -1319,8 +1309,8 @@ CompLevel CompilationPolicy::trained_transition(const methodHandle& method, Comp
       break;
   }
 
-  // We don't have any special strategies for the C2-only compilation modes, so just fix up the levels for now.
-  if (CompilationModeFlag::high_only() && next_level < CompLevel_full_optimization) {
+  // We don't have any special strategies for C2-only compilation, so just fix up the levels for now.
+  if (CompilerConfig::is_c2_only() && next_level < CompLevel_full_optimization) {
     return CompLevel_none;
   }
   return (cur_level != next_level) ? limit_level(next_level) : cur_level;
@@ -1380,7 +1370,7 @@ CompLevel CompilationPolicy::common(const methodHandle& method, CompLevel cur_le
 
   if (is_trivial(method) || method->is_native()) {
     // We do not care if there is profiling data for these methods, throw them to compiler.
-    next_level = CompilationModeFlag::disable_intermediate() ? CompLevel_full_optimization : CompLevel_simple;
+    next_level = CompilerConfig::is_c2_only() ? CompLevel_full_optimization : CompLevel_simple;
   } else if (MethodTrainingData::have_data()) {
     MethodTrainingData* mtd = MethodTrainingData::find_fast(method);
     if (mtd == nullptr) {
@@ -1450,7 +1440,7 @@ CompLevel CompilationPolicy::transition_from_none(const methodHandle& method, Co
   // If we were at full profile level, would we switch to full opt?
   if (transition_from_full_profile<Predicate>(method, CompLevel_full_profile) == CompLevel_full_optimization) {
     next_level = CompLevel_full_optimization;
-  } else if (!CompilationModeFlag::disable_intermediate() && Predicate::apply(method, cur_level, i, b)) {
+  } else if (!CompilerConfig::is_c2_only() && Predicate::apply(method, cur_level, i, b)) {
     // C1-generated fully profiled code is about 30% slower than the limited profile
     // code that has only invocation and backedge counters. The observation is that
     // if C2 queue is large enough we can spend too much time in the fully profiled code
@@ -1473,7 +1463,7 @@ CompLevel CompilationPolicy::transition_from_full_profile(const methodHandle& me
   CompLevel next_level = cur_level;
   MethodData* mdo = method->method_data();
   if (mdo != nullptr) {
-    if (mdo->would_profile() || CompilationModeFlag::disable_intermediate()) {
+    if (mdo->would_profile() || CompilerConfig::is_c2_only()) {
       int mdo_i = mdo->invocation_count_delta();
       int mdo_b = mdo->backedge_count_delta();
       if (Predicate::apply(method, cur_level, mdo_i, mdo_b)) {

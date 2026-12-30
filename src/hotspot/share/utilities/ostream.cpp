@@ -34,6 +34,7 @@
 #include "runtime/safepoint.hpp"
 #include "runtime/vm_version.hpp"
 #include "utilities/defaultStream.hpp"
+#include "utilities/growableArray.hpp"
 #include "utilities/macros.hpp"
 #include "utilities/ostream.hpp"
 #include "utilities/vmError.hpp"
@@ -768,7 +769,7 @@ void defaultStream::start_log() {
       // Print it as a java-style property list.
       // System properties don't generally contain newlines, so don't bother with unparsing.
       outputStream *text = xs->text();
-      for (SystemProperty* p = Arguments::system_properties(); p != nullptr; p = p->next()) {
+      for (SystemProperty* p : *Arguments::system_properties()) {
         assert(p->key() != nullptr, "p->key() is null");
         if (p->readable()) {
           // Print in two stages to avoid problems with long
