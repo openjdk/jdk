@@ -2075,7 +2075,7 @@ void ThreadDumper::dump_stack_refs(AbstractDumpWriter * writer) {
         if (is_top_frame) {
           // JNI locals for the top frame if mounted
           assert(_java_thread != nullptr || jvf->method()->is_synchronized()
-                 || jvf->method()->is_object_wait0(), "impossible for unmounted vthread");
+                 || jvf->method()->is_preemptable_native(), "impossible for unmounted vthread");
           if (_java_thread != nullptr) {
             _java_thread->active_handles()->oops_do(&blk);
           }
