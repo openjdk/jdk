@@ -55,16 +55,16 @@ class NodeOps<NodeTypeCon::VECTOR> : public StackObj {
   }
 
   Node* make_and(Node* in1, Node* in2) const {
-    return new AndVNode(in1, in2, in1->bottom_type()->is_vect());
+    return new AndVNode(in1, in2, in1->bottom_type()->as_vect());
   }
 
   Node* make_xor(Node* in1, Node* in2) const {
-    return new XorVNode(in1, in2, in1->bottom_type()->is_vect());
+    return new XorVNode(in1, in2, in1->bottom_type()->as_vect());
   }
 
   // XorV with a Replicate -1.
   Node* make_not(Node* n) const {
-    const TypeVect* vt = n->bottom_type()->is_vect();
+    const TypeVect* vt = n->bottom_type()->as_vect();
     uint vlen = vt->length();
     BasicType bt = vt->element_basic_type();
     Node* all_ones = _phase->transform(VectorNode::make_con(_phase, vlen, bt, -1));
@@ -91,16 +91,16 @@ class NodeOps<NodeTypeCon::PVECTMASK> : public StackObj {
   }
 
   Node* make_and(Node* in1, Node* in2) const {
-    return new AndVMaskNode(in1, in2, in1->bottom_type()->is_pvectmask());
+    return new AndVMaskNode(in1, in2, in1->bottom_type()->as_pvectmask());
   }
 
   Node* make_xor(Node* in1, Node* in2) const {
-    return new XorVMaskNode(in1, in2, in1->bottom_type()->is_pvectmask());
+    return new XorVMaskNode(in1, in2, in1->bottom_type()->as_pvectmask());
   }
 
   // XorVMask with a MaskAll -1.
   Node* make_not(Node* in) const {
-    const TypeVect* vt = in->bottom_type()->is_pvectmask();
+    const TypeVect* vt = in->bottom_type()->as_pvectmask();
     uint vlen = vt->length();
     BasicType bt = vt->element_basic_type();
     Node* all_ones = _phase->transform(VectorNode::make_con(_phase, vlen, bt, -1, true));
