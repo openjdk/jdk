@@ -204,3 +204,27 @@ TEST_VM(utf8, truncation) {
 
 
 }
+
+TEST_VM(utf8, boundary) {
+  const char* units[] = { "A", "\xC3\xA9", "\xE2\x82\xAC", "\xED\xA0\x81\xED\xB0\xB7" };
+  for (const char* unit : units) {
+    const size_t unit_len = strlen(unit);
+    for (size_t shift = 0; shift < 6; shift++) {
+      char str[64] = "";
+      memset(str, 'x', shift);
+      for (int i = 0; i < 8; i++) {
+        strcat(str, unit);
+      }
+      const size_t length = strlen(str);
+      for (size_t pos = 0; pos <= length; pos++) {
+        const size_t into = pos > shift ? (pos - shift) % unit_len : 0;
+        const size_t before = pos - into;
+        const size_t after = into == 0 ? pos : before + unit_len;
+        EXPECT_EQ(UTF8::boundary_at_or_before(str, length, pos), before)
+            << "unit length " << unit_len << " shift " << shift << " pos " << pos;
+        EXPECT_EQ(UTF8::boundary_at_or_after(str, length, pos), after)
+            << "unit length " << unit_len << " shift " << shift << " pos " << pos;
+      }
+    }
+  }
+}

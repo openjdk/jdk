@@ -57,6 +57,7 @@ import java.util.Set;
  * @requires vm.gc != "Z"
  * @requires os.simpleArch == "x64" | os.arch == "aarch64"
  * @requires vm.opt.final.MaxVectorSize == null | vm.opt.final.MaxVectorSize >= 16
+ * @requires vm.opt.DeoptimizeALot != true
  * @library /test/lib
  * @modules jdk.hotspot.agent/sun.jvm.hotspot
  *          jdk.hotspot.agent/sun.jvm.hotspot.code

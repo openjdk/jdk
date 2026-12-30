@@ -1541,7 +1541,7 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
   //=============================================================================
 
   if (support_vthread_preemption) {
-    // Check preemption for Object.wait()
+    // Check preemption for Object.wait() or Class.tryInitClass().
     Label not_preempted;
     __ ld(R0, in_bytes(JavaThread::preempt_alternate_return_offset()), R16_thread);
     __ cmpdi(CR0, R0, 0);
