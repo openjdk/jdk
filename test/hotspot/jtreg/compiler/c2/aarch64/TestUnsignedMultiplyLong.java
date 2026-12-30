@@ -164,6 +164,15 @@ public class TestUnsignedMultiplyLong {
     }
 
     @Test
+    @IR(counts = {UMULL, "1"},
+        failOn = {AND_L_IMM, MUL_L},
+        phase = CompilePhase.FINAL_CODE,
+        applyIfPlatform = {"aarch64", "true"})
+    static long umullShiftMaskLong(long a, long b) {
+        return (a << 32 >>> 32) * (b & 0xffffffffL);
+    }
+
+    @Test
     @IR(counts = {UMADDL, "1"},
         failOn = {AND_L_IMM, MADD_L},
         phase = CompilePhase.FINAL_CODE,
@@ -298,7 +307,7 @@ public class TestUnsignedMultiplyLong {
     @Run(test = {
         "umullIntInt", "umaddlIntInt", "umaddlIntIntCommuted",
         "umsublIntInt", "umneglIntIntNegProduct", "umneglIntIntNegLeft", "umneglIntIntNegRight",
-        "umullLongLong", "umaddlLongLong", "umsublLongLong", "umneglLongLong",
+        "umullLongLong", "umullShiftMaskLong", "umaddlLongLong", "umsublLongLong", "umneglLongLong",
         "umullIntLong", "umaddlLongInt",
         "umullSquareInt", "umullSquareLong", "umneglSquareNegProduct",
         "umullSquareVolatile", "sharedOutsideMul", "sharedPeerOperands",
@@ -364,6 +373,7 @@ public class TestUnsignedMultiplyLong {
         long ua = a & 0xffffffffL;
         long ub = b & 0xffffffffL;
         Asserts.assertEQ(umullLongLong(a, b), ua * ub);
+        Asserts.assertEQ(umullShiftMaskLong(a, b), ua * ub);
         Asserts.assertEQ(umaddlLongLong(a, b, c), c + ua * ub);
         Asserts.assertEQ(umsublLongLong(a, b, c), c - ua * ub);
         Asserts.assertEQ(umneglLongLong(a, b), -(ua * ub));

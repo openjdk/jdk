@@ -39,8 +39,10 @@ public class UnsignedMultiplyLong {
 
     private int[] intsA = new int[SIZE];
     private int[] intsB = new int[SIZE];
-    private long[] longsA = new long[SIZE];
-    private int mult;
+    private int seedIntA;
+    private int seedIntB;
+    private long seedLongA;
+    private long seedLongB;
 
     @Setup
     public void setup() {
@@ -48,21 +50,24 @@ public class UnsignedMultiplyLong {
         for (int i = 0; i < SIZE; i++) {
             intsA[i] = random.nextInt();
             intsB[i] = random.nextInt();
-            longsA[i] = random.nextLong();
         }
-        mult = random.nextInt() | 0x80000001;
+        seedIntA = random.nextInt() | 0x80000001;
+        seedIntB = random.nextInt() | 0x80000001;
+        seedLongA = random.nextLong() | 0x80000001L;
+        seedLongB = random.nextLong() | 0x80000001L;
     }
 
     // Register-to-register dependent chain: exercises umaddl directly
     @Benchmark
     @OperationsPerInvocation(SIZE)
     public long umaddlRegDependent() {
-        long acc = 1L;
-        int x = mult;
+        long acc = seedLongA;
+        int x = seedIntA;
+        int y = seedIntB;
         for (int i = 0; i < SIZE; i++) {
-            int y = intsA[i] ^ x;
+            y ^= y << 13;
             acc = Integer.toUnsignedLong(x) * Integer.toUnsignedLong(y) + acc;
-            x = (int) (acc >>> 16);
+            x = (int) acc ^ y;
         }
         return acc;
     }
@@ -71,9 +76,10 @@ public class UnsignedMultiplyLong {
     @Benchmark
     @OperationsPerInvocation(SIZE)
     public long umaddlLongMaskDependent() {
-        long acc = 1L;
+        long acc = seedLongA;
+        long x = seedLongB;
         for (int i = 0; i < SIZE; i++) {
-            long x = longsA[i];
+            x ^= x << 13;
             acc = (acc & 0xffffffffL) * (x & 0xffffffffL) + (acc >>> 32);
         }
         return acc;
@@ -83,12 +89,13 @@ public class UnsignedMultiplyLong {
     @Benchmark
     @OperationsPerInvocation(SIZE)
     public long umsublRegDependent() {
-        long acc = -1L;
-        int x = mult;
+        long acc = seedLongA;
+        int x = seedIntA;
+        int y = seedIntB;
         for (int i = 0; i < SIZE; i++) {
-            int y = intsA[i] ^ x;
+            y ^= y << 13;
             acc = acc - Integer.toUnsignedLong(x) * Integer.toUnsignedLong(y);
-            x = (int) (acc >>> 16);
+            x = (int) acc ^ y;
         }
         return acc;
     }
@@ -98,9 +105,11 @@ public class UnsignedMultiplyLong {
     @OperationsPerInvocation(SIZE)
     public long umneglRegIndependent() {
         long acc = 0L;
+        int x = seedIntA;
+        int y = seedIntB;
         for (int i = 0; i < SIZE; i++) {
-            int x = intsA[i] + 1;
-            int y = intsB[i] + 1;
+            x ^= x << 13;
+            y ^= y << 13;
             acc ^= -(Integer.toUnsignedLong(x) * Integer.toUnsignedLong(y));
         }
         return acc;
@@ -110,10 +119,12 @@ public class UnsignedMultiplyLong {
     @Benchmark
     @OperationsPerInvocation(SIZE)
     public long umullSquareDependent() {
-        long acc = 3L;
+        long acc = seedLongA;
+        long x = seedLongB;
         for (int i = 0; i < SIZE; i++) {
+            x ^= x << 13;
             long u = acc & 0xffffffffL;
-            acc = (u * u) ^ longsA[i];
+            acc = (u * u) ^ x;
         }
         return acc;
     }
