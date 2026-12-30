@@ -3169,6 +3169,10 @@ operand immI_scale()
 %}
 
 // Integer 32 bit Register Operands
+//
+// HotSpot requires int values in registers to be in canonical form,
+// i.e., sign-extended to 64 bits. Producers must maintain this
+// invariant, and consumers may rely on it.
 operand iRegI()
 %{
   constraint(ALLOC_IN_RC(any_reg32));
