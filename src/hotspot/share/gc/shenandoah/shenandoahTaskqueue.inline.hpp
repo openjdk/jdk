@@ -146,7 +146,7 @@ inline bool ShenandoahTaskQueueSet::has_no_shared_work() {
 }
 
 inline bool ShenandoahTaskQueueSet::is_starving() {
-  return is_starving(_active_workers.load_relaxed());
+  return is_starving(_online_queues.load_relaxed());
 }
 
 inline bool ShenandoahTaskQueueSet::is_starving(size_t workers) {
@@ -213,7 +213,7 @@ inline ShenandoahTaskQueue* ShenandoahTaskQueueSet::queue(uint i) {
   if (q->is_online()) {
     return q;
   }
-  assert(false, "Queue %u must be online; %u workers active", i, _active_workers.load_relaxed());
+  assert(false, "Queue %u must be online; %u queues online", i, _online_queues.load_relaxed());
   return nullptr;
 }
 

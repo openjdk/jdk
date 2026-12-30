@@ -433,7 +433,7 @@ class ShenandoahTaskQueueSet : public CHeapObj<mtGC> {
   shenandoah_padding(0);
   ReservedSpace _queues_rs;
   size_t _queue_count;
-  Atomic<uint> _active_workers;
+  Atomic<uint> _online_queues;
   shenandoah_padding(1);
 
   Atomic<ShenandoahTaskQueueSegment*> _segments_head;
