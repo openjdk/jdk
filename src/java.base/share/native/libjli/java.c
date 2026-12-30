@@ -255,10 +255,6 @@ JLI_Launch(int argc, char ** argv,              /* main argc, argv */
     InitLauncher(javaw);
     DumpState();
     if (JLI_IsTraceLauncher()) {
-        char *env_in;
-        if ((env_in = getenv(MAIN_CLASS_ENV_ENTRY)) != NULL) {
-            printf("Launched through Multiple JRE (mJRE) support\n");
-        }
         int i;
         printf("Java args:\n");
         for (i = 0; i < jargc ; i++) {
@@ -2295,7 +2291,6 @@ ShowSplashScreen()
      * Done with all command line processing and potential re-execs so
      * clean up the environment.
      */
-    (void)UnsetEnv(MAIN_CLASS_ENV_ENTRY);
     (void)UnsetEnv(SPLASH_FILE_ENV_ENTRY);
     (void)UnsetEnv(SPLASH_JAR_ENV_ENTRY);
 
