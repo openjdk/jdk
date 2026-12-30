@@ -132,8 +132,8 @@ void ShenandoahControlThread::run_service() {
       }
       heap->print_after_gc();
 
-      // Try to reduce concurrent worker count
-      decrease_concurrent_worker_count();
+      // Try to reduce concurrent workers target
+      decrease_concurrent_workers_target();
 
       // Notify waiters that a cycle is completed. They'll decide for themselves to continue waiting or not.
       notify_gc_waiters();

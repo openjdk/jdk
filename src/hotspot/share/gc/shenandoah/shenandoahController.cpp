@@ -37,7 +37,7 @@ ShenandoahController::ShenandoahController():
   _alloc_waiters_lock(WAITERS_LOCK_RANK, "ShenandoahAllocWaiters_lock", true),
   _requested_gc_cause(GCCause::_no_gc),
   _alloc_stall_count(0),
-  _concurrent_worker_count(ConcGCThreads) { }
+  _concurrent_workers_target(ConcGCThreads) { }
 
 void ShenandoahController::update_gc_id() {
   _gc_id.add_then_fetch(1UL);
@@ -51,8 +51,8 @@ void ShenandoahController::handle_alloc_failure(const ShenandoahAllocRequest &re
   assert(current()->is_Java_thread(), "expect Java thread here");
 
   _alloc_stall_count.add_then_fetch(1UL, memory_order_relaxed);
-  increase_concurrent_worker_count();
-  _coordinator.increase_workers(concurrent_worker_count());
+  increase_concurrent_workers_target();
+  _coordinator.increase_admissions_to(concurrent_workers_target());
   ShenandoahHeap::heap()->shenandoah_policy()->record_allocation_stall(get_phase());
   const bool is_humongous = ShenandoahHeapRegion::requires_humongous(req.size());
   const GCCause::Cause cause = is_humongous ? GCCause::_shenandoah_humongous_allocation_failure : GCCause::_allocation_failure;
@@ -136,36 +136,36 @@ void ShenandoahController::clear_allocation_failure_and_notify_waiters() {
   waiters.notify_all();
 }
 
-void ShenandoahController::increase_concurrent_worker_count() {
+void ShenandoahController::increase_concurrent_workers_target() {
   while (true) {
-    const size_t workers = _concurrent_worker_count.load_relaxed();
+    const size_t workers = _concurrent_workers_target.load_relaxed();
     if (workers == ParallelGCThreads) {
       break;
     }
 
     const size_t new_value = MIN2(workers + 1, checked_cast<size_t>(ParallelGCThreads));
-    if (_concurrent_worker_count.compare_set(workers, new_value, memory_order_relaxed)) {
+    if (_concurrent_workers_target.compare_set(workers, new_value, memory_order_relaxed)) {
       break;
     }
   }
 }
 
-void ShenandoahController::decrease_concurrent_worker_count() {
+void ShenandoahController::decrease_concurrent_workers_target() {
   const size_t alloc_stalls = _alloc_stall_count.exchange(0);
   const int max_conc_gc_threads = checked_cast<int>(ConcGCThreads);
   if (alloc_stalls != 0) {
     log_info(gc, ergo)("Allocation stalls: %zu, holding concurrent worker count at: %zu",
-                       alloc_stalls, _concurrent_worker_count.load_relaxed());
+                       alloc_stalls, _concurrent_workers_target.load_relaxed());
   } else {
     // There were no stalls during this cycle, try to reduce the concurrent gc workers
     while (true) {
-      const int workers = _concurrent_worker_count.load_relaxed();
+      const int workers = _concurrent_workers_target.load_relaxed();
       if (workers == max_conc_gc_threads) {
         break;
       }
 
       const size_t new_value = MAX2(workers - 1, max_conc_gc_threads);
-      if (_concurrent_worker_count.compare_set(workers, new_value, memory_order_relaxed)) {
+      if (_concurrent_workers_target.compare_set(workers, new_value, memory_order_relaxed)) {
         break;
       }
     }

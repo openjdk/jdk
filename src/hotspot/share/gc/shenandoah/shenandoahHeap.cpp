@@ -2268,8 +2268,8 @@ uint ShenandoahHeap::max_workers() {
   return _max_workers;
 }
 
-uint ShenandoahHeap::eligible_workers() const {
-  return checked_cast<uint>(control_thread()->concurrent_worker_count());
+uint ShenandoahHeap::concurrent_workers_target() const {
+  return checked_cast<uint>(control_thread()->concurrent_workers_target());
 }
 
 void ShenandoahHeap::stop() {

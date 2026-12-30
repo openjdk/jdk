@@ -38,20 +38,18 @@ class ShenandoahTaskTerminator;
  * protocol for a thread work group. Shenandoah uses this idiom to increase
  * the number of workers during a concurrent gc phase when allocation
  * stalls are experienced. All threads in the work group are 'active',
- * however, only N threads will perform work (N = shHeap::eligible_workers).
+ * however, only N threads will perform work (N = shHeap::concurrent_workers_target).
  * The remaining threads will immediately wait for admission. These threads
  * are woken to check their eligibility after each marking stride completes.
  * If N has increased (in response to an allocation failure), the reserved
  * threads will cease waiting and begin claiming work.
  */
 
-// Holds fields to be shared by elastic tasks, needs to be
-// reachable by shController so that _admitted can be increased.
 class ShenandoahElasticTaskCoordinator {
-  size_t _initial;  // initial count of admitted workers, changes only at reset
-  size_t _admitted; // allowed concurrent worker count
-  size_t _capable;  // outstanding participants (must be less than or equal to _admitted).
-  Monitor _gate;    // serialize admitted/capable changes
+  size_t _initial;    // initial count of admitted workers, changes only at reset
+  size_t _admitted;   // allowed concurrent worker count
+  size_t _incomplete; // participants that have been admitted, but haven't called complete
+  Monitor _gate;      // serialize admitted/capable changes
 
 public:
   enum AdmissionResult {
@@ -67,7 +65,7 @@ public:
   void reset(const ShenandoahController* controller);
 
   // Called by mutators when they experience an allocation stall
-  void increase_workers(size_t max_concurrent_workers);
+  void increase_admissions_to(size_t max_concurrent_workers);
 
   // Called by workers when they have finished (or can no longer work)
   void complete();
@@ -76,7 +74,8 @@ public:
   // Returns an enumerated value indicating the admission outcome.
   AdmissionResult wait_for_admission();
 
-  size_t initial() const {
+  // The initial number of threads to be admitted (changed only during reset).
+  size_t initial_admissions() const {
     return _initial;
   }
 private:

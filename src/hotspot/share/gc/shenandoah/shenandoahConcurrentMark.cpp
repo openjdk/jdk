@@ -195,7 +195,7 @@ void ShenandoahConcurrentMark::concurrent_mark() {
   ShenandoahFlushSATBHandshakeClosure flush_satb(qset);
   for (uint flushes = 0; flushes < ShenandoahMaxSATBBufferFlushes; flushes++) {
     ShenandoahElasticTaskCoordinator* coordinator = heap->control_thread()->reset_task_coordinator();
-    ShenandoahTaskTerminator terminator(coordinator->initial(), task_queues());
+    ShenandoahTaskTerminator terminator(coordinator->initial_admissions(), task_queues());
     switch (gen_type) {
       case YOUNG: {
         ShenandoahConcurrentMarkingTask<YOUNG> task(coordinator, this, &terminator);

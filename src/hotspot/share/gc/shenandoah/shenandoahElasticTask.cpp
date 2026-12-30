@@ -32,21 +32,21 @@
 ShenandoahElasticTaskCoordinator::ShenandoahElasticTaskCoordinator()
   : _initial(0)
   , _admitted(0)
-  , _capable(0)
+  , _incomplete(0)
   , _gate(Mutex::safepoint - 5, "ShenandoahElasticWorkers_lock", true) {
 }
 
 void ShenandoahElasticTaskCoordinator::reset(const ShenandoahController* controller) {
   MonitorLocker locker(&_gate, Mutex::_no_safepoint_check_flag);
   assert(is_done(), "Cannot reset an active phase");
-  _initial = _admitted = _capable = controller->concurrent_worker_count();
+  _initial = _admitted = _incomplete = controller->concurrent_workers_target();
 }
 
 bool ShenandoahElasticTaskCoordinator::is_done() const {
-  return _capable == 0;
+  return _incomplete == 0;
 }
 
-void ShenandoahElasticTaskCoordinator::increase_workers(size_t max_concurrent_workers) {
+void ShenandoahElasticTaskCoordinator::increase_admissions_to(size_t max_concurrent_workers) {
   MonitorLocker locker(&_gate);
   if (is_done()) {
     // This phase is already complete, we cannot admit more
@@ -62,14 +62,14 @@ void ShenandoahElasticTaskCoordinator::increase_workers(size_t max_concurrent_wo
 
   const size_t delta = max_concurrent_workers - _admitted;
   _admitted += delta;
-  _capable += delta;
+  _incomplete += delta;
   locker.notify_all();
 }
 
 void ShenandoahElasticTaskCoordinator::complete() {
   MonitorLocker locker(&_gate, Mutex::_no_safepoint_check_flag);
-  assert(_capable > 0, "Too many completions");
-  _capable -= 1;
+  assert(_incomplete > 0, "Too many completions");
+  _incomplete -= 1;
   if (is_done()) {
     // Capable workers are done, wake up reserved workers to exit
     locker.notify_all();
@@ -102,17 +102,17 @@ void ShenandoahElasticTask::work(uint worker_id) {
     return;
   }
 
-  bool joined = true;
+  bool may_work = true;
   if (admission_result == ShenandoahElasticTaskCoordinator::Late) {
-    joined = on_late_admission(worker_id);
+    may_work = on_late_admission(worker_id);
   }
 
-  if (joined) {
+  if (may_work) {
     ShenandoahConcurrentWorkerSession worker_session(worker_id);
     SuspendibleThreadSetJoiner stsj(true);
     do_work(worker_id);
   }
 
-  // Even if this thread did not join the workers, tell the coordinator it completed
+  // Even if this thread did not do_work, tell the coordinator it completed
   _coordinator->complete();
 }

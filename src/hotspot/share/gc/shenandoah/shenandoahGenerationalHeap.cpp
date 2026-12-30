@@ -916,7 +916,7 @@ void ShenandoahGenerationalHeap::update_heap_references(ShenandoahGeneration* ge
 
   if (ShenandoahEnableCardStats) {
     // Only do this if we are collecting card stats
-    const uint nworkers = eligible_workers();
+    const uint nworkers = concurrent_workers_target();
     ShenandoahScanRemembered* card_scan = old_generation()->card_scan();
     assert(card_scan != nullptr, "Card table must exist when card stats are enabled");
     card_scan->log_card_stats(nworkers, CARD_STAT_UPDATE_REFS);
