@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -25,15 +25,15 @@
 #ifndef SHARE_GC_G1_G1HEAPREGIONTRACER_HPP
 #define SHARE_GC_G1_G1HEAPREGIONTRACER_HPP
 
-#include "gc/g1/g1HeapRegionTraceType.hpp"
+#include "gc/g1/g1HeapRegionType.hpp"
 #include "memory/allStatic.hpp"
 #include "utilities/globalDefinitions.hpp"
 
 class G1HeapRegionTracer : AllStatic {
   public:
     static void send_region_type_change(uint index,
-                                        G1HeapRegionTraceType::Type from,
-                                        G1HeapRegionTraceType::Type to,
+                                        const G1HeapRegionType& from,
+                                        const G1HeapRegionType& to,
                                         uintptr_t start,
                                         size_t used);
 };

@@ -3806,10 +3806,12 @@ JvmtiEnv::GetSystemProperties(jint* count_ptr, char*** property_ptr) {
   jvmtiError err = JVMTI_ERROR_NONE;
 
   // Get the number of readable properties.
-  *count_ptr = Arguments::PropertyList_readable_count();
+  jint property_count = Arguments::PropertyList_readable_count();
+  // Property list is an array of char*
+  char** property_list;
 
   // Allocate memory to hold the exact number of readable properties.
-  err = allocate(*count_ptr * sizeof(char *), (unsigned char **)property_ptr);
+  err = allocate(property_count * sizeof(char *), (unsigned char **)&property_list);
   if (err != JVMTI_ERROR_NONE) {
     return err;
   }
@@ -3818,23 +3820,27 @@ JvmtiEnv::GetSystemProperties(jint* count_ptr, char*** property_ptr) {
   for (SystemProperty* p : *Arguments::system_properties()) {
     if (p->readable()) {
       const char *key = p->key();
-      char **tmp_value = *property_ptr+readable_count;
-      readable_count++;
+      char **tmp_value = &property_list[readable_count];
       err = allocate((strlen(key)+1) * sizeof(char), (unsigned char**)tmp_value);
       if (err == JVMTI_ERROR_NONE) {
+        readable_count++;
         strcpy(*tmp_value, key);
       } else {
         // clean up previously allocated memory.
         for (int j = 0; j < readable_count; j++) {
-          Deallocate((unsigned char*)*property_ptr+j);
+          Deallocate((unsigned char*)property_list[j]);
         }
-        Deallocate((unsigned char*)property_ptr);
-        break;
+        Deallocate((unsigned char*)property_list);
+        return err;
       }
     }
   }
-  assert(err != JVMTI_ERROR_NONE || readable_count == *count_ptr, "Bad readable property count");
-  return err;
+  assert(err == JVMTI_ERROR_NONE && readable_count == property_count, "Bad readable property count");
+  // Set outputs
+  *count_ptr = property_count;
+  *property_ptr = property_list;
+
+  return JVMTI_ERROR_NONE;
 } /* end GetSystemProperties */
 
 

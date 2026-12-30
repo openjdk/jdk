@@ -2178,9 +2178,13 @@ void java_lang_VirtualThread::set_timeout(oop vthread, jlong value) {
   vthread->long_field_put(_timeout_offset, value);
 }
 
-JavaThreadStatus java_lang_VirtualThread::map_state_to_thread_status(int state) {
+JavaThreadStatus java_lang_VirtualThread::get_thread_status(oop vthread) {
+  assert(SafepointSynchronize::is_at_safepoint() ||
+         java_lang_Thread::vthread_transition_disable_count(vthread) > 0,
+         "must be called at a safepoint or with a MountUnmountDisabler for the target vthread");
   JavaThreadStatus status = JavaThreadStatus::NEW;
-  switch (state) {
+  int vt_state = state(vthread);
+  switch (vt_state) {
     case NEW:
       status = JavaThreadStatus::NEW;
       break;
@@ -2197,11 +2201,9 @@ JavaThreadStatus java_lang_VirtualThread::map_state_to_thread_status(int state) 
       status = JavaThreadStatus::RUNNABLE;
       break;
     case PARKED:
-    case PINNED:
       status = JavaThreadStatus::PARKED;
       break;
     case TIMED_PARKED:
-    case TIMED_PINNED:
       status = JavaThreadStatus::PARKED_TIMED;
       break;
     case BLOCKING:
@@ -2218,7 +2220,7 @@ JavaThreadStatus java_lang_VirtualThread::map_state_to_thread_status(int state) 
       status = JavaThreadStatus::TERMINATED;
       break;
     default:
-      ShouldNotReachHere();
+      fatal("Unexpected virtual thread state: %d", vt_state);
   }
   return status;
 }
