@@ -221,7 +221,7 @@ void RangeCheckEliminator::Visitor::do_ArithmeticOp(ArithmeticOp *ao) {
     Bound* x_bound = _rce->get_bound(x);
     if (x_bound->lower() >= 0 && x_bound->lower_instr() == nullptr && y->as_ArrayLength() != nullptr) {
       _bound = new Bound(0, nullptr, -1, y);
-    } else if (x_bound->has_lower() && x_bound->lower() >= 0 && y->type()->as_IntConstant() &&
+    } else if (x_bound->lower() >= 0 && x_bound->lower_instr() == nullptr && y->type()->as_IntConstant() &&
                y->type()->as_IntConstant()->value() != 0 && y->type()->as_IntConstant()->value() != min_jint) {
       // The binary % operator is said to yield the remainder of its operands from an implied division; the
       // left-hand operand is the dividend and the right-hand operand is the divisor.
@@ -231,10 +231,10 @@ void RangeCheckEliminator::Visitor::do_ArithmeticOp(ArithmeticOp *ao) {
       // magnitude of the result is always less than the magnitude of the divisor (see JLS 15.17.3).
       //
       // So if y is a constant integer and not equal to 0, then we can deduce the bound of remainder operation:
-      // x % -y  ==> [0, y - 1] Apply RCE
-      // x % y   ==> [0, y - 1] Apply RCE
-      // -x % y  ==> [-y + 1, 0]
-      // -x % -y ==> [-y + 1, 0]
+      // For an absolute bound x >= 0 and constant y != 0, != min_jint:
+      // x %  y  ==> [0, abs(y) - 1]
+      // x % -y  ==> [0, abs(y) - 1]
+      // A relative bound such as x >= j stores lower() == 0 with lower_instr() == j and must not be treated as x >= 0.
       //
       // Use the absolute value of y as an upper bound. Skip min_jint because abs(min_jint) is undefined.
       _bound = new Bound(0, nullptr, abs(y->type()->as_IntConstant()->value()) - 1, nullptr);
