@@ -3193,6 +3193,34 @@ public final class Collections {
             }
         }
 
+        @Override
+        public Entry<K, V> firstEntry() {
+            synchronized (mutex) {
+                return sm.firstEntry();
+            }
+        }
+
+        @Override
+        public Entry<K, V> lastEntry() {
+            synchronized (mutex) {
+                return sm.lastEntry();
+            }
+        }
+
+        @Override
+        public Entry<K, V> pollFirstEntry() {
+            synchronized (mutex) {
+                return sm.pollFirstEntry();
+            }
+        }
+
+        @Override
+        public Entry<K, V> pollLastEntry() {
+            synchronized (mutex) {
+                return sm.pollLastEntry();
+            }
+        }
+
         public K firstKey() {
             synchronized (mutex) {return sm.firstKey();}
         }
