@@ -223,9 +223,7 @@ instruct addL_reg_reg_and_uxtw_b(iRegLNoSp dst, iRegL src1, iRegL src2, immL_32b
   format %{ "add.uw $dst, $src2, $src1\t#@addL_reg_reg_and_uxtw_b" %}
 
   ins_encode %{
-    __ add_uw($dst$$Register,
-              $src2$$Register,
-              $src1$$Register);
+    __ add_uw($dst$$Register, $src2$$Register, $src1$$Register);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -336,10 +334,7 @@ instruct shaddP_reg_reg_b(iRegPNoSp dst, iRegPorL2P src1, iRegL src2, immI_scale
   format %{ "shadd  $dst, $src2, $src1, $imm\t# ptr, #@shaddP_reg_reg_b" %}
 
   ins_encode %{
-    __ shadd($dst$$Register,
-             $src2$$Register,
-             $src1$$Register,
-             $imm$$constant);
+    __ shadd($dst$$Register, $src2$$Register, $src1$$Register, $imm$$constant);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -353,10 +348,7 @@ instruct shaddP_reg_reg_ext_b(iRegPNoSp dst, iRegPorL2P src1, iRegI src2, immI_s
   format %{ "shadd  $dst, $src2, $src1, $imm\t# ptr, #@shaddP_reg_reg_ext_b" %}
 
   ins_encode %{
-    __ shadd($dst$$Register,
-             $src2$$Register,
-             $src1$$Register,
-             $imm$$constant);
+    __ shadd($dst$$Register, $src2$$Register, $src1$$Register, $imm$$constant);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -371,10 +363,7 @@ instruct shaddL_reg_reg_b(iRegLNoSp dst, iRegL src1, iRegL src2, immI_scale imm)
   format %{ "shadd  $dst, $src2, $src1, $imm\t#@shaddL_reg_reg_b" %}
 
   ins_encode %{
-    __ shadd($dst$$Register,
-             $src2$$Register,
-             $src1$$Register,
-             $imm$$constant);
+    __ shadd($dst$$Register, $src2$$Register, $src1$$Register, $imm$$constant);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -388,10 +377,7 @@ instruct shaddL_reg_reg_ext_b(iRegLNoSp dst, iRegL src1, iRegI src2, immI_scale 
   format %{ "shadd  $dst, $src2, $src1, $imm\t#@shaddL_reg_reg_ext_b" %}
 
   ins_encode %{
-    __ shadd($dst$$Register,
-             $src2$$Register,
-             $src1$$Register,
-             $imm$$constant);
+    __ shadd($dst$$Register, $src2$$Register, $src1$$Register, $imm$$constant);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -593,9 +579,7 @@ instruct andnI_reg_reg_b(iRegINoSp dst, iRegI src1, iRegI src2, immI_M1 m1) %{
   format %{ "andn  $dst, $src1, $src2\t#@andnI_reg_reg_b" %}
 
   ins_encode %{
-    __ andn($dst$$Register,
-            $src1$$Register,
-            $src2$$Register);
+    __ andn($dst$$Register, $src1$$Register, $src2$$Register);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -609,9 +593,7 @@ instruct andnL_reg_reg_b(iRegLNoSp dst, iRegL src1, iRegL src2, immL_M1 m1) %{
   format %{ "andn  $dst, $src1, $src2\t#@andnL_reg_reg_b" %}
 
   ins_encode %{
-    __ andn($dst$$Register,
-            $src1$$Register,
-            $src2$$Register);
+    __ andn($dst$$Register, $src1$$Register, $src2$$Register);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -626,9 +608,7 @@ instruct ornI_reg_reg_b(iRegINoSp dst, iRegI src1, iRegI src2, immI_M1 m1) %{
   format %{ "orn  $dst, $src1, $src2\t#@ornI_reg_reg_b" %}
 
   ins_encode %{
-    __ orn($dst$$Register,
-           $src1$$Register,
-           $src2$$Register);
+    __ orn($dst$$Register, $src1$$Register, $src2$$Register);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -642,9 +622,7 @@ instruct ornL_reg_reg_b(iRegLNoSp dst, iRegL src1, iRegL src2, immL_M1 m1) %{
   format %{ "orn  $dst, $src1, $src2\t#@ornL_reg_reg_b" %}
 
   ins_encode %{
-    __ orn($dst$$Register,
-           $src1$$Register,
-           $src2$$Register);
+    __ orn($dst$$Register, $src1$$Register, $src2$$Register);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -661,9 +639,7 @@ instruct xnorI_reg_reg_b(iRegINoSp dst, iRegI src1, iRegI src2, immI_M1 m1) %{
 
   ins_cost(ALU_COST);
   ins_encode %{
-    __ xnor($dst$$Register,
-            $src1$$Register,
-            $src2$$Register);
+    __ xnor($dst$$Register, $src1$$Register, $src2$$Register);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -677,9 +653,7 @@ instruct xnorL_reg_reg_b(iRegLNoSp dst, iRegL src1, iRegL src2, immL_M1 m1) %{
 
   ins_cost(ALU_COST);
   ins_encode %{
-    __ xnor($dst$$Register,
-            $src1$$Register,
-            $src2$$Register);
+    __ xnor($dst$$Register, $src1$$Register, $src2$$Register);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -706,8 +680,7 @@ instruct andL_urshiftL_reg_1(iRegLNoSp dst, iRegL src1, iRegIorL2I src2, immL_1 
 
   format %{ "bext  $dst, $src1, $src2\t#@andL_urshiftL_reg_1" %}
   ins_encode %{
-    __ bext($dst$$Register, $src1$$Register,
-            $src2$$Register);
+    __ bext($dst$$Register, $src1$$Register, $src2$$Register);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -720,8 +693,7 @@ instruct orL_reg_lshiftL_1(iRegLNoSp dst, iRegL src, immL_1 one, iRegIorL2I shif
 
   format %{ "bset  $dst, $src, $shift\t#@orL_reg_lshiftL_1" %}
   ins_encode %{
-    __ bset($dst$$Register, $src$$Register,
-            $shift$$Register);
+    __ bset($dst$$Register, $src$$Register, $shift$$Register);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -734,8 +706,7 @@ instruct xorL_reg_lshiftL_1(iRegLNoSp dst, iRegL src, immL_1 one, iRegIorL2I shi
 
   format %{ "binv  $dst, $src, $shift\t#@xorL_reg_lshiftL_1" %}
   ins_encode %{
-    __ binv($dst$$Register, $src$$Register,
-            $shift$$Register);
+    __ binv($dst$$Register, $src$$Register, $shift$$Register);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -748,8 +719,7 @@ instruct andL_reg_lshiftL_1_not(iRegLNoSp dst, iRegL src, immL_1 one, iRegIorL2I
 
   format %{ "bclr  $dst, $src, $shift\t#@andL_reg_lshiftL_1_not" %}
   ins_encode %{
-    __ bclr($dst$$Register, $src$$Register,
-            $shift$$Register);
+    __ bclr($dst$$Register, $src$$Register, $shift$$Register);
   %}
 
   ins_pipe(ialu_reg_reg);
@@ -763,8 +733,7 @@ instruct orL_reg_immL_SingleBit(iRegLNoSp dst, iRegL src, immL_single_set_bit ma
 
   format %{ "bseti  $dst, $src, exact_log2($mask)\t#@orL_reg_immL_SingleBit" %}
   ins_encode %{
-    __ bseti($dst$$Register, $src$$Register,
-             exact_log2_long($mask$$constant));
+    __ bseti($dst$$Register, $src$$Register, exact_log2_long($mask$$constant));
   %}
 
   ins_pipe(ialu_reg_shift);
@@ -777,8 +746,7 @@ instruct xorL_reg_immL_SingleBit(iRegLNoSp dst, iRegL src, immL_single_set_bit m
 
   format %{ "binvi  $dst, $src, exact_log2($mask)\t#@xorL_reg_immL_SingleBit" %}
   ins_encode %{
-    __ binvi($dst$$Register, $src$$Register,
-             exact_log2_long($mask$$constant));
+    __ binvi($dst$$Register, $src$$Register, exact_log2_long($mask$$constant));
   %}
 
   ins_pipe(ialu_reg_shift);
@@ -791,8 +759,7 @@ instruct andL_reg_immL_SingleZero(iRegLNoSp dst, iRegL src, immL_single_clear_bi
 
   format %{ "bclri  $dst, $src, exact_log2(~$mask)\t#@andL_reg_immL_SingleZero" %}
   ins_encode %{
-    __ bclri($dst$$Register, $src$$Register,
-             exact_log2_long(~$mask$$constant));
+    __ bclri($dst$$Register, $src$$Register, exact_log2_long(~$mask$$constant));
   %}
 
   ins_pipe(ialu_reg_shift);
