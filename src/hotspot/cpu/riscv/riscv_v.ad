@@ -288,7 +288,7 @@ instruct loadV(vReg dst, vmemA mem) %{
   ins_encode %{
     VectorRegister dst_reg = as_VectorRegister($dst$$reg);
     loadStore(masm, false, dst_reg,
-              Matcher::vector_element_basic_type(this), as_Register($mem$$base), Matcher::vector_length(this));
+              Matcher::vector_element_basic_type(this), $mem$$base$$Register, Matcher::vector_length(this));
   %}
   ins_pipe(pipe_slow);
 %}
@@ -299,7 +299,7 @@ instruct storeV(vReg src, vmemA mem) %{
   ins_encode %{
     VectorRegister src_reg = as_VectorRegister($src$$reg);
     loadStore(masm, true, src_reg,
-              Matcher::vector_element_basic_type(this, $src), as_Register($mem$$base), Matcher::vector_length(this, $src));
+              Matcher::vector_element_basic_type(this, $src), $mem$$base$$Register, Matcher::vector_length(this, $src));
   %}
   ins_pipe(pipe_slow);
 %}
@@ -580,7 +580,7 @@ instruct vadd_vx(vReg dst, vReg src1, iRegIorL2I src2) %{
     __ vsetvli_helper(bt, Matcher::vector_length(this));
     __ vadd_vx(as_VectorRegister($dst$$reg),
                as_VectorRegister($src1$$reg),
-               as_Register($src2$$reg));
+               $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -592,7 +592,7 @@ instruct vaddL_vx(vReg dst, vReg src1, iRegL src2) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
     __ vadd_vx(as_VectorRegister($dst$$reg),
                as_VectorRegister($src1$$reg),
-               as_Register($src2$$reg));
+               $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -638,7 +638,7 @@ instruct vadd_vx_masked(vReg dst_src, iRegIorL2I src2, vRegMask_V0 v0) %{
     __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vadd_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
-               as_Register($src2$$reg), Assembler::v0_t);
+               $src2$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -650,7 +650,7 @@ instruct vaddL_vx_masked(vReg dst_src, iRegL src2, vRegMask_V0 v0) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vadd_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
-               as_Register($src2$$reg), Assembler::v0_t);
+               $src2$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -740,7 +740,7 @@ instruct vsub_vx(vReg dst, vReg src1, iRegIorL2I src2) %{
     __ vsetvli_helper(bt, Matcher::vector_length(this));
     __ vsub_vx(as_VectorRegister($dst$$reg),
                as_VectorRegister($src1$$reg),
-               as_Register($src2$$reg));
+               $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -752,7 +752,7 @@ instruct vsubL_vx(vReg dst, vReg src1, iRegL src2) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
     __ vsub_vx(as_VectorRegister($dst$$reg),
                as_VectorRegister($src1$$reg),
-               as_Register($src2$$reg));
+               $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -769,7 +769,7 @@ instruct vsub_vx_masked(vReg dst_src, iRegIorL2I src2, vRegMask_V0 v0) %{
     __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsub_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
-               as_Register($src2$$reg), Assembler::v0_t);
+               $src2$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -781,7 +781,7 @@ instruct vsubL_vx_masked(vReg dst_src, iRegL src2, vRegMask_V0 v0) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vsub_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
-               as_Register($src2$$reg), Assembler::v0_t);
+               $src2$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -990,7 +990,7 @@ instruct vand_vx(vReg dst, vReg src1, iRegIorL2I src2) %{
     __ vsetvli_helper(bt, Matcher::vector_length(this));
     __ vand_vx(as_VectorRegister($dst$$reg),
                as_VectorRegister($src1$$reg),
-               as_Register($src2$$reg));
+               $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1003,7 +1003,7 @@ instruct vandL_vx(vReg dst, vReg src1, iRegL src2) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
     __ vand_vx(as_VectorRegister($dst$$reg),
                as_VectorRegister($src1$$reg),
-               as_Register($src2$$reg));
+               $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1052,7 +1052,7 @@ instruct vand_vx_masked(vReg dst_src, iRegIorL2I src, vRegMask_V0 v0) %{
     __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vand_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
-               as_Register($src$$reg), Assembler::v0_t);
+               $src$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1065,7 +1065,7 @@ instruct vandL_vx_masked(vReg dst_src, iRegL src, vRegMask_V0 v0) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vand_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
-               as_Register($src$$reg), Assembler::v0_t);
+               $src$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1144,7 +1144,7 @@ instruct vor_vx(vReg dst, vReg src1, iRegIorL2I src2) %{
     __ vsetvli_helper(bt, Matcher::vector_length(this));
     __ vor_vx(as_VectorRegister($dst$$reg),
               as_VectorRegister($src1$$reg),
-              as_Register($src2$$reg));
+              $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1157,7 +1157,7 @@ instruct vorL_vx(vReg dst, vReg src1, iRegL src2) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
     __ vor_vx(as_VectorRegister($dst$$reg),
               as_VectorRegister($src1$$reg),
-              as_Register($src2$$reg));
+              $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1206,7 +1206,7 @@ instruct vor_vx_masked(vReg dst_src, iRegIorL2I src, vRegMask_V0 v0) %{
     __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vor_vx(as_VectorRegister($dst_src$$reg),
               as_VectorRegister($dst_src$$reg),
-              as_Register($src$$reg), Assembler::v0_t);
+              $src$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1219,7 +1219,7 @@ instruct vorL_vx_masked(vReg dst_src, iRegL src, vRegMask_V0 v0) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vor_vx(as_VectorRegister($dst_src$$reg),
               as_VectorRegister($dst_src$$reg),
-              as_Register($src$$reg), Assembler::v0_t);
+              $src$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1298,7 +1298,7 @@ instruct vxor_vx(vReg dst, vReg src1, iRegIorL2I src2) %{
     __ vsetvli_helper(bt, Matcher::vector_length(this));
     __ vxor_vx(as_VectorRegister($dst$$reg),
                as_VectorRegister($src1$$reg),
-               as_Register($src2$$reg));
+               $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1311,7 +1311,7 @@ instruct vxorL_vx(vReg dst, vReg src1, iRegL src2) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
     __ vxor_vx(as_VectorRegister($dst$$reg),
                as_VectorRegister($src1$$reg),
-               as_Register($src2$$reg));
+               $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1360,7 +1360,7 @@ instruct vxor_vx_masked(vReg dst_src, iRegIorL2I src, vRegMask_V0 v0) %{
     __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vxor_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
-               as_Register($src$$reg), Assembler::v0_t);
+               $src$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1373,7 +1373,7 @@ instruct vxorL_vx_masked(vReg dst_src, iRegL src, vRegMask_V0 v0) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vxor_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
-               as_Register($src$$reg), Assembler::v0_t);
+               $src$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1498,7 +1498,7 @@ instruct vand_notB_vx(vReg dst, vReg src1, iRegIorL2I src2, immI_M1 m1) %{
     __ vsetvli_helper(T_BYTE, Matcher::vector_length(this));
     __ vandn_vx(as_VectorRegister($dst$$reg),
                 as_VectorRegister($src1$$reg),
-                as_Register($src2$$reg));
+                $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1511,7 +1511,7 @@ instruct vand_notS_vx(vReg dst, vReg src1, iRegIorL2I src2, immI_M1 m1) %{
     __ vsetvli_helper(T_SHORT, Matcher::vector_length(this));
     __ vandn_vx(as_VectorRegister($dst$$reg),
                 as_VectorRegister($src1$$reg),
-                as_Register($src2$$reg));
+                $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1524,7 +1524,7 @@ instruct vand_notI_vx(vReg dst, vReg src1, iRegIorL2I src2, immI_M1 m1) %{
     __ vsetvli_helper(T_INT, Matcher::vector_length(this));
     __ vandn_vx(as_VectorRegister($dst$$reg),
                 as_VectorRegister($src1$$reg),
-                as_Register($src2$$reg));
+                $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1537,7 +1537,7 @@ instruct vand_notL_vx(vReg dst, vReg src1, iRegL src2, immL_M1 m1) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
     __ vandn_vx(as_VectorRegister($dst$$reg),
                 as_VectorRegister($src1$$reg),
-                as_Register($src2$$reg));
+                $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -1550,7 +1550,7 @@ instruct vand_notB_vx_masked(vReg dst_src1, iRegIorL2I src2, immI_M1 m1, vRegMas
     __ vsetvli_helper(T_BYTE, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vandn_vx(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
-                as_Register($src2$$reg),
+                $src2$$Register,
                 Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
@@ -1564,7 +1564,7 @@ instruct vand_notS_vx_masked(vReg dst_src1, iRegIorL2I src2, immI_M1 m1, vRegMas
     __ vsetvli_helper(T_SHORT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vandn_vx(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
-                as_Register($src2$$reg),
+                $src2$$Register,
                 Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
@@ -1578,7 +1578,7 @@ instruct vand_notI_vx_masked(vReg dst_src1, iRegIorL2I src2, immI_M1 m1, vRegMas
     __ vsetvli_helper(T_INT, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vandn_vx(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
-                as_Register($src2$$reg),
+                $src2$$Register,
                 Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
@@ -1592,7 +1592,7 @@ instruct vand_notL_vx_masked(vReg dst_src1, iRegL src2, immL_M1 m1, vRegMask_V0 
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vandn_vx(as_VectorRegister($dst_src1$$reg),
                 as_VectorRegister($dst_src1$$reg),
-                as_Register($src2$$reg),
+                $src2$$Register,
                 Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
@@ -2408,7 +2408,7 @@ instruct vmul_vx(vReg dst, vReg src1, iRegIorL2I src2) %{
     __ vsetvli_helper(bt, Matcher::vector_length(this));
     __ vmul_vx(as_VectorRegister($dst$$reg),
                as_VectorRegister($src1$$reg),
-               as_Register($src2$$reg));
+               $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -2420,7 +2420,7 @@ instruct vmulL_vx(vReg dst, vReg src1, iRegL src2) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
     __ vmul_vx(as_VectorRegister($dst$$reg),
                as_VectorRegister($src1$$reg),
-               as_Register($src2$$reg));
+               $src2$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -2437,7 +2437,7 @@ instruct vmul_vx_masked(vReg dst_src, iRegIorL2I src2, vRegMask_V0 v0) %{
     __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vmul_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
-               as_Register($src2$$reg), Assembler::v0_t);
+               $src2$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -2449,7 +2449,7 @@ instruct vmulL_vx_masked(vReg dst_src, iRegL src2, vRegMask_V0 v0) %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vmul_vx(as_VectorRegister($dst_src$$reg),
                as_VectorRegister($dst_src$$reg),
-               as_Register($src2$$reg), Assembler::v0_t);
+               $src2$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -2924,7 +2924,7 @@ instruct replicate(vReg dst, iRegIorL2I src) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     __ vsetvli_helper(bt, Matcher::vector_length(this));
-    __ vmv_v_x(as_VectorRegister($dst$$reg), as_Register($src$$reg));
+    __ vmv_v_x(as_VectorRegister($dst$$reg), $src$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -2935,7 +2935,7 @@ instruct replicateL(vReg dst, iRegL src) %{
   format %{ "replicateL $dst, $src" %}
   ins_encode %{
     __ vsetvli_helper(T_LONG, Matcher::vector_length(this));
-    __ vmv_v_x(as_VectorRegister($dst$$reg), as_Register($src$$reg));
+    __ vmv_v_x(as_VectorRegister($dst$$reg), $src$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -3784,7 +3784,7 @@ instruct vshiftcnt(vReg dst, iRegIorL2I cnt) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     __ vsetvli_helper(bt, Matcher::vector_length(this));
-    __ vmv_v_x(as_VectorRegister($dst$$reg), as_Register($cnt$$reg));
+    __ vmv_v_x(as_VectorRegister($dst$$reg), $cnt$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -3812,7 +3812,7 @@ instruct vrotate_right_vx(vReg dst, vReg src, iRegIorL2I shift) %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     __ vsetvli_helper(bt, Matcher::vector_length(this));
     __ vror_vx(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
-               as_Register($shift$$reg));
+               $shift$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -3855,7 +3855,7 @@ instruct vrotate_right_vx_masked(vReg dst_src, iRegIorL2I shift, vRegMask_V0 v0)
     BasicType bt = Matcher::vector_element_basic_type(this);
     __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vror_vx(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
-               as_Register($shift$$reg), Assembler::v0_t);
+               $shift$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -3899,7 +3899,7 @@ instruct vrotate_left_vx(vReg dst, vReg src, iRegIorL2I shift) %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     __ vsetvli_helper(bt, Matcher::vector_length(this));
     __ vrol_vx(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
-               as_Register($shift$$reg));
+               $shift$$Register);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -3943,7 +3943,7 @@ instruct vrotate_left_vx_masked(vReg dst_src, iRegIorL2I shift, vRegMask_V0 v0) 
     BasicType bt = Matcher::vector_element_basic_type(this);
     __ vsetvli_helper(bt, Matcher::vector_length(this), Assembler::m1, Assembler::mu);
     __ vrol_vx(as_VectorRegister($dst_src$$reg), as_VectorRegister($dst_src$$reg),
-               as_Register($shift$$reg), Assembler::v0_t);
+               $shift$$Register, Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -4398,7 +4398,7 @@ instruct vmaskAllI(vRegMask dst, iRegIorL2I src) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     __ vsetvli_helper(bt, Matcher::vector_length(this));
-    __ vmv_v_x(as_VectorRegister($dst$$reg), as_Register($src$$reg));
+    __ vmv_v_x(as_VectorRegister($dst$$reg), $src$$Register);
     __ vmsne_vx(as_VectorRegister($dst$$reg), as_VectorRegister($dst$$reg), zr);
   %}
   ins_pipe(pipe_slow);
@@ -4427,7 +4427,7 @@ instruct vmaskAllL(vRegMask dst, iRegL src) %{
   ins_encode %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     __ vsetvli_helper(bt, Matcher::vector_length(this));
-    __ vmv_v_x(as_VectorRegister($dst$$reg), as_Register($src$$reg));
+    __ vmv_v_x(as_VectorRegister($dst$$reg), $src$$Register);
     __ vmsne_vx(as_VectorRegister($dst$$reg), as_VectorRegister($dst$$reg), zr);
   %}
   ins_pipe(pipe_slow);
@@ -4648,7 +4648,7 @@ instruct loadV_masked(vReg dst, vmemA mem, vRegMask_V0 v0) %{
   ins_encode %{
     VectorRegister dst_reg = as_VectorRegister($dst$$reg);
     loadStore(masm, false, dst_reg,
-              Matcher::vector_element_basic_type(this), as_Register($mem$$base),
+              Matcher::vector_element_basic_type(this), $mem$$base$$Register,
               Matcher::vector_length(this), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
@@ -4660,7 +4660,7 @@ instruct storeV_masked(vReg src, vmemA mem, vRegMask_V0 v0) %{
   ins_encode %{
     VectorRegister src_reg = as_VectorRegister($src$$reg);
     loadStore(masm, true, src_reg,
-              Matcher::vector_element_basic_type(this, $src), as_Register($mem$$base),
+              Matcher::vector_element_basic_type(this, $src), $mem$$base$$Register,
               Matcher::vector_length(this, $src), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
@@ -5485,7 +5485,7 @@ instruct gather_loadS(vReg dst, indirect mem, vReg idx) %{
   ins_encode %{
     VectorRegister dst_reg = as_VectorRegister($dst$$reg);
     gatherScatter32(masm, false, dst_reg, as_VectorRegister($idx$$reg), dst_reg,
-                    Matcher::vector_element_basic_type(this), as_Register($mem$$base),
+                    Matcher::vector_element_basic_type(this), $mem$$base$$Register,
                     Matcher::vector_length(this));
  %}
   ins_pipe(pipe_slow);
@@ -5499,7 +5499,7 @@ instruct gather_loadD(vReg dst, indirect mem, vReg idx) %{
   ins_encode %{
     VectorRegister dst_reg = as_VectorRegister($dst$$reg);
     gatherScatter64(masm, false, dst_reg, as_VectorRegister($idx$$reg), dst_reg,
-                    Matcher::vector_element_basic_type(this), as_Register($mem$$base),
+                    Matcher::vector_element_basic_type(this), $mem$$base$$Register,
                     Matcher::vector_length(this));
  %}
   ins_pipe(pipe_slow);
@@ -5513,7 +5513,7 @@ instruct gather_loadS_masked(vReg dst, indirect mem, vReg idx, vRegMask_V0 v0, v
   ins_encode %{
     gatherScatter32(masm, false, as_VectorRegister($dst$$reg), as_VectorRegister($idx$$reg),
                     as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this),
-                    as_Register($mem$$base), Matcher::vector_length(this), Assembler::v0_t);
+                    $mem$$base$$Register, Matcher::vector_length(this), Assembler::v0_t);
  %}
   ins_pipe(pipe_slow);
 %}
@@ -5526,7 +5526,7 @@ instruct gather_loadD_masked(vReg dst, indirect mem, vReg idx, vRegMask_V0 v0, v
   ins_encode %{
     gatherScatter64(masm, false, as_VectorRegister($dst$$reg), as_VectorRegister($idx$$reg),
                     as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this),
-                    as_Register($mem$$base), Matcher::vector_length(this), Assembler::v0_t);
+                    $mem$$base$$Register, Matcher::vector_length(this), Assembler::v0_t);
  %}
   ins_pipe(pipe_slow);
 %}
@@ -5541,7 +5541,7 @@ instruct scatter_storeS(indirect mem, vReg src, vReg idx, vReg tmp) %{
   ins_encode %{
     gatherScatter32(masm, true, as_VectorRegister($src$$reg), as_VectorRegister($idx$$reg),
                     as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this, $src),
-                    as_Register($mem$$base), Matcher::vector_length(this, $src));
+                    $mem$$base$$Register, Matcher::vector_length(this, $src));
   %}
   ins_pipe(pipe_slow);
 %}
@@ -5554,7 +5554,7 @@ instruct scatter_storeD(indirect mem, vReg src, vReg idx, vReg tmp) %{
   ins_encode %{
     gatherScatter64(masm, true, as_VectorRegister($src$$reg), as_VectorRegister($idx$$reg),
                     as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this, $src),
-                    as_Register($mem$$base), Matcher::vector_length(this, $src));
+                    $mem$$base$$Register, Matcher::vector_length(this, $src));
   %}
   ins_pipe(pipe_slow);
 %}
@@ -5567,7 +5567,7 @@ instruct scatter_storeS_masked(indirect mem, vReg src, vReg idx, vRegMask_V0 v0,
   ins_encode %{
     gatherScatter32(masm, true, as_VectorRegister($src$$reg), as_VectorRegister($idx$$reg),
                     as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this, $src),
-                    as_Register($mem$$base), Matcher::vector_length(this, $src), Assembler::v0_t);
+                    $mem$$base$$Register, Matcher::vector_length(this, $src), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -5580,7 +5580,7 @@ instruct scatter_storeD_masked(indirect mem, vReg src, vReg idx, vRegMask_V0 v0,
   ins_encode %{
     gatherScatter64(masm, true, as_VectorRegister($src$$reg), as_VectorRegister($idx$$reg),
                     as_VectorRegister($tmp$$reg), Matcher::vector_element_basic_type(this, $src),
-                    as_Register($mem$$base), Matcher::vector_length(this, $src), Assembler::v0_t);
+                    $mem$$base$$Register, Matcher::vector_length(this, $src), Assembler::v0_t);
   %}
   ins_pipe(pipe_slow);
 %}
@@ -5595,9 +5595,9 @@ instruct populateindex(vReg dst, iRegIorL2I src1, iRegIorL2I src2, vReg tmp) %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     Assembler::SEW sew = Assembler::elemtype_to_sew(bt);
     __ vsetvli_helper(bt, Matcher::vector_length(this));
-    __ vmv_v_x(as_VectorRegister($dst$$reg), as_Register($src1$$reg));
+    __ vmv_v_x(as_VectorRegister($dst$$reg), $src1$$Register);
     __ vid_v(as_VectorRegister($tmp$$reg));
-    __ vmacc_vx(as_VectorRegister($dst$$reg), as_Register($src2$$reg), as_VectorRegister($tmp$$reg));
+    __ vmacc_vx(as_VectorRegister($dst$$reg), $src2$$Register, as_VectorRegister($tmp$$reg));
   %}
   ins_pipe(pipe_slow);
 %}
