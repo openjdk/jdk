@@ -26,6 +26,7 @@
 #include "gc/shenandoah/shenandoahAgeCensus.hpp"
 #include "gc/shenandoah/shenandoahClosures.inline.hpp"
 #include "gc/shenandoah/shenandoahCollectorPolicy.hpp"
+#include "gc/shenandoah/shenandoahElasticTask.hpp"
 #include "gc/shenandoah/shenandoahForwarding.inline.hpp"
 #include "gc/shenandoah/shenandoahFreeSet.hpp"
 #include "gc/shenandoah/shenandoahGeneration.hpp"
@@ -183,15 +184,15 @@ bool ShenandoahGenerationalHeap::requires_barriers(stackChunkOop obj) const {
   return false;
 }
 
-void ShenandoahGenerationalHeap::evacuate_collection_set(ShenandoahGeneration* generation) {
-  ShenandoahRegionIterator regions;
-  ShenandoahGenerationalEvacuationTask task(this, generation, &regions, false /* only promote regions */);
+void ShenandoahGenerationalHeap::evacuate_collection_set() {
+  ShenandoahElasticTaskCoordinator* coordinator = control_thread()->reset_task_coordinator();
+  ShenandoahGenerationalEvacuationTask task(this, coordinator, collection_set(), false /* only promote regions */);
   workers()->run_task(&task);
 }
 
-void ShenandoahGenerationalHeap::promote_regions_in_place(ShenandoahGeneration* generation) {
-  ShenandoahRegionIterator regions;
-  ShenandoahGenerationalEvacuationTask task(this, generation, &regions, true /* only promote regions */);
+void ShenandoahGenerationalHeap::promote_regions_in_place() {
+  ShenandoahElasticTaskCoordinator* coordinator = control_thread()->reset_task_coordinator();
+  ShenandoahGenerationalEvacuationTask task(this, coordinator, collection_set(), true /* only promote regions */);
   workers()->run_task(&task);
 }
 
@@ -694,33 +695,30 @@ void ShenandoahGenerationalHeap::coalesce_and_fill_old_regions(bool concurrent) 
   old_generation()->set_parsable(true);
 }
 
-class ShenandoahGenerationalUpdateHeapRefsTask : public WorkerTask {
+class ShenandoahGenerationalUpdateHeapRefsTask : public ShenandoahElasticMonotonicTask {
 private:
   // For update refs, _generation will be young or global. Mixed collections use the young generation.
   ShenandoahGeneration* _generation;
-  ShenandoahGenerationalHeap* _heap;
-  ShenandoahRegionIterator* _regions;
+  ShenandoahRegionIterator _regions;
   ShenandoahRegionChunkIterator* _work_chunks;
 
 public:
-  ShenandoahGenerationalUpdateHeapRefsTask(ShenandoahGeneration* generation,
-                                           ShenandoahRegionIterator* regions,
-                                           ShenandoahRegionChunkIterator* work_chunks) :
-          WorkerTask("Shenandoah Update References"),
-          _generation(generation),
-          _heap(ShenandoahGenerationalHeap::heap()),
-          _regions(regions),
-          _work_chunks(work_chunks)
+  ShenandoahGenerationalUpdateHeapRefsTask(ShenandoahHeap* heap,
+                                           ShenandoahGeneration* generation,
+                                           ShenandoahElasticTaskCoordinator* coordinator,
+                                           ShenandoahRegionChunkIterator* work_chunks)
+    : ShenandoahElasticMonotonicTask(heap, coordinator, "Shenandoah Update References")
+    , _generation(generation)
+    , _work_chunks(work_chunks)
   {
     const bool old_bitmap_stable = _heap->old_generation()->is_mark_complete();
     log_debug(gc, remset)("Update refs, scan remembered set using bitmap: %s", BOOL_TO_STR(old_bitmap_stable));
   }
 
-  void work(uint worker_id) override {
+protected:
+  void do_work(uint worker_id) override {
     ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_update_refs, ShenandoahPhaseTimings::Work, worker_id, true);
-    ShenandoahConcurrentWorkerSession worker_session(worker_id);
-    SuspendibleThreadSetJoiner stsj;
-    do_work<ShenandoahUpdateRefsClosure<true>>(worker_id);
+    do_update_refs<ShenandoahUpdateRefsClosure<true>>(worker_id);
   }
 
 private:
@@ -764,7 +762,7 @@ private:
   }
 
   template<class T>
-  void do_work(uint worker_id) {
+  void do_update_refs(uint worker_id) {
     T cl;
 
     if (worker_id == 0) {
@@ -778,7 +776,7 @@ private:
         return;
       }
 
-      ShenandoahHeapRegion* r = _regions->next();
+      ShenandoahHeapRegion* r = _regions.next();
       if (r == nullptr) {
         break;
       }
@@ -912,13 +910,13 @@ private:
 void ShenandoahGenerationalHeap::update_heap_references(ShenandoahGeneration* generation) {
   assert(!is_full_gc_in_progress(), "Only for concurrent GC");
   ShenandoahRegionChunkIterator work_list(this);
-  ShenandoahRegionIterator update_refs_iterator(this);
-  ShenandoahGenerationalUpdateHeapRefsTask task(generation, &update_refs_iterator, &work_list);
+  ShenandoahElasticTaskCoordinator* coordinator = control_thread()->reset_task_coordinator();
+  ShenandoahGenerationalUpdateHeapRefsTask task(this, generation, coordinator, &work_list);
   workers()->run_task(&task);
 
   if (ShenandoahEnableCardStats) {
     // Only do this if we are collecting card stats
-    const uint nworkers = workers()->active_workers();
+    const uint nworkers = eligible_workers();
     ShenandoahScanRemembered* card_scan = old_generation()->card_scan();
     assert(card_scan != nullptr, "Card table must exist when card stats are enabled");
     card_scan->log_card_stats(nworkers, CARD_STAT_UPDATE_REFS);

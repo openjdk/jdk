@@ -1099,38 +1099,28 @@ public:
   }
 };
 
-class ShenandoahEvacuationTask : public WorkerTask {
-private:
-  ShenandoahHeap* const _sh;
+class ShenandoahEvacuationTask : public ShenandoahElasticMonotonicTask {
   ShenandoahCollectionSet* const _cs;
 public:
-  ShenandoahEvacuationTask(ShenandoahHeap* sh,
-                           ShenandoahCollectionSet* cs) :
-    WorkerTask("Shenandoah Evacuation"),
-    _sh(sh),
+  ShenandoahEvacuationTask(ShenandoahHeap* sh, ShenandoahElasticTaskCoordinator* coordinator, ShenandoahCollectionSet* cs)
+    : ShenandoahElasticMonotonicTask(sh, coordinator, "Shenandoah Evacuation"),
     _cs(cs) {
   }
 
-  void work(uint worker_id) {
+protected:
+  void do_work(uint worker_id) override {
     ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_evac, ShenandoahPhaseTimings::Work, worker_id, true);
-    ShenandoahConcurrentWorkerSession worker_session(worker_id);
-    SuspendibleThreadSetJoiner stsj;
-    do_work();
-  }
-
-private:
-  void do_work() {
-    ShenandoahConcurrentEvacuateRegionObjectClosure cl(_sh);
+    ShenandoahConcurrentEvacuateRegionObjectClosure cl(_heap);
     ShenandoahHeapRegion* r;
     while ((r =_cs->claim_next()) != nullptr) {
       assert(r->has_live(), "Region %zu should have been reclaimed early", r->index());
-      _sh->marked_object_iterate(r, &cl);
+      _heap->marked_object_iterate(r, &cl);
 
       if (ShenandoahCollectorPolicy::should_abandon_evacuations(r)) {
         break;
       }
 
-      if (_sh->check_cancelled_gc_and_yield()) {
+      if (_heap->check_cancelled_gc_and_yield()) {
         break;
       }
     }
@@ -1244,9 +1234,9 @@ void ShenandoahSelfForwardTask::work(uint worker_id) {
   }
 }
 
-void ShenandoahHeap::evacuate_collection_set(ShenandoahGeneration* generation) {
-  assert(generation->is_global(), "Only global generation expected here");
-  ShenandoahEvacuationTask task(this, _collection_set);
+void ShenandoahHeap::evacuate_collection_set() {
+  ShenandoahElasticTaskCoordinator* coordinator = control_thread()->reset_task_coordinator();
+  ShenandoahEvacuationTask task(this, coordinator, _collection_set);
   workers()->run_task(&task);
 }
 
@@ -2278,6 +2268,10 @@ uint ShenandoahHeap::max_workers() {
   return _max_workers;
 }
 
+uint ShenandoahHeap::eligible_workers() const {
+  return checked_cast<uint>(control_thread()->concurrent_worker_count());
+}
+
 void ShenandoahHeap::stop() {
   // The shutdown sequence should be able to terminate when GC is running.
 
@@ -2463,27 +2457,23 @@ ShenandoahVerifier* ShenandoahHeap::verifier() {
   return _verifier;
 }
 
-class ShenandoahUpdateHeapRefsTask : public WorkerTask {
-private:
-  ShenandoahHeap* _heap;
-  ShenandoahRegionIterator* _regions;
+class ShenandoahUpdateHeapRefsTask : public ShenandoahElasticMonotonicTask {
+  ShenandoahRegionIterator _regions;
+
 public:
-  explicit ShenandoahUpdateHeapRefsTask(ShenandoahRegionIterator* regions) :
-    WorkerTask("Shenandoah Update References"),
-    _heap(ShenandoahHeap::heap()),
-    _regions(regions) {
+  explicit ShenandoahUpdateHeapRefsTask(ShenandoahHeap* heap, ShenandoahElasticTaskCoordinator* coordinator)
+    : ShenandoahElasticMonotonicTask(heap, coordinator, "Shenandoah Update References") {
   }
 
-  void work(uint worker_id) {
+protected:
+  void do_work(uint worker_id) override {
     ShenandoahWorkerTimingsTracker timer(ShenandoahPhaseTimings::conc_update_refs, ShenandoahPhaseTimings::Work, worker_id, true);
-    ShenandoahConcurrentWorkerSession worker_session(worker_id);
-    SuspendibleThreadSetJoiner stsj;
-    do_work<ShenandoahUpdateRefsClosure<true>>(worker_id);
+    do_update_refs<ShenandoahUpdateRefsClosure<true>>(worker_id);
   }
 
 private:
   template<class T>
-  void do_work(uint worker_id) {
+  void do_update_refs(uint worker_id) {
     if (worker_id == 0) {
       // We ask the first worker to replenish the Mutator free set by moving regions previously reserved to hold the
       // results of evacuation.  These reserves are no longer necessary because evacuation has completed.
@@ -2497,7 +2487,7 @@ private:
     }
 
     T cl;
-    ShenandoahHeapRegion* r = _regions->next();
+    ShenandoahHeapRegion* r = _regions.next();
     while (r != nullptr) {
       // Regions put into service after final mark will not have an update watermark. Regions with self forwarded objects
       // must also have the references in these objects be updated.
@@ -2509,7 +2499,7 @@ private:
       if (_heap->check_cancelled_gc_and_yield()) {
         return;
       }
-      r = _regions->next();
+      r = _regions.next();
     }
   }
 };
@@ -2517,8 +2507,8 @@ private:
 void ShenandoahHeap::update_heap_references(ShenandoahGeneration* generation) {
   assert(generation->is_global(), "Should only get global generation here");
   assert(!is_full_gc_in_progress(), "Only for concurrent GC");
-  ShenandoahRegionIterator update_refs_iterator(this);
-  ShenandoahUpdateHeapRefsTask task(&update_refs_iterator);
+  ShenandoahElasticTaskCoordinator* coordinator = control_thread()->reset_task_coordinator();
+  ShenandoahUpdateHeapRefsTask task(this, coordinator);
   workers()->run_task(&task);
 }
 

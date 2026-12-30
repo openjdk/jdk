@@ -26,31 +26,31 @@
 #define SHARE_GC_SHENANDOAH_SHENANDOAHGENERATIONALEVACUATIONTASK_HPP
 
 #include "gc/shared/workerThread.hpp"
+#include "gc/shenandoah/shenandoahElasticTask.hpp"
+#include "gc/shenandoah/shenandoahHeap.hpp"
 
 class ShenandoahGeneration;
 class ShenandoahGenerationalHeap;
 class ShenandoahHeapRegion;
-class ShenandoahRegionIterator;
 class ShenandoahCollectionSet;
 
 // Unlike ShenandoahEvacuationTask, this iterates over all regions rather than just the collection set.
-// This is needed in order to promote humongous start regions if age() >= tenure threshold.
-class ShenandoahGenerationalEvacuationTask : public WorkerTask {
-private:
-  ShenandoahGenerationalHeap* const _heap;
-  ShenandoahGeneration* const _generation;
-  ShenandoahRegionIterator* _regions;
+// This is needed in order to promote regions if age() >= tenure threshold.
+class ShenandoahGenerationalEvacuationTask : public ShenandoahElasticMonotonicTask {
+  ShenandoahGenerationalHeap* _heap;
   ShenandoahCollectionSet* _collection_set;
+  ShenandoahRegionIterator _regions;
   bool _only_promote_regions;
 
 public:
-  ShenandoahGenerationalEvacuationTask(ShenandoahGenerationalHeap* sh,
-                                       ShenandoahGeneration* generation,
-                                       ShenandoahRegionIterator* iterator,
+  ShenandoahGenerationalEvacuationTask(ShenandoahGenerationalHeap* heap,
+                                       ShenandoahElasticTaskCoordinator* coordinator,
+                                       ShenandoahCollectionSet* collection_set,
                                        bool only_promote_regions);
-  void work(uint worker_id) override;
+protected:
+  void do_work(uint worker_id) override;
+
 private:
-  void do_work();
   void promote_regions();
   void evacuate_and_promote_regions();
 };
