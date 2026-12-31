@@ -5190,11 +5190,13 @@ bool Compile::needs_clinit_barrier(ciInstanceKlass* holder, ciMethod* accessing_
   }
   if (holder->is_being_initialized() || do_clinit_barriers()) {
     if (accessing_method->holder() == holder) {
-      // Access inside a class. The barrier can be elided when access happens in <clinit>,
-      // <init>, or a static method. In all those cases, there was an initialization
-      // barrier on the holder klass passed.
+      // Access inside the holder class. No class initialization barrier is
+      // needed in <clinit> or static methods, but <init> is different: an
+      // initialized subclass can invoke it while the holder is still being
+      // initialized by another thread (JVMS 5.5). Keep the barrier unless the
+      // holder is final.
       if (accessing_method->is_class_initializer() ||
-          accessing_method->is_object_constructor() ||
+          (accessing_method->is_object_constructor() && holder->is_final()) ||
           accessing_method->is_static()) {
         return false;
       }
