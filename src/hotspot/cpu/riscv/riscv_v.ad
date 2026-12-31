@@ -5857,7 +5857,7 @@ instruct vmask_fromlong(vRegMask dst, iRegL src) %{
 //   ins_pipe(pipe_slow);
 // %}
 
-instruct cmovI_vtest_anytrue_negate(iRegINoSp dst, cmpOp cop, vRegMask op1, vRegMask op2, immI_0 zero, immI_1 one) %{
+instruct cmovI_vtest_anytrue_negate(iRegINoSp dst, cmpOpEqNe cop, vRegMask op1, vRegMask op2, immI_0 zero, immI_1 one) %{
   predicate(n->in(1)->in(1)->as_Bool()->_test._test == BoolTest::eq &&
             static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::ne);
   match(Set dst (CMoveI (Binary cop (VectorTest op1 op2)) (Binary one zero)));
@@ -5892,7 +5892,7 @@ instruct cmovI_vtest_anytrue_negate(iRegINoSp dst, cmpOp cop, vRegMask op1, vReg
 //   ins_pipe(pipe_slow);
 // %}
 
-instruct cmovI_vtest_alltrue_negate(iRegINoSp dst, cmpOp cop, vRegMask op1, vRegMask op2, immI_0 zero, immI_1 one) %{
+instruct cmovI_vtest_alltrue_negate(iRegINoSp dst, cmpOpEqNe cop, vRegMask op1, vRegMask op2, immI_0 zero, immI_1 one) %{
   predicate(n->in(1)->in(1)->as_Bool()->_test._test == BoolTest::ne &&
             static_cast<const VectorTestNode*>(n->in(1)->in(2))->get_predicate() == BoolTest::overflow);
   match(Set dst (CMoveI (Binary cop (VectorTest op1 op2)) (Binary one zero)));
