@@ -722,7 +722,8 @@ public class TestFloat16ScalarOperations {
     @IR(counts = {IRNode.FMA_HF, " 0 ", IRNode.REINTERPRET_S2HF, " 0 ", IRNode.REINTERPRET_HF2S, " 0 "},
         applyIfCPUFeatureAnd = {"fphp", "true", "asimdhp", "true"},
         // On Windows, both GCC and MSVC don't set __STDC_IEC_559__, so FMAs on constants are not folded.
-        applyIfPlatform = {"windows", "false"})
+        // On macOS, Apple Clang does not define __STDC_IEC_559__, so FMAs on constants are not folded.
+        applyIfPlatformAnd = {"windows", "false", "mac", "false"})
     @Warmup(10000)
     public void testFMAConstantFolding() {
         // If any argument is NaN, the result is NaN.
@@ -761,10 +762,14 @@ public class TestFloat16ScalarOperations {
         applyIfCPUFeatureOr = {"avx512_fp16", "true", "zfh", "true"},
         // On Windows, both GCC and MSVC don't set __STDC_IEC_559__, so FMAs on constants are not folded.
         applyIfPlatform = {"windows", "false"})
-    @IR(failOn = {IRNode.ADD_HF, IRNode.SUB_HF, IRNode.MUL_HF, IRNode.DIV_HF, IRNode.SQRT_HF, IRNode.FMA_HF},
+    @IR(failOn = {IRNode.ADD_HF, IRNode.SUB_HF, IRNode.MUL_HF, IRNode.DIV_HF, IRNode.SQRT_HF},
+        applyIfCPUFeatureAnd = {"fphp", "true", "asimdhp", "true"},
+        applyIfPlatform = {"windows", "false"})
+    @IR(failOn = {IRNode.FMA_HF},
         applyIfCPUFeatureAnd = {"fphp", "true", "asimdhp", "true"},
         // On Windows, both GCC and MSVC don't set __STDC_IEC_559__, so FMAs on constants are not folded.
-        applyIfPlatform = {"windows", "false"})
+        // On macOS, Apple Clang does not define __STDC_IEC_559__, so FMAs on constants are not folded.
+        applyIfPlatformAnd = {"windows", "false", "mac", "false"})
     @Warmup(10000)
     public void testRounding1() {
         dst[0] = float16ToRawShortBits(add(RANDOM1, RANDOM2));

@@ -2525,7 +2525,9 @@ NOINLINE intptr_t* Thaw<ConfigT>::thaw_slow(stackChunkOop chunk, Continuation::t
         log_develop_trace(continuations, preempt)("Failed to acquire monitor, unmounting again");
         return push_cleanup_continuation();
       }
-      chunk = _cont.tail();  // reload oop in case of safepoint in resume_operation (if posting JVMTI events).
+      // Reload oop and _barriers in case of safepoint in resume_operation (if posting JVMTI events)
+      chunk = _cont.tail();
+      _barriers = chunk->requires_barriers();
       JVMTI_ONLY(assert(_thread->contended_entered_monitor() == nullptr || _thread->contended_entered_monitor() == mon, ""));
     } else {
       // Preemption cancelled on moniterenter or ObjectLocker case. We
@@ -2536,8 +2538,10 @@ NOINLINE intptr_t* Thaw<ConfigT>::thaw_slow(stackChunkOop chunk, Continuation::t
       preempt_kind = Continuation::monitorenter;
     }
 
-    // Call this first to avoid racing with GC threads later when modifying the chunk flags.
-    relativize_chunk_concurrently(chunk);
+    if (_barriers) {
+      // Call this first to avoid racing with GC threads later when modifying the chunk flags.
+      relativize_chunk_concurrently(chunk);
+    }
 
     if (chunk->at_klass_init()) {
       preempt_kind = Continuation::object_locker;
@@ -2552,7 +2556,7 @@ NOINLINE intptr_t* Thaw<ConfigT>::thaw_slow(stackChunkOop chunk, Continuation::t
     }
     chunk->set_preempted(false);
     retry_fast_path = true;
-  } else {
+  } else if (_barriers) {
     relativize_chunk_concurrently(chunk);
   }
 
@@ -2768,6 +2772,9 @@ void ThawBase::clear_bitmap_bits(address start, address end) {
 }
 
 intptr_t* ThawBase::handle_preempted_continuation(intptr_t* sp, Continuation::preempt_kind preempt_kind, bool fast_case) {
+  assert(Continuation::continuation_scope(_cont.continuation()) == java_lang_VirtualThread::vthread_scope(), "invalid scope");
+  assert(java_lang_VirtualThread::state(_thread->vthread()) == java_lang_VirtualThread::RUNNING, "wrong state for vthread");
+
   frame top(sp);
   assert(top.pc() == ContinuationHelper::return_address_at(sp - frame::sender_sp_ret_address_offset()), "");
   DEBUG_ONLY(verify_frame_kind(top, preempt_kind);)
@@ -2775,18 +2782,15 @@ intptr_t* ThawBase::handle_preempted_continuation(intptr_t* sp, Continuation::pr
 
   // Finish the VTMS transition.
   assert(_thread->is_in_vthread_transition(), "must be");
-  bool is_vthread = Continuation::continuation_scope(_cont.continuation()) == java_lang_VirtualThread::vthread_scope();
-  if (is_vthread) {
 #if INCLUDE_JVMTI
-    if (MountUnmountDisabler::notify_jvmti_events()) {
-      jvmti_mount_end(_thread, _cont, top, preempt_kind);
-    } else
+  if (MountUnmountDisabler::notify_jvmti_events()) {
+    jvmti_mount_end(_thread, _cont, top, preempt_kind);
+  } else
 #endif
-    { // Faster version of MountUnmountDisabler::end_transition() to avoid
-      // unnecessary extra instructions from jvmti_mount_end().
-      java_lang_Thread::set_is_in_vthread_transition(_thread->vthread(), false);
-      _thread->set_is_in_vthread_transition(false);
-    }
+  { // Faster version of MountUnmountDisabler::end_transition() to avoid
+    // unnecessary extra instructions from jvmti_mount_end().
+    java_lang_Thread::set_is_in_vthread_transition(_thread->vthread(), false);
+    _thread->set_is_in_vthread_transition(false);
   }
 
   if (fast_case) {

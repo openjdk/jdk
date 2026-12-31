@@ -433,7 +433,6 @@ private:
   const TypePtr* in_adr_type_impl() const final;
 
   // Call "get_base_and_disp" to decide which category of memory is used here.
-  void verify_adr_type(const TypePtr* declared, const TypePtr* verify) const;
   const TypePtr* compute_adr_type_from_inputs() const;
 };
 
@@ -478,9 +477,6 @@ public:
   virtual const class Type* bottom_type() const { return TypeRawPtr::NOTNULL; }
   virtual uint ideal_reg() const { return Op_RegP; }
   virtual uint oper_input_base() const { return 1; }
-
-  virtual bool requires_postalloc_expand() const;
-  virtual void postalloc_expand(GrowableArray <Node *> *nodes, PhaseRegAlloc *ra_);
 
   virtual void emit(C2_MacroAssembler* masm, PhaseRegAlloc* ra_) const;
   virtual uint size(PhaseRegAlloc* ra_) const;

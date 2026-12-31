@@ -26,7 +26,6 @@
 #include "gc/shenandoah/heuristics/shenandoahAdaptiveHeuristics.hpp"
 #include "gc/shenandoah/heuristics/shenandoahAggressiveHeuristics.hpp"
 #include "gc/shenandoah/heuristics/shenandoahCompactHeuristics.hpp"
-#include "gc/shenandoah/heuristics/shenandoahStaticHeuristics.hpp"
 #include "gc/shenandoah/mode/shenandoahMode.hpp"
 
 ShenandoahModeFlag::Mode ShenandoahModeFlag::_value = Mode::GENERATIONAL;
@@ -50,9 +49,10 @@ ShenandoahHeuristics* ShenandoahMode::initialize_heuristics(ShenandoahSpaceInfo*
   switch (ShenandoahHeuristicsFlag::value()) {
     case ShenandoahHeuristicsFlag::Heuristic::AGGRESSIVE:
       return new ShenandoahAggressiveHeuristics(space_info);
-    case ShenandoahHeuristicsFlag::Heuristic::STATIC:
-      return new ShenandoahStaticHeuristics(space_info);
     case ShenandoahHeuristicsFlag::Heuristic::ADAPTIVE:
+    case ShenandoahHeuristicsFlag::Heuristic::PASSIVE:
+      // Passive flag gets regular heuristics for collection set construction, but
+      // adaptive heuristic triggers will be suppressed.
       return new ShenandoahAdaptiveHeuristics(space_info);
     case ShenandoahHeuristicsFlag::Heuristic::COMPACT:
       return new ShenandoahCompactHeuristics(space_info);

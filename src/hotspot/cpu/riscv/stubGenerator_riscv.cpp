@@ -1036,56 +1036,52 @@ class StubGenerator: public StubCodeGenerator {
   typedef void (MacroAssembler::*copy_insn)(Register Rd, const Address &adr, Register temp);
 
   void copy_memory_v(Register s, Register d, Register count, int step) {
-    bool is_backward = step < 0;
+    assert(step != 0, "step must not be zero");
+    const bool is_forward = step > 0;
     int granularity = g_uabs(step);
 
-    const Register src = x30, dst = x31, vl = x14, cnt = x15, tmp1 = x16, tmp2 = x17;
-    assert_different_registers(s, d, cnt, vl, tmp1, tmp2);
+    const Register src = x30, dst = x31, vl = x14, cnt = x15;
+    assert_different_registers(s, d, count, src, dst, cnt, vl);
     Assembler::SEW sew = Assembler::elembytes_to_sew(granularity);
     // Use a 128-byte tuning target for vector group capacity, with a minimum LMUL of m1.
     const int vector_length = static_cast<int>(VM_Version::initial_vector_length());
     const int lmul_multiplier = MAX2(128 / vector_length, 1);
     const Assembler::LMUL lmul = static_cast<Assembler::LMUL>(exact_log2(lmul_multiplier));
-    Label loop_forward, loop_backward, done;
 
-    __ mv(dst, d);
-    __ mv(src, s);
-    __ mv(cnt, count);
+    if (is_forward) {
+      Label loop;
+      __ mv(dst, d);
+      __ mv(src, s);
+      __ mv(cnt, count);
 
-    __ bind(loop_forward);
-    __ vsetvli(vl, cnt, sew, lmul);
-    if (is_backward) {
-      __ bne(vl, cnt, loop_backward);
-    }
-
-    __ vlex_v(v0, src, sew);
-    __ sub(cnt, cnt, vl);
-    if (sew != Assembler::e8) {
-      // when sew == e8 (e.g., elem size is 1 byte), slli R, R, 0 is a nop and unnecessary
-      __ slli(vl, vl, sew);
-    }
-    __ add(src, src, vl);
-
-    __ vsex_v(v0, dst, sew);
-    __ add(dst, dst, vl);
-    __ bnez(cnt, loop_forward);
-
-    if (is_backward) {
-      __ j(done);
-
-      __ bind(loop_backward);
-      __ sub(t0, cnt, vl);
-      if (sew != Assembler::e8) {
-        // when sew == e8 (e.g., elem size is 1 byte), slli R, R, 0 is a nop and unnecessary
-        __ slli(t0, t0, sew);
-      }
-      __ add(tmp1, s, t0);
-      __ vlex_v(v0, tmp1, sew);
-      __ add(tmp2, d, t0);
-      __ vsex_v(v0, tmp2, sew);
+      __ bind(loop);
+      __ vsetvli(vl, cnt, sew, lmul);
+      __ vlex_v(v0, src, sew);
       __ sub(cnt, cnt, vl);
-      __ bnez(cnt, loop_forward);
-      __ bind(done);
+      // Reuse vl as the byte increment for both src and dst.
+      if (sew != Assembler::e8) {
+        __ slli(vl, vl, sew);
+      }
+      __ add(src, src, vl);
+      __ vsex_v(v0, dst, sew);
+      __ add(dst, dst, vl);
+      __ bnez(cnt, loop);
+    } else {
+      Label loop;
+      __ mv(cnt, count);
+
+      __ bind(loop);
+      __ vsetvli(vl, cnt, sew, lmul);
+      __ sub(cnt, cnt, vl);
+      // For multi-byte elements, reuse vl as the byte offset from the buffer starts.
+      if (sew != Assembler::e8) {
+        __ slli(vl, cnt, sew);
+      }
+      __ add(src, s, sew == Assembler::e8 ? cnt : vl);
+      __ vlex_v(v0, src, sew);
+      __ add(dst, d, sew == Assembler::e8 ? cnt : vl);
+      __ vsex_v(v0, dst, sew);
+      __ bnez(cnt, loop);
     }
   }
 
@@ -3687,7 +3683,7 @@ class StubGenerator: public StubCodeGenerator {
     __ vsetivli(x0, 1, Assembler::e8, Assembler::m1);
     __ vmv_v_i(v0, MASK_VALUE);
 
-    __ vsetivli(x0, 4, Assembler::e32, Assembler::m1);
+    __ vsetivli(x0, 4, Assembler::e32, Assembler::m1, Assembler::mu);
     // load keys to working_vregs according to round
     aes_load_keys(key, working_vregs, round);
 
@@ -3923,9 +3919,8 @@ class StubGenerator: public StubCodeGenerator {
       __ bind(LOAD_LAST);   // cnt2 = 1..7 characters left
 
       __ subi(cnt2, cnt2, wordSize); // cnt2 is now an offset in strL which points to last 8 bytes
-      __ slli(t0, cnt2, 1);     // t0 is now an offset in strU which points to last 16 bytes
       __ add(strL, strL, cnt2); // Address of last 8 bytes in Latin1 string
-      __ add(strU, strU, t0);   // Address of last 16 bytes in UTF-16 string
+      __ shift_left_add(strU, cnt2, strU, 1, t0);
       __ load_int_misaligned(tmpL, Address(strL), t0, false);
       __ load_long_misaligned(tmpU, Address(strU), t0, 2);
       __ inflate_lo32(tmp3, tmpL);
@@ -4968,7 +4963,8 @@ class StubGenerator: public StubCodeGenerator {
       // cad(zr, tmp0, Rlo_mn);
       subi(t0, tmp0, 1);
       sltu(t0, t0, tmp0); // Set carry iff tmp0 is nonzero
-      cadc(tmp0, tmp1, Rhi_mn, t0);
+      add(t0, Rhi_mn, t0);
+      cad(tmp0, tmp1, t0, t0);
       add(tmp1, tmp2, t0);
       mv(tmp2, zr);
     }
@@ -5017,13 +5013,12 @@ class StubGenerator: public StubCodeGenerator {
       // As soon as we know the least significant digit of our result,
       // store it.
       // Pm_base[i-len] = tmp0;
-      // Rj as temp register
-      slli(Rj, Rj, LogBytesPerWord);
-      add(Rj, Pm_base, Rj);
+      shift_left_add(Rj, Rj, Pm_base, LogBytesPerWord);
       sd(tmp0, Address(Rj));
 
       // tmp0 = tmp1; tmp1 = tmp2; tmp2 = 0;
-      cadc(tmp0, tmp1, Rhi_mn, t0); // The pending m*n, high part
+      add(t0, Rhi_mn, t0);
+      cad(tmp0, tmp1, t0, t0); // The pending m*n, high part
       add(tmp1, tmp2, t0);
       mv(tmp2, zr);
     }
@@ -5053,8 +5048,7 @@ class StubGenerator: public StubCodeGenerator {
             add(Rm, Rm, t0);
             add(Rm, Rm, Rn);
             sltu(t0, Rm, Rn);
-            slli(Rn, i, LogBytesPerWord); // Rn as temp register
-            add(Rn, Pm_base, Rn);
+            shift_left_add(Rn, i, Pm_base, LogBytesPerWord);
             sd(Rm, Address(Rn));
             addi(i, i, 1);
             slli(Rn, i, LogBytesPerWord);
@@ -5161,7 +5155,8 @@ class StubGenerator: public StubCodeGenerator {
       // cad(zr, tmp, Rlo_mn);
       subi(t0, tmp0, 1);
       sltu(t0, t0, tmp0); // Set carry iff tmp0 is nonzero
-      cadc(tmp0, tmp1, Rhi_mn, t0);
+      add(t0, Rhi_mn, t0);
+      cad(tmp0, tmp1, t0, t0);
       add(tmp1, tmp2, t0);
       mv(tmp2, zr);
     }
@@ -5170,7 +5165,8 @@ class StubGenerator: public StubCodeGenerator {
     void acc(Register Rhi, Register Rlo,
              Register tmp0, Register tmp1, Register tmp2) {
       cad(tmp0, tmp0, Rlo, t0);
-      cadc(tmp1, tmp1, Rhi, t0);
+      add(t0, Rhi, t0);
+      cad(tmp1, tmp1, t0, t0);
       add(tmp2, tmp2, t0);
     }
 
@@ -7177,8 +7173,7 @@ class StubGenerator: public StubCodeGenerator {
     // when the first data (at index 0) fails, no need to process data anymore
     __ beqz(failedIdx, FailureAtIdx0);
     __ vsetvli(x0, failedIdx, Assembler::e8, lmul, Assembler::mu, Assembler::tu);
-    __ slli(stepDst, failedIdx, 1);
-    __ add(stepDst, failedIdx, stepDst);
+    __ shift_left_add(stepDst, failedIdx, failedIdx, 1);
     __ BIND(NoFailure);
 
     //   3. compute the decoded data: vr(4) => vr(3)
@@ -7899,7 +7894,10 @@ static const int64_t right_3_bits = right_n_bits(3);
       __ ld(S_1, Address(input_start, wordSize));
 
       __ cad(S_0, S_0, U_0, t1); // Add U_0 to S_0 with carry output to t1
-      __ cadc(S_1, S_1, U_1, t1); // Add U_1 with carry to S_1 with carry output to t1
+      // Add U_1 with carry to S_1 with carry output to t1
+      __ cad(S_1, S_1, U_1, S_2);
+      __ cad(S_1, S_1, t1, t1);
+      __ orr(t1, t1, S_2);
       __ add(S_2, U_2, t1);
 
       __ addi(S_2, S_2, 1);

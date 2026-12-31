@@ -71,8 +71,7 @@ void CallGenerator::mark_projs_not_dead_loop_safe(Node* ret) const {
   CallNode* call = call_node();
   if (ret->is_Proj() && ret->in(0) == call) {
     ret->mark_not_dead_loop_safe();
-  } else if (ret->isa_ValueType()) {
-    ValueTypeNode* vt = ret->as_ValueType();
+  } else if (ValueTypeNode* vt = ret->isa_ValueType(); vt != nullptr) {
     Node* oop = vt->get_oop();
     if (oop->is_Proj() && oop->in(0) == call) {
       oop->mark_not_dead_loop_safe();
@@ -1640,8 +1639,7 @@ JVMState* UncommonTrapCallGenerator::generate(JVMState* jvms) {
     // Don't allow uncommon_trap to override our decision to recompile in the event
     // of a class cast failure for a monomorphic call as it will never let us convert
     // the call to either bi-morphic or megamorphic and can lead to unc-trap loops
-    bool keep_exact_action = true;
-    kit.uncommon_trap(_reason, _action, nullptr, "monomorphic vcall checkcast", false, keep_exact_action);
+    kit.uncommon_trap(_reason, _action, nullptr, "monomorphic vcall checkcast");
   } else {
     kit.uncommon_trap(_reason, _action);
   }

@@ -183,13 +183,13 @@ Node* Parse::array_store_check(const Type*& elemtype) {
     Deoptimization::DeoptReason reason = Deoptimization::Reason_none;
     // Try to cast the array to an exact type from profile data. First
     // check the speculative type.
-    if (ary_spec != nullptr && !too_many_traps(Deoptimization::Reason_speculate_class_check)) {
+    if (ary_spec != nullptr && !too_many_traps_or_recompiles(Deoptimization::Reason_speculate_class_check)) {
       extak = TypeKlassPtr::make(ary_spec)->as_aryklassptr();
       reason = Deoptimization::Reason_speculate_class_check;
     } else if (UseArrayLoadStoreProfile) {
       // No speculative type: check profile data at this bci.
       reason = Deoptimization::Reason_class_check;
-      if (!too_many_traps(reason)) {
+      if (!too_many_traps_or_recompiles(reason)) {
         ciKlass* array_type = nullptr;
         ciKlass* element_type = nullptr;
         ProfilePtrKind element_ptr = ProfileMaybeNull;
@@ -200,7 +200,7 @@ Node* Parse::array_store_check(const Type*& elemtype) {
           extak = TypeKlassPtr::make(array_type)->as_aryklassptr();
         }
       }
-    } else if (!too_many_traps(Deoptimization::Reason_array_check) && tak->is_aryklassptr()) {
+    } else if (!too_many_traps_or_recompiles(Deoptimization::Reason_array_check) && tak->is_aryklassptr()) {
       // If the compiler has determined that the type of array 'ary' (represented
       // by 'array_klass') is java/lang/Object, the compiler must not assume that
       // the array 'ary' is monomorphic.
@@ -348,8 +348,7 @@ void Parse::do_new() {
 // Debug dump of the mapping from address types to MergeMemNode indices.
 void Parse::dump_map_adr_mem() const {
   tty->print_cr("--- Mapping from address types to memory Nodes ---");
-  MergeMemNode *mem = map() == nullptr ? nullptr : (map()->memory()->is_MergeMem() ?
-                                      map()->memory()->as_MergeMem() : nullptr);
+  MergeMemNode* mem = map() == nullptr ? nullptr : map()->memory()->isa_MergeMem();
   for (uint i = 0; i < (uint)C->num_alias_types(); i++) {
     C->alias_type(i)->print_on(tty);
     tty->print("\t");

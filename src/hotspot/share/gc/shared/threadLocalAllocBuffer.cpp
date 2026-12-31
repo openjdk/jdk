@@ -448,11 +448,11 @@ void ThreadLocalAllocStats::publish() {
     _perf_num_allocating_threads      ->set_value(_num_allocating_threads);
     _perf_total_num_refills           ->set_value(_total_num_refills);
     _perf_max_num_refills             ->set_value(_max_num_refills);
-    _perf_total_allocated_size        ->set_value(_total_allocated_size);
-    _perf_total_gc_waste              ->set_value(_total_gc_waste);
-    _perf_max_gc_waste                ->set_value(_max_gc_waste);
-    _perf_total_refill_waste          ->set_value(_total_refill_waste);
-    _perf_max_refill_waste            ->set_value(_max_refill_waste);
+    _perf_total_allocated_size        ->set_value(_total_allocated_size * HeapWordSize);
+    _perf_total_gc_waste              ->set_value(_total_gc_waste * HeapWordSize);
+    _perf_max_gc_waste                ->set_value(_max_gc_waste * HeapWordSize);
+    _perf_total_refill_waste          ->set_value(_total_refill_waste * HeapWordSize);
+    _perf_max_refill_waste            ->set_value(_max_refill_waste * HeapWordSize);
     _perf_total_num_slow_allocations  ->set_value(_total_num_slow_allocations);
     _perf_max_num_slow_allocations    ->set_value(_max_num_slow_allocations);
   }

@@ -1,6 +1,6 @@
 //
 // Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
-// Copyright (c) 2020, 2023, Huawei Technologies Co., Ltd. All rights reserved.
+// Copyright (c) 2020, 2026, Huawei Technologies Co., Ltd. All rights reserved.
 // DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
 //
 // This code is free software; you can redistribute it and/or modify it
@@ -36,24 +36,39 @@ source %{
 static void z_color(MacroAssembler* masm, Register dst, Register src, Register tmp) {
   assert_different_registers(dst, tmp);
 
+  const Register color = src == noreg ? dst : tmp;
   __ relocate(barrier_Relocation::spec(), [&] {
-    __ li16u(tmp, barrier_Relocation::unpatched);
+    __ li16u(color, barrier_Relocation::unpatched);
   }, ZBarrierRelocationFormatStoreGoodBits);
-  __ slli(dst, src, ZPointerLoadShift);
-  __ orr(dst, dst, tmp);
+  if (src != noreg) {
+    __ slli(dst, src, ZPointerLoadShift);
+    __ orr(dst, dst, tmp);
+  }
 }
 
 static void z_uncolor(MacroAssembler* masm, Register ref) {
   __ srli(ref, ref, ZPointerLoadShift);
 }
 
-static void check_color(MacroAssembler* masm, Register ref, bool on_non_strong, Register result) {
+static void check_color(MacroAssembler* masm, Register ref, bool on_non_strong, Register result, Label& good) {
   int format = on_non_strong ? ZBarrierRelocationFormatMarkBadMask
                              : ZBarrierRelocationFormatLoadBadMask;
+  if (!on_non_strong) {
+    // The load bad mask is a single bit; shift it into the sign bit so the good check is a plain
+    // bgez. The GC patches the shamt field when the remapped bit changes. The raw _slli form must
+    // be used: for the zero unpatched shamt the slli wrapper emits a register move, leaving no
+    // shamt field for the patcher.
+    __ relocate(barrier_Relocation::spec(), [&] {
+      __ _slli(result, ref, barrier_Relocation::unpatched);
+    }, format);
+    __ bgez(result, good);
+    return;
+  }
   __ relocate(barrier_Relocation::spec(), [&] {
     __ li16u(result, barrier_Relocation::unpatched);
   }, format);
   __ andr(result, ref, result);
+  __ beqz(result, good);
 }
 
 static void z_load_barrier(MacroAssembler* masm, const MachNode* node, Address ref_addr, Register ref, Register tmp) {
@@ -69,8 +84,7 @@ static void z_load_barrier(MacroAssembler* masm, const MachNode* node, Address r
 
   ZLoadBarrierStubC2* const stub = ZLoadBarrierStubC2::create(node, ref_addr, ref);
   Label good;
-  check_color(masm, ref, on_non_strong, tmp);
-  __ beqz(tmp, good);
+  check_color(masm, ref, on_non_strong, tmp, good);
   __ j(*stub->entry());
 
   __ bind(good);
@@ -100,7 +114,7 @@ instruct zLoadP(iRegPNoSp dst, memory mem, iRegPNoSp tmp, rFlagsReg cr)
   effect(TEMP dst, TEMP tmp, KILL cr);
   ins_is_late_expanded_null_check_candidate(true);
 
-  ins_cost(4 * DEFAULT_COST);
+  ins_cost(LOAD_COST);
 
   format %{ "ld  $dst, $mem, #@zLoadP" %}
 
@@ -140,11 +154,29 @@ instruct zStoreP(memory mem, iRegP src, iRegPNoSp tmp1, iRegPNoSp tmp2, rFlagsRe
   match(Set mem (StoreP mem src));
   effect(TEMP tmp1, TEMP tmp2, KILL cr);
 
-  ins_cost(125); // XXX
-  format %{ "sd    $mem, $src\t# ptr" %}
+  ins_cost(STORE_COST + DEFAULT_COST); // Ensure more expensive than zStorePNull
+  format %{ "sd    $src, $mem\t# ptr, #@zStoreP" %}
   ins_encode %{
     const Address ref_addr(as_Register($mem$$base), $mem$$disp);
     z_store_barrier(masm, this, ref_addr, $src$$Register, $tmp1$$Register, $tmp2$$Register, false /* is_atomic */);
+    __ sd($tmp1$$Register, ref_addr);
+  %}
+  ins_pipe(pipe_serial);
+%}
+
+// Store Null Pointer
+instruct zStorePNull(memory mem, immP_0 zero, iRegPNoSp tmp1, iRegPNoSp tmp2, rFlagsReg cr)
+%{
+  predicate(UseZGC && !needs_releasing_store(n) && n->as_Store()->barrier_data() != 0);
+  match(Set mem (StoreP mem zero));
+  effect(TEMP tmp1, TEMP tmp2, KILL cr);
+
+  ins_cost(STORE_COST);
+  format %{ "mv    $tmp1, 0\n\t"
+            "sd    $tmp1, $mem\t# ptr, #@zStorePNull" %}
+  ins_encode %{
+    const Address ref_addr(as_Register($mem$$base), $mem$$disp);
+    z_store_barrier(masm, this, ref_addr, noreg, $tmp1$$Register, $tmp2$$Register, false /* is_atomic */);
     __ sd($tmp1$$Register, ref_addr);
   %}
   ins_pipe(pipe_serial);
@@ -156,11 +188,28 @@ instruct zStorePVolatile(indirect mem, iRegP src, iRegPNoSp tmp1, iRegPNoSp tmp2
   match(Set mem (StoreP mem src));
   effect(TEMP tmp1, TEMP tmp2, KILL cr);
 
-  ins_cost(VOLATILE_REF_COST);
-  format %{ "sd.rl  $mem, $src\t# ptr, #@zStorePVolatile" %}
+  ins_cost(VOLATILE_REF_COST + DEFAULT_COST); // Ensure more expensive than zStorePVolatileNull
+  format %{ "sd.rl  $src, $mem\t# ptr, #@zStorePVolatile" %}
   ins_encode %{
     guarantee($mem$$disp == 0, "impossible encoding");
     z_store_barrier(masm, this, Address($mem$$Register), $src$$Register, $tmp1$$Register, $tmp2$$Register, false /* is_atomic */);
+    __ sd_rl($tmp1$$Register, $mem$$Register);
+  %}
+  ins_pipe(pipe_serial);
+%}
+
+instruct zStorePVolatileNull(indirect mem, immP_0 zero, iRegPNoSp tmp1, iRegPNoSp tmp2, rFlagsReg cr)
+%{
+  predicate(UseZGC && needs_releasing_store(n) && n->as_Store()->barrier_data() != 0);
+  match(Set mem (StoreP mem zero));
+  effect(TEMP tmp1, TEMP tmp2, KILL cr);
+
+  ins_cost(VOLATILE_REF_COST);
+  format %{ "mv    $tmp1, 0\n\t"
+            "sd.rl  $tmp1, $mem\t# ptr, #@zStorePVolatileNull" %}
+  ins_encode %{
+    guarantee($mem$$disp == 0, "impossible encoding");
+    z_store_barrier(masm, this, Address($mem$$Register), noreg, $tmp1$$Register, $tmp2$$Register, false /* is_atomic */);
     __ sd_rl($tmp1$$Register, $mem$$Register);
   %}
   ins_pipe(pipe_serial);

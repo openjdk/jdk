@@ -367,8 +367,7 @@ void Compile::remove_useless_late_inlines(GrowableArray<CallGenerator*>* inlines
   }
 }
 
-void Compile::remove_useless_late_inlines(GrowableArray<CallGenerator*>* inlines, Node* dead) {
-  assert(dead != nullptr && dead->is_Call(), "sanity");
+void Compile::remove_useless_late_inlines(GrowableArray<CallGenerator*>* inlines, CallNode* dead) {
   int found = 0;
   for (int i = 0; i < inlines->length(); i++) {
     if (inlines->at(i)->call_node() == dead) {
@@ -419,24 +418,24 @@ void Compile::remove_useless_node(Node* dead) {
   if (dead->for_post_loop_opts_igvn()) {
     remove_from_post_loop_opts_igvn(dead);
   }
-  if (dead->is_ValueType()) {
-    remove_value_type(dead);
+  if (ValueTypeNode* vt = dead->isa_ValueType(); vt != nullptr) {
+    remove_value_type(vt);
   }
   if (dead->is_LoadFlat() || dead->is_StoreFlat()) {
-    remove_flat_access(dead);
+    remove_flat_access(dead->as_SafePoint());
   }
   if (dead->for_merge_stores_igvn()) {
-    remove_from_merge_stores_igvn(dead);
+    remove_from_merge_stores_igvn(dead->as_Store());
   }
-  if (dead->is_Call()) {
-    remove_useless_late_inlines(                &_late_inlines, dead);
-    remove_useless_late_inlines(         &_string_late_inlines, dead);
-    remove_useless_late_inlines(         &_boxing_late_inlines, dead);
-    remove_useless_late_inlines(         &_vector_late_inlines, dead);
-    remove_useless_late_inlines(&_vector_reboxing_late_inlines, dead);
+  if (CallNode* dead_call = dead->isa_Call(); dead_call != nullptr) {
+    remove_useless_late_inlines(                &_late_inlines, dead_call);
+    remove_useless_late_inlines(         &_string_late_inlines, dead_call);
+    remove_useless_late_inlines(         &_boxing_late_inlines, dead_call);
+    remove_useless_late_inlines(         &_vector_late_inlines, dead_call);
+    remove_useless_late_inlines(&_vector_reboxing_late_inlines, dead_call);
 
-    if (dead->is_CallStaticJava()) {
-      remove_unstable_if_trap(dead->as_CallStaticJava(), false);
+    if (CallStaticJavaNode* dead_call_static = dead->isa_CallStaticJava(); dead_call_static != nullptr) {
+      remove_unstable_if_trap(dead_call_static, false);
     }
   }
 }
@@ -690,6 +689,7 @@ Compile::Compile(ciEnv* ci_env, ciMethod* target, int osr_bci,
       _max_node_limit(MaxNodeLimit),
       _node_count_inlining_cutoff(NodeCountInliningCutoff),
       _post_loop_opts_phase(false),
+      _post_macro_expand_phase(false),
       _merge_stores_phase(false),
       _allow_macro_nodes(true),
       _inlining_progress(false),
@@ -1005,6 +1005,7 @@ Compile::Compile(ciEnv* ci_env,
       _max_node_limit(MaxNodeLimit),
       _node_count_inlining_cutoff(NodeCountInliningCutoff),
       _post_loop_opts_phase(false),
+      _post_macro_expand_phase(false),
       _merge_stores_phase(false),
       _allow_macro_nodes(true),
       _inlining_progress(false),
@@ -2010,16 +2011,12 @@ void Compile::process_for_post_loop_opts_igvn(PhaseIterGVN& igvn) {
   }
 }
 
-void Compile::add_value_type(Node* n) {
-  assert(n->is_ValueType(), "unexpected node");
-  _value_type_nodes.push(n);
+void Compile::add_value_type(ValueTypeNode* value_type) {
+  _value_type_nodes.push(value_type);
 }
 
-void Compile::remove_value_type(Node* n) {
-  assert(n->is_ValueType(), "unexpected node");
-  if (_value_type_nodes.contains(n)) {
-    _value_type_nodes.remove(n);
-  }
+void Compile::remove_value_type(ValueTypeNode* value_type) {
+  _value_type_nodes.remove_if_existing(value_type);
 }
 
 // Does the return value keep otherwise useless value type allocations alive?
@@ -2167,7 +2164,7 @@ void Compile::process_value_types(PhaseIterGVN &igvn, bool remove) {
     }
   }
 
-  if (_value_type_nodes.length() == 0) {
+  if (_value_type_nodes.is_empty()) {
     // keep the graph canonical
     igvn.optimize();
     return;
@@ -2175,8 +2172,8 @@ void Compile::process_value_types(PhaseIterGVN &igvn, bool remove) {
   // Scalarize value types in safepoint debug info.
   // Delay this until all inlining is over to avoid getting inconsistent debug info.
   set_scalarize_in_safepoints(true);
-  for (int i = _value_type_nodes.length()-1; i >= 0; i--) {
-    ValueTypeNode* vt = _value_type_nodes.at(i)->as_ValueType();
+  for (int i = _value_type_nodes.length() - 1; i >= 0; i--) {
+    ValueTypeNode* vt = _value_type_nodes.at(i);
     if (!vt->make_scalar_in_safepoints(&igvn)) {
       record_failure("out of nodes during scalarization");
       return;
@@ -2185,8 +2182,8 @@ void Compile::process_value_types(PhaseIterGVN &igvn, bool remove) {
   }
   if (remove) {
     // Remove value type nodes by replacing them with their oop input
-    while (_value_type_nodes.length() > 0) {
-      ValueTypeNode* vt = _value_type_nodes.pop()->as_ValueType();
+    while (!_value_type_nodes.is_empty()) {
+      ValueTypeNode* vt = _value_type_nodes.pop();
       if (vt->outcnt() == 0) {
         igvn.remove_dead_node(vt, PhaseIterGVN::NodeOrigin::Graph);
         continue;
@@ -2239,14 +2236,14 @@ void Compile::process_value_types(PhaseIterGVN &igvn, bool remove) {
   igvn.optimize();
 }
 
-void Compile::add_flat_access(Node* n) {
-  assert(n != nullptr && (n->Opcode() == Op_LoadFlat || n->Opcode() == Op_StoreFlat), "unexpected node %s", n == nullptr ? "nullptr" : n->Name());
+void Compile::add_flat_access(SafePointNode* n) {
+  assert(Node::is_exact<Op_LoadFlat>(n) || Node::is_exact<Op_StoreFlat>(n), "unexpected node %s", n == nullptr ? "nullptr" : n->Name());
   assert(!_flat_access_nodes.contains(n), "duplicate insertion");
   _flat_access_nodes.push(n);
 }
 
-void Compile::remove_flat_access(Node* n) {
-  assert(n != nullptr && (n->Opcode() == Op_LoadFlat || n->Opcode() == Op_StoreFlat), "unexpected node %s", n == nullptr ? "nullptr" : n->Name());
+void Compile::remove_flat_access(SafePointNode* n) {
+  assert(Node::is_exact<Op_LoadFlat>(n) || Node::is_exact<Op_StoreFlat>(n), "unexpected node %s", n == nullptr ? "nullptr" : n->Name());
   _flat_access_nodes.remove_if_existing(n);
 }
 
@@ -2627,17 +2624,17 @@ void Compile::adjust_flat_array_access_aliases(PhaseIterGVN& igvn) {
   print_method(PHASE_SPLIT_INLINES_ARRAY, 2);
 }
 
-void Compile::record_for_merge_stores_igvn(Node* n) {
-  if (!n->for_merge_stores_igvn()) {
-    assert(!_for_merge_stores_igvn.contains(n), "duplicate");
-    n->add_flag(Node::NodeFlags::Flag_for_merge_stores_igvn);
-    _for_merge_stores_igvn.append(n);
+void Compile::record_for_merge_stores_igvn(StoreNode* store) {
+  if (!store->for_merge_stores_igvn()) {
+    assert(!_for_merge_stores_igvn.contains(store), "duplicate");
+    store->add_flag(Node::NodeFlags::Flag_for_merge_stores_igvn);
+    _for_merge_stores_igvn.append(store);
   }
 }
 
-void Compile::remove_from_merge_stores_igvn(Node* n) {
-  n->remove_flag(Node::NodeFlags::Flag_for_merge_stores_igvn);
-  _for_merge_stores_igvn.remove(n);
+void Compile::remove_from_merge_stores_igvn(StoreNode* store) {
+  store->remove_flag(Node::NodeFlags::Flag_for_merge_stores_igvn);
+  _for_merge_stores_igvn.remove(store);
 }
 
 // We need to wait with merging stores until RangeCheck smearing has removed the RangeChecks during
@@ -2657,15 +2654,15 @@ void Compile::remove_from_merge_stores_igvn(Node* n) {
 void Compile::process_for_merge_stores_igvn(PhaseIterGVN& igvn) {
   C->set_merge_stores_phase();
 
-  if (_for_merge_stores_igvn.length() > 0) {
-    while (_for_merge_stores_igvn.length() > 0) {
-      Node* n = _for_merge_stores_igvn.pop();
+  if (!_for_merge_stores_igvn.is_empty()) {
+    while (!_for_merge_stores_igvn.is_empty()) {
+      StoreNode* n = _for_merge_stores_igvn.pop();
       n->remove_flag(Node::NodeFlags::Flag_for_merge_stores_igvn);
       igvn._worklist.push(n);
     }
     igvn.optimize();
     if (failing()) return;
-    assert(_for_merge_stores_igvn.length() == 0, "no more delayed nodes allowed");
+    assert(_for_merge_stores_igvn.is_empty(), "no more delayed nodes allowed");
     print_method(PHASE_AFTER_MERGE_STORES, 3);
   }
 }
@@ -3076,7 +3073,7 @@ void Compile::remove_root_to_sfpts_edges(PhaseIterGVN& igvn) {
   if (r != nullptr) {
     for (uint i = r->req(); i < r->len(); ++i) {
       Node *n = r->in(i);
-      if (n != nullptr && n->is_SafePoint()) {
+      if (Node::is<SafePointNode>(n)) {
         r->rm_prec(i);
         if (n->outcnt() == 0) {
           igvn.remove_dead_node(n, PhaseIterGVN::NodeOrigin::Graph);
@@ -4188,6 +4185,11 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
   case Op_CallLeafNoFP: {
     assert (n->is_Call(), "");
     CallNode *call = n->as_Call();
+    // For boxing/unboxing calls, guaranteed_safepoint() depends on is_macro()
+    // and is consumed by the matcher. Their macro flag is cleared in
+    // PhaseMacroExpand::eliminate_opaque_looplimit_macro_nodes().
+    assert(!(call->is_boxing_or_unboxing_call() && call->is_macro()),
+           "after macro expansion, a boxing/unboxing call must not be a macro node");
     // See if uncommon argument is shared
     if (call->is_CallStaticJava() && call->as_CallStaticJava()->_name) {
       Node *n = call->in(TypeFunc::Parms);
@@ -4208,6 +4210,14 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
     break;
   }
 
+  // Drop control dependency. No node sharing is possible anymore.
+  // Cmp nodes benefit from lack of control when it comes to scheduling.
+  case Op_FastLock:
+  case Op_FastUnlock: {
+    n->set_req(0, nullptr);
+    break;
+  }
+
   // Mem nodes need explicit cases to satisfy assert(!n->is_Mem()) in default.
   case Op_StoreF:
   case Op_LoadF:
@@ -4218,7 +4228,7 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
   case Op_StoreC:
   case Op_StoreI:
   case Op_StoreL:
-  case Op_StoreLSpecial:
+  case Op_StoreLWithNarrowOops:
   case Op_CompareAndSwapB:
   case Op_CompareAndSwapS:
   case Op_CompareAndSwapI:
@@ -4258,6 +4268,7 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
   case Op_LoadNKlass:
   case Op_LoadL:
   case Op_LoadL_unaligned:
+  case Op_LoadLWithNarrowOops:
   case Op_LoadP:
   case Op_LoadN:
   case Op_LoadRange:
@@ -4316,12 +4327,12 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
           // Otherwise we will run into the assertion above when visiting that guy.
           for (uint i = 0; i < n->outcnt(); ++i) {
             Node *out_i = n->raw_out(i);
-            if (out_i && out_i->is_AddP() && out_i->in(AddPNode::Base) == addp) {
+            if (Node::is<AddPNode>(out_i) && out_i->in(AddPNode::Base) == addp) {
               out_i->set_req(AddPNode::Base, nn);
 #ifdef ASSERT
               for (uint j = 0; j < out_i->outcnt(); ++j) {
                 Node *out_j = out_i->raw_out(j);
-                assert(out_j == nullptr || !out_j->is_AddP() || out_j->in(AddPNode::Base) != addp,
+                assert(!Node::is<AddPNode>(out_j) || out_j->in(AddPNode::Base) != addp,
                        "more than 2 AddP nodes in a chain (out_j %u)", out_j->_idx);
               }
 #endif
@@ -4807,6 +4818,9 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
     assert(nop != Op_ProfileBoolean, "should be eliminated during IGVN");
     break;
   }
+
+  // Ensure Cmp nodes aren't pinned. They benefit from being freely clonable during matching.
+  assert(!n->is_Cmp() || n->in(0) == nullptr, "pinned Cmp node: %s", n->Name());
 }
 
 //------------------------------final_graph_reshaping_walk---------------------
@@ -4992,7 +5006,7 @@ bool Compile::final_graph_reshaping() {
         record_method_not_compilable("malformed control flow");
         return true;            // Not all targets reachable!
       }
-    } else if (n->is_PCTable() && n->in(0) && n->in(0)->in(0) && n->in(0)->in(0)->is_Call()) {
+    } else if (n->is_PCTable() && n->in(0) && Node::is<CallNode>(n->in(0)->in(0))) {
       CallNode* call = n->in(0)->in(0)->as_Call();
       if (call->entry_point() == OptoRuntime::new_array_Java() ||
           call->entry_point() == OptoRuntime::new_array_nozero_Java()) {
@@ -6018,7 +6032,7 @@ void Compile::sort_macro_nodes() {
   }
 }
 
-void Compile::print_method(CompilerPhaseType compile_phase, int level, Node* n) {
+void Compile::print_method(CompilerPhaseType compile_phase, int level, const Node* n) {
   if (failing_internal()) { return; } // failing_internal to not stress bailouts from printing code.
   EventCompilerPhase event(UNTIMED);
   if (event.should_commit()) {

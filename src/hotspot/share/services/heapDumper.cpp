@@ -666,6 +666,10 @@ DumpWriter::DumpWriter(const char* path, bool overwrite, AbstractCompressor* com
   _out_pos(0),
   _tmp_buffer(nullptr),
   _tmp_size(0) {
+  if (_writer == nullptr) {
+    set_error("Could not allocate writer");
+    return;
+  }
   _error = (char*)_writer->open_writer();
   if (_error == nullptr) {
     _buffer = (char*)os::malloc(io_buffer_max_size, mtServiceability);
@@ -2909,6 +2913,7 @@ int HeapDumper::dump(const char* path, outputStream* out, int compression, bool 
       out->print_cr("Unable to create %s: %s", path,
         (error() != nullptr) ? error() : "reason unknown");
     }
+    delete compressor;
     return -1;
   }
 
