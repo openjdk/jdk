@@ -1065,6 +1065,11 @@ public:
 
 bool is_CAS(int opcode, bool maybe_volatile);
 
+static inline bool is_signed_cmp(const Node* cmp) {
+  const int op = cmp->Opcode();
+  return op == Op_CmpI || op == Op_CmpL || op == Op_CmpF || op == Op_CmpD;
+}
+
 static inline bool is_unsigned_cmp(const Node* cmp) {
   const int op = cmp->Opcode();
   return op == Op_CmpU || op == Op_CmpUL || op == Op_CmpN || op == Op_CmpP;
@@ -3855,7 +3860,7 @@ operand iRegL2P(iRegL reg) %{
 operand cmpOpS()
 %{
   match(Bool);
-  predicate(!is_unsigned_cmp(n->in(1)));
+  predicate(is_signed_cmp(n->in(1)));
 
   format %{ "" %}
   interface(COND_INTER) %{
