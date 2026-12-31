@@ -371,94 +371,75 @@ void NativePostCallNop::make_deopt() {
   NativeDeoptInstruction::insert(addr_at(0));
 }
 
-bool NativePostCallNop::patch(int32_t oopmap_slot, int32_t cb_offset) {
+template<typename T>
+bool NativePostCallNop::pack_for_variant(int32_t oopmap_slot, int32_t cb_blocks_offset,
+                                         uint32_t* out_packed) {
 #ifdef ASSERT
-  patch_precondition(oopmap_slot, cb_offset, /* allow_non_empty */ true);
-
-  if (oopmap_slot >= 0x3f || cb_offset >= 0xfff) {
+  if (oopmap_slot > (T::oopmap_slot_mask >> 2) ||
+      cb_blocks_offset > (T::cb_blocks_offset_mask >> 2)) {
     /* To facilitate verification of the scenario in which
-     * direct form is not sufficient to hold the values,
+     * the metadata bits are not sufficient to hold the values,
      * reduce the accepted set of values in debug builds. */
     return false;
   }
 #endif
 
-  const int32_t cb_blocks_offset = compute_cb_blocks_offset(cb_offset);
-  int32_t oopmap_slot_adjusted = oopmap_slot;
-
-  if (cb_blocks_offset == 0) {
-    // Distinguish from the case when the fields are empty.
-    oopmap_slot_adjusted++;
-  }
-
-  uint32_t oopmap_slot_adjusted_masked = (uint32_t) oopmap_slot_adjusted & 0x1ff;
-  uint32_t cb_blocks_offset_masked = (uint32_t) cb_blocks_offset & 0x3ff;
-  if (cb_blocks_offset_masked != (uint32_t) cb_blocks_offset ||
-      oopmap_slot_adjusted_masked != (uint32_t) oopmap_slot_adjusted) {
+  if (((uint32_t) oopmap_slot & T::oopmap_slot_mask) != (uint32_t) oopmap_slot ||
+      ((uint32_t) cb_blocks_offset & T::cb_blocks_offset_mask) != (uint32_t) cb_blocks_offset) {
     return false;
   }
 
-  address metadata_slot_addr = addr_at(first_check_size);
+  uint32_t slot_value = (oopmap_slot << T::cb_blocks_offset_width) | cb_blocks_offset;
+  assert((slot_value & T::full_mask) == slot_value, "insufficient metadata bits");
 
-  uint32_t slot_value = (oopmap_slot_adjusted_masked << 10) | cb_blocks_offset_masked;
-  assert((slot_value & 0x7ffff) == slot_value, "insufficient metadata bits");
+  *out_packed = slot_value;
+  return true;
+}
 
-  /* field_opcode */
+void NativePostCallNop::patch_to_move(address metadata_slot_addr, uint32_t slot_value) {
+  static_assert(variant_move::full_width == 19, "insufficient metadata bits");
+  assert(is_match_move(*(uint32_t*)metadata_slot_addr), "unexpected instruction");
+
   Instruction_aarch64::patch(metadata_slot_addr, 29, 29, (slot_value & 0x1) ^ 1);
-  /* field_shift */
   Instruction_aarch64::patch(metadata_slot_addr, 22, 21, (slot_value >> 1) & 0x3);
-  /* field_imm */
   Instruction_aarch64::patch(metadata_slot_addr, 20, 5, (slot_value >> 3) & 0xffff);
 
+  assert(is_match_move(*(uint32_t*)metadata_slot_addr), "unexpected instruction");
+}
+
+void NativePostCallNop::patch_to_adr(address metadata_slot_addr, uint32_t slot_value) {
+  static_assert(variant_adr::full_width == 22, "insufficient metadata bits");
+  assert(is_match(*(uint32_t*)metadata_slot_addr), "unexpected instruction");
+
+  Instruction_aarch64::patch(metadata_slot_addr, 31, 29, slot_value & 0x7);
+  Instruction_aarch64::patch(metadata_slot_addr, 28, 24, 0x10);
+  Instruction_aarch64::patch(metadata_slot_addr, 23, 5, (slot_value >> 3) & 0x7ffff);
+
+  assert(is_match_adr(*(uint32_t*)metadata_slot_addr), "unexpected instruction");
+}
+
+bool NativePostCallNop::patch(int32_t oopmap_slot, int32_t cb_offset) {
+  const int32_t cb_blocks_offset = compute_cb_blocks_offset(cb_offset);
+
 #ifdef ASSERT
-  assert(is_match_direct_form(*(uint32_t*)metadata_slot_addr), "unexpected output form");
+  patch_precondition(oopmap_slot, cb_offset, /* allow_non_empty */ true);
+#endif
+
+  address metadata_slot_addr = addr_at(first_check_size);
+  uint32_t slot_value;
+  if (pack_for_variant<variant_move>(oopmap_slot, cb_blocks_offset, &slot_value)) {
+    patch_to_move(metadata_slot_addr, slot_value);
+  } else if (pack_for_variant<variant_adr>(oopmap_slot, cb_blocks_offset, &slot_value)) {
+    patch_to_adr(metadata_slot_addr, slot_value);
+  } else {
+    return false;
+  }
+
+#ifdef ASSERT
   verify(cb_offset, oopmap_slot);
 #endif
 
   return true; // successfully encoded
-}
-
-bool NativePostCallNop::patch_stub(uint32_t* out_stub_slot_value,
-                                   int32_t oopmap_slot,
-                                   int32_t cb_offset,
-                                   address metadata_stub_slot_addr) {
-#ifdef ASSERT
-  patch_precondition(oopmap_slot, cb_offset, /* allow_non_empty */ false);
-#endif
-
-  const int32_t cb_blocks_offset = compute_cb_blocks_offset(cb_offset);
-
-  uint32_t cb_blocks_offset_masked = (uint32_t) cb_blocks_offset & 0xffff;
-  uint32_t oopmap_slot_masked = (uint32_t) oopmap_slot & 0xffff;
-  if (cb_blocks_offset_masked != (uint32_t) cb_blocks_offset ||
-      oopmap_slot_masked != (uint32_t) oopmap_slot) {
-    return false;
-  }
-
-  address offset_metadata_addr = addr_at(first_check_size);
-  assert(offset_metadata_addr < metadata_stub_slot_addr,
-         "stubs should be located after main code");
-
-  uint32_t stub_offset = metadata_stub_slot_addr - offset_metadata_addr;
-  assert((stub_offset & (instruction_size - 1)) == 0, "unexpected alignment");
-
-  stub_offset /= instruction_size;
-  uint32_t stub_offset_masked = stub_offset & 0x3ffff;
-  if (stub_offset_masked != stub_offset) {
-    return false;
-  }
-
-  // switch to MOVN
-  Instruction_aarch64::patch(offset_metadata_addr, 30, 29, 0x0);
-  /* field_shift */
-  Instruction_aarch64::patch(offset_metadata_addr, 22, 21, (stub_offset & 0x3));
-  /* field_imm */
-  Instruction_aarch64::patch(offset_metadata_addr, 20, 5, (stub_offset >> 2) & 0xffff);
-
-  assert(is_match_stub_form(*(uint32_t*)offset_metadata_addr), "unexpected output form");
-
-  *out_stub_slot_value = (oopmap_slot_masked << 16) | cb_blocks_offset_masked;
-  return true;
 }
 
 void NativeDeoptInstruction::verify() {

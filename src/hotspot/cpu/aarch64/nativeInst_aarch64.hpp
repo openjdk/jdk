@@ -604,33 +604,53 @@ inline NativeLdSt<T>* NativeLdSt_at(address addr) {
 // The NOP is patchable for a deoptimization trap.
 //
 // The options for the second instruction are:
-//  - Inlined form. MOVK or MOVZ with the inlined metadata values:
-//    - cb_blocks_offset - 10 bits - represents the offset from the start of the code
-//      heap's space allocated for the method in HeapBlock::minimum_alignment() blocks,
-//      rounded down to the block size.
+//  - MOVK or MOVZ with the inlined metadata values:
+//    - cb_blocks_offset - 11 bits;
+//    - oopmap_slot - 8 bits.
+//  - ADRP or ADR with the inlined metadata values:
+//    - cb_blocks_offset - 13 bits;
 //    - oopmap_slot - 9 bits.
-//  - Stub form. MOVN with inlined offset from the MOVN instruction to a 32-bit word,
-//    containing the metadata values, which is positioned after the main code. The unit
-//    of the offset value is 4 bytes, and the offset field takes 18 bits.
-//    Both cb_blocks_offset and oopmap_slot take 16 bits each. This option is used only
-//    for C2-compiled code.
 //
-// For the inlined form, the metadata can be marked "empty": cb_blocks_offset and oopmap_slot
-// are both set to 0.
+// cb_blocks_offset represents the offset from the start of the code heap's space
+// allocated for the method in HeapBlock::minimum_alignment() blocks, rounded down
+// to the block size.
+//
+// For the MOVK/MOVZ option, the metadata can be marked "empty": cb_blocks_offset
+// and oopmap_slot are both set to 0.
 class NativePostCallNop: public NativeInstruction {
 private:
-  static bool is_match_direct_form(uint32_t metadata_slot) {
+  struct variant_move {
+    static constexpr int full_width = 19;
+    static constexpr int oopmap_slot_width = 8;
+    static constexpr int cb_blocks_offset_width = full_width - oopmap_slot_width;
+
+    static constexpr int full_mask = right_n_bits(full_width);
+    static constexpr int oopmap_slot_mask = right_n_bits(oopmap_slot_width);
+    static constexpr int cb_blocks_offset_mask = right_n_bits(cb_blocks_offset_width);
+  };
+
+  struct variant_adr {
+    static constexpr int full_width = 22;
+    static constexpr int oopmap_slot_width = 9;
+    static constexpr int cb_blocks_offset_width = full_width - oopmap_slot_width;
+
+    static constexpr int full_mask = right_n_bits(full_width);
+    static constexpr int oopmap_slot_mask = right_n_bits(oopmap_slot_width);
+    static constexpr int cb_blocks_offset_mask = right_n_bits(cb_blocks_offset_width);
+  };
+
+  static bool is_match_move(uint32_t metadata_slot) {
     // Metadata slot is in form of MOVK/MOVZ XZR, <data>.
     return (metadata_slot & 0xdf80001f) == 0xd280001f;
   }
 
-  static bool is_match_stub_form(uint32_t metadata_slot) {
-    // Metadata slot is in form of MOVN XZR, <data>.
-    return (metadata_slot & 0xff80001f) == 0x9280001f;
+  static bool is_match_adr(uint32_t metadata_slot) {
+    // Metadata slot is in form of ADRP/ADR XZR, <data>.
+    return (metadata_slot & 0x1f00001f) == 0x1000001f;
   }
 
   static bool is_match(uint32_t metadata_slot) {
-    return is_match_direct_form(metadata_slot) || is_match_stub_form(metadata_slot);
+    return is_match_move(metadata_slot) || is_match_adr(metadata_slot);
   }
 
   int32_t compute_cb_blocks_offset(int32_t cb_offset) {
@@ -645,7 +665,35 @@ private:
     assert(header_size == code_blob_offset_from_segment, "unexpected offset value");
 #endif
 
+    static_assert(sizeof(CodeBlob) >= block_size, "the cb_blocks_offset cannot be zero");
     return (cb_offset + header_size) / block_size;
+  }
+
+  template<typename T>
+  static bool pack_for_variant(int32_t oopmap_slot, int32_t cb_blocks_offset, uint32_t* out_packed);
+  void patch_to_move(address metadata_slot_addr, uint32_t slot_value);
+  void patch_to_adr(address metadata_slot_addr, uint32_t slot_value);
+
+  template<typename T>
+  static void unpack_for_variant(uint32_t packed, int32_t* out_oopmap_slot, int32_t* out_cb_blocks_offset) {
+    *out_cb_blocks_offset = static_cast<int32_t>(packed & T::cb_blocks_offset_mask);
+    *out_oopmap_slot = static_cast<int32_t>(packed >> T::cb_blocks_offset_width);
+    assert((*out_oopmap_slot & T::oopmap_slot_mask) == *out_oopmap_slot, "does not fit the field");
+  }
+
+  static uint32_t extract_from_move(uint32_t metadata_slot) {
+    uint32_t field1 = Instruction_aarch64::extract(metadata_slot, 29, 29) ^ 1;
+    uint32_t field2 = Instruction_aarch64::extract(metadata_slot, 22, 21);
+    uint32_t field3 = Instruction_aarch64::extract(metadata_slot, 20, 5);
+
+    return ((((field3 << 2) | field2) << 1) | field1);
+  }
+
+  static uint32_t extract_from_adr(uint32_t metadata_slot) {
+    uint32_t field1 = Instruction_aarch64::extract(metadata_slot, 31, 29);
+    uint32_t field2 = Instruction_aarch64::extract(metadata_slot, 23, 5);
+
+    return ((field2 << 3) | field1);
   }
 
 public:
@@ -672,34 +720,20 @@ public:
     const uint32_t metadata_slot = *(uint32_t*)metadata_slot_addr;
 
     int32_t cb_blocks_offset;
+    if (is_match_move(metadata_slot)) {
+      uint32_t slot_value = extract_from_move(metadata_slot);
 
-    assert(is_match(metadata_slot), "unexpected format");
-
-    uint32_t field_shift = Instruction_aarch64::extract(metadata_slot, 22, 21);
-    uint32_t field_imm = Instruction_aarch64::extract(metadata_slot, 20, 5);
-    if (is_match_direct_form(metadata_slot)) {
-      uint32_t field_opcode = Instruction_aarch64::extract(metadata_slot, 29, 29) ^ 1;
-
-      uint32_t slot_value = (((field_imm << 2) | field_shift) << 1) | field_opcode;
-      cb_blocks_offset = static_cast<int32_t>((slot_value) & 0x3ff);
-      oopmap_slot = static_cast<int32_t>((slot_value >> 10) & 0x1ff);
-
-      if (cb_blocks_offset == 0) {
-        if (oopmap_slot == 0) {
-          return false; // no information stored
-        }
-
-        oopmap_slot--;
+      if (slot_value == 0) {
+        return false; // no information stored
       }
+
+      unpack_for_variant<variant_move>(slot_value, &oopmap_slot, &cb_blocks_offset);
     } else {
-      uint32_t stub_offset = (field_imm << 2) | field_shift;
-      stub_offset *= instruction_size;
+      assert(is_match_adr(metadata_slot), "unexpected format");
+      uint32_t slot_value = extract_from_adr(metadata_slot);
+      assert(slot_value != 0, "cannot be empty");
 
-      address stub_slot = metadata_slot_addr + stub_offset;
-      uint32_t stub_slot_value = *(uint32_t*)stub_slot;
-
-      oopmap_slot = stub_slot_value >> 16;
-      cb_blocks_offset = stub_slot_value & 0xffff;
+      unpack_for_variant<variant_adr>(slot_value, &oopmap_slot, &cb_blocks_offset);
     }
 
     constexpr int32_t block_size = HeapBlock::minimum_alignment();
@@ -712,14 +746,12 @@ public:
   }
 
   bool patch(int32_t oopmap_slot, int32_t cb_offset);
-  bool patch_stub(uint32_t* out_stub_slot_value, int32_t oopmap_slot,
-                  int32_t cb_offset, address stub_slot);
   void make_deopt();
 
 #ifdef ASSERT
   void patch_precondition(int32_t oopmap_slot, int32_t cb_offset, bool allow_non_empty) {
     uint32_t metadata_slot = *(uint32_t*)addr_at(first_check_size);
-    assert(is_match_direct_form(metadata_slot), "unexpected input form");
+    assert(is_match(metadata_slot), "unexpected input form");
 
     int32_t test_oopmap_slot;
     int32_t test_cb_offset;
