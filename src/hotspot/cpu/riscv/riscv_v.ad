@@ -3824,10 +3824,12 @@ instruct vrotate_right_vi(vReg dst, vReg src, immI shift) %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     uint32_t bits = type2aelembytes(bt) * 8;
     uint32_t con = (unsigned)$shift$$constant & (bits - 1);
+    __ vsetvli_helper(bt, Matcher::vector_length(this));
     if (con == 0) {
+      __ vor_vv(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
+                as_VectorRegister($src$$reg));
       return;
     }
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
     __ vror_vi(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg), con);
   %}
   ins_pipe(pipe_slow);
@@ -3911,10 +3913,12 @@ instruct vrotate_left_vi(vReg dst, vReg src, immI shift) %{
     BasicType bt = Matcher::vector_element_basic_type(this);
     uint32_t bits = type2aelembytes(bt) * 8;
     uint32_t con = (unsigned)$shift$$constant & (bits - 1);
+    __ vsetvli_helper(bt, Matcher::vector_length(this));
     if (con == 0) {
+      __ vor_vv(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg),
+                as_VectorRegister($src$$reg));
       return;
     }
-    __ vsetvli_helper(bt, Matcher::vector_length(this));
     con = bits - con;
     __ vror_vi(as_VectorRegister($dst$$reg), as_VectorRegister($src$$reg), con);
   %}
