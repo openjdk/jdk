@@ -57,13 +57,20 @@ public class SyncSortMap {
 
     static class TestTreeMap<K,V> extends TreeMap<K,V> {
         private SortedMap<K,V> mutex;
-        private boolean called;
+        private String lastCalled;
 
         void checkCalled(String name) {
-            if (!called) {
+            if (!name.equals(lastCalled)) {
                 throw new AssertionError(name + "() not called");
             }
-            called = false;
+            lastCalled = null;
+        }
+
+        void called(String name) {
+            if (lastCalled != null) {
+                throw new AssertionError("Already called " + lastCalled + "() before calling " + name + "()");
+            }
+            lastCalled = name;
         }
 
         @Override
@@ -71,7 +78,7 @@ public class SyncSortMap {
             if (!Thread.holdsLock(mutex)) {
                 throw new AssertionError("pollFirstEntry() not synchronized");
             }
-            called = true;
+            called("pollFirstEntry");
             return super.pollFirstEntry();
         }
 
@@ -80,7 +87,7 @@ public class SyncSortMap {
             if (!Thread.holdsLock(mutex)) {
                 throw new AssertionError("firstEntry() not synchronized");
             }
-            called = true;
+            called("firstEntry");
             return super.firstEntry();
         }
 
@@ -89,7 +96,7 @@ public class SyncSortMap {
             if (!Thread.holdsLock(mutex)) {
                 throw new AssertionError("lastEntry() not synchronized");
             }
-            called = true;
+            called("lastEntry");
             return super.lastEntry();
         }
 
@@ -98,7 +105,7 @@ public class SyncSortMap {
             if (!Thread.holdsLock(mutex)) {
                 throw new AssertionError("pollLastEntry() not synchronized");
             }
-            called = true;
+            called("pollLastEntry");
             return super.pollLastEntry();
         }
     }
