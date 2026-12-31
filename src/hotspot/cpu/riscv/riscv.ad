@@ -10677,7 +10677,7 @@ instruct far_cmpP_narrowOop_imm0_branch(cmpOpEqNe cmp, iRegN op1, immP_0 zero, l
 
 // --------- CMoveI ---------
 
-instruct cmovI_cmp_zero_one(iRegINoSp dst, iRegIorL op1, iRegIorL op2,
+instruct cmovI_cmp_zero_one(iRegINoSp dst, iRegILNP op1, iRegILNP op2,
                             cmpOp cop, immI_1 one, immI_0 zero) %{
   match(Set dst (CMoveI (Binary cop (CmpI op1 op2)) (Binary one zero)));
   match(Set dst (CMoveI (Binary cop (CmpL op1 op2)) (Binary one zero)));
@@ -10846,7 +10846,7 @@ instruct cmovL_cmpD(iRegLNoSp dst, iRegL src, fRegD op1, fRegD op2, cmpOpS cop) 
 
 // Special cases where one arg is zero
 
-instruct cmovL_cmp_zero(iRegLNoSp dst, immL_0 src, iRegL op1, iRegL op2, cmpOp cop) %{
+instruct cmovL_cmp_zero(iRegLNoSp dst, immL_0 src, iRegILNP op1, iRegILNP op2, cmpOp cop) %{
   match(Set dst (CMoveL (Binary cop (CmpL op1 op2)) (Binary dst src)));
   match(Set dst (CMoveL (Binary cop (CmpUL op1 op2)) (Binary dst src)));
   ins_cost(ALU_COST + BRANCH_COST);
