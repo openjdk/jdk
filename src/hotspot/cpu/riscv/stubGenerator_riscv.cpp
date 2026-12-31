@@ -4912,8 +4912,8 @@ class StubGenerator: public StubCodeGenerator {
     void step(int offset) {
       block_comment("step");
       // MACC(Ra, Rb, tmp0, tmp1, tmp2);
-      // Ra = *++Pa;
-      // Rb = *--Pb;
+      // Ra = *(Pa + offset);
+      // Rb = *(Pb - offset);
       mulhu(Rhi_ab, Ra, Rb);
       mul(Rlo_ab, Ra, Rb);
       ld(Ra, Address(Pa, offset));
@@ -4921,8 +4921,8 @@ class StubGenerator: public StubCodeGenerator {
       acc(Rhi_mn, Rlo_mn, tmp0, tmp1, tmp2); // The pending m*n from the
                                             // previous iteration.
       // MACC(Rm, Rn, tmp0, tmp1, tmp2);
-      // Rm = *++Pm;
-      // Rn = *--Pn;
+      // Rm = *(Pm + offset);
+      // Rn = *(Pn - offset);
       mulhu(Rhi_mn, Rm, Rn);
       mul(Rlo_mn, Rm, Rn);
       ld(Rm, Address(Pm, offset));
@@ -5120,8 +5120,8 @@ class StubGenerator: public StubCodeGenerator {
       acc(Rhi_mn, Rlo_mn, tmp0, tmp1, tmp2);  // The pending m*n
 
       // MACC(Rm, Rn, tmp0, tmp1, tmp2);
-      // Rm = *++Pm;
-      // Rn = *--Pn;
+      // Rm = *(Pm + offset);
+      // Rn = *(Pn - offset);
       mulhu(Rhi_mn, Rm, Rn);
       mul(Rlo_mn, Rm, Rn);
       ld(Rm, Address(Pm, offset));
