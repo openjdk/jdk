@@ -44,7 +44,7 @@ public class Test8401228 {
 
         static {
             for (int i = 0; i < 50_000; i++) {
-                make(); 
+                make();
             }
             pause(1000);
             started.countDown();
@@ -52,7 +52,7 @@ public class Test8401228 {
                 done.await(3, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
             }
-            early = result != -1; 
+            early = result != -1;
             f = 42;
         }
     }
