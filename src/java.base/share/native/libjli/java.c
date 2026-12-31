@@ -2293,6 +2293,21 @@ ShowSplashScreen()
      */
     (void)UnsetEnv(SPLASH_FILE_ENV_ENTRY);
     (void)UnsetEnv(SPLASH_JAR_ENV_ENTRY);
+    /*
+     * Although deprecated in that version, the java launcher in JDK 8 still has support
+     * for the "Multiple-JRE" feature. That feature uses/recognizes the launcher-internal
+     * "_JAVA_VERSION_SET" environment variable.
+     * Here we unset this internal environment variable to prevent the case where a java
+     * launcher from these later JDK versions is launched with this environment variable
+     * set (externally), and the application then uses ProcessBuilder APIs (or similar)
+     * to launch the java launcher from JDK 8. In those cases, we do not want this
+     * environment variable to be propagated to the JDK 8 launcher.
+     * We can stop unsetting this environment variable once "Multiple-JRE support" is dropped
+     * from JDK 8 or JDK 8 itself stops being supported. After that, _JAVA_VERSION_SET becomes
+     * just another application specific environment variable with no special semantics in any
+     * versions of the java launcher.
+     */
+    (void)UnsetEnv("_JAVA_VERSION_SET");
 
     JLI_MemFree(splash_jar_entry);
     splash_jar_entry = NULL;
