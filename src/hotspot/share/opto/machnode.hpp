@@ -433,7 +433,6 @@ private:
   const TypePtr* in_adr_type_impl() const final;
 
   // Call "get_base_and_disp" to decide which category of memory is used here.
-  void verify_adr_type(const TypePtr* declared, const TypePtr* verify) const;
   const TypePtr* compute_adr_type_from_inputs() const;
 };
 
