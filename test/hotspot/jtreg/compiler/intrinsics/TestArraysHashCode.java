@@ -23,8 +23,10 @@
 
 /*
  * @test id=normal
- * @bug 8301093
- * @summary Verify failure to intrinsify does not pollute control flow
+ * @bug 8301093 8401282
+ * @summary Verify failure to intrinsify does not pollute control flow and that intrinsic doesn't eliminate
+ *          preceding stores
+ * @library /test/lib /
  * @modules java.base/jdk.internal.util:+open
  *
  * @run main/othervm -Xbatch -XX:-TieredCompilation compiler.intrinsics.TestArraysHashCode
@@ -34,6 +36,7 @@
  * @test id=osr
  * @bug 8391146
  * @summary Verify array type check in OSR compilation
+ * @library /test/lib /
  * @modules java.base/jdk.internal.util:+open
  *
  * @run main/othervm -Xbatch -XX:-TieredCompilation -XX:CompileThreshold=50 compiler.intrinsics.TestArraysHashCode
@@ -44,6 +47,9 @@ package compiler.intrinsics;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.nio.ByteOrder;
+import jdk.internal.util.ArraysSupport;
+import jdk.test.lib.Asserts;
 
 public class TestArraysHashCode {
 
@@ -74,6 +80,7 @@ public class TestArraysHashCode {
         type = T_BOOLEAN;
         testIntrinsicWithConstantType();
         testIntrinsicWithNonConstantType();
+        testIntrinsicWriteDependency();
     }
 
     private static void testIntrinsicWithConstantType()
@@ -96,4 +103,21 @@ public class TestArraysHashCode {
             throws InvocationTargetException, IllegalAccessException {
         return (int) vectorizedHashCode.invoke(null, bytes, 0, 256, 1, type);
     }
+
+    private static void testIntrinsicWriteDependency() {
+        byte[] b = new byte[4];
+        for (int i = 0; i < 20_000; i++) {
+            Asserts.assertEQ((i & 255), last(b, i));
+        }
+    }
+
+    static final int lo = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN ? 0 : 1;
+
+    static int last(byte[] b, int n) {
+        b[2 + lo] = (byte)n;
+        int h = ArraysSupport.hashCodeOfUTF16(b, 0, 2, 0);
+        b[2 + lo] = 0;
+        return h;
+    }
+
 }

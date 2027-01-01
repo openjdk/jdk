@@ -7814,7 +7814,10 @@ bool LibraryCallKit::inline_vectorizedHashCode() {
   // Resolve address of first element
   Node* array_start = array_element_address(array, offset, bt);
 
-  const TypeAryPtr* in_adr_type = TypeAryPtr::get_array_body_type(bt);
+  // The logical array type (bt) differ from the underlying for UTF-16
+  // strings. Use the actual array element type for alias analysis.
+  BasicType array_bt = array_t->elem()->array_element_basic_type();
+  const TypeAryPtr* in_adr_type = TypeAryPtr::get_array_body_type(array_bt);
   set_result(_gvn.transform(new VectorizedHashCodeNode(control(), memory(in_adr_type), in_adr_type,
     array_start, length, initialValue, basic_type)));
   clear_upper_avx();
