@@ -192,14 +192,41 @@ inline void stackChunkOopDesc::set_has_bitmap(bool value)          { set_flag(FL
 
 inline bool stackChunkOopDesc::has_thaw_slowpath_condition() const { return flags() != 0; }
 
-inline void stackChunkOopDesc::force_slow_path() {
-#if INCLUDE_ZGC || INCLUDE_SHENANDOAHGC
-  if (UseZGC || UseShenandoahGC) {
-    relativize_derived_pointers_concurrently();
-  }
-#endif
-  set_flag(FLAG_HAS_INTERPRETED_FRAMES, true);
+inline bool stackChunkOopDesc::may_be_scanned_concurrently() {
+  return (UseG1GC || UseZGC || UseShenandoahGC) &&
+         (is_gc_mode() || requires_barriers());
 }
+
+inline void stackChunkOopDesc::deoptimize(const frame& hf) {
+  assert(hf.is_heap_frame() && hf.frame_index() >= 0, "wrong frame type");
+
+  if (may_be_scanned_concurrently()) {
+    // Concurrent gc workers could be walking the chunk, so it's
+    // not safe to deoptimize the frame. Instead, let thaw deopt
+    // compiled frames once they are in the stack.
+    if (UseZGC || UseShenandoahGC) {
+      relativize_derived_pointers_concurrently();
+    }
+    assert(is_gc_mode(), "should be");
+    set_deopt_on_thaw(true);
+    return;
+  }
+
+  // Fast path does not expect deopted frames
+  set_flag(FLAG_HAS_INTERPRETED_FRAMES, true);
+
+  frame fr = derelativize(hf);
+  fr.deoptimize(nullptr);
+
+  // Fix chunk pc if deopted frame is the top one
+  bool is_top = fr.sp() == sp_address();
+  if (is_top) {
+    set_pc(fr.raw_pc());
+  }
+}
+
+inline bool stackChunkOopDesc::deopt_on_thaw() const               { return is_flag(FLAG_DEOPT_ON_THAW); }
+inline void stackChunkOopDesc::set_deopt_on_thaw(bool value)       { set_flag(FLAG_DEOPT_ON_THAW, value); }
 
 inline bool stackChunkOopDesc::requires_barriers() {
   return Universe::heap()->requires_barriers(this);

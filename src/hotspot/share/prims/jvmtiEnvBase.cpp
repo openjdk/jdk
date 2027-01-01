@@ -1377,7 +1377,7 @@ JvmtiEnvBase::set_frame_pop(JvmtiThreadState* state, javaVFrame* jvf, jint depth
 
     if (fr.is_heap_frame()) {
       assert(state->is_virtual(), "invariant");
-      fr.deoptimize(nullptr, jvf->stack_chunk());
+      jvf->stack_chunk()->deoptimize(fr);
     } else {
       Deoptimization::deoptimize(thread, fr);
     }
@@ -2606,7 +2606,7 @@ UpdateForPopTopFrameClosure::doit(Thread *target) {
       // in its stack chunk instead.
       if (heap_jvf[i] != nullptr) {
         frame fr = heap_jvf[i]->fr();
-        fr.deoptimize(nullptr, heap_jvf[i]->stack_chunk());
+        heap_jvf[i]->stack_chunk()->deoptimize(fr);
       } else {
         Deoptimization::deoptimize_frame(java_thread, frame_sp[i]);
       }
