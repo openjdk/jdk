@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2017, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -228,6 +228,49 @@ public class TestCRC32C {
             bytes[i] = (byte) (i - offset);
         }
         return bytes;
+    }
+
+    static void verifyArrayUpdate(int offset, int size) throws Exception {
+        byte[] bytes = initializedBytes(size, offset);
+        long crcReference = update_byteLoop(0, bytes, offset, size);
+        CRC32C crc = new CRC32C();
+        crc.update(bytes, offset, size);
+        check(crc, crcReference);
+
+        if (size > 1) {
+            int split = Math.min(64, size - 1);
+            CRC32C chained = new CRC32C();
+            chained.update(bytes, offset, split);
+            chained.update(bytes, offset + split, size - split);
+            check(chained, crcReference);
+        }
+    }
+
+    static void verifyDirectByteBufferUpdate(int offset, int size) throws Exception {
+        byte[] bytes = initializedBytes(size, offset);
+        long crcReference = update_byteLoop(0, bytes, offset, size);
+        CRC32C crc = new CRC32C();
+        ByteBuffer buffer = ByteBuffer.allocateDirect(offset + size);
+        buffer.position(offset);
+        buffer.put(bytes, offset, size);
+        buffer.limit(offset + size);
+        buffer.position(offset);
+        crc.update(buffer);
+        check(crc, crcReference);
+
+        if (size > 1) {
+            int split = Math.min(64, size - 1);
+            int tailSize = size - split;
+            CRC32C chained = new CRC32C();
+            chained.update(bytes, offset, split);
+            ByteBuffer tail = ByteBuffer.allocateDirect(offset + tailSize);
+            tail.position(offset);
+            tail.put(bytes, offset + split, tailSize);
+            tail.limit(offset + tailSize);
+            tail.position(offset);
+            chained.update(tail);
+            check(chained, crcReference);
+        }
     }
 
     private static void test_multi(int iters) throws Exception {

@@ -1477,6 +1477,10 @@ INSN(sd_release, sd, sd_rl);
         Register k, Register tmp);
 
 #ifdef COMPILER2
+  void kernel_crc32c_vclmul_fold(Register crc, Register buf, Register len,
+                                 Register byte_table,
+                                 Register tmp1, Register tmp2, Register tmp3,
+                                 Register tmp4, Register tmp5, Register tmp6);
   void vector_update_crc32(Register crc, Register buf, Register len,
                            Register tmp1, Register tmp2, Register tmp3, Register tmp4, Register tmp5,
                            Register table0, Register table3);

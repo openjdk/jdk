@@ -2719,6 +2719,7 @@ enum Nf {
   }
 
   // Vector Unit-Stride Segment Load Instructions
+  INSN(vlseg2e64_v, 0b0000111, 0b111, 0b00000, 0b00, 0b0, g2);
   INSN(vlseg3e8_v, 0b0000111, 0b000, 0b00000, 0b00, 0b0, g3);
   INSN(vlseg4e8_v, 0b0000111, 0b000, 0b00000, 0b00, 0b0, g4);
 
@@ -2793,6 +2794,10 @@ enum Nf {
   INSN(vandn_vx,   0b1010111, 0b100, 0b000001);
   INSN(vrol_vx,    0b1010111, 0b100, 0b010101);
   INSN(vror_vx,    0b1010111, 0b100, 0b010100);
+
+  // Vector Bit-manipulation used in Cryptography (Zvbc) Extension
+  INSN(vclmul_vx,  0b1010111, 0b110, 0b001100);
+  INSN(vclmulh_vx, 0b1010111, 0b110, 0b001101);
 
 #undef INSN
 
