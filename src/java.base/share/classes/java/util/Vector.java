@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1994, 2019, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1994, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -1386,6 +1386,26 @@ public class Vector<E>
         if (modCount != expectedModCount)
             throw new ConcurrentModificationException();
         modCount++;
+    }
+
+    @Override
+    public synchronized E getFirst() {
+        return super.getFirst();
+    }
+
+    @Override
+    public synchronized E getLast() {
+        return super.getLast();
+    }
+
+    @Override
+    public synchronized E removeFirst() {
+        return super.removeFirst();
+    }
+
+    @Override
+    public synchronized E removeLast() {
+        return super.removeLast();
     }
 
     /**
