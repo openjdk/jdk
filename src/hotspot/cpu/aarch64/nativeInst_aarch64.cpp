@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2014, 2020, Red Hat Inc. All rights reserved.
+ * Copyright 2026 Arm Limited and/or its affiliates.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -370,22 +371,74 @@ void NativePostCallNop::make_deopt() {
   NativeDeoptInstruction::insert(addr_at(0));
 }
 
-bool NativePostCallNop::patch(int32_t oopmap_slot, int32_t cb_offset) {
-  if (((oopmap_slot & 0xff) != oopmap_slot) || ((cb_offset & 0xffffff) != cb_offset)) {
-    return false; // cannot encode
-  }
-  uint32_t data = ((uint32_t)oopmap_slot << 24) | cb_offset;
+template<typename T>
+bool NativePostCallNop::pack_for_variant(int32_t oopmap_slot, int32_t cb_blocks_offset,
+                                         uint32_t* out_packed) {
 #ifdef ASSERT
-  assert(data != 0, "must be");
-  uint32_t insn1 = uint_at(4);
-  uint32_t insn2 = uint_at(8);
-  assert (is_movk_to_zr(insn1) && is_movk_to_zr(insn2), "must be");
+  if (oopmap_slot > (T::oopmap_slot_mask >> 2) ||
+      cb_blocks_offset > (T::cb_blocks_offset_mask >> 2)) {
+    /* To facilitate verification of the scenario in which
+     * the metadata bits are not sufficient to hold the values,
+     * reduce the accepted set of values in debug builds. */
+    return false;
+  }
 #endif
 
-  uint32_t lo = data & 0xffff;
-  uint32_t hi = data >> 16;
-  Instruction_aarch64::patch(addr_at(4), 20, 5, lo);
-  Instruction_aarch64::patch(addr_at(8), 20, 5, hi);
+  if (((uint32_t) oopmap_slot & T::oopmap_slot_mask) != (uint32_t) oopmap_slot ||
+      ((uint32_t) cb_blocks_offset & T::cb_blocks_offset_mask) != (uint32_t) cb_blocks_offset) {
+    return false;
+  }
+
+  uint32_t slot_value = (oopmap_slot << T::cb_blocks_offset_width) | cb_blocks_offset;
+  assert((slot_value & T::full_mask) == slot_value, "insufficient metadata bits");
+
+  *out_packed = slot_value;
+  return true;
+}
+
+void NativePostCallNop::patch_to_move(address metadata_slot_addr, uint32_t slot_value) {
+  static_assert(variant_move::full_width == 19, "insufficient metadata bits");
+  assert(is_match_move(*(uint32_t*)metadata_slot_addr), "unexpected instruction");
+
+  Instruction_aarch64::patch(metadata_slot_addr, 29, 29, (slot_value & 0x1) ^ 1);
+  Instruction_aarch64::patch(metadata_slot_addr, 22, 21, (slot_value >> 1) & 0x3);
+  Instruction_aarch64::patch(metadata_slot_addr, 20, 5, (slot_value >> 3) & 0xffff);
+
+  assert(is_match_move(*(uint32_t*)metadata_slot_addr), "unexpected instruction");
+}
+
+void NativePostCallNop::patch_to_adr(address metadata_slot_addr, uint32_t slot_value) {
+  static_assert(variant_adr::full_width == 22, "insufficient metadata bits");
+  assert(is_match(*(uint32_t*)metadata_slot_addr), "unexpected instruction");
+
+  Instruction_aarch64::patch(metadata_slot_addr, 31, 29, slot_value & 0x7);
+  Instruction_aarch64::patch(metadata_slot_addr, 28, 24, 0x10);
+  Instruction_aarch64::patch(metadata_slot_addr, 23, 5, (slot_value >> 3) & 0x7ffff);
+
+  assert(is_match_adr(*(uint32_t*)metadata_slot_addr), "unexpected instruction");
+}
+
+bool NativePostCallNop::patch(int32_t oopmap_slot, int32_t cb_offset) {
+  const int32_t cb_blocks_offset = compute_cb_blocks_offset(cb_offset);
+
+#ifdef ASSERT
+  patch_precondition(oopmap_slot, cb_offset, /* allow_non_empty */ true);
+#endif
+
+  address metadata_slot_addr = addr_at(first_check_size);
+  uint32_t slot_value;
+  if (pack_for_variant<variant_move>(oopmap_slot, cb_blocks_offset, &slot_value)) {
+    patch_to_move(metadata_slot_addr, slot_value);
+  } else if (pack_for_variant<variant_adr>(oopmap_slot, cb_blocks_offset, &slot_value)) {
+    patch_to_adr(metadata_slot_addr, slot_value);
+  } else {
+    return false;
+  }
+
+#ifdef ASSERT
+  verify(cb_offset, oopmap_slot);
+#endif
+
   return true; // successfully encoded
 }
 

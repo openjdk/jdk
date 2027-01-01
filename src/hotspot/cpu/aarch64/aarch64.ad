@@ -2856,6 +2856,39 @@ typedef void (MacroAssembler::* mem_vector_insn)(FloatRegister Rt,
 
 %}
 
+source %{
+
+static void emit_post_call_nop(C2_MacroAssembler* masm, const MachCallNode* call_node) {
+  Compile* C = Compile::current();
+  const OopMap* oop_map = call_node->oop_map();
+
+  if (call_node->is_MachCallLeaf()) {
+    assert(oop_map == nullptr, "unexpected oopmap");
+    return;
+  }
+
+  if (C->stub_function() != nullptr) {
+    // Prepare the sequence and register a relocation.
+    __ post_call_nop();
+    return;
+  }
+
+  if (!Continuations::enabled()) {
+    return;
+  }
+
+  int32_t oopmap_slot = (oop_map != nullptr) ? oop_map->index() : -1;
+  assert(oopmap_slot != -1 || C->output()->in_scratch_emit_size(), "missing oopmap");
+
+  // No relocation - emit final values during compilation.
+  int32_t nop_offset = __ offset();
+
+  int32_t cb_offset = nop_offset + CodeBlob::align_code_offset(sizeof(nmethod));
+  cb_offset += __ code()->total_offset_of(__ code()->insts());
+
+  __ post_call_nop(oopmap_slot, cb_offset);
+}
+%}
 
 
 //----------ENCODING BLOCK-----------------------------------------------------
@@ -3674,7 +3707,7 @@ encode %{
     if (is_trap) {
       __ emit_int32(trap_request);
     } else {
-      __ post_call_nop();
+      emit_post_call_nop(masm, this);
     }
 
     // Only non uncommon_trap calls need to reinitialize ptrue.
@@ -3690,7 +3723,9 @@ encode %{
       ciEnv::current()->record_failure("CodeCache is full");
       return;
     }
-    __ post_call_nop();
+
+    emit_post_call_nop(masm, this);
+
     if (Compile::current()->max_vector_size() > 0) {
       __ reinitialize_ptrue();
     }
@@ -3743,7 +3778,7 @@ encode %{
         ciEnv::current()->record_failure("CodeCache is full");
         return;
       }
-      __ post_call_nop();
+      emit_post_call_nop(masm, this);
     } else {
       Label retaddr;
       // Make the anchor frame walkable
@@ -3752,7 +3787,7 @@ encode %{
       __ lea(rscratch1, RuntimeAddress(entry));
       __ blr(rscratch1);
       __ bind(retaddr);
-      __ post_call_nop();
+      emit_post_call_nop(masm, this);
     }
     if (Compile::current()->max_vector_size() > 0) {
       __ reinitialize_ptrue();
