@@ -49,3 +49,12 @@
  * @run main/native GTestWrapper --gtest_filter=AssemblerAArch64::decode_encode_klass* -XX:-UseCompactObjectHeaders
  */
 
+/* @test id=rtcall
+ * @summary Run Assembler-related gtests
+ * @library /test/lib
+ * @modules java.base/jdk.internal.misc
+ *          java.xml
+ * @requires vm.flagless
+ * @requires os.arch=="aarch64"
+ * @run main/native GTestWrapper --gtest_filter=AssemblerAArch64::rt_call* -XX:-SegmentedCodeCache -XX:ReservedCodeCacheSize=256m
+ */
