@@ -37,8 +37,9 @@ import jdk.test.lib.Asserts;
 
 /*
  * @test
- * @summary Test that constant-count vector rotates on AArch64 NEON emit
- *          RotateLeftV / RotateRightV IR nodes instead of decomposing them.
+ * @bug 8381650 8401198
+ * @summary Test that AArch64 NEON preserves constant-count vector rotates as
+ *          RotateLeftV / RotateRightV nodes unless the effective count is zero.
  * @requires vm.compiler2.enabled
  * @requires os.arch == "aarch64" & vm.cpu.features ~= ".*simd.*"
  * @modules jdk.incubator.vector
@@ -86,7 +87,7 @@ public class TestVectorRotateConstantAArch64 {
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(failOn = {IRNode.ROTATE_LEFT_V}, counts = {IRNode.STORE_VECTOR, "> 0"})
     public static void testRotateLeftInt_shift0() {
         for (int i = 0; i < INT_BOUND; i += INT_INCR) {
             IntVector.fromArray(I_SPECIES_128, iinp, i)
@@ -116,6 +117,16 @@ public class TestVectorRotateConstantAArch64 {
     }
 
     @Test
+    @IR(failOn = {IRNode.ROTATE_RIGHT_V}, counts = {IRNode.STORE_VECTOR, "> 0"})
+    public static void testRotateRightInt_shift0() {
+        for (int i = 0; i < INT_BOUND; i += INT_INCR) {
+            IntVector.fromArray(I_SPECIES_128, iinp, i)
+                     .lanewise(VectorOperators.ROR, 0)
+                     .intoArray(iout, i);
+        }
+    }
+
+    @Test
     @IR(counts = {IRNode.ROTATE_RIGHT_V, "> 0"})
     public static void testRotateRightInt_shift13() {
         for (int i = 0; i < INT_BOUND; i += INT_INCR) {
@@ -136,7 +147,7 @@ public class TestVectorRotateConstantAArch64 {
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(failOn = {IRNode.ROTATE_LEFT_V}, counts = {IRNode.STORE_VECTOR, "> 0"})
     public static void testRotateLeftLong_shift0() {
         for (int i = 0; i < LONG_BOUND; i += LONG_INCR) {
             LongVector.fromArray(L_SPECIES_128, linp, i)
@@ -186,7 +197,7 @@ public class TestVectorRotateConstantAArch64 {
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(failOn = {IRNode.ROTATE_LEFT_V}, counts = {IRNode.STORE_VECTOR, "> 0"})
     public static void testRotateLeftShort_shift0() {
         for (int i = 0; i < SHORT_BOUND; i += SHORT_INCR) {
             ShortVector.fromArray(S_SPECIES_128, sinp, i)
@@ -216,7 +227,7 @@ public class TestVectorRotateConstantAArch64 {
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(failOn = {IRNode.ROTATE_LEFT_V}, counts = {IRNode.STORE_VECTOR, "> 0"})
     public static void testRotateLeftShort_shift16() {
         for (int i = 0; i < SHORT_BOUND; i += SHORT_INCR) {
             ShortVector.fromArray(S_SPECIES_128, sinp, i)
@@ -246,7 +257,7 @@ public class TestVectorRotateConstantAArch64 {
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(failOn = {IRNode.ROTATE_LEFT_V}, counts = {IRNode.STORE_VECTOR, "> 0"})
     public static void testRotateLeftByte_shift0() {
         for (int i = 0; i < BYTE_BOUND; i += BYTE_INCR) {
             ByteVector.fromArray(B_SPECIES_128, binp, i)
@@ -276,7 +287,7 @@ public class TestVectorRotateConstantAArch64 {
     }
 
     @Test
-    @IR(counts = {IRNode.ROTATE_LEFT_V, "> 0"})
+    @IR(failOn = {IRNode.ROTATE_LEFT_V}, counts = {IRNode.STORE_VECTOR, "> 0"})
     public static void testRotateLeftByte_shift8() {
         for (int i = 0; i < BYTE_BOUND; i += BYTE_INCR) {
             ByteVector.fromArray(B_SPECIES_128, binp, i)
@@ -308,8 +319,8 @@ public class TestVectorRotateConstantAArch64 {
     @Run(test = {
                  // Int tests
                  "testRotateLeftInt_shift0", "testRotateLeftInt_shift31",
-                 "testRotateLeftInt_shift37", "testRotateRightInt_shift13",
-                 "testRotateRightInt_shift31",
+                 "testRotateLeftInt_shift37", "testRotateRightInt_shift0",
+                 "testRotateRightInt_shift13", "testRotateRightInt_shift31",
 
                  // Long tests
                  "testRotateLeftLong_shift0", "testRotateLeftLong_shift63",
@@ -335,6 +346,9 @@ public class TestVectorRotateConstantAArch64 {
 
         testRotateLeftInt_shift37();
         verifyInt(iout, iinp, 37, true);
+
+        testRotateRightInt_shift0();
+        verifyInt(iout, iinp, 0, false);
 
         testRotateRightInt_shift13();
         verifyInt(iout, iinp, 13, false);
