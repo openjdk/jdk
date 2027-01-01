@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -28,13 +28,14 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertNull;
 import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 
 /*
  * @test
- * @bug     8266571
+ * @bug     8266571 8399846
  * @summary Basic tests for SequencedCollection
  * @modules java.base/java.util:open
  * @build   SimpleDeque SimpleList SimpleSortedSet
@@ -391,8 +392,7 @@ public class Basic {
         var list3 = Arrays.asList(seq.toArray());
         assertEquals(list3, ref);
 
-        var list4 = Arrays.asList(seq.toArray(new String[0]));
-        assertEquals(list4, ref);
+        checkArrayContents(seq, ref);
 
         var list5 = Arrays.asList(seq.toArray(String[]::new));
         assertEquals(list5, ref);
@@ -409,6 +409,27 @@ public class Basic {
         for (var s : ref) {
             assertTrue(seq.contains(s));
         }
+    }
+
+    private void checkArrayContents(SequencedCollection<String> seq, List<String> ref) {
+        String[] array = new String[0];
+        String[] arr1 = seq.toArray(array);
+        assertEquals(Arrays.asList(arr1), ref);
+
+        int size = seq.size();
+        array = new String[size];
+        String[] arr2 = seq.toArray(array);
+        assertSame(arr2, array);
+        assertEquals(Arrays.asList(arr2), ref);
+
+        array = new String[size + 2];
+        array[size] = "y";
+        array[size + 1] = "z";
+        String[] arr3 = seq.toArray(array);
+        assertSame(arr3, array);
+        assertEquals(Arrays.asList(arr3).subList(0, size), ref);
+        assertNull(arr3[size]);
+        assertEquals(arr3[size + 1], "z");
     }
 
     /**

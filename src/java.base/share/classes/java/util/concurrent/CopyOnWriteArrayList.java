@@ -1933,10 +1933,8 @@ public class CopyOnWriteArrayList<E>
             return ArraysSupport.reverse(base.toArray());
         }
 
-        @SuppressWarnings("unchecked")
         public <T> T[] toArray(T[] a) {
-            // TODO optimize this
-            return toArray(i -> (T[]) java.lang.reflect.Array.newInstance(a.getClass().getComponentType(), i));
+            return ArraysSupport.toArrayReversed(base, a);
         }
 
         public <T> T[] toArray(IntFunction<T[]> generator) {
