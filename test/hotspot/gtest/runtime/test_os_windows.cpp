@@ -25,6 +25,7 @@
 #ifdef _WINDOWS
 
 #include "logging/log.hpp"
+#include "os_windows.hpp"
 #include "runtime/flags/flagSetting.hpp"
 #include "runtime/globals_extension.hpp"
 #include "runtime/os.inline.hpp"
@@ -703,6 +704,30 @@ TEST_VM(os_windows, handle_long_paths) {
 
 TEST_VM(os_windows, reserve_memory_special) {
   TestReserveMemorySpecial_test();
+}
+
+TEST_VM(os_windows, get_available_mem) {
+  const physical_memory_size_type cache = 2 * M;
+  const physical_memory_size_type free_physical = 4 * M;
+  const physical_memory_size_type total_physical = 8 * M;
+
+  // Plenty of commit headroom, so available memory is bound by cache.
+  EXPECT_EQ(os::win32::get_available_mem(/* total physical */ 8 * M,
+                                         /* free physical */ 4 * M,
+                                         /* cache */ 2 * M,
+                                         /* free commit */ 8 * M), 6 * M);
+
+  // Limited commit headroom constrains the available memory.
+  EXPECT_EQ(os::win32::get_available_mem(/* total physical */ 8 * M,
+                                         /* free physical */ 4 * M,
+                                         /* cache */ 2 * M,
+                                         /* free commit */ 5 * M), 5 * M);
+
+  // Large cache and lots of commit headroom, but limited occupied memory.
+  EXPECT_EQ(os::win32::get_available_mem(/* total physical */ 8 * M,
+                                         /* free physical */ 4 * M,
+                                         /* cache */ 6 * M,
+                                         /* free commit */ 12 * M), 8 * M);
 }
 
 TEST_VM(os_windows, processor_count) {
