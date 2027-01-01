@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2017, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -76,6 +76,13 @@ class ResolvedMethodTableConfig : public AllStatic {
     }
     *is_dead = false;
     Method* method = java_lang_invoke_ResolvedMethodName::vmtarget(val_oop);
+    if (method == Universe::throw_no_such_method_error()) {
+      // Deleted methods get their vmtarget replaced with NSME during
+      // RedefineClasses. Their hash no longer matches the bucket, so treat
+      // them as dead rather than failing the resize hash check.
+      *is_dead = true;
+      return 0;
+    }
     return method_hash(method);
   }
 
@@ -312,7 +319,7 @@ struct ResolvedMethodTableDeleteCheck : StackObj {
   bool operator()(WeakHandle* val) {
     ++_item;
     oop tmp = val->peek();
-    if (tmp == nullptr) {
+    if (tmp == nullptr || java_lang_invoke_ResolvedMethodName::vmtarget(tmp) ==  Universe::throw_no_such_method_error()) {
       ++_count;
       return true;
     } else {
