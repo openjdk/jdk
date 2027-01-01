@@ -24,7 +24,7 @@
 /* @test
  * @summary Basic tests for lazy set methods
  * @enablePreview
- * @bug 8398559
+ * @bug 8398559 8400448
  * @modules java.base/java.util:+open
  * @run junit LazySetTest
  */
@@ -447,6 +447,21 @@ final class LazySetTest {
     void serializable(Set<Value> set) {
         var lazy = newLazySet(set);
         assertFalse(lazy instanceof Serializable);
+    }
+
+    @ParameterizedTest
+    @MethodSource("allSets")
+    void copyOfPreservesLaziness(Set<Value> candidates) {
+        var predicate = new LazyConstantTestUtil.CountingPredicate<>(PREDICATE);
+        var lazy = Set.ofLazy(candidates, predicate);
+        var copy = Set.copyOf(lazy);
+
+        assertEquals(0, predicate.cnt());
+        assertFalse(copy instanceof Serializable);
+        var expected = newRegularSet(candidates);
+        assertEquals(expected, copy);
+        assertEquals(expected, lazy);
+        assertEquals(candidates.size(), predicate.cnt());
     }
 
     @Test

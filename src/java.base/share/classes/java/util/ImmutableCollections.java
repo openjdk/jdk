@@ -180,7 +180,11 @@ class ImmutableCollections {
      */
     @SuppressWarnings("unchecked")
     static <E> List<E> listCopy(Collection<? extends E> coll) {
-        if (coll instanceof List12 || (coll instanceof ListN<?> c && !c.allowNulls)) {
+        if (coll instanceof List12
+                || (coll instanceof ListN<?> c && !c.allowNulls)
+                // Guard the LazyList check to avoid loading it during startup.
+                || (coll instanceof AbstractImmutableList<?>
+                    && coll instanceof LazyCollections.LazyList<?>)) {
             return (List<E>)coll;
         } else if (coll.isEmpty()) { // implicit nullcheck of coll
             return List.of();

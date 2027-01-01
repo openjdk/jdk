@@ -1728,6 +1728,9 @@ public interface Map<K, V> {
      * of the given Map. The given Map must not be null, and it must not contain any
      * null keys or values. If the given Map is subsequently modified, the returned
      * Map will not reflect such modifications.
+     * <p>
+     * If the given map is a {@linkplain Map#ofLazy(Set, Function) lazy map},
+     * the returned map may also be lazy and, in that case, is not {@linkplain Serializable}.
      *
      * @implNote
      * If the given Map is an <a href="#unmodifiable">unmodifiable Map</a>,

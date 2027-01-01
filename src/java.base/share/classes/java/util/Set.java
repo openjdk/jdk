@@ -718,6 +718,11 @@ public interface Set<E> extends Collection<E> {
      * contain any null elements. If the given Collection contains duplicate elements,
      * an arbitrary element of the duplicates is preserved. If the given Collection is
      * subsequently modified, the returned Set will not reflect such modifications.
+     * <p>
+     * If the given collection is a {@linkplain Set#ofLazy(Set, Predicate)
+     * lazy set} or the entry-set view of a
+     * {@linkplain Map#ofLazy(Set, Function) lazy map}, the returned set
+     * may also be lazy and, in that case, is not {@linkplain Serializable}.
      *
      * @implNote
      * If the given Collection is an <a href="#unmodifiable">unmodifiable Set</a>,

@@ -24,6 +24,7 @@
 /* @test
  * @summary Basic tests for lazy list methods
  * @enablePreview
+ * @bug 8400448
  * @modules java.base/java.util:+open
  * @run junit LazyListTest
  */
@@ -493,6 +494,26 @@ final class LazyListTest {
         assertFalse(list.iterator() instanceof Serializable);
         assertFalse(list.reversed() instanceof Serializable);
         assertFalse(list.spliterator() instanceof Serializable);
+    }
+
+    @Test
+    void copyOfPreservesLaziness() {
+        var function = new LazyConstantTestUtil.CountingIntFunction<>(IDENTITY);
+        var lazy = List.ofLazy(SIZE, function);
+        var copy = List.copyOf(lazy);
+
+        assertEquals(0, function.cnt());
+        assertFalse(copy instanceof Serializable);
+        assertEquals(INDEX, copy.get(INDEX));
+        assertEquals(INDEX, lazy.get(INDEX));
+        assertEquals(1, function.cnt());
+    }
+
+    @Test
+    void copyOfEmptyLazyList() {
+        var copy = List.copyOf(newEmptyLazyList());
+        assertTrue(copy.isEmpty());
+        assertFalse(copy instanceof Serializable);
     }
 
     @Test
