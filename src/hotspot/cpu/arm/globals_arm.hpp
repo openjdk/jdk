@@ -31,7 +31,6 @@
 //
 
 define_pd_global(bool,  ImplicitNullChecks,       true);  // Generate code for implicit null checks
-define_pd_global(bool,  UncommonNullCast,         true);  // Uncommon-trap nulls past to check cast
 define_pd_global(bool,  TrapBasedNullChecks,      false); // Not needed
 
 define_pd_global(bool,  DelayCompilerStubsGeneration, false); // No need - only few compiler's stubs
