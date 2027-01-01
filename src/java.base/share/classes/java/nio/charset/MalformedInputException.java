@@ -47,16 +47,16 @@ public class MalformedInputException
     private int inputLength;
 
     /**
-     * Constructs an {@code MalformedInputException} with the given
+     * Constructs a {@code MalformedInputException} with the given
      * length.
-     * @param inputLength the length of the input
+     * @param inputLength the length of the malformed input sequence
      */
     public MalformedInputException(int inputLength) {
         this.inputLength = inputLength;
     }
 
     /**
-     * {@return the length of the input}
+     * {@return the length of the malformed input sequence}
      */
     public int getInputLength() {
         return inputLength;
