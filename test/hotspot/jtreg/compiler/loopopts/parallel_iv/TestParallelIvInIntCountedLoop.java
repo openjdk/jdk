@@ -50,6 +50,7 @@ public class TestParallelIvInIntCountedLoop {
         TestFramework.runWithFlags(
                 "-XX:+IgnoreUnrecognizedVMOptions", // StressLongCountedLoop is only available in debug builds
                 "-XX:StressLongCountedLoop=0", // Don't convert int counted loops to long ones
+                "-XX:-StressLoopLimitSpeculativeNarrowing",
                 // Allow slow-path loop limit checks
                 "-XX:PerMethodTrapLimit=100",
                 "-XX:+UseLoopLimitCheckPredicate",
