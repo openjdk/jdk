@@ -2213,8 +2213,9 @@ void MacroAssembler::repne_scan(Register addr, Register value, Register count, R
   bdnz(Lloop);
 
   bind(Lafter_loop);
-  andi_(scratch, count, 1);
-  beq(CR0, Lexit); // if taken: CR0 eq and scratch == 0
+  xori(scratch, count, 1); // set LSB of scratch = 1 iff scanning completed
+  andi_(scratch, scratch, 1);
+  bne(CR0, Lexit); // branch taken if not found: CR0 ne and scratch == 1
   ld(scratch, 0, addr);
   xor_(scratch, scratch, value);
 
