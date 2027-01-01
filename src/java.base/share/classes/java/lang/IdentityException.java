@@ -29,10 +29,10 @@ import jdk.internal.javac.PreviewFeature;
 /**
  * Thrown when an identity object is required but a value object is supplied.
  * <p>
- * Identity objects are required for synchronization and locking.
- * <a href="{@docRoot}/java.base/java/lang/doc-files/ValueBased.html">Value-based</a>
- * objects do not have identity and cannot be used for synchronization, locking,
- * or any type of {@link java.lang.ref.Reference}.
+ * Objects that {@linkplain java.util.Objects#hasIdentity lack identity} cannot
+ * participate in {@linkplain Object##identity-sensitive-behaviors
+ * identity-sensitive behaviors}, including synchronization, locking, or use as
+ * the referent of any type of {@link java.lang.ref.Reference}.
  *
  * @since 28
  */

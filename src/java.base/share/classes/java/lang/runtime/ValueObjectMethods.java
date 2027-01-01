@@ -46,7 +46,8 @@ final class ValueObjectMethods {
     }
 
     /**
-     * Return whether two value objects of the same class are indistinguishable,
+     * Return whether two value objects of the same class are
+     * {@linkplain Object##comparing-objects indistinguishable},
      * as used by {@code ==} operator.
      * The fields to compare are determined by Unsafe.getFieldMap.
      * This method is called by the JVM.
@@ -110,8 +111,8 @@ final class ValueObjectMethods {
 
     /**
      * Return the identity hashCode of a value object.
-     * Two indistinguishable value objects produce the same hashCode.
-     * This method is called by the JVM.
+     * Two {@linkplain Object##comparing-objects indistinguishable} value
+     * objects produce the same hashCode. This method is called by the JVM.
      *
      * The generated identity hash must be invariantly immutable.
      * We divide into two cases:
