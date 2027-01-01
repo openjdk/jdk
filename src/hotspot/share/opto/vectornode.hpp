@@ -2243,24 +2243,27 @@ private:
   const TypePtr* in_adr_type_impl() const final { return TypePtr::BOTTOM; }
 };
 
-// Lane-wise right rotation of the first input by the second input.
-class RotateRightVNode : public VectorNode {
+// Common superclass for vector rotations.
+class RotateVNode : public VectorNode {
 public:
-  RotateRightVNode(Node* in1, Node* in2, const TypeVect* vt)
-  : VectorNode(in1, in2, vt) {}
+  RotateVNode(Node* in1, Node* in2, const TypeVect* vt) : VectorNode(in1, in2, vt) {}
+  virtual int Opcode() const = 0;
+  virtual Node* Identity(PhaseGVN* phase);
+  virtual Node* Ideal(PhaseGVN* phase, bool can_reshape);
+};
 
+// Lane-wise right rotation of the first input by the second input.
+class RotateRightVNode : public RotateVNode {
+public:
+  RotateRightVNode(Node* in1, Node* in2, const TypeVect* vt) : RotateVNode(in1, in2, vt) {}
   virtual int Opcode() const;
-  Node* Ideal(PhaseGVN* phase, bool can_reshape);
 };
 
 // Lane-wise left rotation of the first input by the second input.
-class RotateLeftVNode : public VectorNode {
+class RotateLeftVNode : public RotateVNode {
 public:
-  RotateLeftVNode(Node* in1, Node* in2, const TypeVect* vt)
-  : VectorNode(in1, in2, vt) {}
-
+  RotateLeftVNode(Node* in1, Node* in2, const TypeVect* vt) : RotateVNode(in1, in2, vt) {}
   virtual int Opcode() const;
-  Node* Ideal(PhaseGVN* phase, bool can_reshape);
 };
 
 // Count the number of leading zeros in each lane of the input.

@@ -2326,22 +2326,21 @@ Node* VectorNode::degenerate_vector_rotate(Node* src, Node* cnt, bool is_rotate_
                      vt);
 }
 
-Node* RotateLeftVNode::Ideal(PhaseGVN* phase, bool can_reshape) {
-  int vlen = length();
-  BasicType bt = vect_type()->element_basic_type();
-  if ((!in(2)->is_Con() && !Matcher::supports_vector_variable_rotates()) ||
-       !Matcher::match_rule_supported_vector(Op_RotateLeftV, vlen, bt)) {
-    return VectorNode::degenerate_vector_rotate(in(1), in(2), true, vlen, bt, phase);
+Node* RotateVNode::Identity(PhaseGVN* phase) {
+  const TypeInt* count = phase->find_int_type(in(2));
+  const int mask = type2aelembytes(vect_type()->element_basic_type()) * BitsPerByte - 1;
+  if (count != nullptr && count->is_con() && (count->get_con() & mask) == 0) {
+    return in(1);
   }
-  return nullptr;
+  return this;
 }
 
-Node* RotateRightVNode::Ideal(PhaseGVN* phase, bool can_reshape) {
+Node* RotateVNode::Ideal(PhaseGVN* phase, bool can_reshape) {
   int vlen = length();
   BasicType bt = vect_type()->element_basic_type();
   if ((!in(2)->is_Con() && !Matcher::supports_vector_variable_rotates()) ||
-       !Matcher::match_rule_supported_vector(Op_RotateRightV, vlen, bt)) {
-    return VectorNode::degenerate_vector_rotate(in(1), in(2), false, vlen, bt, phase);
+       !Matcher::match_rule_supported_vector(Opcode(), vlen, bt)) {
+    return VectorNode::degenerate_vector_rotate(in(1), in(2), Opcode() == Op_RotateLeftV, vlen, bt, phase);
   }
   return nullptr;
 }

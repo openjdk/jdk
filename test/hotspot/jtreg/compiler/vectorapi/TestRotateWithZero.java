@@ -26,14 +26,15 @@ package compiler.vectorapi;
 import compiler.lib.generators.*;
 import jdk.incubator.vector.IntVector;
 import jdk.incubator.vector.ShortVector;
+import jdk.incubator.vector.VectorMask;
 import jdk.incubator.vector.VectorOperators;
 import jdk.incubator.vector.VectorSpecies;
 import jdk.test.lib.Asserts;
 
 /*
  * @test
- * @bug 8351627
- * @summary C2 AArch64 ROR/ROL: assert((1 << ((T>>1)+3)) > shift) failed: Invalid Shift value
+ * @bug 8351627 8401198
+ * @summary Test C2 vector rotations by zero, including cases where the input remains live.
  * @modules jdk.incubator.vector
  * @library /test/lib /
  * @run main/othervm -XX:-TieredCompilation compiler.vectorapi.TestRotateWithZero
@@ -44,6 +45,7 @@ public class TestRotateWithZero {
     private static final Generators random = Generators.G;
     private static final VectorSpecies<Integer> I_SPECIES = IntVector.SPECIES_PREFERRED;
     private static final VectorSpecies<Short> S_SPECIES = ShortVector.SPECIES_PREFERRED;
+    private static final VectorMask<Integer> I_MASK = VectorMask.fromLong(I_SPECIES, 0x5555_5555_5555_5555L);
 
     private static int[] arr1;
     private static int[] arr2;
@@ -80,6 +82,35 @@ public class TestRotateWithZero {
         for (int i = 0; i < LENGTH; i += I_SPECIES.length()) {
             IntVector v = IntVector.fromArray(I_SPECIES, arr1, i);
             v.lanewise(VectorOperators.ROL, 0).intoArray(res, i);
+        }
+    }
+
+    // Keep the input live across the rotation to exercise distinct source and destination registers.
+    private static void rotateRightWithZeroLiveSource() {
+        for (int i = 0; i < LENGTH; i += I_SPECIES.length()) {
+            IntVector v = IntVector.fromArray(I_SPECIES, arr1, i);
+            v.lanewise(VectorOperators.ROR, 0).add(v).intoArray(res, i);
+        }
+    }
+
+    private static void rotateLeftWithZeroLiveSource() {
+        for (int i = 0; i < LENGTH; i += I_SPECIES.length()) {
+            IntVector v = IntVector.fromArray(I_SPECIES, arr1, i);
+            v.lanewise(VectorOperators.ROL, 0).add(v).intoArray(res, i);
+        }
+    }
+
+    private static void rotateRightWithZeroMasked() {
+        for (int i = 0; i < LENGTH; i += I_SPECIES.length()) {
+            IntVector v = IntVector.fromArray(I_SPECIES, arr1, i);
+            v.lanewise(VectorOperators.ROR, 0, I_MASK).add(v).intoArray(res, i);
+        }
+    }
+
+    private static void rotateLeftWithZeroMasked() {
+        for (int i = 0; i < LENGTH; i += I_SPECIES.length()) {
+            IntVector v = IntVector.fromArray(I_SPECIES, arr1, i);
+            v.lanewise(VectorOperators.ROL, 0, I_MASK).add(v).intoArray(res, i);
         }
     }
 
@@ -212,6 +243,32 @@ public class TestRotateWithZero {
             rotateLeftWithZero();
         }
         checkResults(arr1, res);
+
+        // Test masked and unmasked rotations by an immediate 0 while the input remains live.
+        int[] twice = new int[LENGTH];
+        for (int i = 0; i < LENGTH; i++) {
+            twice[i] = arr1[i] + arr1[i];
+        }
+
+        for (int i = 0; i < INVOCATIONS; i++) {
+            rotateRightWithZeroLiveSource();
+        }
+        checkResults(twice, res);
+
+        for (int i = 0; i < INVOCATIONS; i++) {
+            rotateLeftWithZeroLiveSource();
+        }
+        checkResults(twice, res);
+
+        for (int i = 0; i < INVOCATIONS; i++) {
+            rotateRightWithZeroMasked();
+        }
+        checkResults(twice, res);
+
+        for (int i = 0; i < INVOCATIONS; i++) {
+            rotateLeftWithZeroMasked();
+        }
+        checkResults(twice, res);
 
         // Test rotate with a constant vector with all zeros
         for (int i = 0; i < INVOCATIONS; i++) {
