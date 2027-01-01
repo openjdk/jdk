@@ -24,7 +24,7 @@
 
 /**
 * @test
-* @bug 8308363 8336406 8381617 8391717
+* @bug 8308363 8336406 8381617 8391717 8390946
 * @summary Validate compiler IR for various Float16 scalar operations.
 * @modules jdk.incubator.vector
 * @requires vm.compiler2.enabled
@@ -716,7 +716,7 @@ public class TestFloat16ScalarOperations {
 
     @Test
     @IR(counts = {IRNode.FMA_HF, " 0 ", IRNode.REINTERPRET_S2HF, " 0 ", IRNode.REINTERPRET_HF2S, " 0 "},
-        applyIfCPUFeatureOr = {"avx512_fp16", "true", "zfh", "true"},
+        applyIfCPUFeatureOr = {"avx512_fp16", "true"},
         // On Windows, both GCC and MSVC don't set __STDC_IEC_559__, so FMAs on constants are not folded.
         applyIfPlatform = {"windows", "false"})
     @IR(counts = {IRNode.FMA_HF, " 0 ", IRNode.REINTERPRET_S2HF, " 0 ", IRNode.REINTERPRET_HF2S, " 0 "},
@@ -755,11 +755,23 @@ public class TestFloat16ScalarOperations {
         assertResult(fma(Float16.POSITIVE_INFINITY, valueOf(2.0f), valueOf(3.0f)).floatValue(), Float.POSITIVE_INFINITY, "testFMAConstantFolding");
         assertResult(fma(Float16.NEGATIVE_INFINITY, valueOf(2.0f), valueOf(3.0f)).floatValue(), Float.NEGATIVE_INFINITY, "testFMAConstantFolding");
         assertResult(fma(valueOf(1.0f), valueOf(2.0f), valueOf(3.0f)).floatValue(), 1.0f * 2.0f + 3.0f, "testFMAConstantFolding");
+
+        // Avoid double-rounding inaccuracies
+        assertResult(fma(valueOf(8.875), valueOf(116), valueOf(-0.000000178813934326171875)).floatValue(), 1029, "testFMAConstantFolding");
+
+        // If calculated in fp32 an intermediate result would land on an fp16 midpoint
+        assertResult(fma(valueOf(-0.33251953125), valueOf(0.000024378299713134765625), valueOf(-0.0004832744598388671875)).floatValue(), -0.000491619110107421875f, "testFMAConstantFolding");
+
+        // subnormal result; an fp32 intermediate result would land on an fp16 midpoint
+        assertResult(fma(valueOf(0.000498294830322265625), valueOf(-0.00041866302490234375), valueOf(-0.000045597553253173828125)).floatValue(), -0.000045835971832275390625f, "testFMAConstantFolding");
+
+        // Double-rounded result is an fp16 inf
+        assertResult(fma(valueOf(24432), valueOf(0.001964569091796875), valueOf(65472)).floatValue(), 65504, "testFMAConstantFolding");
     }
 
     @Test
     @IR(failOn = {IRNode.ADD_HF, IRNode.SUB_HF, IRNode.MUL_HF, IRNode.DIV_HF, IRNode.SQRT_HF, IRNode.FMA_HF},
-        applyIfCPUFeatureOr = {"avx512_fp16", "true", "zfh", "true"},
+        applyIfCPUFeatureOr = {"avx512_fp16", "true"},
         // On Windows, both GCC and MSVC don't set __STDC_IEC_559__, so FMAs on constants are not folded.
         applyIfPlatform = {"windows", "false"})
     @IR(failOn = {IRNode.ADD_HF, IRNode.SUB_HF, IRNode.MUL_HF, IRNode.DIV_HF, IRNode.SQRT_HF},

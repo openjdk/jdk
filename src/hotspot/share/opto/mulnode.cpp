@@ -33,6 +33,7 @@
 #include "opto/phaseX.hpp"
 #include "opto/rangeinference.hpp"
 #include "opto/subnode.hpp"
+#include "runtime/stubRoutines.hpp"
 #include "utilities/powerOfTwo.hpp"
 
 // Portions of code courtesy of Clifford Click
@@ -1952,10 +1953,14 @@ const Type* FmaHFNode::Value(PhaseGVN* phase) const {
 #ifndef __STDC_IEC_559__
   return Type::HALF_FLOAT;
 #else
-  float f1 = t1->getf();
-  float f2 = t2->getf();
-  float f3 = t3->getf();
-  return TypeH::make(fma(f1, f2, f3));
+  jshort h1 = t1->geth();
+  jshort h2 = t2->geth();
+  jshort h3 = t3->geth();
+  if (StubRoutines::fma16() == nullptr) {
+    return Type::HALF_FLOAT;
+  }
+  // The standard math library lacks fma16 so use a runtime stub.
+  return TypeH::make(StubRoutines::fma16(h1, h2, h3));
 #endif
 }
 

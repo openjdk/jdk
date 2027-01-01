@@ -875,6 +875,8 @@
   do_stub(compiler, montgomerySquare)                                   \
   do_entry(compiler, montgomerySquare, montgomerySquare,                \
            montgomerySquare)                                            \
+  do_stub(compiler, fma16)                                              \
+  do_entry(compiler, fma16, fma16, fma16)                               \
   do_stub(compiler, bigIntegerRightShiftWorker)                         \
   do_entry(compiler, bigIntegerRightShiftWorker,                        \
            bigIntegerRightShiftWorker, bigIntegerRightShift)            \

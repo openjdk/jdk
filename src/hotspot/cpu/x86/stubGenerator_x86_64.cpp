@@ -4554,6 +4554,43 @@ address StubGenerator::generate_floatToFloat16() {
   return start;
 }
 
+/**
+*  Arguments:
+*
+*  Input:
+*       c_rarg0 - float16  jshort
+*       c_rarg1 - float16  jshort
+*       c_rarg2 - float16  jshort
+*
+*  Output:
+*       rax     - float16  jshort
+*/
+address StubGenerator::generate_fma16() {
+  StubId stub_id = StubId::stubgen_fma16_id;
+  int entry_count = StubInfo::entry_count(stub_id);
+  assert(entry_count == 1, "sanity check");
+  address start = load_archive_data(stub_id);
+  if (start != nullptr) {
+    return start;
+  }
+  StubCodeMark mark(this, stub_id);
+
+  start = __ pc();
+
+  BLOCK_COMMENT("Entry:");
+  // No need for RuntimeStub frame since it is called only during JIT compilation
+
+  // Load into xmm registers, calculate, and put result in rax
+  __ fma16(rax, c_rarg0, c_rarg1, c_rarg2, xmm0, xmm1, xmm2);
+
+  __ ret(0);
+
+  // record the stub entry and end
+  store_archive_data(stub_id, start, __ pc());
+
+  return start;
+}
+
 static void save_return_registers(MacroAssembler* masm) {
   masm->push_ppx(rax);
   if (ValueTypeReturnedAsFields) {
@@ -5237,6 +5274,11 @@ void StubGenerator::generate_compiler_stubs() {
   if (UseMontgomerySquareIntrinsic) {
     StubRoutines::_montgomerySquare
       = CAST_FROM_FN_PTR(address, SharedRuntime::montgomery_square);
+  }
+  if (UseFMA) {
+    if (VM_Version::supports_avx512_fp16()) {
+      StubRoutines::_fma16 = generate_fma16();
+    }
   }
 
   // Load x86_64_sort library on supported hardware to enable SIMD sort and partition intrinsics

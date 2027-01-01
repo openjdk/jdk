@@ -11134,6 +11134,31 @@ class StubGenerator: public StubCodeGenerator {
     return entry;
   }
 
+  // r0 = input (short)
+  // r1 = input (short)
+  // r2 = input (short)
+  // r0 = result (float16)
+  address generate_fma16() {
+    StubId stub_id = StubId::stubgen_fma16_id;
+    int entry_count = StubInfo::entry_count(stub_id);
+    assert(entry_count == 1, "sanity check");
+    address start = load_archive_data(stub_id);
+    if (start != nullptr) {
+      return start;
+    }
+    __ align(CodeEntryAlignment);
+    StubCodeMark mark(this, stub_id);
+    address entry = __ pc();
+    BLOCK_COMMENT("Entry:");
+    __ fma16(r0, r0, r1, r2, v0, v1, v2);
+    __ ret(lr);
+
+    // record the stub entry and end
+    store_archive_data(stub_id, entry, __ pc());
+
+    return entry;
+  }
+
   address generate_method_entry_barrier() {
     StubId stub_id = StubId::stubgen_method_entry_barrier_id;
     int entry_count = StubInfo::entry_count(stub_id);
@@ -14074,6 +14099,12 @@ class StubGenerator: public StubCodeGenerator {
     // generate Adler32 intrinsics code
     if (UseAdler32Intrinsics) {
       StubRoutines::_updateBytesAdler32 = generate_updateBytesAdler32();
+    }
+
+    if (UseFMA) {
+      if (VM_Version::supports_fphp() && VM_Version::supports_asimdhp()) {
+        StubRoutines::_fma16 = generate_fma16();
+      }
     }
 
 #endif // COMPILER2
