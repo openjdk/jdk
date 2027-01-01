@@ -55,6 +55,21 @@
  *      ${test.main.class}
  */
 
+/*
+ * @test id=RVV
+ * @bug 8387149
+ * @summary Test case for SelectFromTwoVector with index operand same as other inputs.
+ * @requires vm.compiler2.enabled
+ * @requires os.arch == "riscv64" & vm.cpu.features ~= ".*rvv.*"
+ * @modules jdk.incubator.vector
+ * @library /test/lib /
+ * @run main/othervm
+ *      -XX:-TieredCompilation -Xbatch
+ *      -XX:CompileCommand=dontinline,${test.main.class}::test*
+ *      -XX:CompileCommand=compileonly,${test.main.class}::test*
+ *      ${test.main.class}
+ */
+
 package compiler.vectorapi;
 
 import java.util.Random;
