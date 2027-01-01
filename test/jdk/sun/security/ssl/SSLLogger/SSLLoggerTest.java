@@ -23,10 +23,11 @@
 
 /*
  * @test
- * @bug 8361344
- * @summary Verify SSLLogger map entry formatting and throwable logging
- * @modules java.base/sun.security.ssl:+open
+ * @bug 8361344 8329253
+ * @summary Verify SSLLogger formatting, throwable logging and lazy parameters
+ * @modules java.base/sun.security.ssl:+open java.logging
  * @run testng/othervm -Djavax.net.debug=all SSLLoggerTest
+ * @run main/othervm -Djavax.net.debug= SSLLoggerTest
  */
 
 import java.io.ByteArrayOutputStream;
@@ -35,6 +36,9 @@ import java.lang.System.Logger.Level;
 import java.util.ListResourceBundle;
 import java.util.Map;
 import java.util.ResourceBundle;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+import java.util.logging.Logger;
 
 import org.testng.annotations.AfterMethod;
 import org.testng.annotations.BeforeClass;
@@ -168,5 +172,28 @@ public class SSLLoggerTest {
         capturedErr.flush();
         assertEquals(capturedBytes.toString(UTF_8), "",
                 "The log call with throwable should not log at Level.OFF");
+    }
+
+    public static void main(String[] args) {
+        Logger julLogger = Logger.getLogger("javax.net.ssl");
+        julLogger.setLevel(java.util.logging.Level.WARNING);
+        julLogger.setUseParentHandlers(false);
+
+        var evaluations = new AtomicInteger();
+        Supplier<String> detail = () -> {
+            evaluations.incrementAndGet();
+            return "log detail";
+        };
+        SSLLogger.fine("Filtered message", detail);
+        if (evaluations.get() != 0) {
+            throw new AssertionError(
+                    "Filtered DEBUG message evaluated its detail");
+        }
+
+        SSLLogger.warning("Enabled message", detail);
+        if (evaluations.get() != 1) {
+            throw new AssertionError(
+                    "Enabled WARNING message must evaluate its detail once");
+        }
     }
 }
