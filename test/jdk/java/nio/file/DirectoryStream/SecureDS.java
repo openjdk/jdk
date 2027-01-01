@@ -42,6 +42,7 @@ import jdk.test.lib.Platform;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
@@ -62,7 +63,7 @@ public class SecureDS {
         try {
             DirectoryStream<Path> stream = newDirectoryStream(dir);
             stream.close();
-            assumeTrue(stream instanceof SecureDirectoryStream);
+            assertInstanceOf(SecureDirectoryStream.class, stream);
 
             supportsSymbolicLinks = TestUtil.supportsSymbolicLinks(dir);
 
