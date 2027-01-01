@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2004, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2004, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug 4984407 5033578 8134795
+ * @bug 4984407 5033578 8134795 8398490
  * @summary Tests for {Math, StrictMath}.pow
  */
 
@@ -95,6 +95,12 @@ public class PowTests {
                                 -0x1.0p64,
 /**/                            (double) -((1L<<53)),
 /**/                            (double) -((1L<<53)-1L),
+                                -((double)((1L<<52)-1L) + 0.5),  // -(2^52-1) - 0.5
+                                (double) -((1L<<52)-1L),         // -(2^52-1)
+                                -((double)((1L<<51)+2L) + 0.5),  // -(2^51+2) - 0.5
+                                (double) -((1L<<51)+2L),         // -(2^51+2)
+                                -((double)((1L<<51)+1L) + 0.5),  // -(2^51+1) - 0.5
+                                (double) -((1L<<51)+1L),         // -(2^51+1)
 /**/                            -((double)Integer.MAX_VALUE + 4.0),
 /**/                            (double)Integer.MIN_VALUE - 1.0,
 /**/                            (double)Integer.MIN_VALUE,
@@ -141,6 +147,12 @@ public class PowTests {
 /**/                            -(double)Integer.MIN_VALUE,
 /**/                            -(double)Integer.MIN_VALUE + 1.0,
 /**/                            (double)Integer.MAX_VALUE + 4.0,
+                                (double) ((1L<<51)+1L),          // 2^51+1
+                                (double)((1L<<51)+1L) + 0.5,     // 2^51+1.5
+                                (double) ((1L<<51)+2L),          // 2^51+2
+                                (double)((1L<<51)+2L) + 0.5,     // 2^51+2.5
+                                (double) ((1L<<52)-1L),          // 2^52-1
+                                (double)((1L<<52)-1L) + 0.5,     // 2^52-0.5
 /**/                            (double) ((1L<<53)-1L),
 /**/                            (double) ((1L<<53)),
 /**/                            (double) ((1L<<53)+2L),
@@ -151,7 +163,7 @@ public class PowTests {
 /* < oo */                      Double.MAX_VALUE,
                                 Double.POSITIVE_INFINITY,
                                 Double.NaN
-    };
+        };
 
         double NaN = Double.NaN;
         for(double x: testData) {
