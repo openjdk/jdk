@@ -1268,8 +1268,8 @@ bool LibraryCallKit::inline_vector_mem_masked_operation(bool is_store) {
 //                int length,
 //                Class<? extends Vector<Integer>> vectorIndexClass,
 //                int indexLength, Object base, long offset,
-//                W indexVector1, W indexVector2, W indexVector3, W indexVector4,
-//                M m, C container, int index, int[] indexMap, int indexM, S s,
+//                W indexVector, M m,
+//                C container, int index, int[] indexMap, int indexM, S s,
 //                LoadVectorOperationWithMap<C, V, S, M> defaultImpl)
 //  <C,
 //   V extends Vector<E>,
@@ -1327,7 +1327,7 @@ bool LibraryCallKit::inline_vector_gather_scatter(bool is_scatter) {
   int num_elem = vlen->get_con();
   int idx_num_elem = idx_vlen->get_con();
 
-  Node* m = is_scatter ? argument(11) : argument(13);
+  Node* m = is_scatter ? argument(11) : argument(10);
   const Type* vmask_type = gvn().type(m);
   bool is_masked_op = vmask_type != TypePtr::NULL_PTR;
   if (is_masked_op) {
