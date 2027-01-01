@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2017, 2026, Oracle and/or its affiliates. All rights reserved.
  */
 /*
  * Licensed to the Apache Software Foundation (ASF) under one or more
@@ -191,7 +191,7 @@ public class NamespaceMappings
     boolean popNamespace(String prefix)
     {
         // Prefixes "xml" and "xmlns" cannot be redefined
-        if (prefix.startsWith(XML_PREFIX))
+        if (prefix.equals(XML_PREFIX) || prefix.equals("xmlns"))
         {
             return false;
         }
@@ -214,7 +214,7 @@ public class NamespaceMappings
     boolean pushNamespace(String prefix, String uri, int elemDepth)
     {
         // Prefixes "xml" and "xmlns" cannot be redefined
-        if (prefix.startsWith(XML_PREFIX))
+        if (prefix.equals(XML_PREFIX) || prefix.equals("xmlns"))
         {
             return false;
         }
