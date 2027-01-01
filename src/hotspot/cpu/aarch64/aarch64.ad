@@ -1166,6 +1166,7 @@ source_hpp %{
 #include "gc/shared/collectedHeap.hpp"
 #include "opto/addnode.hpp"
 #include "opto/convertnode.hpp"
+#include "opto/noTrap.hpp"
 #include "runtime/objectMonitor.hpp"
 
 extern RegMask _ANY_REG32_mask;
@@ -1263,6 +1264,8 @@ source %{
   RegMask _NO_SPECIAL_REG_mask;
   RegMask _NO_SPECIAL_PTR_REG_mask;
   RegMask _NO_SPECIAL_NO_RFP_PTR_REG_mask;
+  // Predicate registers a raw access kills in a compilation with unsafe accesses (p0-p6, p8-p15).
+  RegMask _NO_TRAP_RAW_KILL_mask;
 
   void reg_mask_init() {
     // We derive below RegMask(s) from the ones which are auto-generated from
@@ -1302,6 +1305,13 @@ source %{
 
     _NO_SPECIAL_NO_RFP_PTR_REG_mask.assignFrom(_NO_SPECIAL_PTR_REG_mask);
     _NO_SPECIAL_NO_RFP_PTR_REG_mask.remove(OptoReg::as_OptoReg(r29->as_VMReg()));
+
+    for (int n = 0; n < PRegister::number_of_registers; n++) {
+      OptoReg::Name reg = OptoReg::as_OptoReg(as_PRegister(n)->as_VMReg());
+      if (n != 7 && reg != OptoReg::Bad) {
+        _NO_TRAP_RAW_KILL_mask.insert(reg);
+      }
+    }
   }
 
   // Optimizaton of volatile gets and puts
@@ -2433,6 +2443,122 @@ int Matcher::max_vector_size_auto_vectorization(const BasicType bt) {
 // Actual max scalable vector register length.
 int Matcher::scalable_vector_reg_size(const BasicType bt) {
   return Matcher::max_vector_size(bt);
+}
+
+// AvoidLosableStateAtTraps on AArch64 (see NoTrapPlatform). A resumed exception keeps the general
+// purpose and NEON registers, and can lose the predicate registers, FFR (unused by C2) and the bits
+// of z0-z31 above 128. Units 0-31 are z0-z31, 32-47 p0-p15.
+class AArch64NoTrap : public NoTrapPlatform {
+  // Whether C2 vectors are wider than the NEON registers.
+  static bool wide_vectors() {
+    return UseSVE > 0 && Matcher::scalable_vector_reg_size(T_BYTE) > FloatRegister::neon_vl;
+  }
+
+ public:
+  virtual int losable_unit(OptoReg::Name reg, uint ideal_reg) const {
+    VMReg r = OptoReg::as_VMReg(reg);
+    if (!r->is_valid()) {
+      return -1;
+    }
+    if (r->is_PRegister()) {
+      return 32 + r->as_PRegister()->encoding();
+    }
+    if (r->is_FloatRegister() && wide_vectors() && (ideal_reg == Op_VecA || ideal_reg == 0)) {
+      // A MachTemp (ideal_reg 0) can be used at any width by its instruction.
+      return r->as_FloatRegister()->encoding();
+    }
+    return -1;
+  }
+
+  virtual uint64_t always_live_units(const Compile* C) const {
+    // p7 holds the all-true predicate from the method entry (reinitialize_ptrue()).
+    return UseSVE > 0 && C->max_vector_size() > 0 ? (uint64_t)1 << (32 + 7) : 0;
+  }
+
+  virtual bool sets_always_live_units(const Node* n) const {
+    // Uncommon traps and Java calls do not read the caller's p7: a compiled callee sets its own,
+    // and the interpreter and the stubs on the way use no governing predicate. After a Java call
+    // the caller sets p7 again (aarch64_enc_java_static_call, aarch64_enc_java_dynamic_call).
+    return n->is_MachUncommonTrap() || n->is_MachCallJava();
+  }
+
+  virtual bool ignores_always_live_units(const Node* n) const {
+    if (n->is_MachSpillCopy()) {
+      // General purpose and NEON spills do not use p7. Scalable vectors and predicates are not
+      // ignored: a predicate stack to stack copy goes through p7.
+      const uint ideal_reg = n->ideal_reg();
+      return ideal_reg != Op_VecA && ideal_reg != Op_RegVectMask;
+    }
+    if (n->is_Mach()) {
+      // Integer and pointer constants, such as the argument of an uncommon trap.
+      switch (n->as_Mach()->ideal_Opcode()) {
+        case Op_ConI:
+        case Op_ConL:
+        case Op_ConP:
+        case Op_ConN:
+        case Op_ConNKlass:
+          return true;
+        default:
+          return false;
+      }
+    }
+    return false;
+  }
+
+  virtual void emit_null_test(C2_MacroAssembler* masm, OptoReg::Name reg, bool narrow, Label& is_null) const {
+    Register r = as_Register(Matcher::_regEncode[reg]);
+    if (narrow) {
+      masm->cbzw(r, is_null);
+    } else {
+      masm->cbz(r, is_null);
+    }
+  }
+
+  virtual bool null_test_kills_flags() const {
+    return false;
+  }
+
+  virtual const RegMask* gpr_spill_exclusion() const {
+    return nullptr; // GPR values spill to the low 64 bits of the FP registers, which are kept
+  }
+
+  virtual bool is_losable_input(const RegMask& mask, uint ideal_reg) const {
+    return ideal_reg == Op_RegVectMask || (ideal_reg == Op_VecA && wide_vectors());
+  }
+
+  virtual const RegMask* allocation_exclusion(const Compile* C) const {
+    return nullptr;
+  }
+
+  // The result of a check lives in a predicate register, which a resumed exception can zero, so no
+  // predicate is kept live across a raw access. p7 is not killed: losing it only disables the
+  // accesses it governs.
+  virtual const RegMask* raw_access_kill() const {
+    return &_NO_TRAP_RAW_KILL_mask;
+  }
+
+  virtual uint64_t raw_access_killed_units() const {
+    return (uint64_t)0xFF7F << 32; // p0-p6, p8-p15
+  }
+
+  // Every raw access kills the predicates, since p7 governs most instructions without being an
+  // input of their nodes.
+  virtual bool raw_access_kill_follows_masks() const {
+    return false;
+  }
+
+  // Mask tests keep their form: the predicates are killed at every raw access, and the vectors
+  // the tests read are followed back.
+  virtual bool tests_masks_as_integers() const {
+    return false;
+  }
+};
+
+static const AArch64NoTrap aarch64_no_trap;
+
+const NoTrapPlatform* Matcher::no_trap() {
+  // Without SVE a resumed exception loses no register C2 uses.
+  return AvoidLosableStateAtTraps && UseSVE > 0 ? &aarch64_no_trap : nullptr;
 }
 
 // Vector ideal reg.
@@ -15452,7 +15578,23 @@ instruct safePoint(rFlagsReg cr, iRegP poll)
     "ldrw zr, [$poll]\t# Safepoint: poll for GC"
   %}
   ins_encode %{
-    __ read_polling_page(as_Register($poll$$reg), relocInfo::poll_type);
+    if (is_branch_poll()) {
+      // Losable state is live here (see NoTrapSites): branch to a stub that saves every register
+      // instead of faulting. The safepoint pc is the load; the handler resumes past the branch.
+      Label dummy_label;
+      Label* code_stub = &dummy_label;
+      if (!Compile::current()->output()->in_scratch_emit_size()) {
+        C2LoopPollStub* stub = new (Compile::current()->comp_arena()) C2LoopPollStub(__ offset());
+        Compile::current()->output()->add_stub(stub);
+        code_stub = &stub->entry();
+      }
+      __ branch_safepoint_poll(*code_stub);
+      if (code_stub == &dummy_label) {
+        __ bind(dummy_label);
+      }
+    } else {
+      __ read_polling_page(as_Register($poll$$reg), relocInfo::poll_type);
+    }
   %}
   ins_pipe(pipe_serial); // ins_pipe(iload_reg_mem);
 %}

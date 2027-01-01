@@ -33,6 +33,7 @@
 #include "opto/cfgnode.hpp"
 #include "opto/chaitin.hpp"
 #include "opto/machnode.hpp"
+#include "opto/noTrap.hpp"
 #include "opto/runtime.hpp"
 #include "runtime/os.inline.hpp"
 #include "runtime/sharedRuntime.hpp"
@@ -106,6 +107,16 @@ void PhaseCFG::ensure_node_is_at_block_or_above(Node* n, Block* b) {
   move_node_and_its_projections_to_block(n, b);
 }
 
+// Whether n reads the condition codes.
+static bool consumes_flags(const Node* n) {
+  for (uint i = 1; i < n->req(); i++) {
+    if (n->in(i) != nullptr && n->in(i)->ideal_reg() == Op_RegFlags) {
+      return true;
+    }
+  }
+  return false;
+}
+
 //------------------------------implicit_null_check----------------------------
 // Detect implicit-null-check opportunities.  Basically, find null checks
 // with suitable memory ops nearby.  Use the memory op to do the null check.
@@ -115,6 +126,11 @@ void PhaseCFG::ensure_node_is_at_block_or_above(Node* n, Block* b) {
 // decodeHeapOop_not_null node if it did not fold into address.
 void PhaseCFG::implicit_null_check(Block* block, Node *proj, Node *val, int allowed_reasons) {
   if (!ImplicitNullChecks) return;
+
+  // With AvoidLosableStateAtTraps an implicit null check may become an explicit test after
+  // register allocation (see NoTrapSites), which kills the flags on some platforms.
+  const NoTrapPlatform* no_trap = Matcher::no_trap();
+  const bool refuses_flag_consumers = no_trap != nullptr && no_trap->null_test_kills_flags();
 
   // Make sure the ptr-is-null path appears to be uncommon!
   float f = block->end()->as_MachIf()->_prob;
@@ -319,6 +335,20 @@ void PhaseCFG::implicit_null_check(Block* block, Node *proj, Node *val, int allo
         if (base->is_Mach() && base->as_Mach()->ideal_Opcode() == Op_DecodeN &&
             !CompressedOops::use_implicit_null_checks())
           continue;
+      }
+    }
+
+    if (refuses_flag_consumers && consumes_flags(mach)) {
+      // An explicit null test would kill the flags the candidate reads.
+      continue;
+    }
+    if (no_trap != nullptr && C->has_unsafe_access() && mach->_opnds != nullptr) {
+      // Nothing can follow the memop of an implicit null check in its block, so a mask or vector it
+      // defines could not be copied to the stack (see NoTrapSites::protect_checked_values()).
+      const uint ideal_reg = mach->ideal_reg();
+      if (ideal_reg == Op_RegVectMask || ideal_reg == Op_VecA || ideal_reg == Op_VecS || ideal_reg == Op_VecD ||
+          ideal_reg == Op_VecX || ideal_reg == Op_VecY || ideal_reg == Op_VecZ) {
+        continue;
       }
     }
 

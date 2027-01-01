@@ -136,6 +136,19 @@
     return XMMRegister::available_xmm_registers();
   }
 
+  // Whether C1 code may use xmm16-31 with AvoidLosableStateAtTraps. It may only where its loop
+  // polls branch instead of faulting, which needs the branch poll handler of C2
+  // (LIR_Assembler::safepoint_poll()), and then the registers are not kept across an operation
+  // that can throw into a handler of the frame (LinearScan::pd_add_temps()). Otherwise C1 code
+  // uses only xmm0-15 (LinearScanWalker::pd_init_regs_for_alloc()).
+  static bool uses_losable_xmm_regs() {
+#ifdef COMPILER2
+    return AvoidLosableStateAtTraps && XMMRegister::available_xmm_registers() > 16;
+#else
+    return false;
+#endif
+  }
+
   static int nof_caller_save_cpu_regs() { return adjust_reg_range(pd_nof_caller_save_cpu_regs_frame_map); }
   static int last_cpu_reg()             { return adjust_reg_range(pd_last_cpu_reg);  }
   static int last_byte_reg()            { return adjust_reg_range(pd_last_byte_reg); }

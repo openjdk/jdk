@@ -38,6 +38,7 @@
 class Compile;
 class Node;
 class MachNode;
+class NoTrapPlatform;
 class MachOper;
 
 //---------------------------Matcher-------------------------------------------
@@ -247,6 +248,12 @@ public:
   uint number_of_projections() const {
     return _projection_list.size();
   }
+
+  // Whether n accesses raw or unknown memory, which with unsafe accesses can fault and be resumed
+  // (see AvoidLosableStateAtTraps).
+  static bool is_raw_memory_access(const MachNode* n);
+  // Kills the mask registers at every raw access of such a compilation (see NoTrapPlatform).
+  void kill_masks_at_raw_accesses();
 
   // Select instructions for entire method
   void match();

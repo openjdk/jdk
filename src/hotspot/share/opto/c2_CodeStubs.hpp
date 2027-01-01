@@ -82,6 +82,20 @@ public:
   void emit(C2_MacroAssembler& masm);
 };
 
+// Slow path of a loop poll that branches instead of faulting (see AvoidLosableStateAtTraps).
+// Records the poll pc as the exception pc and enters the handler that saves every register and
+// resumes past the poll.
+class C2LoopPollStub : public C2CodeStub {
+private:
+  uintptr_t _safepoint_offset;
+
+public:
+  C2LoopPollStub(uintptr_t safepoint_offset) :
+    _safepoint_offset(safepoint_offset) {}
+  int max_size() const;
+  void emit(C2_MacroAssembler& masm);
+};
+
 // We move non-hot code of the nmethod entry barrier to an out-of-line stub
 class C2EntryBarrierStub: public C2CodeStub {
 private:

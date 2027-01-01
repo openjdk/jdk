@@ -2633,6 +2633,21 @@ void MacroAssembler::safepoint_poll(Label& slow_path, bool at_return, bool in_nm
   jcc(Assembler::notZero, slow_path); // handshake bit set implies poll
 }
 
+void MacroAssembler::branch_safepoint_poll(Label& slow_path) {
+  DEBUG_ONLY(int start = offset();)
+  relocate(relocInfo::poll_type);
+  testb(Address(r15_thread, JavaThread::polling_word_offset()), SafepointMechanism::poll_bit());
+  jcc(Assembler::notZero, slow_path, false /* maybe_short */);
+  assert(offset() - start == branch_safepoint_poll_size(), "unexpected branch poll size");
+}
+
+int MacroAssembler::branch_safepoint_poll_size() {
+  // REX.B F6 /0 [r15 + disp], imm8, then 0F 8x rel32
+  int disp = in_bytes(JavaThread::polling_word_offset());
+  int disp_size = (disp == 0) ? 0 : ((-0x80 <= disp && disp < 0x80) ? 1 : 4);
+  return 3 + disp_size + 1 + 6;
+}
+
 // Calls to C land
 //
 // When entering C land, the rbp, & rsp of the last Java frame have to be recorded

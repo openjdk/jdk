@@ -97,6 +97,9 @@ private:
   // List of not inlined Java callees
   GrowableArray<ciMethod*>* _java_callees;
 
+  // Whether NoTrapSites::apply() changed trap sites (see NoTrapPlatform).
+  bool _has_no_trap_sites;
+
   BufferSizingData       _buf_sizes;
   Block*                 _block;
   uint                   _index;
