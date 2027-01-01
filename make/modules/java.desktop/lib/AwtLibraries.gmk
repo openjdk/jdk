@@ -438,10 +438,6 @@ ifeq ($(call isTargetOs, aix)+$(ENABLE_HEADLESS_ONLY), true+true)
   LIBJAWT_CFLAGS += -DHEADLESS
 endif
 
-ifeq ($(call isTargetOs, windows)+$(call isTargetCpu, x86), true+true)
-  LIBJAWT_LIBS_windows := kernel32.lib
-endif
-
 ifeq ($(call isTargetOsType, unix)+$(call isTargetOs, macosx), true+false)
   LIBJAWT_JDK_LIBS_unix := libawt
   ifeq ($(ENABLE_HEADLESS_ONLY), false)

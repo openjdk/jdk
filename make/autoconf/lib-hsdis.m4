@@ -173,11 +173,7 @@ AC_DEFUN([LIB_BUILD_BINUTILS],
     # On Windows, we cannot build with the normal Microsoft CL, but must instead use
     # a separate mingw toolchain.
     if test "x$OPENJDK_BUILD_OS" = xwindows; then
-      if test "x$OPENJDK_TARGET_CPU" = "xx86"; then
-        target_base="i686-w64-mingw32"
-      else
-        target_base="$OPENJDK_TARGET_CPU-w64-mingw32"
-      fi
+      target_base="$OPENJDK_TARGET_CPU-w64-mingw32"
       binutils_cc="$target_base-gcc"
       binutils_target="--host=$target_base --target=$target_base"
       # Somehow the uint typedef is not included when building with mingw

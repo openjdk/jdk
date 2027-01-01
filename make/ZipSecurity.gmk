@@ -82,9 +82,8 @@ ifeq ($(call isTargetOs, windows), true)
   # JGSS files contain the native Kerberos library
   ifeq ($(call isTargetCpu, x86_64), true)
     JGSS_ZIP_NAME = jgss-windows-x64-bin.zip
-  else
-    JGSS_ZIP_NAME = jgss-windows-i586-bin.zip
   endif
+  # what about aarch64 ???
 
   $(eval $(call SetupZipArchive, BUILD_JGSS_BIN_ZIP, \
       SRC := $(SUPPORT_OUTPUTDIR), \

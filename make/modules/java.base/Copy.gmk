@@ -85,9 +85,6 @@ endif
 ################################################################################
 # In jvm.cfg, the first listed KNOWN variant is the default. On most build
 # configurations, that is the server variant.
-ifeq ($(call And, $(call isTargetOs, windows) $(call isTargetCpu, x86)), true)
-  DEFAULT_CFG_VARIANT ?= client
-endif
 DEFAULT_CFG_VARIANT ?= server
 
 # Change the order to put the default variant first if present.
