@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -3190,6 +3190,34 @@ public final class Collections {
         public SortedMap<K,V> tailMap(K fromKey) {
             synchronized (mutex) {
                return new SynchronizedSortedMap<>(sm.tailMap(fromKey),mutex);
+            }
+        }
+
+        @Override
+        public Entry<K, V> firstEntry() {
+            synchronized (mutex) {
+                return sm.firstEntry();
+            }
+        }
+
+        @Override
+        public Entry<K, V> lastEntry() {
+            synchronized (mutex) {
+                return sm.lastEntry();
+            }
+        }
+
+        @Override
+        public Entry<K, V> pollFirstEntry() {
+            synchronized (mutex) {
+                return sm.pollFirstEntry();
+            }
+        }
+
+        @Override
+        public Entry<K, V> pollLastEntry() {
+            synchronized (mutex) {
+                return sm.pollLastEntry();
             }
         }
 
