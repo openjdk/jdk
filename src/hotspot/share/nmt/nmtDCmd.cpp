@@ -25,6 +25,7 @@
 #include "nmt/memReporter.hpp"
 #include "nmt/memTracker.hpp"
 #include "nmt/nmtDCmd.hpp"
+#include "nmt/nmtRss.hpp"
 #include "runtime/mutexLocker.hpp"
 #include "runtime/vmOperations.hpp"
 #include "runtime/vmThread.hpp"
@@ -51,6 +52,8 @@ NMTDCmd::NMTDCmd(outputStream* output,
             "BOOLEAN", false, "false"),
   _statistics("statistics", "print tracker statistics for tuning purpose.", \
             "BOOLEAN", false, "false"),
+  _rss("rss", "Include RSS in the report (Linux only).", \
+            "BOOLEAN", false, "false"),
   _scale("scale", "Memory usage in which scale, KB, MB or GB",
        "STRING", false, "KB") {
   _dcmdparser.add_dcmd_option(&_summary);
@@ -59,6 +62,7 @@ NMTDCmd::NMTDCmd(outputStream* output,
   _dcmdparser.add_dcmd_option(&_summary_diff);
   _dcmdparser.add_dcmd_option(&_detail_diff);
   _dcmdparser.add_dcmd_option(&_statistics);
+  _dcmdparser.add_dcmd_option(&_rss);
   _dcmdparser.add_dcmd_option(&_scale);
 }
 
@@ -158,10 +162,10 @@ void NMTDCmd::report(bool summaryOnly, size_t scale_unit) {
     MemReporterBase::report_detail_failure(output());
   }
   if (summaryOnly || !success) {
-    MemSummaryReporter rpt(baseline, output(), scale_unit);
+    MemSummaryReporter rpt(baseline, output(), scale_unit, _rss.value());
     rpt.report();
   } else {
-    MemDetailReporter rpt(baseline, output(), scale_unit);
+    MemDetailReporter rpt(baseline, output(), scale_unit, _rss.value());
     rpt.report();
   }
 }
