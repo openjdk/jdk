@@ -74,6 +74,7 @@ JNIEXPORT jlong JNICALL Java_sun_net_www_protocol_http_ntlm_NTLMAuthSequence_get
     CredHandle        *pCred = NULL;
     TimeStamp            ltime;
     jboolean         isCopy;
+    jboolean         passwordIsCopy;
     SECURITY_STATUS      ss = SEC_E_INTERNAL_ERROR;
 
     if (user != 0) {
@@ -88,7 +89,7 @@ JNIEXPORT jlong JNICALL Java_sun_net_www_protocol_http_ntlm_NTLMAuthSequence_get
         }
     }
     if (password != 0) {
-        pPassword = JNU_GetStringPlatformCharsStrict(env, password, &isCopy);
+        pPassword = JNU_GetStringPlatformCharsStrict(env, password, &passwordIsCopy);
         if (pPassword == NULL) {
             goto cleanup;
         }
@@ -134,8 +135,12 @@ JNIEXPORT jlong JNICALL Java_sun_net_www_protocol_http_ntlm_NTLMAuthSequence_get
 cleanup:
     if (pUser != NULL)
         JNU_ReleaseStringPlatformChars(env, user, pUser);
-    if (pPassword != NULL)
+    if (pPassword != NULL) {
+        if (passwordIsCopy == JNI_TRUE) {
+            SecureZeroMemory((PVOID)pPassword, strlen(pPassword));
+        }
         JNU_ReleaseStringPlatformChars(env, password, pPassword);
+    }
     if (pDomain != NULL)
         JNU_ReleaseStringPlatformChars(env, domain, pDomain);
 
@@ -227,6 +232,9 @@ JNIEXPORT jbyteArray JNICALL Java_sun_net_www_protocol_http_ntlm_NTLMAuthSequenc
     );
 
     if (pInput != 0) {
+        if (isCopy == JNI_TRUE) {
+            SecureZeroMemory(pInput, inputLen);
+        }
         (*env)->ReleaseByteArrayElements(env, lastToken, pInput, JNI_ABORT);
     }
 
@@ -234,6 +242,7 @@ JNIEXPORT jbyteArray JNICALL Java_sun_net_www_protocol_http_ntlm_NTLMAuthSequenc
         SetLastError(ss);
         JNU_ThrowIOExceptionWithMessageAndLastError(env, "InitializeSecurityContext");
         endSequence (pCred, pCtx, env, status);
+        SecureZeroMemory(buffOut, sizeof(buffOut));
         return 0;
     }
 
@@ -244,6 +253,7 @@ JNIEXPORT jbyteArray JNICALL Java_sun_net_www_protocol_http_ntlm_NTLMAuthSequenc
             SetLastError(ss);
             JNU_ThrowIOExceptionWithMessageAndLastError(env, "CompleteAuthToken");
             endSequence (pCred, pCtx, env, status);
+            SecureZeroMemory(buffOut, sizeof(buffOut));
             return 0;
         }
     }
@@ -263,6 +273,7 @@ JNIEXPORT jbyteArray JNICALL Java_sun_net_www_protocol_http_ntlm_NTLMAuthSequenc
         endSequence (pCred, pCtx, env, status);
     }
 
+    SecureZeroMemory(buffOut, sizeof(buffOut));
     return result;
 }
 

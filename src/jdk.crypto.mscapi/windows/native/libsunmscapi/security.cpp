@@ -1333,6 +1333,7 @@ void showProperty(NCRYPT_HANDLE hKey) {
         dump(header, buffer, len);
     }
     EXPORT_BLOB(NCRYPT_PROTECTED_KEY_BLOB);
+    ::SecureZeroMemory(buffer, sizeof(buffer));
 }
 
 /*
@@ -1934,6 +1935,7 @@ JNIEXPORT jbyteArray JNICALL Java_sun_security_mscapi_CRSACipher_encryptDecrypt
     DWORD resultLen = 0;
     DWORD pmsLen = 48;
     jbyte pmsArr[48] = {0};
+    DWORD pDataLen = dwBufLen;
 
     __try
     {
@@ -1996,8 +1998,10 @@ JNIEXPORT jbyteArray JNICALL Java_sun_security_mscapi_CRSACipher_encryptDecrypt
     }
     __finally
     {
-        if (pData)
+        if (pData) {
+            ::SecureZeroMemory(pData, pDataLen);
             delete [] pData;
+        }
     }
 
     return result;
@@ -2021,6 +2025,7 @@ JNIEXPORT jbyteArray JNICALL Java_sun_security_mscapi_CRSACipher_cngEncryptDecry
     DWORD resultLen = 0;
     DWORD pmsLen = 48;
     jbyte pmsArr[48] = {0};
+    DWORD pDataLen = dwBufLen;
 
     __try
     {
@@ -2071,6 +2076,7 @@ JNIEXPORT jbyteArray JNICALL Java_sun_security_mscapi_CRSACipher_cngEncryptDecry
     }
     __finally {
         if (pData) {
+            ::SecureZeroMemory(pData, pDataLen);
             delete [] pData;
         }
     }
@@ -2283,15 +2289,17 @@ JNIEXPORT jbyteArray JNICALL Java_sun_security_mscapi_CPublicKey_00024CRSAPublic
  * Convert an array in big-endian byte order into little-endian byte order.
  */
 int convertToLittleEndian(JNIEnv *env, jbyteArray source, jbyte* destination,
-        int destinationLength) {
+        int destinationLength, bool isSourceSensitive) {
 
     int result = -1;
+    int sourceLength = 0;
+    jboolean isCopy;
     jbyte* sourceBytes = NULL;
 
     __try {
-        int sourceLength = env->GetArrayLength(source);
+        sourceLength = env->GetArrayLength(source);
 
-        sourceBytes = env->GetByteArrayElements(source, 0);
+        sourceBytes = env->GetByteArrayElements(source, &isCopy);
         if (sourceBytes == NULL) {
             __leave;
         }
@@ -2319,6 +2327,9 @@ int convertToLittleEndian(JNIEnv *env, jbyteArray source, jbyte* destination,
     } __finally {
         // Clean up.
         if (sourceBytes) {
+            if (isSourceSensitive && isCopy == JNI_TRUE) {
+                ::SecureZeroMemory(sourceBytes, sourceLength);
+            }
             env->ReleaseByteArrayElements(source, sourceBytes, JNI_ABORT);
         }
     }
@@ -2425,7 +2436,8 @@ jbyteArray generateKeyBlob(
         // The length argument must be the smaller of jPublicExponentLength
         // and sizeof(pRsaPubKey->pubkey)
         if ((jElementLength = convertToLittleEndian(env, jPublicExponent,
-            (jbyte *) &(pRsaPubKey->pubexp), jPublicExponentLength)) < 0) {
+            (jbyte *) &(pRsaPubKey->pubexp), jPublicExponentLength,
+            /* isSourceSensitive */ false)) < 0) {
             __leave;
         }
 
@@ -2433,7 +2445,7 @@ jbyteArray generateKeyBlob(
         jBlobElement =
             (jbyte *) (jBlobBytes + sizeof(PUBLICKEYSTRUC) + sizeof(RSAPUBKEY));
         if ((jElementLength = convertToLittleEndian(env, jModulus, jBlobElement,
-            jKeyByteLength)) < 0) {
+            jKeyByteLength, /* isSourceSensitive */ false)) < 0) {
             __leave;
         }
 
@@ -2441,42 +2453,48 @@ jbyteArray generateKeyBlob(
             // Prime p
             jBlobElement += jElementLength;
             if ((jElementLength = convertToLittleEndian(env, jPrimeP,
-                jBlobElement, jKeyByteLength / 2)) < 0) {
+                jBlobElement, jKeyByteLength / 2,
+                /* isSourceSensitive */ true)) < 0) {
                 __leave;
             }
 
             // Prime q
             jBlobElement += jElementLength;
             if ((jElementLength = convertToLittleEndian(env, jPrimeQ,
-                jBlobElement, jKeyByteLength / 2)) < 0) {
+                jBlobElement, jKeyByteLength / 2,
+                /* isSourceSensitive */ true)) < 0) {
                 __leave;
             }
 
             // Prime exponent p
             jBlobElement += jElementLength;
             if ((jElementLength = convertToLittleEndian(env, jExponentP,
-                jBlobElement, jKeyByteLength / 2)) < 0) {
+                jBlobElement, jKeyByteLength / 2,
+                /* isSourceSensitive */ true)) < 0) {
                 __leave;
             }
 
             // Prime exponent q
             jBlobElement += jElementLength;
             if ((jElementLength = convertToLittleEndian(env, jExponentQ,
-                jBlobElement, jKeyByteLength / 2)) < 0) {
+                jBlobElement, jKeyByteLength / 2,
+                /* isSourceSensitive */ true)) < 0) {
                 __leave;
             }
 
             // CRT coefficient
             jBlobElement += jElementLength;
             if ((jElementLength = convertToLittleEndian(env, jCrtCoefficient,
-                jBlobElement, jKeyByteLength / 2)) < 0) {
+                jBlobElement, jKeyByteLength / 2,
+                /* isSourceSensitive */ true)) < 0) {
                 __leave;
             }
 
             // Private exponent
             jBlobElement += jElementLength;
             if ((jElementLength = convertToLittleEndian(env, jPrivateExponent,
-                jBlobElement, jKeyByteLength)) < 0) {
+                jBlobElement, jKeyByteLength,
+                /* isSourceSensitive */ true)) < 0) {
                 __leave;
             }
         }
@@ -2489,8 +2507,12 @@ jbyteArray generateKeyBlob(
     }
     __finally
     {
-        if (jBlobBytes)
+        if (jBlobBytes) {
+            if (bGeneratePrivateKeyBlob) {
+                ::SecureZeroMemory(jBlobBytes, jBlobLength);
+            }
             delete [] jBlobBytes;
+        }
     }
 
     return jBlob;
@@ -2546,6 +2568,7 @@ JNIEXPORT jobject JNICALL Java_sun_security_mscapi_CKeyStore_storePrivateKey
     HCRYPTKEY hKey = NULL;
     DWORD dwBlobLen;
     BYTE * pbKeyBlob = NULL;
+    jboolean pbKeyBlobIsCopy = JNI_FALSE;
     const char* pszKeyContainerName = NULL; // UUID
     jobject privateKey = NULL;
 
@@ -2556,8 +2579,8 @@ JNIEXPORT jobject JNICALL Java_sun_security_mscapi_CKeyStore_storePrivateKey
             __leave;
         }
         dwBlobLen = env->GetArrayLength(keyBlob);
-        if ((pbKeyBlob = (BYTE *) env->GetByteArrayElements(keyBlob, 0))
-            == NULL) {
+        if ((pbKeyBlob = (BYTE *) env->GetByteArrayElements(keyBlob,
+                &pbKeyBlobIsCopy)) == NULL) {
             __leave;
         }
 
@@ -2613,9 +2636,13 @@ JNIEXPORT jobject JNICALL Java_sun_security_mscapi_CKeyStore_storePrivateKey
         if (pszKeyContainerName)
             env->ReleaseStringUTFChars(keyContainerName, pszKeyContainerName);
 
-        if (pbKeyBlob)
+        if (pbKeyBlob) {
+            if (pbKeyBlobIsCopy == JNI_TRUE) {
+                ::SecureZeroMemory(pbKeyBlob, dwBlobLen);
+            }
             env->ReleaseByteArrayElements(keyBlob, (jbyte *) pbKeyBlob,
                 JNI_ABORT);
+        }
     }
 
     return privateKey;
