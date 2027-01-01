@@ -780,10 +780,13 @@ public:
   bool  has_been_deoptimized() const { return deoptimization_status() == deoptimize_done; }
   void  set_deoptimized_done();
 
-  bool update_recompile_counts() const {
-    // Update recompile counts when either the update is explicitly requested (deoptimize)
-    // or the nmethod is not marked for deoptimization at all (not_marked).
-    // The latter happens during uncommon traps when deoptimized nmethod is made not entrant.
+  // The decompile count should be updated unless it was explicitly requested not to be (deoptimize_noupdate),
+  // the nmethod was already deoptimized (deoptimize_done), or the nmethod was relocated.
+  bool should_update_decompile_count(InvalidationReason invalidation_reason) const {
+    if (invalidation_reason == InvalidationReason::RELOCATED) {
+      return false;
+    }
+
     DeoptimizationStatus status = deoptimization_status();
     return status != deoptimize_noupdate && status != deoptimize_done;
   }

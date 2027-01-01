@@ -2374,7 +2374,7 @@ bool nmethod::make_not_entrant(InvalidationReason invalidation_reason, bool keep
       BarrierSet::barrier_set()->barrier_set_nmethod()->make_not_entrant(this);
     }
 
-    if (update_recompile_counts()) {
+    if (should_update_decompile_count(invalidation_reason)) {
       // Mark the method as decompiled.
       inc_decompile_count();
     }
