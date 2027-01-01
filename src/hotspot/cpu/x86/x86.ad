@@ -12768,6 +12768,34 @@ instruct convI2LAndI_reg_immIbitmask(rRegL dst, rRegI src,  immI_Pow2M1 mask, rR
   ins_pipe(ialu_reg_reg);
 %}
 
+instruct bzhiI_rReg_rReg_rReg(rRegI dst, rRegI src, rRegI count, rFlagsReg cr)
+%{
+  effect(DEF dst, USE src, USE count, KILL cr);
+
+  format %{ "bzhil   $dst, $src, $count\t# low bits mask" %}
+  ins_encode %{
+    __ bzhil($dst$$Register, $src$$Register, $count$$Register);
+  %}
+  ins_pipe(ialu_reg_reg);
+%}
+
+// BZHI keeps all of src for counts >= 32, but Java int shifts only use the low 5 bits of the count.
+// The mask is a separate node, so the register allocator copies the count first when src or a
+// later use still needs it.
+instruct bzhiI_rReg_rReg(rRegI dst, rRegI src, rRegI count, immI_1 one, immI_M1 minus_one, rFlagsReg cr)
+%{
+  predicate(VM_Version::supports_bmi2());
+  match(Set dst (AndI src (AddI (LShiftI one count) minus_one)));
+  effect(KILL cr);
+
+  ins_cost(200);
+  expand %{
+    immI mask %{ 31 %}
+    andI_rReg_imm(count, mask, cr);
+    bzhiI_rReg_rReg_rReg(dst, src, count, cr);
+  %}
+%}
+
 // And Register with Immediate
 instruct andI_rReg_imm(rRegI dst, immI src, rFlagsReg cr)
 %{
