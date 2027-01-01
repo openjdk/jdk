@@ -48,6 +48,7 @@
 #include "memory/universe.hpp"
 #include "oops/stackChunkOop.hpp"
 #include "runtime/continuationJavaClasses.hpp"
+#include "runtime/globals.hpp"
 #include "runtime/java.hpp"
 #include "runtime/jniHandles.inline.hpp"
 #include "runtime/stackWatermarkSet.hpp"
@@ -164,6 +165,11 @@ MetaWord* ZCollectedHeap::satisfy_failed_metadata_allocation(ClassLoaderData* lo
   MetaWord* const result = loader_data->metaspace_non_null()->expand_and_allocate(size, mdtype);
   if (result != nullptr) {
     return result;
+  }
+
+  // ZGC does not process critical allocation requests when class unloading is disabled.
+  if (!ClassUnloading) {
+    return nullptr;
   }
 
   // As a last resort, try a critical allocation, riding on a synchronous full GC
