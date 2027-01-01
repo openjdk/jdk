@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1999, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1999, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -22,7 +22,7 @@
  */
 
 /* @test
-   @bug 4241361 4842702 4985614 6646605 5032358 6923692 6233323 8144977 8186464 4401122 8322830
+   @bug 4241361 4842702 4985614 6646605 5032358 6923692 6233323 8144977 8186464 4401122 8322830 8401092
    @summary Make sure we can read a zip file.
    @modules jdk.zipfs
    @run junit ReadZip
@@ -30,12 +30,15 @@
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.Collections;
@@ -155,7 +158,7 @@ public class ReadZip {
 
     /**
      * Verify that a directory entry can be found using the
-     * name 'directory/' as well as 'directory/'
+     * name 'directory' as well as 'directory/'
      *
      * @throws IOException if an unexpected IOException occurs
      */
@@ -208,6 +211,34 @@ public class ReadZip {
             assertNotNull(zf.getEntry("META-INF/"));
             assertEquals(zf.getEntry("META-INF").getName(),
                     zf.getEntry("META-INF/").getName());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UTF-8", "ISO-8859-1"})
+    void directoryNameMatching(Charset charset) throws IOException {
+        try (var zos = new ZipOutputStream(Files.newOutputStream(zip), charset)) {
+            zos.putNextEntry(new ZipEntry("GydZFz/"));
+            zos.putNextEntry(new ZipEntry("caf\u00e9/"));
+            zos.putNextEntry(new ZipEntry("dir//"));
+            zos.putNextEntry(new ZipEntry("/"));
+        }
+
+        try (var zf = new ZipFile(zip.toFile(), charset)) {
+            // "GydZFz/" and "GydZFzx/" have the same hash code.
+            assertEquals("GydZFz/", zf.getEntry("GydZFz").getName());
+            assertNull(zf.getEntry("GydZFzx/"));
+            assertNull(zf.getEntry("GydZFzx"));
+
+            // Only getEntry permits omitting a directory's trailing slash.
+            assertEquals("caf\u00e9/", zf.getEntry("caf\u00e9").getName());
+            assertNull(zf.getInputStream(new ZipEntry("caf\u00e9")));
+
+            // Never append a slash to an empty name or one ending in '/'.
+            assertNull(zf.getEntry(""));
+            assertEquals("/", zf.getEntry("/").getName());
+            assertNull(zf.getEntry("dir/"));
+            assertEquals("dir//", zf.getEntry("dir//").getName());
         }
     }
 

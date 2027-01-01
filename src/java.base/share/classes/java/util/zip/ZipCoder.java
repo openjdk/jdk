@@ -199,7 +199,7 @@ class ZipCoder {
      * name being looked up to candidate names encoded in the CEN byte
      * array.
      *
-     * Since ZipCode.getEntry supports looking up a "dir/" entry by
+     * Since ZipFile.getEntry supports looking up a "dir/" entry by
      * the name "dir", this method can optionally distinguish an
      * exact match from a partial "directory match" (where names only
      * differ by the encoded name having an additional trailing '/')
@@ -209,9 +209,9 @@ class ZipCoder {
      * If the lookup name is exactly equal to the encoded string, return
      * {@link EXACT_MATCH}.
      *
-     * If the parameter {@code matchDirectory} is {@code true} and the
-     * two strings differ only by the encoded string having an extra
-     * trailing '/' character, then return {@link DIRECTORY_MATCH}.
+     * If {@code matchDirectory} is {@code true}, the lookup name is non-empty
+     * and does not end in '/', and the encoded name equals the lookup name
+     * followed by '/', return {@link DIRECTORY_MATCH}.
      *
      * Otherwise, return {@link NO_MATCH}
      *
@@ -230,11 +230,13 @@ class ZipCoder {
     byte compare(String str, byte[] b, int off, int len, boolean matchDirectory) {
         String decoded = toString(b, off, len);
         if (decoded.startsWith(str)) {
-            if (decoded.length() == str.length()) {
+            int nameLen = str.length();
+            if (decoded.length() == nameLen) {
                 return EXACT_MATCH;
-            } else if (matchDirectory
-                && decoded.length() == str.length() + 1
-                && decoded.endsWith("/") ) {
+            } else if (matchDirectory && nameLen > 0
+                && decoded.length() == nameLen + 1
+                && decoded.charAt(nameLen) == '/'
+                && str.charAt(nameLen - 1) != '/') {
                 return DIRECTORY_MATCH;
             }
         }
@@ -291,18 +293,17 @@ class ZipCoder {
             return h;
         }
 
-        private boolean hasTrailingSlash(byte[] a, int end) {
-            return end > 0 && a[end - 1] == '/';
-        }
-
         @Override
         byte compare(String str, byte[] b, int off, int len, boolean matchDirectory) {
             try {
                 byte[] encoded = JLA.uncheckedGetBytesOrThrow(str, UTF_8.INSTANCE);
-                int mismatch = Arrays.mismatch(encoded, 0, encoded.length, b, off, off+len);
+                int nameLen = encoded.length;
+                int mismatch = Arrays.mismatch(encoded, 0, nameLen, b, off, off + len);
                 if (mismatch == -1) {
                     return EXACT_MATCH;
-                } else if (matchDirectory && len == mismatch + 1 && hasTrailingSlash(b, off + len)) {
+                } else if (matchDirectory && nameLen > 0 && mismatch == nameLen
+                        && len == nameLen + 1
+                        && b[off + nameLen] == '/' && encoded[nameLen - 1] != '/') {
                     return DIRECTORY_MATCH;
                 } else {
                     return NO_MATCH;
