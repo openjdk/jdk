@@ -25,7 +25,7 @@
  * @test
  * @bug 8161906 8161596
  * @summary tests for "requires static"
- * @library /tools/lib
+ * @library /tools/lib /test/lib
  * @modules
  *      jdk.compiler/com.sun.tools.javac.api
  *      jdk.compiler/com.sun.tools.javac.main
@@ -38,7 +38,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import java.util.List;
-import java.util.stream.Collectors;
+
+import jdk.test.lib.process.OutputAnalyzer;
 
 import toolbox.JavaTask;
 import toolbox.JavacTask;
@@ -277,13 +278,16 @@ public class RequiresStaticTest extends ModuleTestBase {
                 .run()
                 .writeAll();
 
-        List<String> log = new JavaTask(tb)
+        String stderr = new JavaTask(tb)
                 .vmOptions("--module-path", m3Classes.toString(), "--add-modules", "m3x")
                 .className("m3x.Test")
                 .run()
-                .writeAll()
-                .getOutputLines(OutputKind.STDERR);
-        log = log.stream().filter(s->!s.matches("^Picked up .*JAVA.*OPTIONS:.*")).collect(Collectors.toList());
+                .write(OutputKind.STDERR)
+                .getOutput(OutputKind.STDERR);
+
+        OutputAnalyzer analyzer = new OutputAnalyzer(/* stdout */ "", stderr);
+        List<String> log = analyzer.stderrAsLinesWithoutVMWarnings();
+        log.removeIf(s -> s.matches("^Picked up .*JAVA.*OPTIONS:.*"));
 
         tb.checkEqual(log, List.of("ok"));
     }
@@ -351,14 +355,17 @@ public class RequiresStaticTest extends ModuleTestBase {
                 .run()
                 .writeAll();
 
-        List<String> log = new JavaTask(tb)
+        String stderr = new JavaTask(tb)
                 .vmOptions("--module-path", m2Classes.toString() + File.pathSeparator + m3Classes.toString(),
                            "--add-modules", "m3x")
                 .className("m3x.Test")
                 .run()
-                .writeAll()
-                .getOutputLines(OutputKind.STDERR);
-        log = log.stream().filter(s->!s.matches("^Picked up .*JAVA.*OPTIONS:.*")).collect(Collectors.toList());
+                .write(OutputKind.STDERR)
+                .getOutput(OutputKind.STDERR);
+
+        OutputAnalyzer analyzer = new OutputAnalyzer(/* stdout */ "", stderr);
+        List<String> log = analyzer.stderrAsLinesWithoutVMWarnings();
+        log.removeIf(s -> s.matches("^Picked up .*JAVA.*OPTIONS:.*"));
 
         tb.checkEqual(log, List.of("ok"));
     }

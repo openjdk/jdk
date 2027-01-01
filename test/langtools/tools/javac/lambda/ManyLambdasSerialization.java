@@ -25,7 +25,7 @@
  * @test
  * @bug 8381812
  * @summary Check that serializable lambda desugaring can handle many serializable lambdas
- * @library /tools/lib
+ * @library /tools/lib /test/lib
  * @modules jdk.compiler/com.sun.tools.javac.api
  *          jdk.compiler/com.sun.tools.javac.main
  *          jdk.compiler/com.sun.tools.javac.util
@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import jdk.test.lib.process.OutputAnalyzer;
 import org.junit.jupiter.api.Test;
 import toolbox.JavacTask;
 import toolbox.JavaTask;
@@ -108,13 +109,15 @@ public class ManyLambdasSerialization {
                 .run()
                 .writeAll();
 
-        List<String> output = new JavaTask(tb)
+        String stderr = new JavaTask(tb)
                 .classpath(".")
                 .className("Test")
                 .run()
-                .writeAll()
-                .getOutputLines(Task.OutputKind.STDERR);
+                .write(Task.OutputKind.STDERR)
+                .getOutput(Task.OutputKind.STDERR);
 
+        OutputAnalyzer analyzer = new OutputAnalyzer(/* stdout */ "", stderr);
+        List<String> output = analyzer.stderrAsLinesWithoutVMWarnings();
         tb.checkEqual(List.of("OK"), output);
     }
 
@@ -184,13 +187,15 @@ public class ManyLambdasSerialization {
                 .run()
                 .writeAll();
 
-        List<String> output = new JavaTask(tb)
+        String stderr = new JavaTask(tb)
                 .classpath(".")
                 .className("Test")
                 .run()
-                .writeAll()
-                .getOutputLines(Task.OutputKind.STDERR);
+                .write(Task.OutputKind.STDERR)
+                .getOutput(Task.OutputKind.STDERR);
 
+        OutputAnalyzer analyzer = new OutputAnalyzer(/* stdout */ "", stderr);
+        List<String> output = analyzer.stderrAsLinesWithoutVMWarnings();
         tb.checkEqual(List.of("OK"), output);
     }
 
@@ -256,13 +261,15 @@ public class ManyLambdasSerialization {
                 .run()
                 .writeAll();
 
-        List<String> output = new JavaTask(tb)
+        String stderr = new JavaTask(tb)
                 .classpath(".")
                 .className("Test")
                 .run()
-                .writeAll()
-                .getOutputLines(Task.OutputKind.STDERR);
+                .write(Task.OutputKind.STDERR)
+                .getOutput(Task.OutputKind.STDERR);
 
+        OutputAnalyzer analyzer = new OutputAnalyzer(/* stdout */ "", stderr);
+        List<String> output = analyzer.stderrAsLinesWithoutVMWarnings();
         tb.checkEqual(List.of("OK"), output);
     }
 
@@ -329,13 +336,15 @@ public class ManyLambdasSerialization {
                 .run()
                 .writeAll();
 
-        List<String> output = new JavaTask(tb)
+        String stderr = new JavaTask(tb)
                 .classpath(".")
                 .className("Test")
                 .run()
-                .writeAll()
-                .getOutputLines(Task.OutputKind.STDERR);
+                .write(Task.OutputKind.STDERR)
+                .getOutput(Task.OutputKind.STDERR);
 
+        OutputAnalyzer analyzer = new OutputAnalyzer(/* stdout */ "", stderr);
+        List<String> output = analyzer.stderrAsLinesWithoutVMWarnings();
         tb.checkEqual(List.of("OK"), output);
     }
 
@@ -376,13 +385,15 @@ public class ManyLambdasSerialization {
                 .run()
                 .writeAll();
 
-        List<String> output = new JavaTask(tb)
+        String stderr = new JavaTask(tb)
                 .classpath(".")
                 .className("Test")
                 .run()
-                .writeAll()
-                .getOutputLines(Task.OutputKind.STDERR);
+                .write(Task.OutputKind.STDERR)
+                .getOutput(Task.OutputKind.STDERR);
 
+        OutputAnalyzer analyzer = new OutputAnalyzer(/* stdout */ "", stderr);
+        List<String> output = analyzer.stderrAsLinesWithoutVMWarnings();
         tb.checkEqual(List.of("constructor", "factory"), output);
     }
 }

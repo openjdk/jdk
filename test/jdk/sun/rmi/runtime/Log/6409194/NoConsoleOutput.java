@@ -30,7 +30,7 @@
  *
  * @author Peter Jones
  *
- * @library ../../../../../java/rmi/testlibrary
+ * @library ../../../../../java/rmi/testlibrary /test/lib
  * @modules java.rmi/sun.rmi.registry
  *          java.rmi/sun.rmi.server
  *          java.rmi/sun.rmi.transport
@@ -44,6 +44,8 @@ import java.io.File;
 import java.rmi.Remote;
 import java.rmi.RemoteException;
 import java.rmi.server.UnicastRemoteObject;
+
+import jdk.test.lib.process.OutputAnalyzer;
 
 public class NoConsoleOutput {
 
@@ -82,7 +84,9 @@ public class NoConsoleOutput {
          * Verify that the subprocess had no System.err output.
          */
         String outString = out.toString();
-        String errString = err.toString();
+        String errString = String.join(System.lineSeparator(),
+                new OutputAnalyzer("", err.toString())
+                        .stderrAsLinesWithoutVMWarnings());
 
         System.err.println("-------- subprocess standard output: --------");
         System.err.print(out);

@@ -168,8 +168,7 @@ public class EntryCount64k {
         a.shouldHaveExitValue(0);
         // expect the message from the application on stdout
         a.stdoutContains(MAIN_CLASS_MSG);
-        // nothing is expected on stderr (apart from any probable deprecation
-        // warnings from the launcher/JVM)
-        a.stderrShouldMatchIgnoreDeprecatedWarnings("\\A\\Z");
+        // nothing is expected on stderr (apart from VM warnings)
+        a.stderrShouldBeEmptyIgnoreVMWarnings();
     }
 }

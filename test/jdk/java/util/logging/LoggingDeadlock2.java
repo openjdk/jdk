@@ -63,6 +63,7 @@ import java.io.InputStreamReader;
 import java.io.Reader;
 import java.util.concurrent.TimeUnit;
 
+import jdk.test.lib.process.OutputAnalyzer;
 import jdk.test.lib.process.ProcessTools;
 
 public class LoggingDeadlock2 {
@@ -309,7 +310,9 @@ public class LoggingDeadlock2 {
             errAccumulator.join();
 
             out = outAccumulator.result();
-            err = errAccumulator.result().replaceAll(".* VM warning:.* deprecated.*\\R", "");
+            err = String.join(System.lineSeparator(),
+                    new OutputAnalyzer("", errAccumulator.result())
+                            .stderrAsLinesWithoutVMWarnings());
         } catch (Throwable t) {
             throwable = t;
         }

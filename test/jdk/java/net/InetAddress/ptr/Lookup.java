@@ -137,13 +137,13 @@ public class Lookup {
         String testClz = Lookup.class.getName();
         ProcessBuilder pb = ProcessTools.createTestJavaProcessBuilder(
                 "-Djava.net.preferIPv4Stack=true", testClz);
-        return new OutputAnalyzer(pb.start()).getOutput();
+        return new OutputAnalyzer(pb.start()).getStdout();
     }
 
     static String reverseWithIPv4Prefer(String addr) throws IOException {
         String testClz = Lookup.class.getName();
         ProcessBuilder pb = ProcessTools.createTestJavaProcessBuilder(
                 "-Djava.net.preferIPv4Stack=true", testClz, "reverse", addr);
-        return new OutputAnalyzer(pb.start()).getOutput();
+        return new OutputAnalyzer(pb.start()).getStdout();
     }
 }

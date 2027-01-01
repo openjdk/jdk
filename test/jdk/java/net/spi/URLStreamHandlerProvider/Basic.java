@@ -46,6 +46,7 @@ import javax.tools.StandardJavaFileManager;
 import javax.tools.StandardLocation;
 import javax.tools.ToolProvider;
 
+import jdk.test.lib.process.OutputAnalyzer;
 import jdk.test.lib.process.ProcessTools;
 import jdk.test.lib.util.FileUtils;
 import jdk.test.lib.JDKToolFinder;
@@ -81,7 +82,9 @@ public class Basic {
     }
 
     private static String withoutWarning(String in) {
-        return in.lines().filter(s -> !s.startsWith("WARNING:")).collect(Collectors.joining());
+        return new OutputAnalyzer("", in).stderrAsLinesWithoutVMWarnings().stream()
+                .filter(s -> !s.startsWith("WARNING:"))
+                .collect(Collectors.joining());
     }
 
     static final Consumer<Result> KNOWN = r -> {

@@ -2048,6 +2048,10 @@ const int ObjectAlignmentInBytes = 8;
                                                                             \
   product(bool, UseHashcodeFastPath, true, DIAGNOSTIC,                      \
           "Use fast path for identityHashCode.")                            \
+                                                                            \
+  product(ccstrlist, IgnoreImpossibleVMOptions, "", DIAGNOSTIC,             \
+          "A comma-separated list of VM options whose associated warnings " \
+          "should not be printed if those options are not usable")          \
 
 // end of RUNTIME_FLAGS
 

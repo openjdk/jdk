@@ -25,7 +25,7 @@
  * @test
  * @bug 8304400 8332226 8346778 8377010
  * @summary Test source launcher running Java programs contained in one module
- * @library /tools/lib
+ * @library /tools/lib /test/lib
  * @modules jdk.compiler/com.sun.tools.javac.api
  *          jdk.compiler/com.sun.tools.javac.launcher
  *          jdk.compiler/com.sun.tools.javac.main
@@ -41,6 +41,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
+
+import jdk.test.lib.process.OutputAnalyzer;
 
 import toolbox.JavaTask;
 import toolbox.JavacTask;
@@ -214,19 +216,22 @@ class ModuleSourceLauncherTests {
                 .vmOptions("--module-path", base.toString(),
                            "--enable-native-access", "foo,bar,baz,ALL-UNNAMED")
                 .className(base.resolve("bar/bar/Prog1.java").toString())
-                .run();
+                .run()
+                .writeAll();
 
+        var analyzer = new OutputAnalyzer(run.getOutput(Task.OutputKind.STDOUT),
+                                          run.getOutput(Task.OutputKind.STDERR));
         assertAll(
                 () -> assertLinesMatch(
                       """
                       Foo[]
                       bar=true
                       foo=true
-                      """.lines(), run.getOutputLines(Task.OutputKind.STDOUT).stream()),
+                      """.lines(), analyzer.stdoutAsLines().stream()),
                 () -> assertLinesMatch(
                       """
                       WARNING: Unknown module: baz specified to --enable-native-access
-                      """.lines(), run.getOutputLines(Task.OutputKind.STDERR).stream())
+                      """.lines(), analyzer.stderrAsLinesWithoutVMWarnings().stream())
         );
     }
 
@@ -348,15 +353,17 @@ class ModuleSourceLauncherTests {
                 .vmOptions("--module-path", compiledModule.toString(),
                            "--add-modules", "lib")
                 .className(mainFile.toString())
-                .run();
+                .run()
+                .writeAll();
 
+        var analyzer = new OutputAnalyzer(run.getOutput(Task.OutputKind.STDOUT),
+                                          run.getOutput(Task.OutputKind.STDERR));
         assertAll(
                 () -> assertLinesMatch(
                         """
                         main from across modules
-                        """.lines(), run.getOutputLines(Task.OutputKind.STDOUT).stream()),
-                () -> assertTrue(run.getOutput(Task.OutputKind.STDERR).isEmpty(),
-                                 run.getOutput(Task.OutputKind.STDERR))
+                        """.lines(), analyzer.stdoutAsLines().stream()),
+                analyzer::stderrShouldBeEmptyIgnoreVMWarnings
         );
     }
 
@@ -406,15 +413,17 @@ class ModuleSourceLauncherTests {
                 .vmOptions("--module-path", compiledModule.toString(),
                            "--add-modules", "lib")
                 .className(mainFile.toString())
-                .run();
+                .run()
+                .writeAll();
 
+        var analyzer = new OutputAnalyzer(run.getOutput(Task.OutputKind.STDOUT),
+                                          run.getOutput(Task.OutputKind.STDERR));
         assertAll(
                 () -> assertLinesMatch(
                         """
                         static main from across modules
-                        """.lines(), run.getOutputLines(Task.OutputKind.STDOUT).stream()),
-                () -> assertTrue(run.getOutput(Task.OutputKind.STDERR).isEmpty(),
-                                 run.getOutput(Task.OutputKind.STDERR))
+                        """.lines(), analyzer.stdoutAsLines().stream()),
+                analyzer::stderrShouldBeEmptyIgnoreVMWarnings
         );
     }
 

@@ -49,6 +49,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import jdk.test.lib.process.OutputAnalyzer;
+
 import static java.lang.String.format;
 import static java.util.Arrays.asList;
 import static java.util.Collections.emptyMap;
@@ -298,7 +300,10 @@ public class ContentHandlersTest {
 
         String output;
         try {
-            output = toString(p.getInputStream(), p.getErrorStream());
+            String stdout = toString(p.getInputStream());
+            String stderr = toString(p.getErrorStream());
+            output = stdout + String.join(System.lineSeparator(),
+                    new OutputAnalyzer("", stderr).stderrAsLinesWithoutVMWarnings());
         } catch (IOException e) {
             throw new RuntimeException(
                     format("Couldn't read process output '%s'", b.command()), e);

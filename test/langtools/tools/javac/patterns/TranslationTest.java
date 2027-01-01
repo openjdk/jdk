@@ -25,7 +25,7 @@
  * @test
  * @bug 8291769 8326129
  * @summary Check expected translation of various pattern related constructs
- * @library /tools/lib
+ * @library /tools/lib /test/lib
  * @modules jdk.compiler/com.sun.tools.javac.api
  *          jdk.compiler/com.sun.tools.javac.comp
  *          jdk.compiler/com.sun.tools.javac.main
@@ -56,6 +56,7 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 
+import jdk.test.lib.process.OutputAnalyzer;
 import toolbox.TestRunner;
 import toolbox.JavaTask;
 import toolbox.JavacTask;
@@ -392,11 +393,15 @@ public class TranslationTest extends TestRunner {
             .run()
             .writeAll();
 
-        List<String> log = new JavaTask(tb)
+        String stderr = new JavaTask(tb)
             .classpath(libClasses.toString() + File.pathSeparatorChar + classes.toString())
             .classArgs("Test")
             .run()
-            .getOutputLines(Task.OutputKind.STDERR);
+            .write(Task.OutputKind.STDERR)
+            .getOutput(Task.OutputKind.STDERR);
+
+        OutputAnalyzer analyzer = new OutputAnalyzer(/* stdout */ "", stderr);
+        List<String> log = analyzer.stderrAsLinesWithoutVMWarnings();
 
         if (!List.of(expectedOutput).equals(log)) {
             throw new AssertionError("Expected: " + expectedOutput +
