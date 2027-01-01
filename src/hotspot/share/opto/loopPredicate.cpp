@@ -28,6 +28,7 @@
 #include "opto/castnode.hpp"
 #include "opto/connode.hpp"
 #include "opto/convertnode.hpp"
+#include "opto/divnode.hpp"
 #include "opto/loopnode.hpp"
 #include "opto/matcher.hpp"
 #include "opto/mulnode.hpp"
@@ -977,6 +978,40 @@ void PhaseIdealLoop::loop_predication_follow_branches(RegionNode* n, IdealLoopTr
   } while (stack.size() > 0);
 }
 
+// Returns by how much n can differ from phi within one iteration, or null if unknown.
+const TypeLong* PhaseIdealLoop::increment_range(Node* n, const Node* phi, int& budget) const {
+  if (n == phi) {
+    return TypeLong::ZERO;
+  }
+  if (--budget < 0) {
+    return nullptr;
+  }
+  if (n->Opcode() == Op_CastII) {
+    return increment_range(n->in(1), phi, budget);
+  }
+  const TypeLong* range = nullptr;
+  if (n->Opcode() == Op_AddI) {
+    range = increment_range(n->in(1), phi, budget);
+    if (range != nullptr) {
+      const TypeInt* inc = _igvn.type(n->in(2))->as_int();
+      range = TypeLong::make(range->_lo + inc->_lo, range->_hi + inc->_hi, Type::WidenMin);
+      if (range->_lo < min_jshort || range->_hi > max_jshort) {
+        return nullptr;
+      }
+    }
+  } else if (n->is_Phi() && !n->in(0)->is_Loop()) {
+    range = increment_range(n->in(1), phi, budget);
+    for (uint i = 2; i < n->req() && range != nullptr; i++) {
+      const TypeLong* in_range = increment_range(n->in(i), phi, budget);
+      if (in_range == nullptr) {
+        return nullptr;
+      }
+      range = range->meet(in_range)->as_long();
+    }
+  }
+  return range;
+}
+
 bool PhaseIdealLoop::loop_predication_impl_helper(IdealLoopTree* loop, const IfProjNode* if_success_proj,
                                                   ParsePredicateSuccessProj* parse_predicate_proj, CountedLoopNode* cl,
                                                   ConNode* zero, Invariance& invar,
@@ -1118,9 +1153,79 @@ bool PhaseIdealLoop::loop_predication_impl_helper(IdealLoopTree* loop, const IfP
     }
 #endif
   } else {
-    // Loop variant check (for example, range check in non-counted loop)
-    // with uncommon trap.
-    return false;
+    // Hoist a range check for an index which is incremented conditionally:
+    //   for (int i = init; i < limit; i++) {
+    //     if (c) { a[p++] = x; }
+    //   }
+    // The predicate checks the index as if it was incremented by the largest step in every iteration.
+    if (cl == nullptr || !if_success_proj->is_IfTrue()) {
+      return false;
+    }
+    const Predicates predicates(cl->skip_strip_mined()->in(LoopNode::EntryControl));
+    const PredicateBlock* block = predicates.auto_vectorization_check_block();
+    Node* cmp = bol->in(1);
+    if (!block->has_parse_predicate() ||
+        bol->_test._test != BoolTest::lt || cmp->Opcode() != Op_CmpU || !invar.is_invariant(cmp->in(2))) {
+      return false;
+    }
+    bool hoisted = false;
+    for (DUIterator_Fast imax, i = cl->fast_outs(imax); i < imax; i++) {
+      Node* phi = cl->fast_out(i);
+      if (!phi->is_Phi() || phi == cl->phi()) {
+        continue;
+      }
+      int budget = 100;
+      const TypeLong* offset = increment_range(cmp->in(1), phi, budget);
+      if (offset == nullptr) {
+        continue;
+      }
+      const TypeLong* step_range = increment_range(phi->in(LoopNode::LoopBackControl), phi, budget);
+      if (step_range == nullptr || (step_range->_lo < 0 && step_range->_hi > 0)) {
+        continue;
+      }
+      const jlong step = step_range->_lo < 0 ? step_range->_lo : step_range->_hi;
+      const int stride = cl->stride_con();
+
+      ParsePredicateSuccessProj* vectorization_predicate_proj = block->parse_predicate_success_proj();
+      Node* ctrl = vectorization_predicate_proj->in(0)->in(0);
+      auto add = [&](Node* n) {
+        register_new_node(n, ctrl);
+        return n;
+      };
+      auto add_check = [&](Node* check_cmp, BoolTest::mask test) {
+        Node* check = add(new BoolNode(add(check_cmp), test));
+        ctrl = create_new_if_for_predicate(vectorization_predicate_proj, nullptr, Deoptimization::Reason_auto_vectorization_check, Op_If);
+        _igvn.replace_input_of(ctrl->in(0), 1, check);
+      };
+      Node* range = add(new ConvI2LNode(invar.clone(cmp->in(2), ctrl)));
+      Node* first = add(new ConvI2LNode(invar.clone(phi->in(LoopNode::EntryControl), ctrl)));
+
+      add_check(new CmpINode(cl->init_trip(), cl->limit()), stride > 0 ? BoolTest::lt : BoolTest::gt);
+      Node* trips = add(new SubLNode(add(new ConvI2LNode(cl->limit())), add(new ConvI2LNode(cl->init_trip()))));
+      trips = add(new AddLNode(trips, longcon(stride > 0 ? -1 : 1)));
+      trips = add(new DivLNode(nullptr, trips, longcon(stride)));
+      Node* last = add(new AddLNode(first, add(new MulLNode(trips, longcon(step)))));
+
+      // Cover the whole step, so that all accesses in the iteration use the same check.
+      Node* lowest = add(new AddLNode(step < 0 ? last : first, longcon(MIN2(offset->_lo, step + 1))));
+      Node* highest = add(new AddLNode(step < 0 ? first : last, longcon(MAX2(offset->_hi, step - 1) + 1)));
+      add_check(new CmpLNode(lowest, longcon(0)), BoolTest::ge);
+      add_check(new CmpLNode(highest, range), BoolTest::le);
+      eliminate_hoisted_range_check(if_success_proj->as_IfTrue(), ctrl->as_IfTrue());
+#ifndef PRODUCT
+    if (TraceLoopOpts && !TraceLoopPredicate) {
+        tty->print("Predicate RC variable step ");
+        cl->dump();
+      }
+#endif
+      hoisted = true;
+      break;
+    }
+    if (!hoisted) {
+      // Loop variant check (for example, range check in non-counted loop)
+      // with uncommon trap.
+      return false;
+    }
   }
 
   C->set_major_progress();

@@ -4442,6 +4442,13 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
     n->as_CastII()->remove_range_check_cast(this);
     break;
   }
+  case Op_AddI: {
+    Node* same = n->find_similar(Op_AddI);
+    if (same != nullptr) {
+      same->subsume_by(n, this);
+    }
+    break;
+  }
 #ifdef _LP64
   case Op_CmpP:
     // Do this transformation here to preserve CmpPNode::sub() and
@@ -4596,6 +4603,11 @@ void Compile::final_graph_reshaping_main_switch(Node* n, Final_Reshape_Counts& f
       }
       if (unique_in != nullptr) {
         n->subsume_by(unique_in, this);
+      }
+    } else if (n->bottom_type()->isa_int()) {
+      Node* same = n->find_similar(Op_Phi);
+      if (same != nullptr) {
+        same->subsume_by(n, this);
       }
     }
     break;
