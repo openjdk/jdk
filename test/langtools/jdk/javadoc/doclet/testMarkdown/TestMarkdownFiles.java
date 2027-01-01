@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,7 +23,7 @@
 
 /*
  * @test
- * @bug      8298405
+ * @bug      8298405 8395948
  * @summary  Markdown support in the standard doclet
  * @library  /tools/lib ../../lib
  * @modules  jdk.javadoc/jdk.javadoc.internal.tool
@@ -35,7 +35,6 @@ import javadoc.tester.JavadocTester;
 import toolbox.ToolBox;
 
 import java.nio.file.Path;
-import java.util.List;
 
 public class TestMarkdownFiles extends JavadocTester {
 
@@ -61,6 +60,12 @@ public class TestMarkdownFiles extends JavadocTester {
 
                 Lorem ipsum""");
 
+        tb.writeFile(src.resolve("p").resolve("doc-files").resolve("escaping.md"),
+                """
+                # A, `<B>` &amp; `&lt;C&gt;`
+
+                Test escaping of heading text""");
+
         javadoc("-d", base.resolve("api").toString(),
                 "-Xdoclint:none",
                 "--source-path", src.toString(),
@@ -73,6 +78,16 @@ public class TestMarkdownFiles extends JavadocTester {
                 """
                     <main role="main"><h1 id="this-is-a-markdown-heading-heading1">This is a <em>Markdown</em> heading</h1>
                     <p>Lorem ipsum</p>
+                    </main>
+                    """);
+        checkOutput("p/doc-files/escaping.html", true,
+                """
+                    <title>A, &lt;B&gt; &amp; &amp;lt;C&amp;gt;</title>
+                    """,
+                """
+                    <div class="main-grid">
+                    <main role="main"><h1 id="a-b-lt-c-gt--heading1">A, <code>&lt;B&gt;</code> &amp; <code>&amp;lt;C&amp;gt;</code></h1>
+                    <p>Test escaping of heading text</p>
                     </main>
                     """);
     }
