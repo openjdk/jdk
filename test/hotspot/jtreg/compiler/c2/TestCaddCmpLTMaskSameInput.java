@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -19,29 +19,40 @@
  * Please contact Oracle, 500 Oracle Parkway, Redwood Shores, CA 94065 USA
  * or visit www.oracle.com if you need additional information or have any
  * questions.
- *
  */
 
-package sun.jvm.hotspot.gc.shared;
+/**
+ * @test
+ * @bug 8398753
+ * @summary C2: Wrong result with conditional-add
+ * @library /test/lib
+ * @run main/othervm -Xbatch -XX:-TieredCompilation
+ *                   -XX:CompileCommand=compileonly,${test.main.class}::test
+ *                   ${test.main.class}
+ */
 
-//These definitions should be kept in sync with the definitions in the HotSpot code.
+package compiler.c2;
 
-public enum G1HeapRegionType {
-  Free ("Free"),
-  Eden ("Eden"),
-  Survivor ("Survivor"),
-  StartsHumongous ("Starts Humongous"),
-  ContinuesHumongous ("Continues Humongous"),
-  Old ("Old"),
-  Archive ("Archive"),
-  G1HeapRegionTypeEndSentinel ("G1HeapRegionTypeEndSentinel");
+import jdk.test.lib.Asserts;
 
-  private final String value;
+public class TestCaddCmpLTMaskSameInput {
+    static int field;
 
-  G1HeapRegionType(String val) {
-    this.value = val;
-  }
-  public String value() {
-    return value;
-  }
+    static int test(int q) {
+        int p = field;
+        int result = p - q;
+        if (p < q) {
+            result += p;
+        }
+        return result;
+    }
+
+    public static void main(String[] args) {
+        for (int i = 0; i < 100_000; i++) {
+            field = 1;
+            Asserts.assertEQ(test(2), 0);
+            field = 3;
+            Asserts.assertEQ(test(2), 1);
+        }
+    }
 }

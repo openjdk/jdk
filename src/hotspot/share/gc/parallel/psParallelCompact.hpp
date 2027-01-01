@@ -380,18 +380,6 @@ ParallelCompactData::is_region_aligned(HeapWord* addr) const
   return (size_t(addr) & RegionAddrOffsetMask) == 0;
 }
 
-// Abstract closure for use with ParMarkBitMap::iterate(), which will invoke the
-// do_addr() method.
-//
-// The closure is initialized with the number of heap words to process
-// (words_remaining()), and becomes 'full' when it reaches 0.  The do_addr()
-// methods in subclasses should update the total as words are processed.  Since
-// only one subclass actually uses this mechanism to terminate iteration, the
-// default initial value is > 0.  The implementation is here and not in the
-// single subclass that uses it to avoid making is_full() virtual, and thus
-// adding a virtual call per live object.
-
-
 // The Parallel collector is a stop-the-world garbage collector that
 // does parts of the collection using parallel threads.  The collection includes
 // the tenured generation and the young generation.

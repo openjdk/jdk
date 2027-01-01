@@ -220,16 +220,6 @@ void VM_Version::common_initialize() {
     FLAG_SET_DEFAULT(UseSignumIntrinsic, true);
   }
 
-  if (UseRVC && !ext_c.feature_enabled()) {
-    warning("RVC is not supported on this CPU");
-    FLAG_SET_DEFAULT(UseRVC, false);
-
-    if (UseRVA20U64) {
-      warning("UseRVA20U64 is not supported on this CPU");
-      FLAG_SET_DEFAULT(UseRVA20U64, false);
-    }
-  }
-
   if (UseZalasr && !toolchain_uses_psabi_atomics()) {
     // A JVM built by a pre-psABI toolchain contains C++ atomics whose mapping
     // is incompatible with the Zalasr sequences the JIT would emit; mixing them
