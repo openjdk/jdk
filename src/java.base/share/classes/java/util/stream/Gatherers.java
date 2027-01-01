@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -652,8 +652,8 @@ public final class Gatherers {
                         return new State(
                                 leftStateless ? null : leftCombiner.apply(this.leftState, right.leftState),
                                 rightStateless ? null : rightCombiner.apply(this.rightState, right.rightState),
-                                this.leftProceed && this.rightProceed,
-                                right.leftProceed && right.rightProceed);
+                                this.leftProceed && right.leftProceed,
+                                this.rightProceed && right.rightProceed);
                     }
 
                     boolean integrate(T t, Downstream<? super RR> c) {
