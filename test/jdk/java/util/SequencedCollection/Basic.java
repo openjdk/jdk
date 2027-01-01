@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -28,13 +28,15 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.assertSame;
 import static org.testng.Assert.assertThrows;
 import static org.testng.Assert.assertTrue;
 
+
 /*
  * @test
- * @bug     8266571
+ * @bug     8266571 8399848
  * @summary Basic tests for SequencedCollection
  * @modules java.base/java.util:open
  * @build   SimpleDeque SimpleList SimpleSortedSet
@@ -879,6 +881,32 @@ public class Basic {
         assertEquals(it.next(), "d");
         checkContents(sub, refSub);
         checkContents(list, refList);
+    }
+
+    @Test
+    public void testReversedSortedSetSubsetIteratorRemove() {
+        var set = new SimpleSortedSet<>(ORIGINAL);
+        var rev = set.reversed();
+        var sub = rev.subSet("f", "c");
+        var it = sub.iterator();
+
+        assertThrows(IllegalStateException.class, it::remove);
+        assertEquals(it.next(), "f");
+        it.remove();
+        assertThrows(IllegalStateException.class, it::remove);
+
+        assertEquals(it.next(), "e");
+        assertTrue(it.hasNext());
+        it.remove();
+        assertThrows(IllegalStateException.class, it::remove);
+
+        assertEquals(it.next(), "d");
+        assertFalse(it.hasNext());
+        it.remove();
+        assertThrows(IllegalStateException.class, it::remove);
+
+        checkContents(set, List.of("a", "b", "c", "g"));
+        checkContents(sub, List.of());
     }
 
     @Test
