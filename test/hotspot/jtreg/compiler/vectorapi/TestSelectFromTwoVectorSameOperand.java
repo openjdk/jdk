@@ -57,7 +57,7 @@
 
 /*
  * @test id=RVV
- * @bug 8387149
+ * @bug 8401197
  * @summary Test case for SelectFromTwoVector with index operand same as other inputs.
  * @requires vm.compiler2.enabled
  * @requires os.arch == "riscv64" & vm.cpu.features ~= ".*rvv.*"
