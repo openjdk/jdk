@@ -70,11 +70,11 @@ public class NamedEdDSA {
 
     public static class EdDSASignature extends NamedSignature {
         public EdDSASignature() {
-            super("EdDSA", new EdDSAKeyFactory());
+            super(new EdDSAKeyFactory());
         }
 
         protected EdDSASignature(String pname) {
-            super("EdDSA", new EdDSAKeyFactory(pname));
+            super(new EdDSAKeyFactory(pname));
         }
 
         public static class Ed25519 extends EdDSASignature {
