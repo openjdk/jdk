@@ -317,6 +317,10 @@ public class LinkedHashSet<E>
             public SequencedSet<E> reversed()  { return LinkedHashSet.this; }
             public Object[] toArray() { return map().keysToArray(new Object[map.size()], true); }
             public <T> T[] toArray(T[] a) { return map().keysToArray(map.prepareArray(a), true); }
+            @Override
+            public Spliterator<E> spliterator() {
+                return Spliterators.spliterator(this, Spliterator.DISTINCT | Spliterator.ORDERED);
+            }
         }
 
         return new ReverseLinkedHashSetView();
