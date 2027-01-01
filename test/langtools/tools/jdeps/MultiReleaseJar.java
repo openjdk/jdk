@@ -30,6 +30,7 @@
  * @run testng MultiReleaseJar
  */
 
+import java.util.List;
 import org.testng.Assert;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
@@ -102,10 +103,10 @@ public class MultiReleaseJar {
     @Test
     public void basic() throws Exception {
         Result r = run("jdeps -J-Duser.language=en -J-Duser.country=US --multi-release 9  -v missing.jar");
-        checkResult(r, false, "Warning: Path does not exist: missing.jar");
+        check(r, false, List.of(), List.of("Warning: Path does not exist: missing.jar"));
 
         r = run("jdeps -J-Duser.language=en -J-Duser.country=US -v Version.jar");
-        checkResult(r, false, "--multi-release option is not set");
+        check(r, false, List.of(), List.of("--multi-release option is not set"));
 
         r = run("jdeps --multi-release base  -v Version.jar");
         checkResult(r, true,
@@ -137,10 +138,10 @@ public class MultiReleaseJar {
         );
 
         r = run("jdeps -J-Duser.language=en -J-Duser.country=US --multi-release 8  -v Version.jar");
-        checkResult(r, false, "Error: invalid argument for option: 8");
+        check(r, false, List.of(), List.of("Error: invalid argument for option: 8"));
 
         r = run("jdeps -J-Duser.language=en -J-Duser.country=US --multi-release 9.1  -v Version.jar");
-        checkResult(r, false, "Error: invalid argument for option: 9.1");
+        check(r, false, List.of(), List.of("Error: invalid argument for option: 9.1"));
 
         runJdeps("Main.class");
         runJdeps("Main.jar");
@@ -149,13 +150,13 @@ public class MultiReleaseJar {
 
     private void runJdeps(String path) throws Exception {
         Result r = run("jdeps -J-Duser.language=en -J-Duser.country=US -v -R -cp Version.jar " + path);
-        checkResult(r, false, "--multi-release option is not set");
+        check(r, false, List.of(), List.of("--multi-release option is not set"));
 
         r = run("jdeps -J-Duser.language=en -J-Duser.country=US -v -R -cp Version.jar --module-path Foo.jar -multi-release 9 " + path);
-        checkResult(r, false,
-            "Error: unknown option: -multi-release",
-            "Usage: jdeps <options> <path",
-            "use --help"
+        check(r, false, List.of(), List.of(
+                "Error: unknown option: -multi-release",
+                "Usage: jdeps <options> <path",
+                "use --help")
         );
 
         r = run("jdeps -v -R -cp Version.jar --module-path Foo.jar --multi-release 9 " + path);
@@ -230,7 +231,7 @@ public class MultiReleaseJar {
         );
 
         r = run("jdeps -J-Duser.language=en -J-Duser.country=US -v -R -cp Version.jar --module-path  Foo.jar --multi-release 9.1 " + path);
-        checkResult(r, false, "Error: invalid argument for option: 9.1");
+        check(r, false, List.of(), List.of("Error: invalid argument for option: 9.1"));
 
         // Version_9.jar does not have any version 10 entry
         r = run("jdeps -v -R -cp Version_9.jar --module-path Foo.jar --multi-release 10 " + path);
@@ -367,26 +368,35 @@ public class MultiReleaseJar {
     void checkResult(Result r) throws Exception {
         System.out.println(r.cmd);
         System.out.println(r.out);
+        System.out.println(r.err);
         if (r.rc != 0) {
-            System.out.println(r.err);
             throw new Exception("rc=" + r.rc);
         }
         System.out.println();
     }
 
     void checkResult(Result r, boolean checkrc, String... lines) throws Exception {
+        check(r, checkrc, List.of(lines), List.of());
+    }
+
+    void check(Result r, boolean checkrc, List<String> outLines, List<String> errLines) throws Exception {
         System.out.println(r.cmd);
         System.out.println(r.out);
+        System.out.println(r.err);
         if (checkrc && r.rc != 0) {
-            System.out.println(r.err);
             throw new Exception("rc=" + r.rc);
         }
-        String[] out = r.out.split("\r?\n");
-        Assert.assertEquals(out.length, lines.length);
+        assertLines(r.out, outLines);
+        assertLines(r.err, errLines);
+        System.out.println();
+    }
+
+    void assertLines(String stream, List<String> lines) {
+        String[] out = stream.lines().toArray(String[]::new);
+        Assert.assertEquals(out.length, lines.size());
         int n = 0;
         for (String line : lines) {
             Assert.assertTrue(out[n++].contains(line), "\"" + line + "\"");
         }
-        System.out.println();
     }
 }

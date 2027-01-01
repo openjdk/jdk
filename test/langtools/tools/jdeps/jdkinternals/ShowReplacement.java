@@ -34,7 +34,6 @@
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Map;
-
 import org.testng.annotations.BeforeTest;
 import org.testng.annotations.Test;
 
@@ -71,18 +70,18 @@ public class ShowReplacement {
     public void withReplacement() {
         Path file = Paths.get("q", "WithRepl.class");
         JdepsRunner jdeps = JdepsRunner.run("-jdkinternals", CLASSES_DIR.resolve(file).toString());
-        String[] output = jdeps.output();
+        String[] err = jdeps.err().lines().toArray(String[]::new);
         int i = 0;
-        while (!output[i].contains("Suggested Replacement")) {
+        while (!err[i].contains("Suggested Replacement")) {
             i++;
         }
 
         // must match the number of JDK internal APIs
-        int count = output.length-i-2;
+        int count = err.length-i-2;
         assertEquals(count, REPLACEMENTS.size());
 
-        for (int j=i+2; j < output.length; j++) {
-            String line = output[j];
+        for (int j=i+2; j < err.length; j++) {
+            String line = err[j];
             int pos = line.indexOf("Use ");
             if (pos < 0)
                 pos = line.indexOf("or");
@@ -101,15 +100,15 @@ public class ShowReplacement {
     public void noReplacement() {
         Path file = Paths.get("q", "NoRepl.class");
         JdepsRunner jdeps = JdepsRunner.run("-jdkinternals", CLASSES_DIR.resolve(file).toString());
-        String[] output = jdeps.output();
+        String[] err = jdeps.err().lines().toArray(String[]::new);
         int i = 0;
         // expect no replacement
-        while (i < output.length && !output[i].contains("Suggested Replacement")) {
+        while (i < err.length && !err[i].contains("Suggested Replacement")) {
             i++;
         }
 
         // no replacement
-        assertEquals(output.length-i, 0);
+        assertEquals(err.length-i, 0);
     }
 
     /*
@@ -119,14 +118,14 @@ public class ShowReplacement {
     public void removedPackage() {
         Path file = Paths.get("q", "RemovedPackage.class");
         JdepsRunner jdeps = JdepsRunner.run("--jdk-internals", CLASSES_DIR.resolve(file).toString());
-        String[] output = jdeps.output();
+        String[] err = jdeps.err().lines().toArray(String[]::new);
         int i = 0;
         // expect no replacement
-        while (i < output.length && !output[i].contains("Suggested Replacement")) {
+        while (i < err.length && !err[i].contains("Suggested Replacement")) {
             i++;
         }
 
         // no replacement
-        assertEquals(output.length-i, 0);
+        assertEquals(err.length-i, 0);
     }
 }

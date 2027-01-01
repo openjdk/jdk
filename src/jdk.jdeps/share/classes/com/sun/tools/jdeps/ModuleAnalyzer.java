@@ -50,15 +50,18 @@ public class ModuleAnalyzer {
     private static final String JAVA_BASE = "java.base";
 
     private final JdepsConfiguration configuration;
-    private final PrintWriter log;
+    private final PrintWriter out;
+    private final PrintWriter err;
     private final DependencyFinder dependencyFinder;
     private final Map<Module, ModuleDeps> modules;
 
     public ModuleAnalyzer(JdepsConfiguration config,
-                          PrintWriter log,
+                          PrintWriter out,
+                          PrintWriter err,
                           Set<String> names) {
         this.configuration = config;
-        this.log = log;
+        this.out = out;
+        this.err = err;
 
         this.dependencyFinder = new DependencyFinder(config, DEFAULT_FILTER);
         if (names.isEmpty()) {
@@ -87,7 +90,7 @@ public class ModuleAnalyzer {
                 if (!ok) return false;
 
                 if (ignoreMissingDeps && md.hasMissingDependencies()) {
-                    log.format("Warning: --ignore-missing-deps specified. Missing dependencies from %s are ignored%n",
+                    err.format("Warning: --ignore-missing-deps specified. Missing dependencies from %s are ignored%n",
                                md.root.name());
                 }
             }
@@ -185,7 +188,7 @@ public class ModuleAnalyzer {
             Graph<Module> newGraph = gb.buildGraph().reduce(rbg);
             if (DEBUG) {
                 System.err.println("after transitive reduction: ");
-                newGraph.printGraph(log);
+                newGraph.printGraph(new PrintWriter(System.err, true));
             }
             return newGraph;
         }
@@ -203,15 +206,15 @@ public class ModuleAnalyzer {
             // build the analyzer if there are missing dependences
             Analyzer analyzer = new Analyzer(configuration, Analyzer.Type.CLASS, DEFAULT_FILTER);
             analyzer.run(Set.of(root), dependencyFinder.locationToArchive());
-            log.println("Error: Missing dependencies: classes not found from the module path.");
+            err.println("Error: Missing dependencies: classes not found from the module path.");
             Analyzer.Visitor visitor = new Analyzer.Visitor() {
                 @Override
                 public void visitDependence(String origin, Archive originArchive, String target, Archive targetArchive) {
-                    log.format("   %-50s -> %-50s %s%n", origin, target, targetArchive.getName());
+                    err.format("   %-50s -> %-50s %s%n", origin, target, targetArchive.getName());
                 }
             };
             analyzer.visitDependences(root, visitor, Analyzer.Type.VERBOSE, Analyzer::notFound);
-            log.println();
+            err.println();
         }
 
         /**
@@ -226,24 +229,24 @@ public class ModuleAnalyzer {
 
             ModuleDescriptor analyzedDescriptor = descriptor();
             if (!matches(root.descriptor(), analyzedDescriptor)) {
-                log.format("  [Suggested module descriptor for %s]%n", root.name());
+                out.format("  [Suggested module descriptor for %s]%n", root.name());
                 analyzedDescriptor.requires()
                     .stream()
                     .sorted(Comparator.comparing(ModuleDescriptor.Requires::name))
-                    .forEach(req -> log.format("    requires %s;%n", req));
+                    .forEach(req -> out.format("    requires %s;%n", req));
             }
 
             ModuleDescriptor reduced = reduced();
             if (!matches(root.descriptor(), reduced)) {
-                log.format("  [Transitive reduced graph for %s]%n", root.name());
+                out.format("  [Transitive reduced graph for %s]%n", root.name());
                 reduced.requires()
                     .stream()
                     .sorted(Comparator.comparing(ModuleDescriptor.Requires::name))
-                    .forEach(req -> log.format("    requires %s;%n", req));
+                    .forEach(req -> out.format("    requires %s;%n", req));
             }
 
             checkQualifiedExports();
-            log.println();
+            out.println();
             return true;
         }
 
@@ -251,18 +254,18 @@ public class ModuleAnalyzer {
             // detect any qualified exports not used by the target module
             unusedQualifiedExports = unusedQualifiedExports();
             if (!unusedQualifiedExports.isEmpty())
-                log.format("  [Unused qualified exports in %s]%n", root.name());
+                out.format("  [Unused qualified exports in %s]%n", root.name());
 
             unusedQualifiedExports.keySet().stream()
                 .sorted()
-                .forEach(pn -> log.format("    exports %s to %s%n", pn,
+                .forEach(pn -> out.format("    exports %s to %s%n", pn,
                     unusedQualifiedExports.get(pn).stream()
                         .sorted()
                         .collect(joining(","))));
         }
 
         void printModuleDescriptor() {
-            printModuleDescriptor(log, root);
+            printModuleDescriptor(out, root);
         }
 
         private void printModuleDescriptor(PrintWriter out, Module module) {
@@ -299,7 +302,7 @@ public class ModuleAnalyzer {
                 .flatMap(Set::stream)
                 .forEach(target -> configuration.findModule(target)
                     .ifPresentOrElse(mods::add,
-                        () -> log.format("Warning: %s not found%n", target))
+                        () -> err.format("Warning: %s not found%n", target))
                 );
 
             // parse all target modules

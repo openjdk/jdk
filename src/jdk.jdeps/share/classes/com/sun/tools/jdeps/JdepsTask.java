@@ -31,7 +31,9 @@ import static com.sun.tools.jdeps.JdepsWriter.*;
 import static java.util.stream.Collectors.*;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintWriter;
+import java.io.Writer;
 import java.lang.module.FindException;
 import java.lang.module.ResolutionException;
 import java.nio.file.Files;
@@ -484,9 +486,13 @@ class JdepsTask {
     private final List<String> inputArgs = new ArrayList<>();
 
     private Command command;
-    private PrintWriter log;
-    void setLog(PrintWriter out) {
-        log = out;
+    private PrintWriter out;
+    private PrintWriter err;
+    void setOut(PrintWriter out) {
+        this.out = out;
+    }
+    void setErr(PrintWriter err) {
+        this.err = err;
     }
 
     /**
@@ -499,13 +505,12 @@ class JdepsTask {
                      EXIT_ABNORMAL = 4; // terminated abnormally
 
     int run(String... args) {
-        if (log == null) {
-            log = new PrintWriter(System.out);
-        }
+        out = wrapInAutoflushable(out, System.out);
+        err = wrapInAutoflushable(err, System.err);
         try {
             handleOptions(args);
             if (options.help) {
-                showHelp();
+                showHelp(out);
             }
             if (options.version || options.fullVersion) {
                 showVersion(options.fullVersion);
@@ -532,7 +537,7 @@ class JdepsTask {
         } catch (BadArgs|UncheckedBadArgs e) {
             reportError(e.getKey(), e.getArgs());
             if (e.showUsage()) {
-                log.println(getMessage("main.usage.summary", PROGNAME));
+                err.println(getMessage("main.usage.summary", PROGNAME));
             }
             return EXIT_CMDERR;
         } catch (ResolutionException | FindException e) {
@@ -540,14 +545,19 @@ class JdepsTask {
             reportError("err.exception.message", cause != null ? cause.getMessage() : e.getMessage());
             return EXIT_CMDERR;
         } catch (IOException e) {
-            e.printStackTrace();
+            e.printStackTrace(err);
             return EXIT_CMDERR;
         } catch (MultiReleaseException e) {
             reportError(e.getKey(), e.getParams());
             return EXIT_CMDERR;  // could be EXIT_ABNORMAL sometimes
         } finally {
-            log.flush();
+            out.flush();
+            err.flush();
         }
+    }
+
+    private PrintWriter wrapInAutoflushable(Writer w, OutputStream s) {
+        return w != null ? new PrintWriter(w, true) : new PrintWriter(s, true);
     }
 
     boolean run() throws IOException {
@@ -557,7 +567,7 @@ class JdepsTask {
                 config.splitPackages().entrySet()
                       .stream()
                       .sorted(Map.Entry.comparingByKey())
-                      .forEach(e -> warning("warn.split.package",
+                      .forEach(e -> reportWarning("warn.split.package",
                                             e.getKey(),
                                             e.getValue().stream().collect(joining(" "))));
             }
@@ -593,7 +603,7 @@ class JdepsTask {
             if (Files.exists(p)) {
                 builder.addRoot(p);
             } else {
-                warning("warn.invalid.arg", s);
+                reportWarning("warn.invalid.arg", s);
             }
         }
 
@@ -720,7 +730,7 @@ class JdepsTask {
                 reportError("err.invalid.arg.for.option", "-m");
             }
             if (inputArgs.isEmpty() && !options.hasSourcePath()) {
-                showHelp();
+                showHelp(err);
                 return false;
             }
             return true;
@@ -744,7 +754,7 @@ class JdepsTask {
         boolean run(JdepsConfiguration config) throws IOException {
             Type type = getAnalyzerType();
             // default to package-level verbose
-            JdepsWriter writer = new SimpleWriter(log,
+            JdepsWriter writer = new SimpleWriter(out,
                                                   type,
                                                   options.showModule);
 
@@ -768,7 +778,7 @@ class JdepsTask {
                 analyzer.archives()
                     .forEach(archive -> archive.reader()
                         .skippedEntries()
-                        .forEach(name -> warning("warn.skipped.entry", name)));
+                        .forEach(name -> reportWarning("warn.skipped.entry", name)));
             }
 
             if (options.findJDKInternals && !options.nowarning) {
@@ -780,16 +790,15 @@ class JdepsTask {
                 );
 
                 if (!deps.isEmpty()) {
-                    log.println();
-                    warning("warn.replace.useJDKInternals", getMessage("jdeps.wiki.url"));
+                    reportWarning("warn.replace.useJDKInternals", getMessage("jdeps.wiki.url"));
                 }
 
                 if (!jdkInternals.isEmpty()) {
-                    log.println();
+                    err.println();
                     String internalApiTitle = getMessage("internal.api.column.header");
                     String replacementApiTitle = getMessage("public.api.replacement.column.header");
-                    log.format("%-40s %s%n", internalApiTitle, replacementApiTitle);
-                    log.format("%-40s %s%n",
+                    err.format("%-40s %s%n", internalApiTitle, replacementApiTitle);
+                    err.format("%-40s %s%n",
                                "-".repeat(internalApiTitle.codePointCount(0, internalApiTitle.length())),
                                "-".repeat(replacementApiTitle.codePointCount(0, replacementApiTitle.length())));
                     jdkInternals.entrySet()
@@ -797,7 +806,7 @@ class JdepsTask {
                             String key = e.getKey();
                             String[] lines = e.getValue().split("\\n");
                             for (String s : lines) {
-                                log.format("%-40s %s%n", key, s);
+                                err.format("%-40s %s%n", key, s);
                                 key = "";
                             }
                         });
@@ -843,12 +852,12 @@ class JdepsTask {
                                         options.apiOnly);
             boolean ok = analyzer.run();
 
-            log.println();
+            out.println();
             if (!options.requires.isEmpty())
-                log.println(getMessage("inverse.transitive.dependencies.on",
+                out.println(getMessage("inverse.transitive.dependencies.on",
                                        options.requires));
             else
-                log.println(getMessage("inverse.transitive.dependencies.matching",
+                out.println(getMessage("inverse.transitive.dependencies.matching",
                                        options.regex != null
                                            ? options.regex.toString()
                                            : "packages " + options.packageNames));
@@ -857,7 +866,7 @@ class JdepsTask {
                     .stream()
                     .sorted(comparator())
                     .map(this::toInversePath)
-                    .forEach(log::println);
+                    .forEach(out::println);
             return ok;
         }
 
@@ -943,11 +952,11 @@ class JdepsTask {
 
             ModuleInfoBuilder builder
                  = new ModuleInfoBuilder(config, inputArgs, dir, openModule);
-            boolean ok = builder.run(options.ignoreMissingDeps, log, options.nowarning);
+            boolean ok = builder.run(options.ignoreMissingDeps, out, err, options.nowarning);
             if (!ok) {
                 reportError("err.missing.dependences");
-                log.println();
-                builder.visitMissingDeps(new SimpleDepVisitor());
+                err.println();
+                builder.visitMissingDeps(new SimpleDepVisitor(err));
             }
             return ok;
         }
@@ -982,7 +991,7 @@ class JdepsTask {
                 throw new UncheckedBadArgs(new BadArgs("err.invalid.options",
                                                        list, "--check"));
             }
-            return new ModuleAnalyzer(config, log, modules).run(options.ignoreMissingDeps);
+            return new ModuleAnalyzer(config, out, err, modules).run(options.ignoreMissingDeps);
         }
 
         /*
@@ -1026,7 +1035,7 @@ class JdepsTask {
                 reportError("err.invalid.arg.for.option", "-m");
             }
             if (inputArgs.isEmpty() && !options.hasSourcePath()) {
-                showHelp();
+                showHelp(err);
                 return false;
             }
             return true;
@@ -1038,13 +1047,13 @@ class JdepsTask {
                                                                        dependencyFilter(config),
                                                                        jdkinternals,
                                                                        reduced,
-                                                                       log,
+                                                                       out,
                                                                        separator);
             boolean ok = analyzer.run(options.depth(), options.ignoreMissingDeps);
             if (!ok) {
                 reportError("err.missing.dependences");
-                log.println();
-                analyzer.visitMissingDeps(new SimpleDepVisitor());
+                err.println();
+                analyzer.visitMissingDeps(new SimpleDepVisitor(err));
             }
             return ok;
         }
@@ -1079,13 +1088,19 @@ class JdepsTask {
 
     class SimpleDepVisitor implements Analyzer.Visitor {
         private Archive source;
+        private final PrintWriter writer;
+
+        SimpleDepVisitor(PrintWriter writer) {
+            this.writer = writer;
+        }
+
         @Override
         public void visitDependence(String origin, Archive originArchive, String target, Archive targetArchive) {
             if (source != originArchive) {
                 source = originArchive;
-                log.format("%s%n", originArchive);
+                writer.format("%s%n", originArchive);
             }
-            log.format("   %-50s -> %-50s %s%n", origin, target, targetArchive.getName());
+            writer.format("   %-50s -> %-50s %s%n", origin, target, targetArchive.getName());
         }
     }
 
@@ -1169,27 +1184,27 @@ class JdepsTask {
     }
 
     private void reportError(String key, Object... args) {
-        log.println(getMessage("error.prefix") + " " + getMessage(key, args));
+        err.println(getMessage("error.prefix") + " " + getMessage(key, args));
     }
 
-    void warning(String key, Object... args) {
-        log.println(getMessage("warn.prefix") + " " + getMessage(key, args));
+    private void reportWarning(String key, Object... args) {
+        err.println(getMessage("warn.prefix") + " " + getMessage(key, args));
     }
 
-    private void showHelp() {
-        log.println(getMessage("main.usage", PROGNAME));
+    private void showHelp(PrintWriter w) {
+        w.println(getMessage("main.usage", PROGNAME));
         for (Option o : recognizedOptions) {
             String name = o.aliases[0].substring(1); // there must always be at least one name
             name = name.charAt(0) == '-' ? name.substring(1) : name;
             if (o.isHidden() || name.startsWith("filter:")) {
                 continue;
             }
-            log.println(getMessage("main.opt." + name));
+            w.println(getMessage("main.opt." + name));
         }
     }
 
     private void showVersion(boolean full) {
-        log.println(version(full ? "full" : "release"));
+        out.println(version(full ? "full" : "release"));
     }
 
     private String version(String key) {

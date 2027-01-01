@@ -65,11 +65,11 @@ public class ModuleGraphBuilder extends Graph.Builder<Module> {
         Graph<Module> newGraph = buildGraph(graph.edges()).reduce();
 
         if (DEBUG) {
-            PrintWriter log = new PrintWriter(System.err);
+            PrintWriter stdErr = new PrintWriter(System.err);
             System.err.println("before transitive reduction: ");
-            graph.printGraph(log);
+            graph.printGraph(stdErr);
             System.err.println("after transitive reduction: ");
-            newGraph.printGraph(log);
+            newGraph.printGraph(stdErr);
         }
 
         return newGraph;

@@ -85,7 +85,7 @@ public class MultiVersionError {
                                                   "--module-path", "m1.jar", "m2.jar");
         int rc = jdepsRunner.run(true);
         assertTrue(rc == 0);
-        assertTrue(jdepsRunner.outputContains("java.base,m1"));
+        assertTrue(jdepsRunner.outContains("java.base,m1"));
     }
 
     /*
@@ -97,7 +97,7 @@ public class MultiVersionError {
                                                   "--module-path", "m1.jar", "m3.jar");
         int rc = jdepsRunner.run(true);
         assertTrue(rc != 0);
-        assertTrue(jdepsRunner.outputContains("class p.internal.P already associated with version"));
+        assertTrue(jdepsRunner.errContains("class p.internal.P already associated with version"));
     }
 
     private static void jar(String... options) {

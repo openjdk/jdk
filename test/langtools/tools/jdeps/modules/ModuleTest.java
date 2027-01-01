@@ -32,7 +32,8 @@
 
 import java.io.File;
 import java.io.IOException;
-
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -154,7 +155,9 @@ public class ModuleTest {
         String cmd = String.format("jdeps --module-path %s --add-modules %s %s%n",
             MODS_DIR, roots.stream().collect(Collectors.joining(",")), paths);
 
-        try (JdepsUtil.Command jdeps = JdepsUtil.newCommand(cmd)) {
+        try (var w = new StringWriter();
+             var combinedOutput = new PrintWriter(w);
+             var jdeps = JdepsUtil.newCommand(cmd, combinedOutput, combinedOutput)) {
             jdeps.appModulePath(modulepath)
                 .addmods(roots);
             Arrays.stream(paths).forEach(jdeps::addRoot);
@@ -174,7 +177,7 @@ public class ModuleTest {
                 .filter(u -> u.name.equals(data.moduleName))
                 .forEach(u -> data.checkDependences(u.name, g2.adjacentNodes(u)));
 
-            jdeps.dumpOutput(System.err);
+            System.err.println(w);
         }
     }
 }
