@@ -257,6 +257,7 @@ public:
   constexpr static bool supports_secondary_supers_table() { return true; }
 
   static void get_compatible_board(char *buf, int buflen);
+  static void get_os_cpu_topology(int& sockets, int& cores, int& threads);
 
   static const SpinWait& spin_wait_desc() { return _spin_wait; }
 
