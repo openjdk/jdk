@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -68,3 +68,13 @@ void ThreadLocalStorage::set_thread(Thread* current) {
   int rslt = pthread_setspecific(_thread_key, current);
   assert_status(rslt == 0, rslt, "pthread_setspecific");
 }
+
+#ifdef LINUX
+void ThreadLocalStorage::revive(Thread* thread) {
+  // Re-initialize _thread_key, store thread.
+  int rslt = pthread_key_create(&_thread_key, nullptr);
+  assert_status(rslt == 0, rslt, "pthread_key_create");
+  rslt = pthread_setspecific(_thread_key, thread);
+  assert_status(rslt == 0, rslt, "pthread_setspecific");
+}
+#endif // LINUX
