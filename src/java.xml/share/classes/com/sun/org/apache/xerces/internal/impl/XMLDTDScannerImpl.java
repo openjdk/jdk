@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
  */
 /*
  * Licensed to the Apache Software Foundation (ASF) under one or more
@@ -389,21 +389,51 @@ implements XMLDTDScanner, XMLComponent, XMLEntityHandler {
 
         fStringBuffer.clear();
         fEntityScanner = fEntityManager.getEntityScanner();
-        while (fEntityScanner.scanData("]", fStringBuffer, 0)) {
+        while (true) {
             int c = fEntityScanner.peekChar();
-            if (c != -1) {
-                if (XMLChar.isHighSurrogate(c)) {
-                    scanSurrogates(fStringBuffer);
-                }
-                if (isInvalidLiteral(c)) {
-                    reportFatalError("InvalidCharInDTD",
-                        new Object[] { Integer.toHexString(c) });
+            if (c == -1) {
+                throw new EOFException("EOF while skipping DTD internal subset");
+            }
+            if (c == ']') {
+                return true;
+            }
+            if (XMLChar.isHighSurrogate(c)) {
+                scanSurrogates(fStringBuffer);
+                continue;
+            }
+            if (isInvalidLiteral(c)) {
+                reportFatalError("InvalidCharInDTD",
+                    new Object[] { Integer.toHexString(c) });
+            }
+
+            if (c == '\'' || c == '"') {
+                int quote = c;
+                fEntityScanner.scanChar(null);
+                while ((c = fEntityScanner.peekChar()) != quote) {
+                    if (c == -1) {
+                        throw new EOFException("EOF in DTD literal");
+                    }
                     fEntityScanner.scanChar(null);
                 }
+                fEntityScanner.scanChar(null);
+            } else if (c == '<' && fEntityScanner.skipString("<!--")) {
+                while (!fEntityScanner.skipString("-->")) {
+                    if (fEntityScanner.peekChar() == -1) {
+                        throw new EOFException("EOF in DTD comment");
+                    }
+                    fEntityScanner.scanChar(null);
+                }
+            } else if (c == '<' && fEntityScanner.skipString("<?")) {
+                while (!fEntityScanner.skipString("?>")) {
+                    if (fEntityScanner.peekChar() == -1) {
+                        throw new EOFException("EOF in DTD processing instruction");
+                    }
+                    fEntityScanner.scanChar(null);
+                }
+            } else {
+                fEntityScanner.scanChar(null);
             }
         }
-        fEntityScanner.fCurrentEntity.position--;
-        return true;
     }
 
     //
