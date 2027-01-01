@@ -2270,6 +2270,15 @@ bool Matcher::find_shared_visit(MStack& mstack, Node* n, uint opcode, bool& mem_
     case Op_VectorLoadMask:
       set_shared(n); // Force result into register (it will be anyways)
       break;
+    case Op_VectorCastB2X:
+    case Op_VectorUCastB2X:
+    case Op_VectorCastS2X:
+    case Op_VectorUCastS2X:
+    case Op_VectorCastI2X:
+    case Op_VectorUCastI2X:
+      // Match vector cast node as a root so it can fold a preceding vector load.
+      set_shared(n);
+      break;
     case Op_Binary:         // These are introduced in the Post_Visit state.
       ShouldNotReachHere();
       break;
