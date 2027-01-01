@@ -2211,6 +2211,11 @@ Node* PhaseMacroExpand::initialize_object(AllocateNode* alloc,
       BasicType elem = _igvn.type(klass_node)->as_klassptr()->as_exact_instance_type()->as_aryptr()->elem()->array_element_basic_type();
       if (is_reference_type(elem, true)) {
         elem = T_OBJECT;
+      } else if (!is_java_primitive(elem)) {
+        // A bottom array has no concrete element type: elem() is BOTTOM and
+        // array_element_basic_type() returns T_ILLEGAL. Fall back to T_BYTE
+        // to keep the conservative header size already set above.
+        elem = T_BYTE;
       }
       header_size = Klass::layout_helper_header_size(Klass::array_layout_helper(elem));
     }
