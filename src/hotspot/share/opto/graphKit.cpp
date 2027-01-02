@@ -4894,7 +4894,7 @@ Node* GraphKit::load_String_value(Node* str, bool set_ctrl) {
   Node* p = basic_plus_adr(str, str, value_offset);
   Node* load = access_load_at(str, p, value_field_type, value_type, T_OBJECT,
                               IN_HEAP | (set_ctrl ? C2_CONTROL_DEPENDENT_LOAD : 0) | MO_UNORDERED);
-  return must_be_not_null(load, true);
+  return must_be_not_null(load, false);
 }
 
 Node* GraphKit::load_String_coder(Node* str, bool set_ctrl) {
