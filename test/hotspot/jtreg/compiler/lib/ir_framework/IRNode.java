@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2021, 2027, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -1670,6 +1670,16 @@ public class IRNode {
     public static final String MUL_L = PREFIX + "MUL_L" + POSTFIX;
     static {
         beforeMatchingNameRegex(MUL_L, "MulL");
+    }
+
+    public static final String MUL_HI_L = PREFIX + "MUL_HI_L" + POSTFIX;
+    static {
+        beforeMatchingNameRegex(MUL_HI_L, "MulHiL");
+    }
+
+    public static final String UMUL_HI_L = PREFIX + "UMUL_HI_L" + POSTFIX;
+    static {
+        beforeMatchingNameRegex(UMUL_HI_L, "UMulHiL");
     }
 
     public static final String MUL_VL = VECTOR_PREFIX + "MUL_VL" + POSTFIX;
