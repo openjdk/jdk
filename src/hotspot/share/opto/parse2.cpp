@@ -76,7 +76,7 @@ Node* Parse::record_profile_for_speculation_at_array_load(Node* ld) {
 //---------------------------------array_load----------------------------------
 void Parse::array_load(BasicType bt) {
   const Type* elemtype = Type::TOP;
-  Node* prep_array = prepare_array_addressing(bt, 0, elemtype);
+  prepare_array_addressing(bt, 0, elemtype);
   if (stopped())  return;     // guaranteed null or range check
 
   Node* array_index = pop();
@@ -99,13 +99,12 @@ void Parse::array_load(BasicType bt) {
       if (!array_type->is_flat()) {
         assert(array_type->is_flat() || control()->in(0)->as_If()->is_flat_array_check(&_gvn), "Should be found");
         // Loading from a non-flat array, casting array to not flat.
-        const TypeAryPtr* ary_type = _gvn.type(prep_array)->as_aryptr();
-        ary_type = ary_type->cast_to_not_flat();
-        Node* not_flat_ary = _gvn.transform(new CheckCastPPNode(control(), prep_array, ary_type));
-        Node* adr = get_ptr_to_array_element(not_flat_ary, array_index, bt, ary_type->size(), control());
+        const TypeAryPtr* flat_array_type = array_type->cast_to_not_flat();
+        Node* not_flat_ary = _gvn.transform(new CheckCastPPNode(control(), array, flat_array_type));
+        Node* adr = get_ptr_to_array_element(not_flat_ary, array_index, bt, flat_array_type->size(), control());
         const TypeAryPtr* adr_type = TypeAryPtr::get_array_body_type(bt);
         DecoratorSet decorator_set = IN_HEAP | IS_ARRAY | C2_CONTROL_DEPENDENT_LOAD;
-        if (needs_range_check(ary_type->size(), array_index)) {
+        if (needs_range_check(flat_array_type->size(), array_index)) {
           // We've emitted a RangeCheck but now insert an additional check between the range check and the actual load.
           // We cannot pin the load to two separate nodes. Instead, we pin it conservatively here such that it cannot
           // possibly float above the range check at any point.
@@ -161,7 +160,7 @@ void Parse::array_load(BasicType bt) {
     bt = T_BOOLEAN;
   }
   const TypeAryPtr* adr_type = TypeAryPtr::get_array_body_type(bt);
-  Node* adr = get_ptr_to_array_element(prep_array, array_index, bt, array_type->size(), control());
+  Node* adr = get_ptr_to_array_element(array, array_index, bt, array_type->size(), control());
   Node* ld = access_load_at(array, adr, adr_type, elemtype, bt,
                             IN_HEAP | IS_ARRAY | C2_CONTROL_DEPENDENT_LOAD);
   ld = record_profile_for_speculation_at_array_load(ld);
@@ -205,11 +204,8 @@ Node* Parse::load_from_unknown_flat_array(Node* array, Node* array_index, const 
 //--------------------------------array_store----------------------------------
 void Parse::array_store(BasicType bt) {
   const Type* elemtype = Type::TOP;
-  Node* prep_array = prepare_array_addressing(bt, type2size[bt], elemtype);
+  prepare_array_addressing(bt, type2size[bt], elemtype);
   if (stopped())  return;     // guaranteed null or range check
-
-  Node* adr = get_ptr_to_array_element(prep_array, /* index */peek(0+type2size[bt]), bt,
-    _gvn.type(prep_array)->as_aryptr()->size(), control());
 
   Node* stored_value_casted = nullptr;
   if (bt == T_OBJECT) {
@@ -218,9 +214,10 @@ void Parse::array_store(BasicType bt) {
       return;
     }
   }
-  Node* const stored_value = pop_node(bt); // Value to store
-  Node* const array_index = pop();         // Index in the array
-  Node* array = pop();                     // The array itself
+
+  Node* const stored_value = pop_node(bt);  // Value to store
+  Node* const array_index = pop();  // Index in the array
+  Node* array = pop();  // The array itself
 
   const TypeAryPtr* array_type = _gvn.type(array)->as_aryptr();
   const TypeAryPtr* adr_type = TypeAryPtr::get_array_body_type(bt);
@@ -278,8 +275,11 @@ void Parse::array_store(BasicType bt) {
         if (!array_type->is_flat()) {
           sync_kit(ideal);
           assert(array_type->is_not_flat() || ideal.ctrl()->in(0)->as_If()->is_flat_array_check(&_gvn), "Should be found");
+          const TypeAryPtr* non_flat_array_type = array_type->cast_to_not_flat();
+          Node* non_flat_array = _gvn.transform(new CheckCastPPNode(control(), array, non_flat_array_type));
+          Node* adr = get_ptr_to_array_element(non_flat_array, array_index, bt, non_flat_array_type->size(), control());
           inc_sp(3);
-          access_store_at(array, adr, adr_type, stored_value_casted, elemtype, bt, MO_UNORDERED | IN_HEAP | IS_ARRAY, false, nullptr);
+          access_store_at(non_flat_array, adr, adr_type, stored_value_casted, elemtype, bt, MO_UNORDERED | IN_HEAP | IS_ARRAY, false, nullptr);
           dec_sp(3);
           ideal.sync_kit(this);
         }
@@ -332,6 +332,7 @@ void Parse::array_store(BasicType bt) {
       array = value_array_null_guard(array, stored_value_casted, 3);
     }
   }
+  Node* adr = get_ptr_to_array_element(array, array_index, bt, array_type->size(), control());
   inc_sp(3);
   access_store_at(array, adr, adr_type, stored_value, elemtype, bt, MO_UNORDERED | IN_HEAP | IS_ARRAY);
   dec_sp(3);
@@ -365,14 +366,18 @@ void Parse::store_to_unknown_flat_array(Node* array, Node* const idx, Node* non_
 
 //------------------------------array_addressing-------------------------------
 // Pull array and index from the stack.  Compute pointer-to-element.
-Node* Parse::prepare_array_addressing(BasicType type, int vals, const Type*& elemtype) {
+void Parse::prepare_array_addressing(BasicType type, int vals, const Type*& elemtype) {
   Node *idx   = peek(0+vals);   // Get from stack without popping
   Node *ary   = peek(1+vals);   // in case of exception
 
   // Null check the array base, with correct stack contents
-  ary = null_check(ary, T_ARRAY);
+  {
+    Node* null_chcked_ary = null_check(ary, T_ARRAY);
+    replace_in_map(ary, null_chcked_ary);
+    ary = null_chcked_ary;
+  }
   // Compile-time detect of null-exception?
-  if (stopped())  return top();
+  if (stopped())  return;
 
   const TypeAryPtr* arytype  = _gvn.type(ary)->as_aryptr();
   const TypeInt*    sizetype = arytype->size();
@@ -398,21 +403,20 @@ Node* Parse::prepare_array_addressing(BasicType type, int vals, const Type*& ele
     uncommon_trap(Deoptimization::Reason_unloaded,
                   Deoptimization::Action_reinterpret,
                   klass, "!loaded array", false, /*keep_exact_action=*/false);
-    return top();
+    return;
   }
 
-  ary = create_speculative_value_type_array_checks(ary, arytype, elemtype);
+  {
+    Node* spec_ary = create_speculative_value_type_array_checks(ary, arytype, elemtype);
+    replace_in_map(ary, spec_ary);
+    ary = spec_ary;
+  }
 
   if (needs_range_check(sizetype, idx)) {
     create_range_check(idx, ary, sizetype);
   } else if (C->log() != nullptr) {
     C->log()->elem("observe that='!need_range_check'");
   }
-
-  // Check for always knowing you are throwing a range-check exception
-  if (stopped())  return top();
-
-  return ary;
 }
 
 Node* Parse::get_ptr_to_array_element(Node* array, Node* idx, BasicType elembt, const TypeInt* sizetype, Node* control) {
