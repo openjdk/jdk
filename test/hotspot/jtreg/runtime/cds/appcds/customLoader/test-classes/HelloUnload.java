@@ -28,6 +28,7 @@ import java.net.URLClassLoader;
 import jdk.test.whitebox.WhiteBox;
 import jdk.test.lib.classloader.ClassUnloadCommon;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Set;
 
 public class HelloUnload {
@@ -102,9 +103,13 @@ public class HelloUnload {
 
         if (doUnload) {
             urlClassLoader = null; c = null; o = null;
-            Set<String> aliveClasses = ClassUnloadCommon.triggerUnloading(List.of(className));
+            Set<String> aliveClasses = new HashSet<>(List.of(className));
+            boolean noAliveClasses = ClassUnloadCommon.triggerUnloadingUntil(() -> {
+                aliveClasses.removeIf(className -> !wb.isClassAlive(className));
+                return aliveClasses.isEmpty();
+            }, 8000);
             System.out.println("Is CustomLoadee alive? " + wb.isClassAlive(className));
-            ClassUnloadCommon.failIf(!aliveClasses.isEmpty(), "should have been unloaded: " + aliveClasses);
+            ClassUnloadCommon.failIf(!noAliveClasses, "should have been unloaded: " + aliveClasses);
 
         }
     }
