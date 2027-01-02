@@ -103,6 +103,8 @@ void C2_MacroAssembler::fast_lock(Register obj, Register box,
     Label push;
 
     const Register tmp2_top = tmp2;
+    // Address of the lock-stack top slot, live until the push below.
+    const Register tmp4_top_addr = tmp4;
 
     // Check if lock-stack is full.
     lwu(tmp2_top, Address(xthread, JavaThread::lock_stack_top_offset()));
@@ -110,8 +112,8 @@ void C2_MacroAssembler::fast_lock(Register obj, Register box,
     bge(tmp2_top, tmp3_t, slow_path);
 
     // Check if recursive.
-    add(tmp3_t, xthread, tmp2_top);
-    ld(tmp3_t, Address(tmp3_t, -oopSize));
+    add(tmp4_top_addr, xthread, tmp2_top);
+    ld(tmp3_t, Address(tmp4_top_addr, -oopSize));
     beq(obj, tmp3_t, push);
 
     // Relaxed normal load to check for monitor. Optimization for monitor case.
@@ -125,14 +127,14 @@ void C2_MacroAssembler::fast_lock(Register obj, Register box,
     // Try to lock. Transition lock-bits 0b01 => 0b00
     ori(tmp1_mark, tmp1_mark, markWord::lock_neutral_value);
     xori(tmp3_t, tmp1_mark, markWord::lock_neutral_value);
+    // Use t0 (cmpxchg's internal scratch) as the result to avoid a trailing mv.
     cmpxchg(/*addr*/ obj, /*expected*/ tmp1_mark, /*new*/ tmp3_t, Assembler::int64,
-            memory_order_acquire, /*result*/ tmp3_t);
-    bne(tmp1_mark, tmp3_t, slow_path);
+            memory_order_acquire, /*result*/ t0);
+    bne(tmp1_mark, t0, slow_path);
 
     bind(push);
     // After successful lock, push object on lock-stack.
-    add(tmp3_t, xthread, tmp2_top);
-    sd(obj, Address(tmp3_t));
+    sd(obj, Address(tmp4_top_addr));
     addw(tmp2_top, tmp2_top, oopSize);
     sw(tmp2_top, Address(xthread, JavaThread::lock_stack_top_offset()));
     j(locked);
@@ -279,33 +281,33 @@ void C2_MacroAssembler::fast_unlock(Register obj, Register box,
   // Finish fast unlock unsuccessfully. MUST branch to with flag != 0
   Label slow_path;
 
-  const Register tmp1_mark = tmp1;
   const Register tmp2_top = tmp2;
   const Register tmp3_t = tmp3;
 
   { // Fast unlock
     Label push_and_slow_path;
+    // Address of the lock-stack top slot, live through the recursion check.
+    const Register tmp1_top_addr = tmp1;
 
     // Check if obj is top of lock-stack.
     lwu(tmp2_top, Address(xthread, JavaThread::lock_stack_top_offset()));
     subw(tmp2_top, tmp2_top, oopSize);
-    add(tmp3_t, xthread, tmp2_top);
-    ld(tmp3_t, Address(tmp3_t));
+    add(tmp1_top_addr, xthread, tmp2_top);
+    ld(tmp3_t, Address(tmp1_top_addr));
     // Top of lock stack was not obj. Must be monitor.
     bne(obj, tmp3_t, inflated_load_mark);
 
     // Pop lock-stack.
-    DEBUG_ONLY(add(tmp3_t, xthread, tmp2_top);)
-    DEBUG_ONLY(sd(zr, Address(tmp3_t));)
+    DEBUG_ONLY(sd(zr, Address(tmp1_top_addr));)
     sw(tmp2_top, Address(xthread, JavaThread::lock_stack_top_offset()));
 
     // Check if recursive.
-    add(tmp3_t, xthread, tmp2_top);
-    ld(tmp3_t, Address(tmp3_t, -oopSize));
+    ld(tmp3_t, Address(tmp1_top_addr, -oopSize));
     beq(obj, tmp3_t, unlocked);
 
     // Not recursive.
     // Load Mark.
+    const Register tmp1_mark = tmp1;
     ld(tmp1_mark, Address(obj, oopDesc::mark_offset_in_bytes()));
 
     // Check header for monitor (0b10).
@@ -318,9 +320,10 @@ void C2_MacroAssembler::fast_unlock(Register obj, Register box,
     // Try to unlock. Transition lock bits 0b00 => 0b01
     assert(oopDesc::mark_offset_in_bytes() == 0, "required to avoid lea");
     ori(tmp3_t, tmp1_mark, markWord::lock_neutral_value);
+    // Use t0 (cmpxchg's internal scratch) as the result to avoid a trailing mv.
     cmpxchg(/*addr*/ obj, /*expected*/ tmp1_mark, /*new*/ tmp3_t, Assembler::int64,
-            memory_order_release, /*result*/ tmp3_t);
-    beq(tmp1_mark, tmp3_t, unlocked);
+            memory_order_release, /*result*/ t0);
+    beq(tmp1_mark, t0, unlocked);
 
     bind(push_and_slow_path);
     // Compare and exchange failed.
@@ -334,6 +337,7 @@ void C2_MacroAssembler::fast_unlock(Register obj, Register box,
 
   { // Handle inflated monitor.
     bind(inflated_load_mark);
+    const Register tmp1_mark = tmp1;
     ld(tmp1_mark, Address(obj, oopDesc::mark_offset_in_bytes()));
 #ifdef ASSERT
     test_bit(tmp3_t, tmp1_mark, exact_log2(markWord::monitor_value));
