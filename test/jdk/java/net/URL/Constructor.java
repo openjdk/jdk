@@ -227,7 +227,11 @@ public class Constructor {
         new Entry("http://a/b/c/d;p?q", "./g/.",         "http://a/b/c/g/"),
         new Entry("http://a/b/c/d;p?q", "g/./h",         "http://a/b/c/g/h"),
         new Entry("http://a/b/c/d;p?q", "g;x=1/./y",     "http://a/b/c/g;x=1/y"),
-        new Entry("http://a/b/c/d;p?q", "g;x=1/../y",    "http://a/b/c/y")
+        new Entry("http://a/b/c/d;p?q", "g;x=1/../y",    "http://a/b/c/y"),
+        new Entry("http://a/b/c/d;p?q", "x/y/z/../../.././././f/g/h/././../../../i/j/../k", "http://a/b/c/i/k"),
+        new Entry("http://a/b/c/d;p?q", "z/../../.././././f/g/h/././../../../i/j/../k", "http://a/i/k"),
+        new Entry("http://a/b/c/d;p?q", "../../.././././f/g/h/././../../../i/j/../k", "http://a/../i/k"),
+        new Entry("http://a/b/c/d;p?q", "../.././././f/g/h/././../../../i/j/../k", "http://a/i/k")
     };
 
     static Entry[] ftpURLs = new Entry[] {
