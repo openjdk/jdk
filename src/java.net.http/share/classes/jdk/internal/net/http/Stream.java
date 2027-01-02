@@ -1351,8 +1351,6 @@ class Stream<T> extends ExchangeImpl<T> {
         try {
             if (!response_cfs.isEmpty()) {
                 // This CompletableFuture was created by completeResponse().
-                // it will be already completed, unless the expect continue
-                // timeout fired
                 cf = response_cfs.get(0);
                 if (cf.isDone()) {
                     cf = response_cfs.remove(0);
@@ -1360,8 +1358,7 @@ class Stream<T> extends ExchangeImpl<T> {
 
                 // if we find a cf here it should be already completed.
                 // finding a non completed cf should not happen. just assert it.
-                assert cf.isDone() || request.expectContinue && expectTimeoutRaised()
-                        : "Removing uncompleted response: could cause code to hang!";
+                assert cf.isDone() : "Removing uncompleted response: could cause code to hang!";
             } else {
                 // getResponseAsync() is called first. Create a CompletableFuture
                 // that will be completed by completeResponse() when
@@ -1397,20 +1394,12 @@ class Stream<T> extends ExchangeImpl<T> {
             int cfs_len = response_cfs.size();
             for (int i=0; i<cfs_len; i++) {
                 cf = response_cfs.get(i);
-                if (!cf.isDone() && !expectTimeoutRaised()) {
+                if (!cf.isDone()) {
                     Log.logTrace("Completing response (streamid={0}): {1}",
                                  streamid, cf);
                     if (debug.on())
                         debug.log("Completing responseCF(%d) with response headers", i);
                     response_cfs.remove(cf);
-                    toComplete = cf;
-                    return;
-                } else if (expectTimeoutRaised()) {
-                    Log.logTrace("Completing response (streamid={0}): {1}",
-                            streamid, cf);
-                    if (debug.on())
-                        debug.log("Completing responseCF(%d) with response headers", i);
-                    // The Request will be removed in getResponseAsync()
                     toComplete = cf;
                     return;
                 } // else we found the previous response: just leave it alone.

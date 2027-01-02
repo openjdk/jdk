@@ -460,6 +460,54 @@ void UTF8::truncate_to_legal_utf8(unsigned char* buffer, size_t length) {
   }
 }
 
+// Modified UTF-8 sequences are 1, 2, 3 or 6 bytes long:
+//   0xxxxxxx
+//   110xxxxx 10xxxxxx
+//   1110xxxx 10xxxxxx 10xxxxxx
+//   11101101 1010xxxx 10xxxxxx 11101101 1011xxxx 10xxxxxx
+// Every byte after the first of a 2 or 3 byte sequence is a continuation byte
+// (10xxxxxx), so to get out of a sequence we just skip those, in either
+// direction. The 6 byte form is a surrogate pair, two 3 byte sequences that
+// have to stay together, so if we end up between the two we move 3 more bytes.
+
+static bool is_continuation_byte(unsigned char b) {
+  return (b & 0xC0) == 0x80;
+}
+
+// True if `pos` is between the two halves of a surrogate pair: EDAxxx just
+// before it and EDBxxx starting at it.
+static bool is_inside_surrogate_pair(const unsigned char* s, size_t length, size_t pos) {
+  return pos >= 3 && pos + 1 < length &&
+         s[pos - 3] == 0xED && (s[pos - 2] & 0xF0) == 0xA0 &&
+         s[pos] == 0xED && (s[pos + 1] & 0xF0) == 0xB0;
+}
+
+size_t UTF8::boundary_at_or_before(const char* str, size_t length, size_t pos) {
+  assert(pos <= length, "invalid position");
+  const unsigned char* s = (const unsigned char*)str;
+  // Skip back to the start of the sequence we are in.
+  while (pos > 0 && pos < length && is_continuation_byte(s[pos])) {
+    pos--;
+  }
+  if (is_inside_surrogate_pair(s, length, pos)) {
+    pos -= 3;
+  }
+  return pos;
+}
+
+size_t UTF8::boundary_at_or_after(const char* str, size_t length, size_t pos) {
+  assert(pos <= length, "invalid position");
+  const unsigned char* s = (const unsigned char*)str;
+  // Skip forward to the start of the next sequence.
+  while (pos < length && is_continuation_byte(s[pos])) {
+    pos++;
+  }
+  if (is_inside_surrogate_pair(s, length, pos)) {
+    pos += 3;
+  }
+  return pos;
+}
+
 //-------------------------------------------------------------------------------------
 
 bool UNICODE::is_latin1(jchar c) {

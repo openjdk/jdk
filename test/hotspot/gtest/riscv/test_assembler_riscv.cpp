@@ -32,6 +32,9 @@
 #include "runtime/orderAccess.hpp"
 #include "threadHelper.inline.hpp"
 #include "unittest.hpp"
+#ifdef COMPILER2
+#include "opto/c2_MacroAssembler.hpp"
+#endif
 
 typedef int64_t (*zicond_func)(int64_t cmp1, int64_t cmp2, int64_t dst, int64_t src);
 typedef void (MacroAssembler::*cmov_func)(Register cmp1, Register cmp2, Register dst, Register src);
@@ -835,5 +838,66 @@ TEST_VM(RiscV, weak_cmpxchg_int8_concurrent_maybe_zacas_zabha) {
     run_concurrent_alt_weak_cmpxchg_tests<int8_t, Assembler::int8>();
   }
 }
+
+#ifdef COMPILER2
+static void test_spill_copy_vector(int src_offset, int dst_offset, int size) {
+  constexpr int frame_words = 64;
+  constexpr int frame_size = frame_words * wordSize;
+  ASSERT_LE(MAX2(src_offset, dst_offset) + size, frame_size);
+
+  CodeBuffer code("riscvTest", 4096, 0);
+  ASSERT_NE(code.blob(), nullptr);
+  C2_MacroAssembler _masm(&code);
+  address entry = _masm.pc();
+  {
+    _masm.addi(sp, sp, -frame_size);
+
+    // Copy the input array (c_rarg0) to the stack.
+    for (int i = 0; i < frame_size; i += wordSize) {
+      _masm.ld(t1, Address(c_rarg0, i));
+      _masm.sd(t1, Address(sp, i));
+    }
+
+    // Perform the stack-to-stack spill copy.
+    _masm.spill_copy_vector_stack_to_stack(src_offset, dst_offset, size);
+
+    // Copy the stack contents back to the array (c_rarg0) for verification.
+    for (int i = 0; i < frame_size; i += wordSize) {
+      _masm.ld(t1, Address(sp, i));
+      _masm.sd(t1, Address(c_rarg0, i));
+    }
+
+    _masm.addi(sp, sp, frame_size);
+    _masm.ret();
+  }
+  _masm.invalidate_icache();
+
+  uint64_t expected[frame_words];
+  uint64_t actual[frame_words];
+  for (int i = 0; i < frame_words; i++) {
+    expected[i] = actual[i] = i + 1;
+  }
+  memmove((char*)expected + dst_offset, (char*)expected + src_offset, size);
+
+  using SpillCopyFunc = void (*)(uint64_t*);
+  reinterpret_cast<SpillCopyFunc>(entry)(actual);
+
+  for (int i = 0; i < frame_words; i++) {
+    EXPECT_EQ(expected[i], actual[i]) << "src_offset=" << src_offset << " dst_offset=" << dst_offset
+                                      << " size=" << size << " word=" << i;
+  }
+}
+
+// Scalable vector stack slots are only 16-byte aligned, so they can partially
+// overlap when they are wider than 16 bytes.
+TEST_VM(RiscV, spill_copy_vector_stack_to_stack) {
+  for (int size = 16; size <= 256; size *= 2) {
+    for (int distance = 16; distance <= size; distance += 16) {
+      test_spill_copy_vector(0, distance, size);
+      test_spill_copy_vector(distance, 0, size);
+    }
+  }
+}
+#endif  // COMPILER2
 
 #endif  // RISCV

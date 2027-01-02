@@ -112,10 +112,13 @@ static OSStatus completeCertChain(
     CFIndex                     numResCerts;
     CFIndex                     dex;
     OSStatus                     ortn;
-      SecCertificateRef             certRef;
+    SecCertificateRef             certRef;
 
     /* First element in out array is the SecIdentity */
     certArray = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+    if (certArray == NULL) {
+        return memFullErr;
+    }
     CFArrayAppendValue(certArray, identity);
 
     /* the single element in certs-to-be-evaluated comes from the identity */
@@ -134,7 +137,12 @@ static OSStatus completeCertChain(
      * root cert DB.
      */
     subjCerts = CFArrayCreateMutable(NULL, 1, &kCFTypeArrayCallBacks);
-    CFArraySetValueAtIndex(subjCerts, 0, certRef);
+    if (subjCerts == NULL) {
+        CFRelease(certArray);
+        CFRelease(certRef);
+        return memFullErr;
+    }
+    CFArrayAppendValue(subjCerts, certRef);
 
     /* the array owns the subject cert ref now */
     CFRelease(certRef);
@@ -182,6 +190,9 @@ static OSStatus completeCertChain(
                                               CFArrayGetCount(currAnchors) + 1,
                                               currAnchors);
         CFRelease(currAnchors);
+        if (newAnchors == NULL) {
+            goto errOut;
+        }
         CFArrayAppendValue(newAnchors, trustedAnchor);
         ortn = SecTrustSetAnchorCertificates(secTrust, newAnchors);
         CFRelease(newAnchors);

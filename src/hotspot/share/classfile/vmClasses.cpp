@@ -143,7 +143,7 @@ void vmClasses::resolve_all(TRAPS) {
       // ConstantPool::restore_unshareable_info (restores the archived
       // resolved_references array object).
       //
-      // AOTMappedHeapLoader::fixup_regions fills the empty
+      // AOTMappedHeapLoader::fixup_region fills the empty
       // spaces in the archived heap regions and may use
       // vmClasses::Object_klass(), so we can do this only after
       // Object_klass is resolved. See the above resolve_through()

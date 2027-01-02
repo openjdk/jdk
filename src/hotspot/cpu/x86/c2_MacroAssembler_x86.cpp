@@ -2966,10 +2966,8 @@ void C2_MacroAssembler::string_indexof(Register str1, Register str2,
       } else if (ae != StrIntrinsicNode::UL && int_cnt2 == (8>>scale2)) { // Four chars
         movq(vec, Address(str2, 0));  // move 64 bits
       } else { // cnt2 = { 3, 5, 6, 7 } || (ae == StrIntrinsicNode::UL && cnt2 ={2, ..., 7})
-        // Array header size is 12 bytes in 32-bit VM
-        // + 6 bytes for 3 chars == 18 bytes,
-        // enough space to load vec and shift.
-        assert(HeapWordSize*TypeArrayKlass::header_size() >= 12,"sanity");
+        // The below load may read up to 11 bytes before the array data
+        assert(arrayOopDesc::base_offset_in_bytes(T_BYTE) >= 12, "Requires at least 12 bytes preceding the array data");
         if (ae == StrIntrinsicNode::UL) {
           int tail_off = int_cnt2-8;
           pmovzxbw(vec, Address(str2, tail_off));

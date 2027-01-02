@@ -1796,8 +1796,11 @@ public class Attr extends JCTree.Visitor {
                                 } else {
                                     log.error(expr.pos(), Errors.EnumLabelMustBeUnqualifiedEnum);
                                 }
-                            } else if (!constants.add(sym)) {
-                                log.error(label.pos(), Errors.DuplicateCaseLabel);
+                            } else {
+                                chk.checkSymbolUse(expr.pos(), switchEnv.info.scope.owner, seltype, sym);
+                                if (!constants.add(sym)) {
+                                    log.error(label.pos(), Errors.DuplicateCaseLabel);
+                                }
                             }
                         } else if (errorEnumSwitch) {
                             //error recovery: the selector is erroneous, and all the case labels
@@ -4802,15 +4805,10 @@ public class Attr extends JCTree.Visitor {
                                          " in tree " + tree);
             }
 
-            // Emit a `deprecation' warning if symbol is deprecated.
-            // (for constructors (but not for constructor references), the error
-            // was given when the constructor was resolved)
-
+            // Check the use of the symbol, including constructor references.
+            // For constructor invocations, resolution checks deprecation and preview.
             if (sym.name != names.init || tree.hasTag(REFERENCE)) {
-                chk.checkDeprecated(tree.pos(), env.info.scope.owner, sym);
-                chk.checkSunAPI(tree.pos(), sym);
-                chk.checkProfile(tree.pos(), sym);
-                chk.checkPreview(tree.pos(), env.info.scope.owner, site, sym);
+                chk.checkSymbolUse(tree.pos(), env.info.scope.owner, site, sym);
             }
 
             if (pt.isErroneous()) {

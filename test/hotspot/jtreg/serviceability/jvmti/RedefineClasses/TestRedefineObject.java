@@ -36,9 +36,7 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @bug 8005056 8009728 8218399
  * @requires vm.jvmti
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.instrument
- *          java.management
+ * @modules java.instrument
  * @build Agent
  * @run driver jdk.test.lib.helpers.ClassFileInstaller Agent
  * @run driver TestRedefineObject

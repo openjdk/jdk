@@ -201,11 +201,14 @@ void ZBarrierSetAssembler::store_barrier_fast(MacroAssembler* masm,
       __ bnez(rtmp, medium_path, /* is_far */ true);
     }
     __ bind(medium_path_continuation);
+    const Register color = rnew_zaddress == noreg ? rnew_zpointer : rtmp;
     __ relocate(barrier_Relocation::spec(), [&] {
-      __ li16u(rtmp, barrier_Relocation::unpatched);
+      __ li16u(color, barrier_Relocation::unpatched);
     }, ZBarrierRelocationFormatStoreGoodBits);
-    __ slli(rnew_zpointer, rnew_zaddress, ZPointerLoadShift);
-    __ orr(rnew_zpointer, rnew_zpointer, rtmp);
+    if (rnew_zaddress != noreg) {
+      __ slli(rnew_zpointer, rnew_zaddress, ZPointerLoadShift);
+      __ orr(rnew_zpointer, rnew_zpointer, rtmp);
+    }
   } else {
     assert(!is_atomic, "atomic outside of nmethods not supported");
     __ la(rtmp, ref_addr);
@@ -1046,7 +1049,7 @@ void ZBarrierSetAssembler::check_oop(MacroAssembler* masm, Register obj, Registe
   uintptr_t shifted_base_mask = shifted_base_start_mask ^ shifted_base_end_mask;
 
   uintptr_t shifted_address_end_mask = (UCONST64(1) << (color_bits + 1)) - 1;
-  uintptr_t shifted_address_mask = shifted_base_end_mask ^ (uintptr_t)CONST64(-1);
+  uintptr_t shifted_address_mask = shifted_address_end_mask ^ (uintptr_t)CONST64(-1);
 
   // Check colored null
   __ mv(tmp1, shifted_address_mask);

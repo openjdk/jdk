@@ -471,7 +471,7 @@ bool ParallelScavengeHeap::check_gc_overhead_limit() {
     bool little_free_space = heap_free_percent < GCHeapFreeLimit;
 
     log_debug(gc)("Checking GC Overhead: GC Time %.1f%% Free Space %zuK (%.1f%%) Counter %zu",
-                  (100 - _size_policy->mutator_time_percent()),
+                  (1.0 - _size_policy->mutator_time_percent()) * 100.0,
                   heap_free_bytes / K,
                   heap_free_percent,
                   _gc_overhead_counter);

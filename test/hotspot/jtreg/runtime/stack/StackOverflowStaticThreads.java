@@ -47,10 +47,13 @@
  *     4366625 (P4/S4) multiple stack overflow causes HS crash
  *
  * @requires vm.opt.DeoptimizeALot != true
+ * @library /test/lib
  * @run main/othervm/timeout=900 StackOverflowStaticThreads
  */
 
-public class StackOverflowStaticThreads extends Thread {
+import jdk.test.lib.thread.ThreadWrapper;
+
+public class StackOverflowStaticThreads extends ThreadWrapper {
     final static int THREADS = 10;
     final static int CYCLES = 10;
 

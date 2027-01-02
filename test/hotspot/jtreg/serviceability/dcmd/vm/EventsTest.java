@@ -31,10 +31,7 @@ import org.testng.Assert;
  * @test
  * @summary Test of diagnostic command VM.events
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
+ * @modules java.management
  * @run testng  EventsTest
  */
 public class EventsTest {
