@@ -376,7 +376,7 @@ void JavaCalls::call_helper(JavaValue* result, const methodHandle& method, JavaC
   if (ValueTypeReturnedAsFields && (result->get_type() == T_OBJECT)) {
     // Pre allocate a buffered value type in case the result is returned
     // flattened by compiled code
-    ValueKlass* vk = method->returns_value_type();
+    ValueKlass* vk = method->returned_value_klass();
     if (vk != nullptr && vk->can_be_returned_as_fields()) {
       oop instance = vk->allocate_instance(CHECK);
       value_buffer = JNIHandles::make_local(thread, instance);

@@ -51,7 +51,7 @@ class TypeArrayKlass;
 //       java mirrors must be cleared.
 //     - To conserve space, we exclude any hidden classes that are not referenced.
 //
-// The discovery of [1] and [2] is interdependent, and is done inside AOTArtifactFinder::find()
+// The discovery of [1] and [2] is interdependent, and is done inside AOTArtifactFinder::find_artifacts()
 //     - We first add a set of roots that must be included in the AOT cache
 //       - mirrors of primitive classes (e.g., int.class in Java source code).
 //       - primitive array classes

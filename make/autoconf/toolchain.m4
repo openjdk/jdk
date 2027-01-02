@@ -1,5 +1,5 @@
 #
-# Copyright (c) 2011, 2025, Oracle and/or its affiliates. All rights reserved.
+# Copyright (c) 2011, 2026, Oracle and/or its affiliates. All rights reserved.
 # DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
 #
 # This code is free software; you can redistribute it and/or modify it
@@ -53,115 +53,79 @@ TOOLCHAIN_MINIMUM_VERSION_clang="13.0"
 TOOLCHAIN_MINIMUM_VERSION_gcc="10.0"
 TOOLCHAIN_MINIMUM_VERSION_microsoft="19.28.0.0" # VS2019 16.8, aka MSVC 14.28
 
-# Minimum supported linker versions, empty means unspecified
-TOOLCHAIN_MINIMUM_LD_VERSION_gcc="2.18"
+# With GCC on Linux there are several linker options
+VALID_TOOLCHAIN_LINKERS_linux_gcc="default bfd gold mold"
 
-# Prepare the system so that TOOLCHAIN_CHECK_COMPILER_VERSION can be called.
+# Linker descriptions
+TOOLCHAIN_LINKER_DESCRIPTION_default="Default linker for the toolchain"
+TOOLCHAIN_LINKER_DESCRIPTION_bfd="Binutils ld"
+TOOLCHAIN_LINKER_DESCRIPTION_gold="Binutils gold"
+TOOLCHAIN_LINKER_DESCRIPTION_mold="mold"
+
+# Minimum supported linker versions, empty means unspecified
+TOOLCHAIN_LINKER_MINIMUM_VERSION_binutils="2.18"
+
+# Create a normalized version that can be used for comparisons.
+#
+# Arguments:
+# $1 - version to normalize
+# $2 - name of the variable to store the normalized version in
+# $3 - human readable description of the tool whose version is being normalized
+AC_DEFUN([TOOLCHAIN_NORMALIZE_VERSION],
+[
+  VERSION=$1
+  DESCRIPTION=$3
+
+  if [ [[ "$VERSION" =~ (.*\.){4} ]] ]; then
+    AC_MSG_WARN([$DESCRIPTION version number has more than four parts (W.X.Y.Z): $VERSION. Comparisons might be wrong.])
+  fi
+
+  if [ [[ "$VERSION" =~ [0-9]{6} ]] ]; then
+    AC_MSG_WARN([$DESCRIPTION version number has a part larger than 99999: $VERSION. Comparisons might be wrong.])
+  fi
+
+  $2=`$AWK -F. '{ printf("%05d%05d%05d%05d\n", [$]1, [$]2, [$]3, [$]4) }' <<< "$VERSION"`
+])
+
+# Check if the C and C++ compiler versions match
 # Must have CC_VERSION_NUMBER and CXX_VERSION_NUMBER.
 # $1 - optional variable prefix for compiler and version variables (BUILD_)
-# $2 - optional variable prefix for comparable variable (OPENJDK_BUILD_)
-# $3 - optional human readable description for the type of compilers ("build " or "")
-AC_DEFUN([TOOLCHAIN_PREPARE_FOR_VERSION_COMPARISONS],
+# $2 - optional human readable description for the type of compilers ("build " or "")
+AC_DEFUN([TOOLCHAIN_CHECK_MATCHING_COMPILER_VERSIONS],
 [
   if test "x[$]$1CC_VERSION_NUMBER" != "x[$]$1CXX_VERSION_NUMBER"; then
-    AC_MSG_WARN([The $3C and C++ compilers have different version numbers, [$]$1CC_VERSION_NUMBER vs [$]$1CXX_VERSION_NUMBER.])
+    AC_MSG_WARN([The $2C and C++ compilers have different version numbers, [$]$1CC_VERSION_NUMBER vs [$]$1CXX_VERSION_NUMBER.])
     AC_MSG_WARN([This typically indicates a broken setup, and is not supported])
   fi
-
-  # We only check CC_VERSION_NUMBER since we assume CXX_VERSION_NUMBER is equal.
-  if [ [[ "[$]$1CC_VERSION_NUMBER" =~ (.*\.){4} ]] ]; then
-    AC_MSG_WARN([C compiler version number has more than four parts (W.X.Y.Z): [$]$1CC_VERSION_NUMBER. Comparisons might be wrong.])
-  fi
-
-  if [ [[  "[$]$1CC_VERSION_NUMBER" =~ [0-9]{6} ]] ]; then
-    AC_MSG_WARN([C compiler version number has a part larger than 99999: [$]$1CC_VERSION_NUMBER. Comparisons might be wrong.])
-  fi
-
-  $2COMPARABLE_ACTUAL_VERSION=`$AWK -F. '{ printf("%05d%05d%05d%05d\n", [$]1, [$]2, [$]3, [$]4) }' <<< "[$]$1CC_VERSION_NUMBER"`
 ])
 
-# Check if the configured compiler (C and C++) is of a specific version or
-# newer. TOOLCHAIN_PREPARE_FOR_VERSION_COMPARISONS must have been called before.
+# Compare tool versions
 #
 # Arguments:
-#   VERSION:   The version string to check against the found version
-#   IF_AT_LEAST:   block to run if the compiler is at least this version (>=)
-#   IF_OLDER_THAN:   block to run if the compiler is older than this version (<)
-#   PREFIX:   Optional variable prefix for compiler to compare version for (OPENJDK_BUILD_)
-UTIL_DEFUN_NAMED([TOOLCHAIN_CHECK_COMPILER_VERSION],
-    [*VERSION PREFIX IF_AT_LEAST IF_OLDER_THAN], [$@],
+#   REFERENCE_VERSION: The reference version
+#   ACTUAL_VERSION: The actual/found version
+#   DESCRIPTION: Human readable description of the tool
+#   IF_SAME_OR_NEWER: Optional block to run if the actual version is at least the reference version (>=)
+#   IF_OLDER: Optional block to run if the actual version is older than the reference version (<)
+UTIL_DEFUN_NAMED([TOOLCHAIN_CHECK_VERSION],
+    [*REFERENCE_VERSION *ACTUAL_VERSION *DESCRIPTION IF_SAME_OR_NEWER IF_OLDER], [$@],
 [
-  # Need to assign to a variable since m4 is blocked from modifying parts in [].
-  REFERENCE_VERSION=ARG_VERSION
+  TOOLCHAIN_NORMALIZE_VERSION([ARG_REFERENCE_VERSION],
+    [COMPARABLE_REFERENCE_VERSION],
+    [ARG_DESCRIPTION]
+  )
 
-  if [ [[ "$REFERENCE_VERSION" =~ (.*\.){4} ]] ]; then
-    AC_MSG_ERROR([Internal error: Cannot compare to ARG_VERSION, only four parts (W.X.Y.Z) is supported])
-  fi
+  TOOLCHAIN_NORMALIZE_VERSION([ARG_ACTUAL_VERSION],
+    [COMPARABLE_ACTUAL_VERSION],
+    [ARG_DESCRIPTION]
+  )
 
-  if [ [[ "$REFERENCE_VERSION" =~ [0-9]{6} ]] ]; then
-    AC_MSG_ERROR([Internal error: Cannot compare to ARG_VERSION, only parts < 99999 is supported])
-  fi
-
-  # Version comparison method inspired by http://stackoverflow.com/a/24067243
-  COMPARABLE_REFERENCE_VERSION=`$AWK -F. '{ printf("%05d%05d%05d%05d\n", [$]1, [$]2, [$]3, [$]4) }' <<< "$REFERENCE_VERSION"`
-
-  if test [$]ARG_PREFIX[COMPARABLE_ACTUAL_VERSION] -ge $COMPARABLE_REFERENCE_VERSION ; then
+  if test $COMPARABLE_ACTUAL_VERSION -ge $COMPARABLE_REFERENCE_VERSION ; then
     :
-    ARG_IF_AT_LEAST
+    ARG_IF_SAME_OR_NEWER
   else
     :
-    ARG_IF_OLDER_THAN
-  fi
-])
-
-# Prepare the system so that TOOLCHAIN_CHECK_COMPILER_VERSION can be called.
-# Must have LD_VERSION_NUMBER.
-# $1 - optional variable prefix for compiler and version variables (BUILD_)
-# $2 - optional variable prefix for comparable variable (OPENJDK_BUILD_)
-AC_DEFUN([TOOLCHAIN_PREPARE_FOR_LD_VERSION_COMPARISONS],
-[
-  if [ [[ "[$]$1LD_VERSION_NUMBER" =~ (.*\.){4} ]] ]; then
-    AC_MSG_WARN([Linker version number has more than four parts (W.X.Y.Z): [$]$1LD_VERSION_NUMBER. Comparisons might be wrong.])
-  fi
-
-  if [ [[  "[$]$1LD_VERSION_NUMBER" =~ [0-9]{6} ]] ]; then
-    AC_MSG_WARN([Linker version number has a part larger than 99999: [$]$1LD_VERSION_NUMBER. Comparisons might be wrong.])
-  fi
-
-  $2COMPARABLE_ACTUAL_LD_VERSION=`$AWK -F. '{ printf("%05d%05d%05d%05d\n", [$]1, [$]2, [$]3, [$]4) }' <<< "[$]$1LD_VERSION_NUMBER"`
-])
-
-# Check if the configured linker is of a specific version or
-# newer. TOOLCHAIN_PREPARE_FOR_LD_VERSION_COMPARISONS must have been called before.
-#
-# Arguments:
-#   VERSION:   The version string to check against the found version
-#   IF_AT_LEAST:   block to run if the compiler is at least this version (>=)
-#   IF_OLDER_THAN:   block to run if the compiler is older than this version (<)
-#   PREFIX:   Optional variable prefix for compiler to compare version for (OPENJDK_BUILD_)
-UTIL_DEFUN_NAMED([TOOLCHAIN_CHECK_LINKER_VERSION],
-    [*VERSION PREFIX IF_AT_LEAST IF_OLDER_THAN], [$@],
-[
-  # Need to assign to a variable since m4 is blocked from modifying parts in [].
-  REFERENCE_VERSION=ARG_VERSION
-
-  if [ [[ "$REFERENCE_VERSION" =~ (.*\.){4} ]] ]; then
-    AC_MSG_ERROR([Internal error: Cannot compare to ARG_VERSION, only four parts (W.X.Y.Z) is supported])
-  fi
-
-  if [ [[ "$REFERENCE_VERSION" =~ [0-9]{6} ]] ]; then
-    AC_MSG_ERROR([Internal error: Cannot compare to ARG_VERSION, only parts < 99999 is supported])
-  fi
-
-  # Version comparison method inspired by http://stackoverflow.com/a/24067243
-  COMPARABLE_REFERENCE_VERSION=`$AWK -F. '{ printf("%05d%05d%05d%05d\n", [$]1, [$]2, [$]3, [$]4) }' <<< "$REFERENCE_VERSION"`
-
-  if test [$]ARG_PREFIX[COMPARABLE_ACTUAL_LD_VERSION] -ge $COMPARABLE_REFERENCE_VERSION ; then
-    :
-    ARG_IF_AT_LEAST
-  else
-    :
-    ARG_IF_OLDER_THAN
+    ARG_IF_OLDER
   fi
 ])
 
@@ -201,12 +165,6 @@ AC_DEFUN_ONCE([TOOLCHAIN_DETERMINE_TOOLCHAIN_TYPE],
 [
   AC_ARG_WITH(toolchain-type, [AS_HELP_STRING([--with-toolchain-type],
       [the toolchain type (or family) to use, use '--help' to show possible values @<:@platform dependent@:>@])])
-
-  # Linux x86_64 needs higher binutils after 8265783
-  # (this really is a dependency on as version, but we take ld as a check for a general binutils version)
-  if test "x$OPENJDK_TARGET_CPU" = "xx86_64"; then
-    TOOLCHAIN_MINIMUM_LD_VERSION_gcc="2.25"
-  fi
 
   # Use indirect variable referencing
   toolchain_var_name=VALID_TOOLCHAINS_$OPENJDK_BUILD_OS
@@ -252,8 +210,6 @@ AC_DEFUN_ONCE([TOOLCHAIN_DETERMINE_TOOLCHAIN_TYPE],
   TOOLCHAIN_DESCRIPTION=${!toolchain_var_name}
   toolchain_var_name=TOOLCHAIN_MINIMUM_VERSION_$TOOLCHAIN_TYPE
   TOOLCHAIN_MINIMUM_VERSION=${!toolchain_var_name}
-  toolchain_var_name=TOOLCHAIN_MINIMUM_LD_VERSION_$TOOLCHAIN_TYPE
-  TOOLCHAIN_MINIMUM_LD_VERSION=${!toolchain_var_name}
   toolchain_var_name=TOOLCHAIN_CC_BINARY_$TOOLCHAIN_TYPE
   TOOLCHAIN_CC_BINARY=${!toolchain_var_name}
   toolchain_var_name=TOOLCHAIN_CXX_BINARY_$TOOLCHAIN_TYPE
@@ -266,6 +222,8 @@ AC_DEFUN_ONCE([TOOLCHAIN_DETERMINE_TOOLCHAIN_TYPE],
   else
     AC_MSG_NOTICE([Using user selected toolchain $TOOLCHAIN_TYPE ($TOOLCHAIN_DESCRIPTION). Default toolchain is $DEFAULT_TOOLCHAIN.])
   fi
+
+  TOOLCHAIN_DETERMINE_LINKER_TYPE
 ])
 
 # Before we start detecting the toolchain executables, we might need some
@@ -485,6 +443,99 @@ AC_DEFUN([TOOLCHAIN_FIND_COMPILER],
   TOOLCHAIN_EXTRACT_COMPILER_VERSION([$1], [$COMPILER_NAME])
 ])
 
+# Setup the linker
+AC_DEFUN([TOOLCHAIN_DETERMINE_LINKER_TYPE],
+[
+  AC_ARG_WITH(linker-type, [AS_HELP_STRING([--with-linker-type],
+      [the linker type to use, use 'list' to show possible values @<:@platform dependent@:>@])])
+
+  if test "x$OPENJDK_TARGET_OS+$TOOLCHAIN_TYPE" = xlinux+gcc; then
+    VALID_TOOLCHAIN_LINKERS=$VALID_TOOLCHAIN_LINKERS_linux_gcc
+  else
+    VALID_TOOLCHAIN_LINKERS=default
+  fi
+
+  if test "x$with_linker_type" = xlist; then
+    AC_MSG_NOTICE([The following linkers are valid on this platform:])
+    for linker in $VALID_TOOLCHAIN_LINKERS; do
+      toolchain_linker_description_var_name=TOOLCHAIN_LINKER_DESCRIPTION_$linker
+      TOOLCHAIN_LINKER_DESCRIPTION=${!toolchain_linker_description_var_name}
+      $PRINTF "  %-10s  %s\n" $linker "$TOOLCHAIN_LINKER_DESCRIPTION"
+    done
+
+    exit 0
+  elif test "x$with_linker_type" != x; then
+    # User override; check that it is valid
+    valid_linker=false
+    for linker in $VALID_TOOLCHAIN_LINKERS; do
+      if test "x$linker" = "x$with_linker_type"; then
+        valid_linker=true
+        break
+      fi
+    done
+    if test "x$valid_linker" = xfalse; then
+      AC_MSG_NOTICE([Linker type $with_linker_type is not valid on this platform.])
+      AC_MSG_NOTICE([Valid linkers: $VALID_TOOLCHAIN_LINKERS.])
+      AC_MSG_ERROR([Cannot continue.])
+    fi
+
+    linker_type=$with_linker_type
+  else
+    linker_type=default
+  fi
+
+  LINKER_TYPE_FLAGS=""
+  if test "x$TOOLCHAIN_TYPE+$OPENJDK_TARGET_OS" = xclang+linux; then
+    # Force use of lld, since that is what we expect when setting flags later on
+    LINKER_TYPE_FLAGS="-fuse-ld=lld"
+  elif test "x$OPENJDK_TARGET_OS+$TOOLCHAIN_TYPE" = xlinux+gcc && \
+     test "x$linker_type" != x"default"; then
+     LINKER_TYPE_FLAGS="-fuse-ld=$linker_type"
+  fi
+])
+
+# Setup the linker
+AC_DEFUN([TOOLCHAIN_SETUP_LINKER],
+[
+  #
+  # Setup the linker (LD)
+  #
+  if test "x$TOOLCHAIN_TYPE" = xmicrosoft; then
+    # In the Microsoft toolchain we have a separate LD command "link".
+    UTIL_LOOKUP_TOOLCHAIN_PROGS(LD, link)
+    TOOLCHAIN_VERIFY_LINK_BINARY(LD)
+    LDCXX="$LD"
+  else
+    # All other toolchains use the compiler to link.
+    LD="$CC"
+    LDCXX="$CXX"
+
+    if test -n "$LINKER_TYPE_FLAGS"; then
+      LD="$LD $LINKER_TYPE_FLAGS"
+      LDCXX="$LDCXX $LINKER_TYPE_FLAGS"
+    fi
+  fi
+  AC_SUBST(LD_TYPE)
+  AC_SUBST(LD)
+  # FIXME: it should be CXXLD, according to standard (cf CXXCPP)
+  AC_SUBST(LDCXX)
+
+  TOOLCHAIN_EXTRACT_LD_VERSION([LD], [linker])
+
+  if test "x$LD_TYPE" = xbfd || test "x$LD_TYPE" = xgold; then
+    LD_MINIMUM_VERSION=$TOOLCHAIN_LINKER_MINIMUM_VERSION_binutils
+
+    AC_MSG_NOTICE([comparing linker version to minimum version $LD_MINIMUM_VERSION])
+    TOOLCHAIN_CHECK_VERSION(REFERENCE_VERSION: [$LD_MINIMUM_VERSION],
+        ACTUAL_VERSION: [$LD_VERSION_NUMBER],
+        DESCRIPTION: [linker],
+        IF_OLDER: [
+          AC_MSG_ERROR([You are using a linker older than $LD_MINIMUM_VERSION. This is not a supported configuration.])
+        ]
+    )
+  fi
+])
+
 # Retrieve the linker version number and store it in LD_VERSION_NUMBER
 # (as a dotted number), and
 # the full version string in LD_VERSION_STRING.
@@ -504,24 +555,38 @@ AC_DEFUN([TOOLCHAIN_EXTRACT_LD_VERSION],
     # Extract version number
     [ LINKER_VERSION_NUMBER=`$ECHO $LINKER_VERSION_STRING | \
         $SED -e 's/.* \([0-9][0-9]*\(\.[0-9][0-9]*\)*\).*/\1/'` ]
-  elif test  "x$TOOLCHAIN_TYPE" = xgcc; then
+  elif test "x$TOOLCHAIN_TYPE" = xgcc; then
     # gcc -Wl,-version output typically looks like:
     #   GNU ld (GNU Binutils for Ubuntu) 2.26.1
     #   Copyright (C) 2015 Free Software Foundation, Inc.
     #   This program is free software; [...]
     # If using gold it will look like:
     #   GNU gold (GNU Binutils 2.30) 1.15
-    LINKER_VERSION_STRING=`$LINKER -Wl,--version 2> /dev/null | $HEAD -n 1`
+    # If using mold it will look like:
+    #   mold 3.0.0 (compatible with GNU ld)
+    LINKER_VERSION_OUTPUT=`$LINKER -Wl,--version 2>&AS_MESSAGE_LOG_FD`
+    if test $? -ne 0; then
+      AC_MSG_ERROR([Failed to run linker version test. See config.log for details.])
+    fi
+
+    LINKER_VERSION_STRING=`$ECHO "$LINKER_VERSION_OUTPUT" | $HEAD -n 1`
     # Extract version number
-    if [ [[ "$LINKER_VERSION_STRING" == *gold* ]] ]; then
+    if [ [[ "$LINKER_VERSION_STRING" == "GNU gold"* ]] ]; then
       [ LINKER_VERSION_NUMBER=`$ECHO $LINKER_VERSION_STRING | \
           $SED -e 's/.* \([0-9][0-9]*\(\.[0-9][0-9]*\)*\).*) .*/\1/'` ]
       $1_TYPE=gold
-    else
+    elif [ [[ "$LINKER_VERSION_STRING" == "GNU ld"* ]] ]; then
       [ LINKER_VERSION_NUMBER=`$ECHO $LINKER_VERSION_STRING | \
           $SED -e 's/.* \([0-9][0-9]*\(\.[0-9][0-9]*\)*\).*/\1/'` ]
+      $1_TYPE=bfd
+    elif [ [[ "$LINKER_VERSION_STRING" == "mold "[0-9]* ]] ]; then
+      [ LINKER_VERSION_NUMBER=`$ECHO $LINKER_VERSION_STRING | \
+          $SED -e 's/mold \([0-9\.]*\).*/\1/'` ]
+      $1_TYPE=mold
+    else
+      LINKER_VERSION_NUMBER=""
     fi
-  elif test  "x$TOOLCHAIN_TYPE" = xclang; then
+  elif test "x$TOOLCHAIN_TYPE" = xclang; then
     # clang -Wl,-v output typically looks like
     #   @(#)PROGRAM:ld  PROJECT:ld64-305
     #   configured to support archs: armv6 armv7 armv7s arm64 i386 x86_64 x86_64h armv6m armv7k armv7m armv7em (tvOS)
@@ -566,6 +631,7 @@ AC_DEFUN(TOOLCHAIN_VERIFY_LINK_BINARY,
     AC_MSG_RESULT([yes])
   fi
 ])
+
 # Detect the core components of the toolchain, i.e. the compilers (CC and CXX),
 # preprocessor (CPP and CXXCPP), the linker (LD), the assembler (AS) and the
 # archiver (AR). Verify that the compilers are correct according to the
@@ -587,11 +653,13 @@ AC_DEFUN_ONCE([TOOLCHAIN_DETECT_TOOLCHAIN_CORE],
   AC_SUBST(CC_VERSION_NUMBER)
   AC_SUBST(CXX_VERSION_NUMBER)
 
-  TOOLCHAIN_PREPARE_FOR_VERSION_COMPARISONS
+  TOOLCHAIN_CHECK_MATCHING_COMPILER_VERSIONS
 
   if test "x$TOOLCHAIN_MINIMUM_VERSION" != x; then
-    TOOLCHAIN_CHECK_COMPILER_VERSION(VERSION: $TOOLCHAIN_MINIMUM_VERSION,
-        IF_OLDER_THAN: [
+    TOOLCHAIN_CHECK_VERSION(REFERENCE_VERSION: [$TOOLCHAIN_MINIMUM_VERSION],
+        ACTUAL_VERSION: [$CC_VERSION_NUMBER],
+        DESCRIPTION: [compiler],
+        IF_OLDER: [
           AC_MSG_WARN([You are using $TOOLCHAIN_TYPE $CC_VERSION_NUMBER which is older than $TOOLCHAIN_MINIMUM_VERSION. This is not a supported configuration.])
         ]
     )
@@ -605,47 +673,44 @@ AC_DEFUN_ONCE([TOOLCHAIN_DETECT_TOOLCHAIN_CORE],
   AC_PROG_CXXCPP
   UTIL_FIXUP_EXECUTABLE(CXXCPP)
 
-  #
-  # Setup the linker (LD)
-  #
-  if test "x$TOOLCHAIN_TYPE" = xmicrosoft; then
-    # In the Microsoft toolchain we have a separate LD command "link".
-    UTIL_LOOKUP_TOOLCHAIN_PROGS(LD, link)
-    TOOLCHAIN_VERIFY_LINK_BINARY(LD)
-    LDCXX="$LD"
-  else
-    # All other toolchains use the compiler to link.
-    LD="$CC"
-    LDCXX="$CXX"
-    # Force use of lld, since that is what we expect when setting flags later on
-    if test "x$TOOLCHAIN_TYPE" = xclang; then
-      if test "x$OPENJDK_TARGET_OS" = xlinux; then
-        LD="$LD -fuse-ld=lld"
-        LDCXX="$LDCXX -fuse-ld=lld"
-      fi
-    fi
-  fi
-  AC_SUBST(LD)
-  # FIXME: it should be CXXLD, according to standard (cf CXXCPP)
-  AC_SUBST(LDCXX)
-
-  TOOLCHAIN_EXTRACT_LD_VERSION([LD], [linker])
-  TOOLCHAIN_PREPARE_FOR_LD_VERSION_COMPARISONS
-
-  if test "x$TOOLCHAIN_MINIMUM_LD_VERSION" != x; then
-    AC_MSG_NOTICE([comparing linker version to minimum version $TOOLCHAIN_MINIMUM_LD_VERSION])
-    TOOLCHAIN_CHECK_LINKER_VERSION(VERSION: $TOOLCHAIN_MINIMUM_LD_VERSION,
-        IF_OLDER_THAN: [
-          AC_MSG_ERROR([You are using a linker older than $TOOLCHAIN_MINIMUM_LD_VERSION. This is not a supported configuration.])
-        ]
-    )
-  fi
+  TOOLCHAIN_SETUP_LINKER
 
   #
   # Setup the assembler (AS)
   #
   if test "x$TOOLCHAIN_TYPE" != xmicrosoft; then
     AS="$CC -c"
+
+    if test "x$OPENJDK_TARGET_OS+$OPENJDK_TARGET_CPU+$TOOLCHAIN_TYPE" = xlinux+x86_64+gcc; then
+      # Linux x86_64 needs a more recent as (binutils assembler) after 8265783
+      TOOLCHAIN_BINUTILS_ASSEMBLER_MINIMUM_VERSION="2.25"
+
+      ASSEMBLER_VERSION_OUTPUT=`$AS -x assembler /dev/null -o /dev/null -Wa,--version 2>&AS_MESSAGE_LOG_FD`
+      if test $? -ne 0; then
+        AC_MSG_ERROR([Failed to run assembler version test. See config.log for details.])
+      fi
+
+      # as --version output typically looks like:
+      #   GNU assembler (GNU Binutils) 2.43
+      #   Copyright (C) 2024 Free Software Foundation, Inc.
+      #   This program is free software; you may redistribute it under the terms of
+      ASSEMBLER_VERSION_STRING=`$ECHO "$ASSEMBLER_VERSION_OUTPUT" | $HEAD -n 1`
+
+      # If using GNU as, check that it has the required minimum version
+      $ECHO "$ASSEMBLER_VERSION_STRING" | $GREP "GNU" > /dev/null
+      if test $? -eq 0; then
+        # Extract version number
+        [ ASSEMBLER_VERSION_NUMBER=`$ECHO $ASSEMBLER_VERSION_STRING | \
+            $SED -e 's/.* \([0-9][0-9]*\(\.[0-9][0-9]*\)*\).*/\1/'` ]
+        TOOLCHAIN_CHECK_VERSION(REFERENCE_VERSION: [$TOOLCHAIN_BINUTILS_ASSEMBLER_MINIMUM_VERSION],
+            ACTUAL_VERSION: [$ASSEMBLER_VERSION_NUMBER],
+            DESCRIPTION: [assembler],
+            IF_OLDER: [
+              AC_MSG_ERROR([You are using GNU assembler $ASSEMBLER_VERSION_NUMBER which is older than $TOOLCHAIN_BINUTILS_ASSEMBLER_MINIMUM_VERSION. This is not a supported configuration.])
+            ]
+        )
+      fi
+    fi
   else
     if test "x$OPENJDK_TARGET_CPU" = "xaarch64"; then
       # On Windows aarch64, the assembler is "armasm64.exe"
@@ -883,15 +948,15 @@ AC_DEFUN_ONCE([TOOLCHAIN_SETUP_BUILD_COMPILERS],
 
     TOOLCHAIN_EXTRACT_COMPILER_VERSION(BUILD_CC, [BuildC])
     TOOLCHAIN_EXTRACT_COMPILER_VERSION(BUILD_CXX, [BuildC++])
-    TOOLCHAIN_PREPARE_FOR_VERSION_COMPARISONS([BUILD_], [OPENJDK_BUILD_], [build ])
+    TOOLCHAIN_CHECK_MATCHING_COMPILER_VERSIONS([BUILD_], [build ])
     TOOLCHAIN_EXTRACT_LD_VERSION(BUILD_LD, [build linker])
-    TOOLCHAIN_PREPARE_FOR_LD_VERSION_COMPARISONS([BUILD_], [OPENJDK_BUILD_])
   else
     # If we are not cross compiling, use the normal target compilers for
     # building the build platform executables.
     BUILD_CC="$CC"
     BUILD_CXX="$CXX"
     BUILD_LD="$LD"
+    BUILD_LD_TYPE="$LD_TYPE"
     BUILD_LDCXX="$LDCXX"
     BUILD_NM="$NM"
     BUILD_AS="$AS"
@@ -899,13 +964,13 @@ AC_DEFUN_ONCE([TOOLCHAIN_SETUP_BUILD_COMPILERS],
     BUILD_STRIP="$STRIP"
     BUILD_AR="$AR"
 
-    TOOLCHAIN_PREPARE_FOR_VERSION_COMPARISONS([], [OPENJDK_BUILD_], [build ])
-    TOOLCHAIN_PREPARE_FOR_LD_VERSION_COMPARISONS([BUILD_], [OPENJDK_BUILD_])
+    TOOLCHAIN_CHECK_MATCHING_COMPILER_VERSIONS([], [build ])
   fi
 
   AC_SUBST(BUILD_CC)
   AC_SUBST(BUILD_CXX)
   AC_SUBST(BUILD_LD)
+  AC_SUBST(BUILD_LD_TYPE)
   AC_SUBST(BUILD_LDCXX)
   AC_SUBST(BUILD_NM)
   AC_SUBST(BUILD_AS)

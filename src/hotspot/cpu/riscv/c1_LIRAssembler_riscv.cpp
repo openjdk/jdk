@@ -108,22 +108,6 @@ void LIR_Assembler::push(LIR_Opr opr) { Unimplemented(); }
 
 void LIR_Assembler::pop(LIR_Opr opr) { Unimplemented(); }
 
-static jlong as_long(LIR_Opr data) {
-  jlong result;
-  switch (data->type()) {
-    case T_INT:
-      result = (data->as_jint());
-      break;
-    case T_LONG:
-      result = (data->as_jlong());
-      break;
-    default:
-      ShouldNotReachHere();
-      result = 0;  // unreachable
-  }
-  return result;
-}
-
 Address LIR_Assembler::as_Address(LIR_Address* addr, Register tmp) {
   if (addr->base()->is_illegal()) {
     assert(addr->index()->is_illegal(), "must be illegal too");
@@ -1343,21 +1327,6 @@ void LIR_Assembler::emit_opTypeCheck(LIR_OpTypeCheck* op) {
   }
 }
 
-void LIR_Assembler::emit_opFlattenedArrayCheck(LIR_OpFlattenedArrayCheck* op) {
-  // We are loading/storing from/to an array that *may* be a flat array (the
-  // declared type is Object[], abstract[], interface[] or VT.ref[]).
-  // If this array is a flat array, take the slow path.
-  __ test_flat_array_oop(op->array()->as_register(), op->tmp()->as_register(), *op->stub()->entry());
-}
-
-void LIR_Assembler::emit_opNullFreeArrayCheck(LIR_OpNullFreeArrayCheck* op) {
-  // We are storing into an array that *may* be null-free (the declared type is
-  // Object[], abstract[], interface[] or VT.ref[]).
-  Register tmp = op->tmp()->as_register();
-  __ ld(tmp, Address(op->array()->as_register(), oopDesc::mark_offset_in_bytes()));
-  __ test_bit(tmp, tmp, exact_log2(markWord::null_free_array_bit_in_place));
-}
-
 void LIR_Assembler::emit_opSubstitutabilityCheck(LIR_OpSubstitutabilityCheck* op) {
   Label L_oops_equal;
   Label L_oops_not_equal;
@@ -2345,16 +2314,10 @@ void LIR_Assembler::atomic_op(LIR_Code code, LIR_Opr src, LIR_Opr data, LIR_Opr 
     case lir_xadd:
       {
         assert(type == T_INT || type == T_LONG, "unexpected fetch-add type");
-        RegisterOrConstant inc;
+        Register inc = as_reg(data);
         Register tmp = as_reg(tmp_op);
         Register dst = as_reg(dest);
-        assert_different_registers(dst, addr.base(), tmp, t0, t1,
-                                   data->is_constant() ? noreg : as_reg(data));
-        if (data->is_constant()) {
-          inc = RegisterOrConstant(as_long(data));
-        } else {
-          inc = RegisterOrConstant(as_reg(data));
-        }
+        assert_different_registers(dst, addr.base(), inc, tmp, t0, t1);
         __ la(tmp, addr);
         if (type == T_INT) {
           __ atomic_addalw(dst, inc, tmp);

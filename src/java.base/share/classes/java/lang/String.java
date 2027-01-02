@@ -5280,6 +5280,7 @@ public final class String
      * StringIndexOutOfBoundsException  if {@code index} is
      * negative or greater than or equal to {@code length}.
      */
+    @ForceInline
     static void checkIndex(int index, int length) {
         Preconditions.checkIndex(index, length, Preconditions.SIOOBE_FORMATTER);
     }

@@ -253,7 +253,7 @@ public:
   // Returns the ShenandoahFreeSetPartitionId affiliation of region idx, NotFree if this region is not currently in any partition.
   // This does not enforce that free_set membership implies allocation capacity.
   inline ShenandoahFreeSetPartitionId membership(idx_t idx) const {
-    assert (idx < _max, "index is sane: %zu < %zu", idx, _max);
+    assert (idx < _max, "index is sane: %zd < %zd", idx, _max);
     ShenandoahFreeSetPartitionId result = ShenandoahFreeSetPartitionId::NotFree;
     for (uint partition_id = 0; partition_id < UIntNumPartitions; partition_id++) {
       if (_membership[partition_id].is_set(idx)) {
