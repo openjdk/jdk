@@ -2761,6 +2761,23 @@ void PhaseIterGVN::add_users_of_use_to_worklist(Node* n, Node* use, Unique_Node_
       return u->Opcode() == and_op;
     });
   }
+
+  // Changes to the inputs of ConstraintCasts or ConvI2L may enable
+  // the optimization in MulNode::AndIL_sum_and_mask because
+  // AndIL_min_trailing_zeros looks through ConstraintCasts and ConvI2L
+  if (use->is_ConstraintCast() || use_op == Op_ConvI2L) {
+    auto is_boundary = [](Node* n){ return !n->is_ConstraintCast() && n->Opcode() != Op_ConvI2L; };
+    auto push_and_to_worklist = [&worklist](Node* n){
+       if (n->Opcode() == Op_AddI || n->Opcode() == Op_AddL) {
+        const int and_op = (n->Opcode() == Op_AddI) ? Op_AndI : Op_AndL;
+        add_users_to_worklist_if(worklist, n, [&](Node* u) {
+          return u->Opcode() == and_op;
+        });
+      }
+    };
+    use->visit_uses(push_and_to_worklist, is_boundary);
+  }
+
   // If changed AndL inputs, check ConvL2I users for
   // "ConvL2I(AndL(x, 0xFFFFFFFF))" => "ConvL2I(x)" optimization in ConvL2INode::Ideal.
   if (use_op == Op_AndL) {
