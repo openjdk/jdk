@@ -51,7 +51,9 @@ void ShenandoahHeuristicsFlag::initialize() {
   } else if (strcmp(ShenandoahGCHeuristics, "aggressive") == 0) {
     _value = Heuristic::AGGRESSIVE;
   } else if (strcmp(ShenandoahGCHeuristics, "static") == 0) {
-    _value = Heuristic::STATIC;
+    warning("The 'static' heuristic has been removed, using 'adaptive'.");
+    FLAG_SET_ERGO(ShenandoahGCHeuristics, "adaptive");
+    _value = Heuristic::ADAPTIVE;
   } else if (strcmp(ShenandoahGCHeuristics, "compact") == 0) {
     _value = Heuristic::COMPACT;
   } else {

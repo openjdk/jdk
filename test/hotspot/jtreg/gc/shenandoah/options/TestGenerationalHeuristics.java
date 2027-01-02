@@ -49,17 +49,6 @@ public class TestGenerationalHeuristics {
 
         {
             OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
-                "-XX:+UseShenandoahGC",
-                "-XX:ShenandoahGCMode=generational",
-                "-XX:ShenandoahGCHeuristics=static",
-                "-XX:+PrintFlagsFinal",
-                "-version");
-            output.shouldMatch("ShenandoahGCHeuristics(.*)= static ");
-            output.shouldHaveExitValue(0);
-        }
-
-        {
-            OutputAnalyzer output = ProcessTools.executeLimitedTestJava(
                 "-XX:+UnlockDiagnosticVMOptions",
                 "-XX:+UseShenandoahGC",
                 "-XX:ShenandoahGCMode=generational",

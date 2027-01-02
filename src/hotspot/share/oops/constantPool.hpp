@@ -616,6 +616,8 @@ private:
   enum { _no_index_sentinel = -1, _possible_index_sentinel = -2 };
  public:
 
+  void assign_permanent_index_to_appendices();
+
   // Get the tag for a constant, which may involve a constant dynamic
   constantTag constant_tag_at(int cp_index);
   // Get the basic type for a constant, which may involve a constant dynamic

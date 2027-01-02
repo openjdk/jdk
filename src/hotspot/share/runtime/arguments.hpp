@@ -98,19 +98,16 @@ public:
 //
 class SystemProperty : public PathString {
  private:
-  char*           _key;
-  SystemProperty* _next;
-  bool            _internal;
-  bool            _writeable;
+  char* _key;
+  bool  _internal;
+  bool  _writeable;
 
  public:
   // Accessors
-  char* value() const                 { return PathString::value(); }
-  const char* key() const             { return _key; }
-  bool internal() const               { return _internal; }
-  SystemProperty* next() const        { return _next; }
-  void set_next(SystemProperty* next) { _next = next; }
-  bool writeable() const              { return _writeable; }
+  char* value() const     { return PathString::value(); }
+  const char* key() const { return _key; }
+  bool internal() const   { return _internal; }
+  bool writeable() const  { return _writeable; }
 
   bool readable() const {
     return !_internal || (strcmp(_key, "jdk.boot.class.path.append") == 0 &&
@@ -196,7 +193,7 @@ class Arguments : AllStatic {
   static unsigned int _addmods_count;
 
   // Property list
-  static SystemProperty* _system_properties;
+  static GrowableArrayCHeap<SystemProperty*, mtArguments>* _system_properties;
 
   // Quick accessor to System properties in the list:
   static SystemProperty *_sun_boot_library_path;
@@ -401,7 +398,7 @@ class Arguments : AllStatic {
   static void print_jvm_args_on(outputStream* st);
 
   // -Dkey=value flags
-  static SystemProperty*  system_properties()   { return _system_properties; }
+  static GrowableArrayCHeap<SystemProperty*, mtArguments>* system_properties() { return _system_properties; }
   static const char*    get_property(const char* key);
 
   // -Djava.vendor.url.bug
@@ -437,16 +434,15 @@ class Arguments : AllStatic {
 
   // Property List manipulation
   static void PropertyList_add(SystemProperty *element);
-  static void PropertyList_add(SystemProperty** plist, SystemProperty *element);
-  static void PropertyList_add(SystemProperty** plist, const char* k, const char* v, bool writeable, bool internal);
+  static void PropertyList_add(const char* k, const char* v, bool writeable, bool internal);
 
-  static void PropertyList_unique_add(SystemProperty** plist, const char* k, const char* v,
+  static void PropertyList_unique_add(const char* k, const char* v,
                                       PropertyAppendable append, PropertyWriteable writeable,
                                       PropertyInternal internal);
-  static const char* PropertyList_get_value(SystemProperty* plist, const char* key);
-  static const char* PropertyList_get_readable_value(SystemProperty* plist, const char* key);
-  static int  PropertyList_count(SystemProperty* pl);
-  static int  PropertyList_readable_count(SystemProperty* pl);
+  static const char* PropertyList_get_value(const char* key);
+  static const char* PropertyList_get_readable_value(const char* key);
+  static int  PropertyList_count();
+  static int  PropertyList_readable_count();
 
   static bool is_internal_module_property(const char* option);
   static bool is_incompatible_cds_internal_module_property(const char* property);

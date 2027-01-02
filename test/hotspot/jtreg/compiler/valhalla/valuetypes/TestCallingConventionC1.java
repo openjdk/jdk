@@ -27,6 +27,8 @@ import compiler.lib.ir_framework.*;
 import jdk.test.lib.Asserts;
 import jdk.test.whitebox.WhiteBox;
 
+import java.lang.ref.WeakReference;
+
 import jdk.internal.vm.annotation.LooselyConsistentValue;
 import jdk.internal.vm.annotation.NullRestricted;
 
@@ -104,6 +106,18 @@ import static compiler.valhalla.valuetypes.ValueTypes.rL;
  * @run driver/timeout=300 ${test.main.class} 4
  */
 
+/*
+ * @test id=high-heap-oops
+ * @key randomness
+ * @summary Test stack-passed references above 4 GiB across C1 and C2 calls.
+ * @library /test/lib /
+ * @requires (os.simpleArch == "x64" | os.simpleArch == "aarch64") & vm.compiler1.enabled & vm.compiler2.enabled
+ * @enablePreview
+ * @modules java.base/jdk.internal.value
+ *          java.base/jdk.internal.vm.annotation
+ * @run driver/timeout=300 ${test.main.class} high-heap-oops
+ */
+
 @ForceCompileClassInitializer
 public class TestCallingConventionC1 {
 
@@ -143,7 +157,12 @@ public class TestCallingConventionC1 {
         System.gc(); // Resolve this call, to avoid C1 code patching in the test cases.
 
         TestFramework framework = ValueTypes.getFramework().addFlags("--enable-preview");
-        if (!args[0].equals("vanilla")) {
+        if (args[0].equals("high-heap-oops")) {
+            // Check both reference transfers above 4 GiB in both tier directions.
+            framework.addFlags("-Xms32m", "-Xmx128m", "-XX:HeapBaseMinAddress=64g",
+                               "-XX:+ValueTypePassFieldsAsArgs", "-DTest=test110,test111");
+            framework.addScenarios(scenarios[0], scenarios[2]);
+        } else if (!args[0].equals("vanilla")) {
             framework.addScenarios(scenarios[Integer.parseInt(args[0])]);
         }
         framework.start();
@@ -2456,5 +2475,226 @@ public class TestCallingConventionC1 {
     @Warmup(0)
     public void run_test109_verifier() {
         test109_verifier();
+    }
+
+    //**********************************************************************
+    // PART 4 - Stack arguments across C2 and C1 calls
+    //**********************************************************************
+
+    // A buffered SixLongs takes one GP argument position. Its scalarized form takes eight.
+    // With no padding, the target is in a register in C1 and on the stack in C2.
+    // Seven padding ints put it at different stack offsets on both x64 and AArch64.
+    static value record SixLongs(long a, long b, long c, long d, long e, long f) {}
+    static final SixLongs stackPrefix = new SixLongs(1, 2, 3, 4, 5, 6);
+
+    static final Number[] stackRefs = {new Number(1), new Number(2), null};
+    static WeakReference<Number> expectedStackRef;
+
+    private static void expectStackRef(Number value) {
+        // Keep the referents alive in stackRefs. refersTo checks identity without dereferencing the argument.
+        expectedStackRef = new WeakReference<>(value);
+        WhiteBox wb = WhiteBox.getWhiteBox();
+        if (value != null && Boolean.TRUE.equals(wb.getBooleanVMFlag("UseCompressedOops")) &&
+                wb.getSizeTVMFlag("HeapBaseMinAddress") >= (1L << 32)) {
+            Asserts.assertTrue((wb.getObjectAddress(value) >>> 32) != 0, "Expected a reference above 4 GiB");
+        }
+    }
+
+    @Test(compLevel = CompLevel.C2)
+    public static boolean test110(Number value) {
+        return test110_helper(stackPrefix, value);
+    }
+
+    @DontInline
+    @ForceCompile(CompLevel.C1_SIMPLE)
+    private static boolean test110_helper(SixLongs prefix, Number value) {
+        return expectedStackRef.refersTo(value);
+    }
+
+    @Run(test = "test110")
+    public void test110_verifier() {
+        for (Number value : stackRefs) {
+            expectStackRef(value);
+            Asserts.assertTrue(test110(value));
+        }
+    }
+
+    @Test(compLevel = CompLevel.C2)
+    public static boolean test111(Number value) {
+        return test111_helper(stackPrefix, 1, 2, 3, 4, 5, 6, 7, value);
+    }
+
+    @DontInline
+    @ForceCompile(CompLevel.C1_SIMPLE)
+    private static boolean test111_helper(SixLongs prefix, int p0, int p1, int p2, int p3, int p4, int p5, int p6,
+                                          Number value) {
+        return expectedStackRef.refersTo(value);
+    }
+
+    @Run(test = "test111")
+    public void test111_verifier() {
+        for (Number value : stackRefs) {
+            expectStackRef(value);
+            Asserts.assertTrue(test111(value));
+        }
+    }
+
+    @Test(compLevel = CompLevel.C2)
+    public static int test112(int value) {
+        return test112_helper(stackPrefix, value);
+    }
+
+    @DontInline
+    @ForceCompile(CompLevel.C1_SIMPLE)
+    private static int test112_helper(SixLongs prefix, int value) {
+        return value;
+    }
+
+    @Run(test = "test112")
+    public void test112_verifier() {
+        for (int i = 0; i < Integer.SIZE; i++) {
+            int expected = ~Integer.rotateLeft(0x8000_0001, i);
+            Asserts.assertEQ(expected, test112(expected));
+        }
+    }
+
+    @Test(compLevel = CompLevel.C2)
+    public static int test113(int value) {
+        return test113_helper(stackPrefix, 1, 2, 3, 4, 5, 6, 7, value);
+    }
+
+    @DontInline
+    @ForceCompile(CompLevel.C1_SIMPLE)
+    private static int test113_helper(SixLongs prefix, int p0, int p1, int p2, int p3, int p4, int p5, int p6,
+                                      int value) {
+        return value;
+    }
+
+    @Run(test = "test113")
+    public void test113_verifier() {
+        for (int i = 0; i < Integer.SIZE; i++) {
+            int expected = ~Integer.rotateLeft(0x8000_0001, i);
+            Asserts.assertEQ(expected, test113(expected));
+        }
+    }
+
+    // Scalarizing the prefix consumes the eight FP argument registers.
+    // Eight ordinary FP arguments fill all the registers in the buffered convention.
+    static value record EightFloat(float a, float b, float c, float d, float e, float f, float g, float h) {}
+    static value record EightDouble(double a, double b, double c, double d, double e, double f, double g, double h) {}
+    static final EightFloat eightFloat = new EightFloat(-1.0f, -2.0f, -3.0f, -4.0f, -5.0f, -6.0f, -7.0f, -8.0f);
+    static final EightDouble eightDouble = new EightDouble(-1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -7.0, -8.0);
+
+    static final int[] stackFloatBits = {0x8000_0000, 0x7fc1_2345, 0xc123_4567, 0x0001_2345};
+    static final long[] stackDoubleBits = {0x8000_0000_0000_0000L, 0x7ff8_4321_89ab_cdefL,
+                                           0xc012_3456_89ab_cdefL, 0x0000_1234_8000_0001L};
+
+    @Test(compLevel = CompLevel.C2)
+    public static int test114(float value) {
+        return test114_helper(eightFloat, value);
+    }
+
+    @DontInline
+    @ForceCompile(CompLevel.C1_SIMPLE)
+    private static int test114_helper(EightFloat prefix, float value) {
+        return Float.floatToRawIntBits(value);
+    }
+
+    @Run(test = "test114")
+    public void test114_verifier() {
+        for (int expected : stackFloatBits) {
+            Asserts.assertEQ(expected, test114(Float.intBitsToFloat(expected)));
+        }
+    }
+
+    @Test(compLevel = CompLevel.C2)
+    public static int test115(float value) {
+        return test115_helper(eightFloat, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, value);
+    }
+
+    @DontInline
+    @ForceCompile(CompLevel.C1_SIMPLE)
+    private static int test115_helper(EightFloat prefix, float p0, float p1, float p2, float p3, float p4, float p5,
+                                      float p6, float p7, float value) {
+        return Float.floatToRawIntBits(value);
+    }
+
+    @Run(test = "test115")
+    public void test115_verifier() {
+        for (int expected : stackFloatBits) {
+            Asserts.assertEQ(expected, test115(Float.intBitsToFloat(expected)));
+        }
+    }
+
+    @Test(compLevel = CompLevel.C2)
+    public static long test116(double value) {
+        return test116_helper(eightDouble, value);
+    }
+
+    @DontInline
+    @ForceCompile(CompLevel.C1_SIMPLE)
+    private static long test116_helper(EightDouble prefix, double value) {
+        return Double.doubleToRawLongBits(value);
+    }
+
+    @Run(test = "test116")
+    public void test116_verifier() {
+        for (long expected : stackDoubleBits) {
+            Asserts.assertEQ(expected, test116(Double.longBitsToDouble(expected)));
+        }
+    }
+
+    @Test(compLevel = CompLevel.C2)
+    public static long test117(double value) {
+        return test117_helper(eightDouble, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, value);
+    }
+
+    @DontInline
+    @ForceCompile(CompLevel.C1_SIMPLE)
+    private static long test117_helper(EightDouble prefix, double p0, double p1, double p2, double p3, double p4,
+                                       double p5, double p6, double p7, double value) {
+        return Double.doubleToRawLongBits(value);
+    }
+
+    @Run(test = "test117")
+    public void test117_verifier() {
+        for (long expected : stackDoubleBits) {
+            Asserts.assertEQ(expected, test117(Double.longBitsToDouble(expected)));
+        }
+    }
+
+    private static final long stackPoison = 0xffff_ffff_0000_0000L;
+    private static final int[] stackIndexValues = {13, 29, 47, 61};
+
+    @DontInline
+    private static long test118_fillStack(long p1, long p2, long p3, long p4, long p5,
+                                          long p6, long p7, long p8, long p9) {
+        return p9;
+    }
+
+    @Test(compLevel = CompLevel.C2)
+    public static long test118(int index) {
+        // The ninth GP argument shares the outgoing slot with the scalarized call's index.
+        long marker = test118_fillStack(0, 0, 0, 0, 0, 0, 0, 0, stackPoison);
+        return marker + test118_helper(stackPrefix, index);
+    }
+
+    @DontInline
+    @ForceCompile(CompLevel.C1_SIMPLE)
+    private static int test118_helper(SixLongs prefix, int index) {
+        return test118_read(index);
+    }
+
+    @DontInline
+    @ForceCompile(CompLevel.C2)
+    private static int test118_read(int index) {
+        return stackIndexValues[index];
+    }
+
+    @Run(test = "test118")
+    public void test118_verifier() {
+        for (int i = 0; i < stackIndexValues.length; i++) {
+            Asserts.assertEQ(stackPoison + stackIndexValues[i], test118(i));
+        }
     }
 }

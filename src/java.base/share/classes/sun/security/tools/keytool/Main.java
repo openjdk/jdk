@@ -5166,8 +5166,20 @@ public final class Main {
     }
 
     private CertPathConstraintsParameters buildCertPathConstraint(
-        X509Certificate xcert, TrustAnchor anchor) throws Exception{
-        List<String> eku = xcert.getExtendedKeyUsage();
+            X509Certificate xcert, TrustAnchor anchor) throws Exception{
+        List<String> eku = null;
+        if (xcert instanceof X509CertImpl x509) {
+            // Workaround for the special case where xcert is newly generated
+            // and its EKU extension is a plain Extension object
+            Extension ext = x509.getExtension(ObjectIdentifier.of(KnownOIDs.extendedKeyUsage));
+            if (ext != null && !(ext instanceof ExtendedKeyUsageExtension)) {
+                eku = new ExtendedKeyUsageExtension(ext.isCritical(), ext.getExtensionValue())
+                        .getExtendedKeyUsage();
+            }
+        }
+        if (eku == null) {
+            eku = xcert.getExtendedKeyUsage();
+        }
         if (eku == null) {
             return new CertPathConstraintsParameters(xcert, null,
                     anchor, null);
