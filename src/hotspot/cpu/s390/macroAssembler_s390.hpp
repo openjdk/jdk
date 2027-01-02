@@ -286,19 +286,19 @@ class MacroAssembler: public Assembler {
 
   // Load a narrow ptr constant (oop or klass ptr).
   void load_narrow_oop( Register t, narrowOop a);
-  void load_narrow_klass(Register t, Klass* k);
+  void load_narrow_klass_const(Register t, Klass* k);
 
   static bool is_load_const_32to64(address pos);
-  static bool is_load_narrow_oop(address pos)   { return is_load_const_32to64(pos); }
-  static bool is_load_narrow_klass(address pos) { return is_load_const_32to64(pos); }
+  static bool is_load_narrow_oop(address pos)         { return is_load_const_32to64(pos); }
+  static bool is_load_narrow_klass_const(address pos) { return is_load_const_32to64(pos); }
 
-  static int  load_const_32to64_size()          { return 6; }
-  static bool load_narrow_oop_size()            { return load_const_32to64_size(); }
-  static bool load_narrow_klass_size()          { return load_const_32to64_size(); }
+  static int  load_const_32to64_size()                { return 6; }
+  static bool load_narrow_oop_size()                  { return load_const_32to64_size(); }
+  static bool load_narrow_klass_const_size()          { return load_const_32to64_size(); }
 
   static int  patch_load_const_32to64(address pos, int64_t a);
   static int  patch_load_narrow_oop(address pos, oop o);
-  static int  patch_load_narrow_klass(address pos, Klass* k);
+  static int  patch_load_narrow_klass_const(address pos, Klass* k);
 
   // cOops. CLFI exploit.
   void compare_immediate_narrow_oop(Register oop1, narrowOop oop2);
@@ -863,6 +863,7 @@ class MacroAssembler: public Assembler {
   void decode_klass_not_null(Register dst, Register src);
   void decode_klass_not_null(Register dst);
   void load_klass(Register klass, Address mem);
+  void load_narrow_klass(Register klass, Register src_oop);
   void load_klass(Register klass, Register src_oop);
   void store_klass(Register klass, Register dst_oop, Register ck = noreg); // Klass will get compressed if ck not provided.
   void store_klass_gap(Register s, Register dst_oop);

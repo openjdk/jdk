@@ -301,7 +301,7 @@ void NativeMovConstReg::verify() {
   if (!MacroAssembler::is_load_const_from_toc(loc)            &&    // Load const from TOC.
       !MacroAssembler::is_load_const(loc)                     &&    // Load const inline.
       !MacroAssembler::is_load_narrow_oop(loc)                &&    // Load narrow oop.
-      !MacroAssembler::is_load_narrow_klass(loc)              &&    // Load narrow Klass ptr.
+      !MacroAssembler::is_load_narrow_klass_const(loc)        &&    // Load narrow Klass constant.
       !MacroAssembler::is_compare_immediate_narrow_oop(loc)   &&    // Compare immediate narrow.
       !MacroAssembler::is_compare_immediate_narrow_klass(loc) &&    // Compare immediate narrow.
       !MacroAssembler::is_pcrelative_instruction(loc)) {            // Just to make it run.
@@ -330,7 +330,7 @@ address NativeMovConstReg::next_instruction_address(int offset) const  {
 
   // Load constant narrow inline.
   if (MacroAssembler::is_load_narrow_oop(inst_addr))                  { return addr_at(offset+MacroAssembler::load_narrow_oop_size()); }
-  if (MacroAssembler::is_load_narrow_klass(inst_addr))                { return addr_at(offset+MacroAssembler::load_narrow_klass_size()); }
+  if (MacroAssembler::is_load_narrow_klass_const(inst_addr))          { return addr_at(offset+MacroAssembler::load_narrow_klass_const_size()); }
 
   // Compare constant narrow inline.
   if (MacroAssembler::is_compare_immediate_narrow_oop(inst_addr))     { return addr_at(offset+MacroAssembler::compare_immediate_narrow_oop_size()); }
@@ -355,7 +355,7 @@ intptr_t NativeMovConstReg::data() const {
     return MacroAssembler::get_const(loc);
   } else if (MacroAssembler::is_load_narrow_oop(loc)              ||
              MacroAssembler::is_compare_immediate_narrow_oop(loc) ||
-             MacroAssembler::is_load_narrow_klass(loc)            ||
+             MacroAssembler::is_load_narrow_klass_const(loc)      ||
              MacroAssembler::is_compare_immediate_narrow_klass(loc)) {
     ((NativeMovConstReg*)loc)->dump(32, "NativeMovConstReg::data(): cannot extract data from narrow ptr (oop or klass)");
 #ifdef LUCY_DBG
@@ -412,9 +412,9 @@ address NativeMovConstReg::set_data_plain(intptr_t src, CodeBlob *cb) {
     next_address = next_instruction_address();
   }
   // compressed klass ptrs
-  else if (MacroAssembler::is_load_narrow_klass(loc)) {
-    MacroAssembler::patch_load_narrow_klass(loc, (Klass*)x);
-    ICache::invalidate_range(loc, MacroAssembler::load_narrow_klass_size());
+  else if (MacroAssembler::is_load_narrow_klass_const(loc)) {
+    MacroAssembler::patch_load_narrow_klass_const(loc, (Klass*)x);
+    ICache::invalidate_range(loc, MacroAssembler::load_narrow_klass_const_size());
     next_address = next_instruction_address();
   }
   // cOops
@@ -508,8 +508,8 @@ void NativeMovConstReg::set_narrow_oop(intptr_t data) {
 void NativeMovConstReg::set_narrow_klass(intptr_t data) {
   const address start = addr_at(0);
   int           range = 0;
-  if (MacroAssembler::is_load_narrow_klass(start)) {
-    range = MacroAssembler::patch_load_narrow_klass(start, (Klass*)data);
+  if (MacroAssembler::is_load_narrow_klass_const(start)) {
+    range = MacroAssembler::patch_load_narrow_klass_const(start, (Klass*)data);
   } else if (MacroAssembler::is_compare_immediate_narrow_klass(start)) {
     range = MacroAssembler::patch_compare_immediate_narrow_klass(start, (Klass*)data);
   } else {
