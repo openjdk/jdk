@@ -292,8 +292,8 @@ void G1HeapRegion::note_self_forward_chunk_done(size_t garbage_bytes) {
 }
 
 // Code roots support
-void G1HeapRegion::add_code_root(nmethod* nm) {
-  rem_set()->add_code_root(nm);
+void G1HeapRegion::add_code_root(nmethod* nm, size_t num_new_code_roots) {
+  rem_set()->add_code_root(nm, num_new_code_roots);
 }
 
 void G1HeapRegion::code_roots_do(NMethodClosure* blk) const {

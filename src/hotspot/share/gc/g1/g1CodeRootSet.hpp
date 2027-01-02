@@ -25,29 +25,35 @@
 #ifndef SHARE_GC_G1_G1CODEROOTSET_HPP
 #define SHARE_GC_G1_G1CODEROOTSET_HPP
 
-#include "code/codeCache.hpp"
+#include "gc/shared/workerThread.hpp"
+#include "runtime/atomic.hpp"
 #include "utilities/globalDefinitions.hpp"
+#include "utilities/growableArray.hpp"
 
-class G1CodeRootSetHashTable;
+class G1CodeRootSetTable;
 class G1HeapRegion;
+class NMethodClosure;
 class nmethod;
 
 // Implements storage for a set of code roots.
-// This class is thread safe.
+// Insertions require CodeCache_lock or exclusive access at a safepoint.
+// Scanning and removal take place at safepoints, separately from insertion.
+// Clearing requires exclusive ownership of the region, also during allocation
+// outside safepoints.
+// Length and memory usage may be read concurrently.
 class G1CodeRootSet {
-  G1CodeRootSetHashTable* _table;
-  DEBUG_ONLY(mutable bool _is_iterating;)
+  // Published once on first insertion and retained until this set is destroyed.
+  Atomic<G1CodeRootSetTable*> _table;
 
  public:
   G1CodeRootSet();
   ~G1CodeRootSet();
 
-  void add(nmethod* method);
-  void bulk_remove();
-  // Notify the code root set that we are about to add the given
-  // number of code roots. Only to be used during safepoint, not
-  // in parallel to other modifications.
-  void prepare_for_adding_code_roots(size_t num_code_roots);
+  // A positive count reserves capacity for a batch including this insertion.
+  // Batch insertion requires a safepoint and exclusive access to this set.
+  void add(nmethod* method, size_t num_new_code_roots = 0);
+  void bulk_remove_or_defer(GrowableArrayCHeap<G1CodeRootSetTable*, mtGC>* deferred, uint num_workers);
+  static void bulk_remove_in_parallel(GrowableArrayView<G1CodeRootSetTable*>* tables, WorkerThreads* workers);
   bool contains(nmethod* method);
   void clear();
 
@@ -63,6 +69,21 @@ class G1CodeRootSet {
 
   // Memory size in bytes taken by this set.
   size_t mem_size();
+};
+
+// All workers visit the deferred tables in the same order, each removing entries
+// from its own partition. Counts are combined after the worker task completes.
+class G1CodeRootSetDeleteTask : public WorkerTask {
+  GrowableArrayView<G1CodeRootSetTable*>* _tables;
+  const uint _num_workers;
+  const size_t _row_size;
+  size_t* _removed;
+
+public:
+  G1CodeRootSetDeleteTask(GrowableArrayView<G1CodeRootSetTable*>* tables, uint num_workers);
+  ~G1CodeRootSetDeleteTask();
+  void work(uint worker_id) override;
+  void finish();
 };
 
 #endif // SHARE_GC_G1_G1CODEROOTSET_HPP

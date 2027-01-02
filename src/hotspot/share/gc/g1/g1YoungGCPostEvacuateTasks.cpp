@@ -149,20 +149,17 @@ public:
       }
     }
 
-    // Pass 2: pre-size each region's code root set once, then add all nmethods.
+    // Pass 2: size each region's code root set with its first insertion, then
+    // add the remaining nmethods without a capacity hint.
     for (uint i = 0; i < _psss->num_workers(); i++) {
       G1ParScanThreadState* pss = _psss->state_for_worker(i);
       const GrowableArrayCHeap<G1CodeRootPair, mtGC>& pairs = pss->code_root_pairs();
       for (const G1CodeRootPair& pair : pairs) {
         uint region_idx = pair._region_idx;
         G1HeapRegion* region = g1h->region_at(region_idx);
-        if (counts[region_idx] > 0) {
-          // First occurrence of this region: pre-size its code root set to the
-          // final size so it never needs to grow under the (single-threaded) add.
-          region->rem_set()->prepare_for_adding_code_roots(counts[region_idx]);
-          counts[region_idx] = 0;
-        }
-        region->add_code_root(pair._nmethod);
+        uint num_new_code_roots = counts[region_idx];
+        counts[region_idx] = 0;
+        region->add_code_root(pair._nmethod, num_new_code_roots);
       }
     }
 
