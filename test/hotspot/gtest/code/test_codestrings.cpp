@@ -40,19 +40,26 @@ END_ALLOW_FORBIDDEN_FUNCTIONS
 
 static const char* replace_addr_expr(const char* str)
 {
+    // Special case for llvm on aarch64 to remove padding.
+    // Since the operand after udf has 0x0 in it, this needs to
+    // be first. The next replace would replace the 0x0 with
+    // <addr> if not done first.
+
+    std::basic_string<char> tmp1 = std::regex_replace(str, std::regex("\\s+0x[0-9a-fA-F]+:\\s+udf\\t#0x0\\b"), "");
+
     // Remove any address expression "0x0123456789abcdef" found in order to
     // aid string comparison. Also remove any trailing printout from a padded
     // buffer (too brittle?).
 
-    std::basic_string<char> tmp1 = std::regex_replace(str, std::regex("0x[0-9a-fA-F]+"), "<addr>");
+    std::basic_string<char> tmp2 = std::regex_replace(tmp1, std::regex("0x[0-9a-fA-F]+"), "<addr>");
     // Padding: aarch64
-    std::basic_string<char> tmp2 = std::regex_replace(tmp1, std::regex("\\s+<addr>:\\s+\\.inst\\t<addr> ; undefined"), "");
-    std::basic_string<char> tmp3 = std::regex_replace(tmp2, std::regex("\\s+<addr>:\\s+udf\\t#0"), "");
+    std::basic_string<char> tmp3 = std::regex_replace(tmp2, std::regex("\\s+<addr>:\\s+\\.inst\\t<addr> ; undefined"), "");
+    std::basic_string<char> tmp4 = std::regex_replace(tmp3, std::regex("\\s+<addr>:\\s+udf\\t#0"), "");
     // Padding: riscv
-    std::basic_string<char> tmp4  = std::regex_replace(tmp3, std::regex("\\s+<addr>:\\s+unimp"), "");
+    std::basic_string<char> tmp5  = std::regex_replace(tmp4, std::regex("\\s+<addr>:\\s+unimp"), "");
     // Padding: x64
-    std::basic_string<char> tmp5  = std::regex_replace(tmp4, std::regex("\\s+<addr>:\\s+hlt[ \\t]+(?!\\n\\s+;;)"), "");
-    std::basic_string<char> red  = std::regex_replace(tmp5, std::regex("(\\s+<addr>:\\s+nop)[ \\t]*"), "$1");
+    std::basic_string<char> tmp6  = std::regex_replace(tmp5, std::regex("\\s+<addr>:\\s+hlt[ \\t]*(?!\\n\\s+;;)"), "");
+    std::basic_string<char> red  = std::regex_replace(tmp6, std::regex("(\\s+<addr>:\\s+nop)[ \\t]*"), "$1");
 
     return os::strdup(red.c_str(), mtTest);
 }
