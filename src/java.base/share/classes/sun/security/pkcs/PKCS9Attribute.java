@@ -286,8 +286,8 @@ public class PKCS9Attribute implements DerEncoder {
             return;
         }
 
-        // check single valued have only one value
-        if (info.singleValued() && elems.length > 1)
+        // check single valued have exactly one value
+        if (info.singleValued() && elems.length != 1)
             throwSingleValuedException();
 
         // check for illegal element tags
