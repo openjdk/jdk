@@ -60,7 +60,8 @@ public:
     {
       assert(type != T_METADATA, "wrong constructor");
       _v._value = value;
-      _alignment = type == T_VOID ? sizeof(jobject) : type2aelembytes(type);
+      // Match the alignment used by address_constant() for pointer entries.
+      _alignment = (type == T_VOID || type == T_OBJECT || type == T_ADDRESS) ? sizeof(jobject) : type2aelembytes(type);
     }
     Constant(Metadata* metadata, bool can_be_reused = true) :
       _type(T_METADATA),
