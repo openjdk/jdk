@@ -2972,12 +2972,13 @@ void C2_MacroAssembler::vector_expand_sve(FloatRegister dst, FloatRegister src, 
     sve_ext(dst, tmp2, MaxVectorSize - i);
     sve_add(tmp2, size, dst, tmp2);
   }
-  // dst  = 00 04 00 03 00 02 00 01
-  sve_sel(dst, size, pg, tmp2, tmp1);
-  // dst  = -1 03 -1 02 -1 01 -1 00
-  sve_sub(dst, size, 1);
+  // tmp2 = 03 03 02 02 01 01 00 00
+  sve_sub(tmp2, size, 1);
+  // dst  = 87 87 65 65 43 43 21 21
+  sve_tbl(dst, size, src, tmp2);
+  // Zero inactive lanes.
   // dst  = 00 87 00 65 00 43 00 21
-  sve_tbl(dst, size, src, dst);
+  sve_sel(dst, size, pg, dst, tmp1);
 }
 
 // Optimized SVE cpy (imm, zeroing) instruction.
