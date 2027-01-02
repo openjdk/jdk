@@ -1962,6 +1962,18 @@ public:
 
 #undef SVE_DESTRUCTIVE_TERNARY_UNPRED_INS
 
+#define SVE_DESTRUCTIVE_BINARY_UNPRED_IMM_INS(NAME)                            \
+  void NAME(FloatRegister Zd, FloatRegister Zm, int imm) {                     \
+    if (Zd != Zm) {                                                            \
+      try_to_replace_prev_vector_copy_with_movprfx(Zd);                        \
+    }                                                                          \
+    Assembler::NAME(Zd, Zm, imm);                                              \
+  }
+
+  SVE_DESTRUCTIVE_BINARY_UNPRED_IMM_INS(sve_ext);
+
+#undef SVE_DESTRUCTIVE_BINARY_UNPRED_IMM_INS
+
   void maybe_return_value_as_fields();
   protected:
   void build_c1_frame_helper(int frame_size_in_bytes, int sp_offset_for_orig_pc, bool reset_orig_pc);
