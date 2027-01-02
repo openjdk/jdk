@@ -1,2 +1,4 @@
+PatternVariablesAreNonFinal.java:20:13: compiler.err.cant.assign.val.to.var: final, s
+PatternVariablesAreNonFinal.java:23:13: compiler.err.cant.assign.val.to.var: final, s
 PatternVariablesAreNonFinal.java:15:40: compiler.err.cant.ref.non.effectively.final.var: s, (compiler.misc.inner.cls)
-1 error
+3 errors

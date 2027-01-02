@@ -2,7 +2,7 @@
  * @test /nodynamiccopyright/
  * @bug 8231827
  * @summary Ensure that scopes arising from conditionalExpressions are handled corrected.
- * @compile/fail/ref=BindingsTest2.out -XDrawDiagnostics -XDshould-stop.at=FLOW BindingsTest2.java
+ * @compile/fail/ref=BindingsTest2.out -XDrawDiagnostics -XDshould-stop.at=FLOW -XDdev BindingsTest2.java
  */
 public class BindingsTest2 {
     public static boolean Ktrue() { return true; }
@@ -304,5 +304,127 @@ public class BindingsTest2 {
                    }
             s.length();
         }
+    }
+
+    private static void testLoops(Object o) {
+        {
+            for (; !(o instanceof String s) || s.isEmpty(); o = "x") {
+            }
+
+            int result1; //intentionally uninitialized variable
+            int result2; //intentionally uninitialized variable
+
+            s.length();
+
+            System.err.println(result1);
+            System.err.println(result2);
+        }
+        {
+            for (; !(o instanceof R(String s)) || s.isEmpty(); o = new R("x")) {
+            }
+
+            int result1; //intentionally uninitialized variable
+            int result2; //intentionally uninitialized variable
+
+            s.length();
+
+            System.err.println(result1);
+            System.err.println(result2);
+        }
+        {
+            for (int temp = 0; !(o instanceof String s) || s.isEmpty(); o = "x") {
+            }
+
+            int result1; //intentionally uninitialized variable
+            int result2; //intentionally uninitialized variable
+
+            s.length();
+
+            System.err.println(result1);
+            System.err.println(result2);
+        }
+        {
+            for (int temp = 0; !(o instanceof R(String s)) || s.isEmpty(); o = new R("x")) {
+            }
+
+            int result1; //intentionally uninitialized variable
+            int result2; //intentionally uninitialized variable
+
+            s.length();
+
+            System.err.println(result1);
+            System.err.println(result2);
+        }
+        {
+            int notEffectivellyFinal;
+            do {
+                o = "";
+                notEffectivellyFinal = 0;
+            } while (!(o instanceof String s));
+            interface I { public int run(); }
+            I i = () -> notEffectivellyFinal;
+        }
+        {
+            int notEffectivellyFinal;
+            do {
+                o = "";
+                notEffectivellyFinal = 0;
+            } while (o == null);
+            interface I { public int run(); }
+            I i = () -> notEffectivellyFinal;
+        }
+        {
+            for (int notEffectivellyFinal; !(o instanceof String s); ) {
+                o = "";
+                notEffectivellyFinal = 0;
+                interface I { public int run(); }
+                I i = () -> notEffectivellyFinal;
+            }
+        }
+        {
+            for (int notEffectivellyFinal; o == null; ) {
+                o = "";
+                notEffectivellyFinal = 0;
+                interface I { public int run(); }
+                I i = () -> notEffectivellyFinal;
+            }
+        }
+        {
+            for (final int isFinal; !(o instanceof String s); ) {
+                o = "";
+                isFinal = 0;
+            }
+        }
+        {
+            do {
+                while (true) break;
+                break;
+            } while (!(o instanceof String s));
+            s.length();
+        }
+        {
+            do
+                if (!(o instanceof String s)) continue;
+            while (s.isEmpty());
+        }
+    }
+    void test(Object obj) {
+        run(() -> {
+            while (!(obj instanceof String s)) {
+                new Object() {
+                    public void run() {
+                        break;
+                    }
+                };
+                I i = () -> {
+                    break;
+                };
+            }
+        });
+    }
+    record R(String s) {}
+    static void run(I i) {}
+    interface I {
+        public void run();
     }
 }
