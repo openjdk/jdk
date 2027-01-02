@@ -79,6 +79,7 @@
 #define   RISCV_HWPROBE_EXT_ZTSO                (1ULL << 33)
 #define   RISCV_HWPROBE_EXT_ZACAS               (1ULL << 34)
 #define   RISCV_HWPROBE_EXT_ZICOND              (1ULL << 35)
+#define   RISCV_HWPROBE_EXT_ZIHINTPAUSE         (1ULL << 36)
 #define   RISCV_HWPROBE_EXT_ZCB                 (1ULL << 44)
 #define   RISCV_HWPROBE_EXT_ZAWRS               (1ULL << 48)
 #define   RISCV_HWPROBE_EXT_ZABHA               (1ULL << 58)
@@ -242,6 +243,9 @@ void RiscvHwprobe::add_features_from_query_result() {
     VM_Version::ext_Zicbop.enable_feature();
   }
 #ifndef PRODUCT
+  if (is_set(RISCV_HWPROBE_KEY_IMA_EXT_0, RISCV_HWPROBE_EXT_ZIHINTPAUSE)) {
+    VM_Version::ext_Zihintpause.enable_feature();
+  }
   // Currently tests shows that cmove using Zicond instructions will bring
   // performance regression, but to get a test coverage all the time, will
   // still prefer to enabling it in debug version.
