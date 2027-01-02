@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -116,34 +116,38 @@ public final class NativeLibraries {
         // Check to see if we're attempting to access a static library
         String name = findBuiltinLib(file.getName());
         boolean isBuiltin = (name != null);
-        if (!isBuiltin) {
+        final LoadSpec spec;
+        if (isBuiltin) {
+            spec = LoadSpec.ofName(name);
+        } else {
             try {
                 if (loadLibraryOnlyIfPresent && !file.exists()) {
                     return null;
                 }
-                name = file.getCanonicalPath();
+                spec = ClassLoaderHelper.nativeLibraryLoadSpecOf(file);
             } catch (IOException e) {
                 return null;
             }
         }
-        return loadLibrary(fromClass, name, isBuiltin);
+        return loadLibrary(fromClass, spec, isBuiltin);
     }
 
     /**
      * Returns a NativeLibrary of the given name.
      *
      * @param fromClass the caller class calling System::loadLibrary
-     * @param name      library name
+     * @param spec      specification of which library to load
      * @param isBuiltin built-in library
      * @throws UnsatisfiedLinkError if the native library has already been loaded
      *      and registered in another NativeLibraries
      */
-    private NativeLibrary loadLibrary(Class<?> fromClass, String name, boolean isBuiltin) {
+    private NativeLibrary loadLibrary(Class<?> fromClass, LoadSpec spec, boolean isBuiltin) {
         ClassLoader loader = (fromClass == null) ? null : fromClass.getClassLoader();
         if (this.loader != loader) {
             throw new InternalError(fromClass.getName() + " not allowed to load library");
         }
 
+        String name = spec.canonicalPathOrName;
         acquireNativeLibraryLock(name);
         try {
             // find if this library has already been loaded and registered in this NativeLibraries
@@ -180,7 +184,7 @@ public final class NativeLibraries {
                 }
             }
 
-            NativeLibraryImpl lib = new NativeLibraryImpl(fromClass, name, isBuiltin);
+            NativeLibraryImpl lib = new NativeLibraryImpl(fromClass, spec, isBuiltin);
             // load the native library
             NativeLibraryContext.push(lib);
             try {
@@ -280,9 +284,10 @@ public final class NativeLibraries {
         // the class from which the library is loaded, also indicates
         // the loader this native library belongs.
         final Class<?> fromClass;
-        // the canonicalized name of the native library.
-        // or static library name
+        // the unique identifier of the native library: its canonical path, or static library name.
         final String name;
+        // the path to pass to the platform's native library loader
+        final String pathForLoader;
         // Indicates if the native library is linked into the VM
         final boolean isBuiltin;
 
@@ -291,9 +296,10 @@ public final class NativeLibraries {
         // the version of JNI environment the native library requires.
         int jniVersion;
 
-        NativeLibraryImpl(Class<?> fromClass, String name, boolean isBuiltin) {
+        NativeLibraryImpl(Class<?> fromClass, LoadSpec spec, boolean isBuiltin) {
             this.fromClass = fromClass;
-            this.name = name;
+            this.name = spec.canonicalPathOrName;
+            this.pathForLoader = spec.pathForLoader;
             this.isBuiltin = isBuiltin;
         }
 
@@ -323,7 +329,7 @@ public final class NativeLibraries {
                 throw new InternalError("Native library " + name + " has been loaded");
             }
 
-            return load(this, name, isBuiltin, throwExceptionIfFail());
+            return load(this, pathForLoader, isBuiltin, throwExceptionIfFail());
         }
 
         private boolean throwExceptionIfFail() {
@@ -331,7 +337,7 @@ public final class NativeLibraries {
 
             // If the file exists but fails to load, UnsatisfiedLinkException thrown by the VM
             // will include the error message from dlopen to provide diagnostic information
-            File file = new File(name);
+            File file = new File(pathForLoader);
             return file.exists();
         }
 
@@ -351,7 +357,7 @@ public final class NativeLibraries {
         // This represents the context when a native library is unloaded
         // and getFromClass() will return null,
         static final NativeLibraryImpl UNLOADER =
-                new NativeLibraryImpl(null, "dummy", false);
+                new NativeLibraryImpl(null, LoadSpec.ofName("dummy"), false);
 
         final String name;
         final long handle;
@@ -468,6 +474,36 @@ public final class NativeLibraries {
         );
         if (lock != null) {
             lock.unlock();
+        }
+    }
+
+    /**
+     * Specifies a native library to be loaded.
+     *
+     * @param pathForLoader The library name to pass to the platform's native
+     *                      library loader. May or may not equal
+     *                      canonicalPathOrName (platform dependent).
+     * @param canonicalPathOrName The canonical path or static library name
+     *                            uniquely identifying this library.
+     */
+    static record LoadSpec(String pathForLoader, String canonicalPathOrName) {
+        /**
+         * Returns a {@link LoadSpec} whose {@code pathForLoader}
+         * is also the given file's {@link File#getCanonicalPath canonical path}.
+         * This is suitable for platforms where passing a fully-resolved canonical
+         * path is appropriate to pass to the platform's native library loader.
+         *
+         * @throws IOException If thrown by {@link File#getCanonicalPath}.
+         */
+        static LoadSpec ofCanonicalPath(File nativeLibraryFile) throws IOException {
+            return ofName(nativeLibraryFile.getCanonicalPath());
+        }
+
+        /**
+         * @param name the canonical path or static library name of the library to load
+         */
+        static LoadSpec ofName(String name) {
+            return new LoadSpec(name, name);
         }
     }
 
