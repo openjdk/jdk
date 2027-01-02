@@ -7303,8 +7303,8 @@ int PhaseIdealLoop::build_loop_tree_impl(Node* n, int pre_order) {
     // Also record has_call flag early on
     if (innermost) {
       if( n->is_Call() && !n->is_CallLeaf() && !n->is_macro() ) {
-        // Do not count uncommon calls
-        if( !n->is_CallStaticJava() || !n->as_CallStaticJava()->_name ) {
+        // Do not count uncommon calls, nor native downcalls, which guarantee no safepoint
+        if( !n->is_CallStaticJava() || (!n->as_CallStaticJava()->_name && !n->as_CallStaticJava()->is_native_downcall()) ) {
           Node *iff = n->in(0)->in(0);
           // No any calls for vectorized loops.
           if (C->do_superword() ||
