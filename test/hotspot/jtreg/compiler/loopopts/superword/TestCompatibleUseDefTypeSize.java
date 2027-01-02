@@ -37,7 +37,7 @@ import java.util.Random;
 
 /*
  * @test
- * @bug 8325155 8342095
+ * @bug 8325155 8342095 8398521
  * @key randomness
  * @summary Test some cases that vectorize after the removal of the alignment boundaries code.
  *          Now, we instead check if use-def connections have compatible type size.
@@ -129,6 +129,10 @@ public class TestCompatibleUseDefTypeSize {
         tests.put("testLongToShort", () -> { return testLongToShort(aL.clone(), bS.clone()); });
         tests.put("testLongToChar",  () -> { return testLongToChar(aL.clone(), bC.clone()); });
         tests.put("testLongToInt",   () -> { return testLongToInt(aL.clone(), bI.clone()); });
+        tests.put("testByteToShortLShift",  () -> { return testByteToShortLShift(aB.clone(), bS.clone()); });
+        tests.put("testByteToShortRShift",  () -> { return testByteToShortRShift(aB.clone(), bS.clone()); });
+        tests.put("testByteToShortURShift", () -> { return testByteToShortURShift(aB.clone(), bS.clone()); });
+        tests.put("testByteToShortAbs",     () -> { return testByteToShortAbs(aB.clone(), bS.clone()); });
         tests.put("testFloatToIntMemorySegment",   () -> { return testFloatToIntMemorySegment(copyF(aMSF), bF.clone()); });
         tests.put("testDoubleToLongMemorySegment", () -> { return testDoubleToLongMemorySegment(copyD(aMSD), bD.clone()); });
         tests.put("testIntToFloatMemorySegment",   () -> { return testIntToFloatMemorySegment(copyF(aMSF), bF.clone()); });
@@ -172,6 +176,10 @@ public class TestCompatibleUseDefTypeSize {
                  "testLongToShort",
                  "testLongToChar",
                  "testLongToInt",
+                 "testByteToShortLShift",
+                 "testByteToShortRShift",
+                 "testByteToShortURShift",
+                 "testByteToShortAbs",
                  "testFloatToIntMemorySegment",
                  "testDoubleToLongMemorySegment",
                  "testIntToFloatMemorySegment",
@@ -634,6 +642,54 @@ public class TestCompatibleUseDefTypeSize {
         }
 
         return new Object[] { ints, res };
+    }
+
+    @Test
+    @IR(counts = {IRNode.LSHIFT_VS, IRNode.VECTOR_SIZE + "min(max_int, max_short)", "> 0",
+                  IRNode.STORE_VECTOR,  "> 0"},
+        applyIfOr = {"AlignVector", "false", "UseCompactObjectHeaders", "false"},
+        applyIfCPUFeatureOr = {"avx", "true", "asimd", "true", "rvv", "true"})
+    static Object[] testByteToShortLShift(byte[] bytes, short[] shorts) {
+        for (int i = 0; i < bytes.length; i++) {
+            shorts[i] = (short) (bytes[i] << 5);
+        }
+        return new Object[]{ bytes, shorts };
+    }
+
+    @Test
+    @IR(counts = {IRNode.RSHIFT_VI,     "> 0",
+                  IRNode.STORE_VECTOR,  "> 0"},
+        applyIfOr = {"AlignVector", "false", "UseCompactObjectHeaders", "false"},
+        applyIfCPUFeatureOr = {"avx", "true", "asimd", "true", "rvv", "true"})
+    static Object[] testByteToShortRShift(byte[] bytes, short[] shorts) {
+        for (int i = 0; i < bytes.length; i++) {
+            shorts[i] = (short) (bytes[i] >> 5);
+        }
+        return new Object[]{ bytes, shorts };
+    }
+
+    @Test
+    @IR(counts = {IRNode.URSHIFT_VI,    "> 0",
+                  IRNode.STORE_VECTOR,  "> 0"},
+        applyIfOr = {"AlignVector", "false", "UseCompactObjectHeaders", "false"},
+        applyIfCPUFeatureOr = {"avx", "true", "asimd", "true", "rvv", "true"})
+    static Object[] testByteToShortURShift(byte[] bytes, short[] shorts) {
+        for (int i = 0; i < bytes.length; i++) {
+            shorts[i] = (short) (bytes[i] >>> 5);
+        }
+        return new Object[]{ bytes, shorts };
+    }
+
+    @Test
+    @IR(counts = {IRNode.ABS_VI,        "> 0",
+                  IRNode.STORE_VECTOR,  "> 0"},
+        applyIfOr = {"AlignVector", "false", "UseCompactObjectHeaders", "false"},
+        applyIfCPUFeatureOr = {"avx", "true", "asimd", "true", "rvv", "true"})
+    static Object[] testByteToShortAbs(byte[] bytes, short[] shorts) {
+        for (int i = 0; i < bytes.length; i++) {
+            shorts[i] = (short) Math.abs(bytes[i]);
+        }
+        return new Object[]{ bytes, shorts };
     }
 
     @Test
