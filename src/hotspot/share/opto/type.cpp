@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2027, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -2200,7 +2200,7 @@ bool TypeLong::empty(void) const {
 //------------------------------dump2------------------------------------------
 #ifndef PRODUCT
 void TypeInt::dump2(Dict& d, uint depth, outputStream* st) const {
-  TypeIntHelper::int_type_dump(this, st, false);
+  TypeIntHelper::int_type_dump(this, st, Verbose);
 }
 
 void TypeInt::dump_verbose() const {
@@ -2208,7 +2208,7 @@ void TypeInt::dump_verbose() const {
 }
 
 void TypeLong::dump2(Dict& d, uint depth, outputStream* st) const {
-  TypeIntHelper::int_type_dump(this, st, false);
+  TypeIntHelper::int_type_dump(this, st, Verbose);
 }
 
 void TypeLong::dump_verbose() const {
