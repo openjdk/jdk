@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2017, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -27,6 +27,7 @@
 
 #include "gc/parallel/parMarkBitMap.hpp"
 
+#include "oops/oop.inline.hpp"
 #include "utilities/align.hpp"
 #include "utilities/bitMap.inline.hpp"
 
@@ -38,6 +39,25 @@ inline void ParMarkBitMap::clear_range(HeapWord* beg, HeapWord* end) {
   const idx_t beg_bit = addr_to_bit(beg);
   const idx_t end_bit = addr_to_bit(end);
   _beg_bits.clear_range(beg_bit, end_bit);
+}
+
+template <typename Function>
+inline void ParMarkBitMap::marked_object_iterate(Function function, HeapWord* start, HeapWord* end) {
+  assert(heap_start() <= start && heap_end() >= end,
+         "Given region from " PTR_FORMAT " to " PTR_FORMAT " not contained in heap area",
+         p2i(start), p2i(end));
+
+  BitMap::idx_t const end_offset = addr_to_bit(end);
+  BitMap::idx_t offset = _beg_bits.find_first_set_bit(addr_to_bit(start), end_offset);
+
+  while (offset < end_offset) {
+    HeapWord* const addr = bit_to_addr(offset);
+    size_t const obj_size = cast_to_oop(addr)->size();
+    function(addr, obj_size);
+    offset += words_to_bits(obj_size);
+    offset = MIN2(offset, end_offset); // Clamp - object might extend beyond region.
+    offset = _beg_bits.find_first_set_bit(offset, end_offset);
+  }
 }
 
 inline HeapWord* ParMarkBitMap::heap_start() const {

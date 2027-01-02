@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2021 SAP SE. All rights reserved.
- * Copyright (c) 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2021, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -33,10 +33,7 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @summary Test of diagnostic command VM.trim_libc_heap
  * @library /test/lib
  * @requires os.family == "linux"
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
+ * @modules java.management
  * @run testng TrimLibcHeapTest
  */
 public class TrimLibcHeapTest {

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2014, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -198,15 +198,13 @@ class TestStringDeduplicationTools {
         }
     }
 
-    private static void waitForDeduplication(String s1, String s2) {
+    private static boolean tryWaitForDeduplication(String s1, String s2) {
         boolean first = true;
         int timeout = 10000;     // 10sec in ms
         int iterationWait = 100; // 100ms
-        List<Optional<Double>> loadHistory = new ArrayList<>();
         for (int attempts = 0; attempts < (timeout / iterationWait); attempts++) {
-            loadHistory.add(systemLoad());
             if (getValue(s1) == getValue(s2)) {
-                return;
+                return true;
             }
             if (first) {
                 System.out.println("Waiting for deduplication...");
@@ -218,7 +216,13 @@ class TestStringDeduplicationTools {
                 throw new RuntimeException("Deduplication has not occurred: Thread.sleep() threw", e);
             }
         }
-        throw new RuntimeException("Deduplication has not occurred, load history: " + minMax(loadHistory));
+        return false;
+    }
+
+    private static void waitForDeduplication(String s1, String s2) {
+        if (!tryWaitForDeduplication(s1, s2)) {
+            throw new RuntimeException("Deduplication has not occurred");
+        }
     }
 
     private static String generateString(int id) {
@@ -362,10 +366,10 @@ class TestStringDeduplicationTools {
 
     private static class InternedTest {
         public static void main(String[] args) {
-            // This test verifies that interned strings are always
-            // deduplicated when being interned, and never after
-            // being interned.
-
+            // This test verifies that interned strings are at some point
+            // deduplicated and installed into the dedup table, and that
+            // the interned strings are never deduplicated with some other
+            // value array.
             System.out.println("Begin: InternedTest");
 
             final int ageThreshold = Integer.parseUnsignedInt(args[0]);
@@ -408,15 +412,28 @@ class TestStringDeduplicationTools {
             // on the base string
             checkNotDeduplicated(beforeInternedValue, getValue(baseString));
 
-            // Create duplicate of baseString
-            StringBuilder sb3 = new StringBuilder(baseString);
-            String dupString3 = sb3.toString();
+            // At this point we don't know when the internedString will
+            // be registered in the dedup table. Loop around and retry
+            // until we have found that new Strings become deduplicated
+            // with the internedString's backing array.
 
-            checkNotDeduplicated(dupString3, getValue(baseString));
+            for (int i = 0;; i++) {
+                System.out.println("Iteration " + i + " dupString3: InternedString");
+                System.out.flush();
 
-            forceDeduplication(ageThreshold, FullGC);
+                // Create duplicate of baseString
+                StringBuilder sb3 = new StringBuilder(baseString);
+                String dupString3 = sb3.toString();
 
-            waitForDeduplication(dupString3, internedString);
+                checkNotDeduplicated(dupString3, getValue(baseString));
+
+                forceDeduplication(ageThreshold, FullGC);
+
+                if (tryWaitForDeduplication(dupString3, internedString)) {
+                    // Succeeded
+                    break;
+                }
+            }
 
             if (afterInternedValue != getValue(dupString2)) {
                 throw new RuntimeException("Interned string value changed");

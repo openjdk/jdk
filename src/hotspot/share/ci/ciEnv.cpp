@@ -1081,14 +1081,6 @@ void ciEnv::make_code_usable(JavaThread* thread, ciMethod* target, bool aot_prel
     if (nm->make_in_use()) {
       assert(!aot_preload || method->method_holder()->is_linked(), "AOT code preloaded only for linked method holder");
       method->set_code(method, nm);
-#if INCLUDE_CDS
-      if (aot_preload) {
-        MethodCounters* mc = method->get_method_counters(thread);
-        assert(mc != nullptr, "CompileBroker should create MethodCounters if it is missing");
-        mc->set_aot_preload_code_entry(aot_code_entry);
-        nm->set_aot_preloaded(true);
-      }
-#endif
     }
   } else {
     LogTarget(Info, nmethod, install) lt;
@@ -1121,6 +1113,7 @@ nmethod* ciEnv::register_aot_method(JavaThread* thread,
   {
     methodHandle method(thread, target->get_Method());
     bool aot_preload = task()->is_aot_preload(); // AOT code to preload before Java method execution
+    assert(aot_preload == aot_code_entry->for_preload(), "sanity");
 
     // We require method counters to store some method state (max compilation levels) required by the compilation policy.
     if (method->get_method_counters(thread) == nullptr) {
@@ -1286,6 +1279,7 @@ void ciEnv::register_method(ciMethod* target,
 #endif
         AOTCodeEntry* aot_code_entry = AOTCodeCache::store_nmethod(nm, java_callees, compiler, for_aot_preload);
         if (aot_code_entry != nullptr) {
+          assert(for_aot_preload == aot_code_entry->for_preload(), "sanity");
           aot_code_entry->set_has_vectors(debug_info()->has_vectors());
           nm->set_aot_code_entry(aot_code_entry);
           aot_code_entry->set_inlined_bytecodes(num_inlined_bytecodes());
@@ -1300,11 +1294,6 @@ void ciEnv::register_method(ciMethod* target,
           assert(ctd != nullptr, "AOT compiled method should have CompileTrainingData");
           int inline_size = ctd->inline_instructions_size();
           aot_code_entry->set_inline_instructions_size(inline_size);
-          if (for_aot_preload) {
-            // Set it only for printing purpose, otherwise it is unused
-            // during assembly phase.
-            nm->set_aot_preloaded(true);
-          }
         }
       }
 #endif

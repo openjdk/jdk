@@ -959,18 +959,21 @@ address StubGenerator::generate_count_leading_zeros_lut() {
   if (start != nullptr) {
     return start;
   }
-  __ align64();
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0101010102020304, relocInfo::none);
-  __ emit_data64(0x0000000000000000, relocInfo::none);
-  __ emit_data64(0x0101010102020304, relocInfo::none);
-  __ emit_data64(0x0000000000000000, relocInfo::none);
-  __ emit_data64(0x0101010102020304, relocInfo::none);
-  __ emit_data64(0x0000000000000000, relocInfo::none);
-  __ emit_data64(0x0101010102020304, relocInfo::none);
-  __ emit_data64(0x0000000000000000, relocInfo::none);
+  __ emit_data512(0x0101010102020304,
+                  0x0000000000000000,
+                  0x0101010102020304,
+                  0x0000000000000000,
+                  0x0101010102020304,
+                  0x0000000000000000,
+                  0x0101010102020304,
+                  0x0000000000000000,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -986,18 +989,21 @@ address StubGenerator::generate_popcount_avx_lut() {
   if (start != nullptr) {
     return start;
   }
-  __ align64();
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0302020102010100, relocInfo::none);
-  __ emit_data64(0x0403030203020201, relocInfo::none);
-  __ emit_data64(0x0302020102010100, relocInfo::none);
-  __ emit_data64(0x0403030203020201, relocInfo::none);
-  __ emit_data64(0x0302020102010100, relocInfo::none);
-  __ emit_data64(0x0403030203020201, relocInfo::none);
-  __ emit_data64(0x0302020102010100, relocInfo::none);
-  __ emit_data64(0x0403030203020201, relocInfo::none);
+  __ emit_data512(0x0302020102010100,
+                  0x0403030203020201,
+                  0x0302020102010100,
+                  0x0403030203020201,
+                  0x0302020102010100,
+                  0x0403030203020201,
+                  0x0302020102010100,
+                  0x0403030203020201,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1020,68 +1026,76 @@ void StubGenerator::generate_iota_indices() {
     }
     return;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
   // B
-  __ emit_data64(0x0706050403020100, relocInfo::none);
-  __ emit_data64(0x0F0E0D0C0B0A0908, relocInfo::none);
-  __ emit_data64(0x1716151413121110, relocInfo::none);
-  __ emit_data64(0x1F1E1D1C1B1A1918, relocInfo::none);
-  __ emit_data64(0x2726252423222120, relocInfo::none);
-  __ emit_data64(0x2F2E2D2C2B2A2928, relocInfo::none);
-  __ emit_data64(0x3736353433323130, relocInfo::none);
-  __ emit_data64(0x3F3E3D3C3B3A3938, relocInfo::none);
+  __ emit_data512(0x0706050403020100,
+                  0x0F0E0D0C0B0A0908,
+                  0x1716151413121110,
+                  0x1F1E1D1C1B1A1918,
+                  0x2726252423222120,
+                  0x2F2E2D2C2B2A2928,
+                  0x3736353433323130,
+                  0x3F3E3D3C3B3A3938,
+                  relocInfo::none);
   entries.append(__ pc());
   // W
-  __ emit_data64(0x0003000200010000, relocInfo::none);
-  __ emit_data64(0x0007000600050004, relocInfo::none);
-  __ emit_data64(0x000B000A00090008, relocInfo::none);
-  __ emit_data64(0x000F000E000D000C, relocInfo::none);
-  __ emit_data64(0x0013001200110010, relocInfo::none);
-  __ emit_data64(0x0017001600150014, relocInfo::none);
-  __ emit_data64(0x001B001A00190018, relocInfo::none);
-  __ emit_data64(0x001F001E001D001C, relocInfo::none);
+  __ emit_data512(0x0003000200010000,
+                  0x0007000600050004,
+                  0x000B000A00090008,
+                  0x000F000E000D000C,
+                  0x0013001200110010,
+                  0x0017001600150014,
+                  0x001B001A00190018,
+                  0x001F001E001D001C,
+                  relocInfo::none);
   entries.append(__ pc());
   // D
-  __ emit_data64(0x0000000100000000, relocInfo::none);
-  __ emit_data64(0x0000000300000002, relocInfo::none);
-  __ emit_data64(0x0000000500000004, relocInfo::none);
-  __ emit_data64(0x0000000700000006, relocInfo::none);
-  __ emit_data64(0x0000000900000008, relocInfo::none);
-  __ emit_data64(0x0000000B0000000A, relocInfo::none);
-  __ emit_data64(0x0000000D0000000C, relocInfo::none);
-  __ emit_data64(0x0000000F0000000E, relocInfo::none);
+  __ emit_data512(0x0000000100000000,
+                  0x0000000300000002,
+                  0x0000000500000004,
+                  0x0000000700000006,
+                  0x0000000900000008,
+                  0x0000000B0000000A,
+                  0x0000000D0000000C,
+                  0x0000000F0000000E,
+                  relocInfo::none);
   entries.append(__ pc());
   // Q
-  __ emit_data64(0x0000000000000000, relocInfo::none);
-  __ emit_data64(0x0000000000000001, relocInfo::none);
-  __ emit_data64(0x0000000000000002, relocInfo::none);
-  __ emit_data64(0x0000000000000003, relocInfo::none);
-  __ emit_data64(0x0000000000000004, relocInfo::none);
-  __ emit_data64(0x0000000000000005, relocInfo::none);
-  __ emit_data64(0x0000000000000006, relocInfo::none);
-  __ emit_data64(0x0000000000000007, relocInfo::none);
+  __ emit_data512(0x0000000000000000,
+                  0x0000000000000001,
+                  0x0000000000000002,
+                  0x0000000000000003,
+                  0x0000000000000004,
+                  0x0000000000000005,
+                  0x0000000000000006,
+                  0x0000000000000007,
+                  relocInfo::none);
   entries.append(__ pc());
   // D - FP
-  __ emit_data64(0x3F80000000000000, relocInfo::none); // 0.0f, 1.0f
-  __ emit_data64(0x4040000040000000, relocInfo::none); // 2.0f, 3.0f
-  __ emit_data64(0x40A0000040800000, relocInfo::none); // 4.0f, 5.0f
-  __ emit_data64(0x40E0000040C00000, relocInfo::none); // 6.0f, 7.0f
-  __ emit_data64(0x4110000041000000, relocInfo::none); // 8.0f, 9.0f
-  __ emit_data64(0x4130000041200000, relocInfo::none); // 10.0f, 11.0f
-  __ emit_data64(0x4150000041400000, relocInfo::none); // 12.0f, 13.0f
-  __ emit_data64(0x4170000041600000, relocInfo::none); // 14.0f, 15.0f
+  __ emit_data512(0x3F80000000000000, // 0.0f, 1.0f
+                  0x4040000040000000, // 2.0f, 3.0f
+                  0x40A0000040800000, // 4.0f, 5.0f
+                  0x40E0000040C00000, // 6.0f, 7.0f
+                  0x4110000041000000, // 8.0f, 9.0f
+                  0x4130000041200000, // 10.0f, 11.0f
+                  0x4150000041400000, // 12.0f, 13.0f
+                  0x4170000041600000, // 14.0f, 15.0f
+                  relocInfo::none);
   entries.append(__ pc());
   // Q - FP
-  __ emit_data64(0x0000000000000000, relocInfo::none); // 0.0d
-  __ emit_data64(0x3FF0000000000000, relocInfo::none); // 1.0d
-  __ emit_data64(0x4000000000000000, relocInfo::none); // 2.0d
-  __ emit_data64(0x4008000000000000, relocInfo::none); // 3.0d
-  __ emit_data64(0x4010000000000000, relocInfo::none); // 4.0d
-  __ emit_data64(0x4014000000000000, relocInfo::none); // 5.0d
-  __ emit_data64(0x4018000000000000, relocInfo::none); // 6.0d
-  __ emit_data64(0x401c000000000000, relocInfo::none); // 7.0d
+  __ emit_data512(0x0000000000000000, // 0.0d
+                  0x3FF0000000000000, // 1.0d
+                  0x4000000000000000, // 2.0d
+                  0x4008000000000000, // 3.0d
+                  0x4010000000000000, // 4.0d
+                  0x4014000000000000, // 5.0d
+                  0x4018000000000000, // 6.0d
+                  0x401c000000000000, // 7.0d
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc(), &entries);
@@ -1103,18 +1117,21 @@ address StubGenerator::generate_vector_reverse_bit_lut() {
   if (start != nullptr) {
     return start;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0E060A020C040800, relocInfo::none);
-  __ emit_data64(0x0F070B030D050901, relocInfo::none);
-  __ emit_data64(0x0E060A020C040800, relocInfo::none);
-  __ emit_data64(0x0F070B030D050901, relocInfo::none);
-  __ emit_data64(0x0E060A020C040800, relocInfo::none);
-  __ emit_data64(0x0F070B030D050901, relocInfo::none);
-  __ emit_data64(0x0E060A020C040800, relocInfo::none);
-  __ emit_data64(0x0F070B030D050901, relocInfo::none);
+  __ emit_data512(0x0E060A020C040800,
+                  0x0F070B030D050901,
+                  0x0E060A020C040800,
+                  0x0F070B030D050901,
+                  0x0E060A020C040800,
+                  0x0F070B030D050901,
+                  0x0E060A020C040800,
+                  0x0F070B030D050901,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1130,18 +1147,21 @@ address StubGenerator::generate_vector_reverse_byte_perm_mask_long() {
   if (start != nullptr) {
     return start;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0001020304050607, relocInfo::none);
-  __ emit_data64(0x08090A0B0C0D0E0F, relocInfo::none);
-  __ emit_data64(0x0001020304050607, relocInfo::none);
-  __ emit_data64(0x08090A0B0C0D0E0F, relocInfo::none);
-  __ emit_data64(0x0001020304050607, relocInfo::none);
-  __ emit_data64(0x08090A0B0C0D0E0F, relocInfo::none);
-  __ emit_data64(0x0001020304050607, relocInfo::none);
-  __ emit_data64(0x08090A0B0C0D0E0F, relocInfo::none);
+  __ emit_data512(0x0001020304050607,
+                  0x08090A0B0C0D0E0F,
+                  0x0001020304050607,
+                  0x08090A0B0C0D0E0F,
+                  0x0001020304050607,
+                  0x08090A0B0C0D0E0F,
+                  0x0001020304050607,
+                  0x08090A0B0C0D0E0F,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1157,18 +1177,21 @@ address StubGenerator::generate_vector_reverse_byte_perm_mask_int() {
   if (start != nullptr) {
     return start;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0405060700010203, relocInfo::none);
-  __ emit_data64(0x0C0D0E0F08090A0B, relocInfo::none);
-  __ emit_data64(0x0405060700010203, relocInfo::none);
-  __ emit_data64(0x0C0D0E0F08090A0B, relocInfo::none);
-  __ emit_data64(0x0405060700010203, relocInfo::none);
-  __ emit_data64(0x0C0D0E0F08090A0B, relocInfo::none);
-  __ emit_data64(0x0405060700010203, relocInfo::none);
-  __ emit_data64(0x0C0D0E0F08090A0B, relocInfo::none);
+  __ emit_data512(0x0405060700010203,
+                  0x0C0D0E0F08090A0B,
+                  0x0405060700010203,
+                  0x0C0D0E0F08090A0B,
+                  0x0405060700010203,
+                  0x0C0D0E0F08090A0B,
+                  0x0405060700010203,
+                  0x0C0D0E0F08090A0B,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1184,18 +1207,21 @@ address StubGenerator::generate_vector_reverse_byte_perm_mask_short() {
   if (start != nullptr) {
     return start;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0607040502030001, relocInfo::none);
-  __ emit_data64(0x0E0F0C0D0A0B0809, relocInfo::none);
-  __ emit_data64(0x0607040502030001, relocInfo::none);
-  __ emit_data64(0x0E0F0C0D0A0B0809, relocInfo::none);
-  __ emit_data64(0x0607040502030001, relocInfo::none);
-  __ emit_data64(0x0E0F0C0D0A0B0809, relocInfo::none);
-  __ emit_data64(0x0607040502030001, relocInfo::none);
-  __ emit_data64(0x0E0F0C0D0A0B0809, relocInfo::none);
+  __ emit_data512(0x0607040502030001,
+                  0x0E0F0C0D0A0B0809,
+                  0x0607040502030001,
+                  0x0E0F0C0D0A0B0809,
+                  0x0607040502030001,
+                  0x0E0F0C0D0A0B0809,
+                  0x0607040502030001,
+                  0x0E0F0C0D0A0B0809,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1379,18 +1405,21 @@ address StubGenerator::generate_vector_mask(StubId stub_id, int64_t mask) {
   if (start != nullptr) {
     return start;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
+  __ emit_data512(mask,
+                  mask,
+                  mask,
+                  mask,
+                  mask,
+                  mask,
+                  mask,
+                  mask,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1406,18 +1435,21 @@ address StubGenerator::generate_vector_byte_perm_mask() {
   if (start != nullptr) {
     return start;
   }
-  __ align(CodeEntryAlignment);
+  // This constant table is read with RIP-relative addressing, so it must stay
+  // in the CodeCache. Moving it to C++ static may break that reachability.
+  __ align64(); // naturally align 64-byte constant
   StubCodeMark mark(this, stub_id);
   start = __ pc();
 
-  __ emit_data64(0x0000000000000001, relocInfo::none);
-  __ emit_data64(0x0000000000000003, relocInfo::none);
-  __ emit_data64(0x0000000000000005, relocInfo::none);
-  __ emit_data64(0x0000000000000007, relocInfo::none);
-  __ emit_data64(0x0000000000000000, relocInfo::none);
-  __ emit_data64(0x0000000000000002, relocInfo::none);
-  __ emit_data64(0x0000000000000004, relocInfo::none);
-  __ emit_data64(0x0000000000000006, relocInfo::none);
+  __ emit_data512(0x0000000000000001,
+                  0x0000000000000003,
+                  0x0000000000000005,
+                  0x0000000000000007,
+                  0x0000000000000000,
+                  0x0000000000000002,
+                  0x0000000000000004,
+                  0x0000000000000006,
+                  relocInfo::none);
 
   // record the stub entry and end
   store_archive_data(stub_id, start, __ pc());
@@ -1481,32 +1513,6 @@ address StubGenerator::generate_vector_byte_shift_gfni_matrix() {
   }
 
   store_archive_data(stub_id, start, __ pc());
-  return start;
-}
-
-address StubGenerator::generate_vector_fp_mask(StubId stub_id, int64_t mask) {
-  int entry_count = StubInfo::entry_count(stub_id);
-  assert(entry_count == 1, "sanity check");
-  address start = load_archive_data(stub_id);
-  if (start != nullptr) {
-    return start;
-  }
-  __ align(CodeEntryAlignment);
-  StubCodeMark mark(this, stub_id);
-  start = __ pc();
-
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-  __ emit_data64(mask, relocInfo::none);
-
-  // record the stub entry and end
-  store_archive_data(stub_id, start, __ pc());
-
   return start;
 }
 

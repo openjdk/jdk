@@ -457,7 +457,7 @@ void AOTMappedHeapLoader::finish_initialization(FileMapInfo* info) {
     // The size of each segment (except for the last one) is max_size_in_{elems,bytes}.
     HeapRootSegments segments = FileMapInfo::static_input_archive()->mapped_heap()->root_segments();
     init_root_segment_sizes(segments.max_size_in_elems());
-    intptr_t first_segment_addr = bottom + segments.base_offset();
+    intptr_t first_segment_addr = bottom;
     for (size_t c = 0; c < segments.count(); c++) {
       oop segment_oop = cast_to_oop(first_segment_addr + (c * segments.max_size_in_bytes()));
       add_root_segment(oop_cast<refArrayOop>(segment_oop));

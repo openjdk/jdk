@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2014, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -376,11 +376,16 @@ void ObjectSampleCheckpoint::write_stacktraces(Thread* thread) {
   assert(_stacktrace_id_set->is_nonempty(), "invariant");
 
   JfrCheckpointWriter writer(thread);
+  const JfrCheckpointContext ctx = writer.context();
   writer.write_type(TYPE_STACKTRACE);
-  writer.write_count(_stacktrace_id_set->size());
+  const int64_t count_offset = writer.reserve(sizeof(u4));
   LeakProfilerStackTraceWriter lpstw(writer);
   JfrStackTraceRepository::iterate_leakprofiler(lpstw);
-  assert(lpstw.count() == _stacktrace_id_set->size(), "invariant");
+  if (lpstw.count() == 0) {
+    writer.set_context(ctx);
+  } else {
+    writer.write_count(lpstw.count(), count_offset);
+  }
 }
 
 static void write_stacktrace_blob(const ObjectSample* sample, JfrCheckpointWriter& writer) {

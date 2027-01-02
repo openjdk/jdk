@@ -79,6 +79,7 @@
 #include "runtime/vmThread.hpp"
 #include "services/threadService.hpp"
 #include "utilities/exceptions.hpp"
+#include "utilities/growableArray.hpp"
 #include "utilities/preserveException.hpp"
 #include "utilities/utf8.hpp"
 
@@ -705,7 +706,7 @@ JvmtiEnv::AddToSystemClassLoaderSearch(const char* segment) {
   jvmtiPhase phase = get_phase();
 
   if (phase == JVMTI_PHASE_ONLOAD) {
-    for (SystemProperty* p = Arguments::system_properties(); p != nullptr; p = p->next()) {
+    for (SystemProperty* p : *Arguments::system_properties()) {
       if (strcmp("java.class.path", p->key()) == 0) {
         p->append_value(segment);
         break;
@@ -3805,35 +3806,41 @@ JvmtiEnv::GetSystemProperties(jint* count_ptr, char*** property_ptr) {
   jvmtiError err = JVMTI_ERROR_NONE;
 
   // Get the number of readable properties.
-  *count_ptr = Arguments::PropertyList_readable_count(Arguments::system_properties());
+  jint property_count = Arguments::PropertyList_readable_count();
+  // Property list is an array of char*
+  char** property_list;
 
   // Allocate memory to hold the exact number of readable properties.
-  err = allocate(*count_ptr * sizeof(char *), (unsigned char **)property_ptr);
+  err = allocate(property_count * sizeof(char *), (unsigned char **)&property_list);
   if (err != JVMTI_ERROR_NONE) {
     return err;
   }
   int readable_count = 0;
   // Loop through the system properties until all the readable properties are found.
-  for (SystemProperty* p = Arguments::system_properties(); p != nullptr && readable_count < *count_ptr; p = p->next()) {
+  for (SystemProperty* p : *Arguments::system_properties()) {
     if (p->readable()) {
       const char *key = p->key();
-      char **tmp_value = *property_ptr+readable_count;
-      readable_count++;
+      char **tmp_value = &property_list[readable_count];
       err = allocate((strlen(key)+1) * sizeof(char), (unsigned char**)tmp_value);
       if (err == JVMTI_ERROR_NONE) {
+        readable_count++;
         strcpy(*tmp_value, key);
       } else {
         // clean up previously allocated memory.
         for (int j = 0; j < readable_count; j++) {
-          Deallocate((unsigned char*)*property_ptr+j);
+          Deallocate((unsigned char*)property_list[j]);
         }
-        Deallocate((unsigned char*)property_ptr);
-        break;
+        Deallocate((unsigned char*)property_list);
+        return err;
       }
     }
   }
-  assert(err != JVMTI_ERROR_NONE || readable_count == *count_ptr, "Bad readable property count");
-  return err;
+  assert(err == JVMTI_ERROR_NONE && readable_count == property_count, "Bad readable property count");
+  // Set outputs
+  *count_ptr = property_count;
+  *property_ptr = property_list;
+
+  return JVMTI_ERROR_NONE;
 } /* end GetSystemProperties */
 
 
@@ -3845,7 +3852,7 @@ JvmtiEnv::GetSystemProperty(const char* property, char** value_ptr) {
   const char *value;
 
   // Return JVMTI_ERROR_NOT_AVAILABLE if property is not readable or doesn't exist.
-  value = Arguments::PropertyList_get_readable_value(Arguments::system_properties(), property);
+  value = Arguments::PropertyList_get_readable_value(property);
   if (value == nullptr) {
     err =  JVMTI_ERROR_NOT_AVAILABLE;
   } else {
@@ -3862,7 +3869,7 @@ JvmtiEnv::GetSystemProperty(const char* property, char** value_ptr) {
 // value - null is a valid value, must be checked
 jvmtiError
 JvmtiEnv::SetSystemProperty(const char* property, const char* value_ptr) {
-  for (SystemProperty* p = Arguments::system_properties(); p != nullptr; p = p->next()) {
+  for (SystemProperty* p : *Arguments::system_properties()) {
     if (strcmp(property, p->key()) == 0) {
       if (p->writeable()) {
         if (p->set_value(value_ptr, AllocFailStrategy::RETURN_NULL)) {

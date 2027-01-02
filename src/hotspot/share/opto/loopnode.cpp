@@ -5355,12 +5355,8 @@ void IdealLoopTree::allpaths_check_safepts(VectorSet& visited, Node_List<Node>& 
   visited.set(_head->_idx);
   while (stack.size() > 0) {
     Node* n = stack.pop();
-    if (n->is_Call() && n->as_Call()->guaranteed_safepoint() && !n->is_boxing_or_unboxing_call()) {
+    if (n->is_Call() && n->as_Call()->guaranteed_safepoint()) {
       // Terminate this path: guaranteed safepoint found.
-      // Boxing and unboxing calls are excluded as they may lack a safepoint on the fast path. This is
-      // not done via CallStaticJavaNode::guaranteed_safepoint() as that also controls PcDesc emission.
-      // In the future, guaranteed_safepoint() should be reworked to correctly handle boxing methods
-      // to avoid this additional check.
     } else if (n->Opcode() == Op_SafePoint) {
       if (_phase->get_loop(n) != this) {
         if (_required_safept == nullptr) {
@@ -5460,11 +5456,7 @@ void IdealLoopTree::check_safepts(VectorSet& visited, Node_List<Node>& stack) {
     if (!_irreducible) {
       // Scan the dom-path nodes from tail to head
       for (Node* n = tail(); n != _head; n = _phase->idom(n)) {
-        // Boxing and unboxing calls are excluded as they may lack a safepoint on the fast path. This is
-        // not done via CallStaticJavaNode::guaranteed_safepoint() as that also controls PcDesc emission.
-        // In the future, guaranteed_safepoint() should be reworked to correctly handle boxing methods
-        // to avoid this additional check.
-        if (n->is_Call() && n->as_Call()->guaranteed_safepoint() && !n->is_boxing_or_unboxing_call()) {
+        if (n->is_Call() && n->as_Call()->guaranteed_safepoint()) {
           has_call = true;
           _has_sfpt = 1;          // Then no need for a safept!
           break;
@@ -7322,7 +7314,7 @@ int PhaseIdealLoop::build_loop_tree_impl(Node* n, int pre_order) {
             innermost->_has_call = 1;
           }
         }
-      } else if( n->is_Allocate() && n->as_Allocate()->_is_scalar_replaceable ) {
+      } else if (n->is_Allocate() && n->as_Allocate()->is_scalar_replaceable()) {
         // Disable loop optimizations if the loop has a scalar replaceable
         // allocation. This disabling may cause a potential performance lost
         // if the allocation is not eliminated for some reason.
