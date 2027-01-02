@@ -857,7 +857,9 @@ public:
   bool is_call_to_arraycopystub() const;
   bool is_call_to_multianewarray_stub() const;
 
-  virtual void copy_call_debug_info(PhaseIterGVN* phase, SafePointNode* sfpt) {}
+  virtual void copy_call_debug_info(PhaseIterGVN* phase, SafePointNode* sfpt) {
+    set_has_ea_local_in_scope(sfpt->has_ea_local_in_scope());
+  }
 
 #ifndef PRODUCT
   virtual void        dump_req(outputStream* st = tty, DumpConfig* dc = nullptr) const;
