@@ -1,0 +1,10 @@
+UnconstrainedTypeVars.java:20:20: compiler.err.instanceof.reifiable.not.safe: UnconstrainedTypeVars.Outer.I<T>, UnconstrainedTypeVars.Outer<T>.Inner<?>
+UnconstrainedTypeVars.java:28:20: compiler.err.instanceof.reifiable.not.safe: UnconstrainedTypeVars.Outer.I<java.lang.String>, UnconstrainedTypeVars.Outer<T>.Inner<?>
+UnconstrainedTypeVars.java:40:20: compiler.err.instanceof.reifiable.not.safe: UnconstrainedTypeVars.Parent<Y>, UnconstrainedTypeVars.Child<Y,Y>
+UnconstrainedTypeVars.java:48:20: compiler.err.instanceof.reifiable.not.safe: UnconstrainedTypeVars.Parent<java.lang.String>, UnconstrainedTypeVars.Child<Y,Y>
+UnconstrainedTypeVars.java:16:40: compiler.warn.prob.found.req: (compiler.misc.unchecked.cast.to.type), UnconstrainedTypeVars.Outer.I<T>, UnconstrainedTypeVars.Outer<T>.Inner<?>
+UnconstrainedTypeVars.java:24:40: compiler.warn.prob.found.req: (compiler.misc.unchecked.cast.to.type), UnconstrainedTypeVars.Outer.I<java.lang.String>, UnconstrainedTypeVars.Outer<T>.Inner<?>
+UnconstrainedTypeVars.java:36:34: compiler.warn.prob.found.req: (compiler.misc.unchecked.cast.to.type), UnconstrainedTypeVars.Parent<Y>, UnconstrainedTypeVars.Child<Y,Y>
+UnconstrainedTypeVars.java:44:34: compiler.warn.prob.found.req: (compiler.misc.unchecked.cast.to.type), UnconstrainedTypeVars.Parent<java.lang.String>, UnconstrainedTypeVars.Child<Y,Y>
+4 errors
+4 warnings
