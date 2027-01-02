@@ -1325,17 +1325,6 @@ bool ciMethod::was_executed_more_than(int times) {
 }
 
 // ------------------------------------------------------------------
-// ciMethod::has_unloaded_classes_in_signature
-bool ciMethod::has_unloaded_classes_in_signature() {
-  // ciSignature is resolved against some accessing class and
-  // signature classes aren't required to be local. As a benefit,
-  // it makes signature classes visible through loader constraints.
-  // So, encountering an unloaded class signals it is absent both in
-  // the callee (local) and caller contexts.
-  return signature()->has_unloaded_classes();
-}
-
-// ------------------------------------------------------------------
 // ciMethod::is_klass_loaded
 bool ciMethod::is_klass_loaded(int refinfo_index, Bytecodes::Code bc, bool must_be_resolved) const {
   VM_ENTRY_MARK;
