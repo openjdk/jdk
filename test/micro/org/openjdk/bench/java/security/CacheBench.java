@@ -49,9 +49,11 @@ import sun.security.util.Cache;
 @Measurement(iterations = 5, time = 1)
 public class CacheBench {
 
+    private static final Object VALUE = new Object();
+
     @State(Scope.Benchmark)
     public static class SharedState {
-        Cache<Integer, Integer> cache;
+        Cache<Integer, Object> cache;
 
         @Param({"20480", "204800", "5120000"})
         int size;
@@ -62,7 +64,7 @@ public class CacheBench {
         @Setup
         public void setup() {
             cache = Cache.newSoftMemoryCache(size, timeout);
-            IntStream.range(0, size).boxed().forEach(i -> cache.put(i, i));
+            IntStream.range(0, size).boxed().forEach(i -> cache.put(i, VALUE));
         }
     }
 
@@ -89,11 +91,11 @@ public class CacheBench {
     @Benchmark
     public void put(SharedState benchState, GetPutState state) {
         Integer i = state.intArray[state.index];
-        benchState.cache.put(i, i);
+        benchState.cache.put(i, VALUE);
     }
 
     @Benchmark
-    public Integer get(SharedState benchState, GetPutState state) {
+    public Object get(SharedState benchState, GetPutState state) {
         Integer i = state.intArray[state.index];
         return benchState.cache.get(i);
     }
@@ -115,7 +117,7 @@ public class CacheBench {
         public void tearDown() {
             // add back removed item
             Integer i = intArray[index];
-            benchState.cache.put(i, i);
+            benchState.cache.put(i, VALUE);
 
             index++;
             if (index >= intArray.length) {
