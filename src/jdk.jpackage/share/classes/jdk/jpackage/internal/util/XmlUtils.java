@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
@@ -53,6 +54,9 @@ import javax.xml.xpath.XPathExpressionException;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
+import org.xml.sax.ErrorHandler;
+import org.xml.sax.SAXException;
+import org.xml.sax.SAXParseException;
 
 
 public final class XmlUtils {
@@ -115,7 +119,7 @@ public final class XmlUtils {
                 new Class<?>[]{XMLStreamWriter.class},
                 new SkipDocumentHandler(xml));
         try {
-            TransformerFactory tf = TransformerFactory.newInstance();
+            TransformerFactory tf = initTransformerFactory();
             Result result = new StAXResult(xml);
             for (Source src : sources) {
                 tf.newTransformer().transform(src, result);
@@ -128,21 +132,57 @@ public final class XmlUtils {
 
     public static DocumentBuilder initDocumentBuilder() {
         try {
-            return initDocumentBuilderFactory().newDocumentBuilder();
+            return configure(initDocumentBuilderFactory().newDocumentBuilder());
         } catch (ParserConfigurationException ex) {
             throw new IllegalStateException(ex);
         }
     }
 
+    public static TransformerFactory initTransformerFactory() {
+        var tf = TransformerFactory.newInstance();
+        tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        tf.setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "");
+        return tf;
+    }
+
+    /**
+     * Constructs a non-validating, non-namespace-aware DOM builder factory.
+     * <p>
+     * The returned factory allows embedded DTD and entity definitions.
+     * It will not follow external DTD.
+     * It will expand external entities as empty strings.
+     *
+     * @return the DOM builder factory
+     */
     public static DocumentBuilderFactory initDocumentBuilderFactory() {
-        DocumentBuilderFactory dbf = DocumentBuilderFactory.newDefaultInstance();
+        var dbf = DocumentBuilderFactory.newDefaultInstance();
         try {
-            dbf.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd",
-                    false);
+
+            dbf.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+
+            //
+            // Resolve external entities to empty strings.
+            // It seems to be equivalent to setting an EntityResolver that resolves an external entity to an empty string:
+            //
+            // var db = dbf.newDocumentBuilder();
+            // db.setEntityResolver((publicId, systemId) -> {
+            //     return new InputSource(new StringReader(""));
+            // });
+            //
+            dbf.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            dbf.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+
         } catch (ParserConfigurationException ex) {
             throw new IllegalStateException(ex);
         }
         return dbf;
+    }
+
+    public static DocumentBuilder configure(DocumentBuilder db) {
+        // Default error handler of Xerces parser echoes errors to stderr.
+        // Custom error handler doesn't.
+        db.setErrorHandler(DEFAULT_ERROR_HANDLER);
+        return db;
     }
 
     public static Stream<Node> queryNodes(Node xml, XPath xPath, String xpathExpr) throws XPathExpressionException {
@@ -160,4 +200,25 @@ public final class XmlUtils {
             return IntStream.range(0, v.getLength()).mapToObj(v::item);
         }).orElseGet(Stream::of);
     }
+
+    // Silent alternative to com.sun.org.apache.xerces.internal.util.DefaultErrorHandler
+    // DefaultErrorHandler logs exceptions to stderr. We don't need it.
+    private final static ErrorHandler DEFAULT_ERROR_HANDLER = new ErrorHandler() {
+
+        @Override
+        public void warning(SAXParseException exception) throws SAXException {
+            // Ignore
+        }
+
+        @Override
+        public void error(SAXParseException exception) throws SAXException {
+            // Ignore
+        }
+
+        @Override
+        public void fatalError(SAXParseException exception) throws SAXException {
+            throw exception;
+        }
+
+    };
 }
