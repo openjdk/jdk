@@ -357,11 +357,6 @@ final class LazyCollections {
         // This field shadows AbstractMap.keySet which is not trusted
         private final Set<K> keySet;
 
-        // We are using a `long` here to get stable access even in the case
-        // that the 32-bit hash code is zero.
-        @Stable
-        private long hash;
-
         private AbstractLazyMap(Set<K> keySet,
                                 int size,
                                 int backingSize,
@@ -397,19 +392,9 @@ final class LazyCollections {
             return false;
         }
 
+        // The hashCode cannot be cached as values may be mutable.
         @Override
         public final int hashCode() {
-            // Racy computation
-            long h = hash;
-            if (h == 0) {
-                // Set a bit in the upper 32-bit region of the `long` to
-                // cater for the case the lower 32-bit hash is zero.
-                hash = h = expandToLong(hashCode0());
-            }
-            return reduceToInt(h);
-        }
-
-        private int hashCode0() {
             int hash = 0;
             for (K key : keySet) {
                 hash += key.hashCode() ^ orElseCompute(key, indexFor(key)).hashCode();

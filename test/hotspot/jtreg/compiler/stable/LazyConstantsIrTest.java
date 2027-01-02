@@ -100,12 +100,6 @@ public class LazyConstantsIrTest {
         return LAZY_MAP.size();
     }
 
-    @Test
-    @IR(failOn = { IRNode.LOAD, IRNode.MEMBAR})
-    static int foldLazyMapHashCode() {
-        return LAZY_MAP.hashCode();
-    }
-
     // Lazy set
 
     @Test

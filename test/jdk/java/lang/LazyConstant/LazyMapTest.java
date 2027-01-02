@@ -24,7 +24,7 @@
 /* @test
  * @summary Basic tests for lazy map methods
  * @enablePreview
- * @bug 8398559
+ * @bug 8398559 8400070
  * @modules java.base/java.util:+open
  * @run junit LazyMapTest
  */
@@ -35,7 +35,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.IOException;
 import java.io.Serializable;
 import java.util.*;
 import java.util.Arrays;
@@ -51,14 +50,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.function.IntFunction;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static java.util.stream.Collectors.joining;
-import static java.util.stream.Collectors.mapping;
 import static org.junit.jupiter.api.Assertions.*;
 
 final class LazyMapTest {
@@ -261,6 +256,23 @@ final class LazyMapTest {
         var lazy = newLazyMap(set);
         var regular = newRegularMap(set);
         assertEquals(regular.hashCode(), lazy.hashCode());
+    }
+
+    @Test
+    void hashCodeDependsOnMutableValues() {
+        for (Set<Value> keys : List.<Set<Value>>of(Set.of(KEY), EnumSet.of(KEY))) {
+            List<Integer> value = new ArrayList<>();
+            Map<Value, List<Integer>> lazy = Map.ofLazy(keys, _ -> value);
+            int initialHash = lazy.hashCode();
+            assertEquals(Map.of(KEY, List.of()).hashCode(), initialHash);
+
+            value.add(42);
+            Map<Value, List<Integer>> expected = Map.of(KEY, List.of(42));
+            assertEquals(expected, lazy);
+            assertNotEquals(initialHash, expected.hashCode());
+            assertEquals(expected.hashCode(), lazy.hashCode());
+            assertEquals(expected.entrySet().hashCode(), lazy.entrySet().hashCode());
+        }
     }
 
     @ParameterizedTest
