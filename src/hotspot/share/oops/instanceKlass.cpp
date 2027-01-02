@@ -4853,6 +4853,10 @@ void InstanceKlass::purge_previous_version_list() {
       assert(pv_node->class_loader_data() == loader_data, "wrong loader_data");
       InstanceKlass* next = pv_node->previous_versions();
       clear_obsolete_jmethod_ids(pv_node); // jmethodID maintenance for the unloaded class
+      if (breakpoints() != nullptr) {
+        // Breakpoints of EMCP methods of the previous version are in the list of this class.
+        pv_node->methods_do(clear_all_breakpoints);
+      }
       pv_node->link_previous_versions(nullptr);   // point next to null
       last->link_previous_versions(next);
       // Delete this node directly. Nothing is referring to it and we don't
