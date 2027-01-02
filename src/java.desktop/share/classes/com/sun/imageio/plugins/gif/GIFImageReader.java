@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2027, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -482,7 +482,7 @@ public class GIFImageReader extends ImageReader {
                 streamX = 0;
                 if (imageMetadata.interlaceFlag) {
                     streamY += interlaceIncrement[interlacePass];
-                    if (streamY >= height) {
+                    while (streamY >= height) {
                         // Inform IIOReadUpdateListeners of end of pass
                         if (updateListeners != null) {
                             processPassComplete(theImage);
