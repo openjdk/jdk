@@ -268,6 +268,7 @@ bool vmIntrinsics::disabled_by_jvm_flags(vmIntrinsics::ID id) {
   case vmIntrinsics::_newNullRestrictedNonAtomicArray:
   case vmIntrinsics::_newNullRestrictedAtomicArray:
   case vmIntrinsics::_newNullableAtomicArray:
+  case vmIntrinsics::_newReferenceArray:
   case vmIntrinsics::_isFlatArray:
   case vmIntrinsics::_isNullRestrictedArray:
   case vmIntrinsics::_isAtomicArray:

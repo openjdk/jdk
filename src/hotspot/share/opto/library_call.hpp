@@ -267,7 +267,7 @@ class LibraryCallKit : public GraphKit {
   bool klass_needs_init_guard(Node* kls) const;
   bool inline_unsafe_allocate();
   bool inline_unsafe_newArray(bool uninitialized);
-  bool inline_newArray(bool null_free, bool atomic);
+  bool inline_newArray(bool null_free, bool atomic, bool force_reference_layout);
   typedef enum { IsFlat, IsNullRestricted, IsAtomic } ArrayPropertiesCheck;
   bool inline_getArrayProperties(ArrayPropertiesCheck check);
   bool inline_unsafe_writeback0();
