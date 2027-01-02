@@ -169,6 +169,13 @@ private:
       } else {
         size_t humongous_start = obj_reg->index();
         size_t humongous_end = humongous_start + (ShenandoahForwarding::size(obj) >> ShenandoahHeapRegion::region_size_words_shift());
+
+        check(ShenandoahAsserts::_safe_unknown, obj, humongous_start < _heap->num_regions(),
+              "Humongous object start should be within the heap");
+
+        check(ShenandoahAsserts::_safe_unknown, obj, humongous_end <= _heap->num_regions(),
+              "Humongous object end should be within the heap");
+
         for (size_t idx = humongous_start + 1; idx < humongous_end; idx++) {
           check(ShenandoahAsserts::_safe_unknown, obj, _heap->get_region(idx)->is_humongous_continuation(),
                  "Humongous object is in continuation that fits it");
@@ -564,7 +571,7 @@ private:
 
     uint32_t start_index = r->humongous_start_region();
     if (r->is_humongous()) {
-      verify(r, start_index != ShenandoahHeapRegion::UndefinedRegionIndex,
+      verify(r, start_index != ShenandoahHeapRegion::undefined_region_index(),
              "Humongous region must have a valid start region index");
 
       if (r->is_humongous_start()) {
@@ -578,7 +585,7 @@ private:
         }
       }
     } else {
-      verify(r, start_index == ShenandoahHeapRegion::UndefinedRegionIndex,
+      verify(r, start_index == ShenandoahHeapRegion::undefined_region_index(),
              "Non-humongous region should have an undefined region index");
     }
 

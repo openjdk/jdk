@@ -172,7 +172,6 @@ public:
   static int region_states_num() {
     return _REGION_STATES_NUM;
   }
-  static const uint32_t UndefinedRegionIndex = UINT32_MAX;
 
   // Allowed transitions from the outside code:
   void make_regular_allocation(ShenandoahAffiliation affiliation);
@@ -240,6 +239,7 @@ private:
   static size_t RegionSizeWordsMask;
   static size_t MaxTLABSizeBytes;
   static size_t MaxTLABSizeWords;
+  static uint32_t UndefinedRegionIndex;
 
   // NOTE: This class is allocated specially by ShenandoahHeap, starting on cache line
   // boundary. We have to carefully manage the order of these fields and the total density
@@ -358,6 +358,10 @@ public:
 
   inline static size_t region_size_words_mask() {
     return ShenandoahHeapRegion::RegionSizeWordsMask;
+  }
+
+  inline static size_t undefined_region_index() {
+    return UndefinedRegionIndex;
   }
 
   // Convert to jint with sanity checking

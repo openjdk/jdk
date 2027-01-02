@@ -168,16 +168,23 @@ public:
         region->increase_live_data_alloc_words(invisible_root_word_size);
       } else if (region->is_humongous_start()) {
         DEBUG_ONLY(size_t total_live_words = 0;)
-        do {
-          size_t current = region->get_live_data_words();
-          size_t region_used_words = region->used() >> LogHeapWordSize;
+        size_t start_index = region->index();
+        size_t index = start_index;
+        while (index < heap->num_regions()) {
+          ShenandoahHeapRegion* r = heap->get_region(index);
+          if (index != start_index && !r->is_humongous_continuation()) {
+            break;
+          }
+          index++;
+
+          size_t current = r->get_live_data_words();
+          size_t region_used_words = r->used() >> LogHeapWordSize;
           DEBUG_ONLY(total_live_words += region_used_words;)
           assert(current == 0 || current == region_used_words, "Must be");
           if (current == 0) {
-            region->increase_live_data_alloc_words(region_used_words);
+            r->increase_live_data_alloc_words(region_used_words);
           }
-          region = heap->get_region(region->index() + 1);
-        } while (region != nullptr && region->is_humongous_continuation());
+        }
         assert(total_live_words == invisible_root_word_size, "Must be");
       }
     }

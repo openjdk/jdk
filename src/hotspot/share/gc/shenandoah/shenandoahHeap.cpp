@@ -350,12 +350,14 @@ jint ShenandoahHeap::initialize() {
   _aux_bit_map.initialize(_heap_region, _aux_bitmap_region);
 
   //
-  // Create regions and region sets
+  // Create regions and region sets.
+  // Reserve 2x more memory, but commit only bottom half.
+  // This provides guard memory for catching near out-of-bounds region accesses.
   //
   size_t region_granule = align_up(sizeof(ShenandoahHeapRegion), SHENANDOAH_CACHE_LINE_SIZE);
   assert(region_granule == 2 * SHENANDOAH_CACHE_LINE_SIZE,
          "Performance: should take exactly two cache lines: %zu", region_granule);
-  size_t region_storage_size_orig = region_granule * _num_regions;
+  size_t region_storage_size_orig = region_granule * (_num_regions * 2);
   size_t region_storage_size = align_up(region_storage_size_orig,
                                         MAX2(region_page_size, os::vm_allocation_granularity()));
 
@@ -366,7 +368,7 @@ jint ShenandoahHeap::initialize() {
                                           region_storage.size(), region_storage.page_size());
   MemTracker::record_virtual_memory_tag(region_storage, mtGC);
   if (!region_storage.special()) {
-    os::commit_memory_or_exit(region_storage.base(), region_storage_size, region_page_size, false,
+    os::commit_memory_or_exit(region_storage.base(), region_storage_size / 2, region_page_size, false,
                               "Cannot commit region memory");
   }
   _region_storage_base = region_storage.base();
@@ -1531,17 +1533,21 @@ size_t ShenandoahHeap::trash_humongous_region_at(ShenandoahHeapRegion* start) co
 
   // Do not try to get the size of this humongous object. STW collections will
   // have already unloaded classes, so an unmarked object may have a bad klass pointer.
-  ShenandoahHeapRegion* region = start;
-  size_t index = region->index();
-  do {
+  size_t start_index = start->index();
+  size_t index = start_index;
+  while (index < num_regions()) {
+    ShenandoahHeapRegion* region = get_region(index);
+    if (index != start_index && !region->is_humongous_continuation()) {
+      break;
+    }
+    index++;
     assert(region->is_humongous(), "Expect correct humongous start or continuation");
     assert(!region->is_cset(), "Humongous region should not be in collection set");
     region->make_trash_immediate();
-    region = get_region(++index);
-  } while (region != nullptr && region->is_humongous_continuation());
+  }
 
   // Return number of regions trashed
-  return index - start->index();
+  return index - start_index;
 }
 
 class ShenandoahCheckCleanGCLABClosure : public ThreadClosure {
