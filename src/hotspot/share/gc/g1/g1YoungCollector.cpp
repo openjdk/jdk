@@ -997,6 +997,7 @@ void G1YoungCollector::make_pending_list_reachable() {
 }
 
 void G1YoungCollector::process_discovered_references(G1ParScanThreadStateSet* per_thread_states) {
+  GCTraceTime(Debug, gc, phases) debug("Reference Processing", gc_timer_stw());
   Ticks start = Ticks::now();
 
   ReferenceProcessor* rp = ref_processor_stw();
