@@ -37,6 +37,7 @@
 #include "utilities/align.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/globalDefinitions.hpp"
+#include "utilities/macros.hpp"
 #include "utilities/powerOfTwo.hpp"
 
 // ShenandoahTask
@@ -273,8 +274,8 @@ public:
 //
 
 class ShenandoahTaskQueueSegment;
-class ShenandoahTaskQueueStack;
 class ShenandoahTaskQueueSet;
+class ShenandoahTaskQueueStack;
 
 class ShenandoahTaskQueue {
   friend class ShenandoahTaskQueueSet;

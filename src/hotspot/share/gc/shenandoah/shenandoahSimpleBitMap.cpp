@@ -24,6 +24,9 @@
  */
 
 #include "gc/shenandoah/shenandoahSimpleBitMap.inline.hpp"
+#include "memory/allocation.hpp"
+#include "nmt/memTag.hpp"
+#include "utilities/align.hpp"
 
 ShenandoahSimpleBitMap::ShenandoahSimpleBitMap(idx_t num_bits) :
     _num_bits(num_bits),

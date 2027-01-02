@@ -23,13 +23,15 @@
  *
  */
 
-
+#include "cppstdlib/new.hpp"
 #include "gc/shared/suspendibleThreadSet.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahTaskqueue.inline.hpp"
 #include "logging/log.hpp"
 #include "memory/memoryReserver.hpp"
+#include "nmt/memTag.hpp"
 #include "runtime/atomicAccess.hpp"
+#include "runtime/mutex.hpp"
 #include "runtime/mutexLocker.hpp"
 #include "runtime/os.hpp"
 #include "utilities/align.hpp"

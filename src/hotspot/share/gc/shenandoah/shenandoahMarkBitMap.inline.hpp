@@ -31,6 +31,8 @@
 #include "runtime/atomicAccess.hpp"
 #include "utilities/count_leading_zeros.hpp"
 #include "utilities/count_trailing_zeros.hpp"
+#include "utilities/debug.hpp"
+#include "utilities/globalDefinitions.hpp"
 
 inline size_t ShenandoahMarkBitMap::address_to_index(const HeapWord* addr) const {
   return (pointer_delta(addr, _covered.start()) << 1) >> _shift;

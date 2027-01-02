@@ -30,9 +30,12 @@
 #include "gc/shenandoah/shenandoahNumberSeq.hpp"
 #include "jfr/jfrEvents.hpp"
 #include "memory/allocation.hpp"
+#include "nmt/memTag.hpp"
+#include "utilities/debug.hpp"
+#include "utilities/globalDefinitions.hpp"
 
-class ShenandoahCollectorPolicy;
 class outputStream;
+class ShenandoahCollectorPolicy;
 
 #define SHENANDOAH_WORKER_PHASE_DO(NAME_PREFIX, DESC_PREFIX, f)             \
   f(NAME_PREFIX ## Work,                 DESC_PREFIX "Work",        false)  \

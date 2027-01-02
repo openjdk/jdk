@@ -30,8 +30,12 @@
 #include "gc/shenandoah/shenandoahLock.hpp"
 #include "gc/shenandoah/shenandoahPadding.hpp"
 #include "memory/allocation.hpp"
+#include "nmt/memTag.hpp"
 #include "runtime/atomic.hpp"
+#include "utilities/debug.hpp"
+#include "utilities/globalDefinitions.hpp"
 #include "utilities/growableArray.hpp"
+#include "utilities/macros.hpp"
 
 class BarrierSetNMethod;
 
@@ -198,10 +202,7 @@ private:
   // Rebuild table and replace current one
   void rebuild(int size);
 
-  bool is_full() const {
-    assert(_index <= _list->size(), "Sanity");
-    return _index == _list->size();
-  }
+  inline bool is_full() const;
 
   ShenandoahNMethod* at(int index) const;
   int  index_of(nmethod* nm) const;

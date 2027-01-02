@@ -28,6 +28,7 @@
 // No shenandoahPrefetch.hpp
 
 #include "memory/allStatic.hpp"
+#include "oops/oopsHierarchy.hpp"
 #include "runtime/prefetch.inline.hpp"
 
 // Utility to centralize prefetching decisions.
@@ -67,8 +68,8 @@
 //
 class ShenandoahPrefetch : AllStatic {
 public:
-  static void prefetch(oop obj) {
-    void* addr = obj->base_addr();
+  static void prefetch(const oop& obj) {
+    void* addr = (void*)(CHECK_UNHANDLED_OOPS_ONLY((oopDesc*))obj);
     Prefetch::read(addr, 0);
     Prefetch::read(addr, 32);
   }
