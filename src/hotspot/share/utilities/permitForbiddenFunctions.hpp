@@ -68,6 +68,21 @@ inline void free(void* ptr) { return ::free(ptr); }
 inline void* calloc(size_t nmemb, size_t size) { return ::calloc(nmemb, size); }
 inline void* realloc(void* ptr, size_t size) { return ::realloc(ptr, size); }
 
+inline int isalnum(int ch)  { return ::isalnum(ch); }
+inline int isalpha(int ch)  { return ::isalpha(ch); }
+inline int isblank(int ch)  { return ::isblank(ch); }
+inline int iscntrl(int ch)  { return ::iscntrl(ch); }
+inline int isdigit(int ch)  { return ::isdigit(ch); }
+inline int isgraph(int ch)  { return ::isgraph(ch); }
+inline int islower(int ch)  { return ::islower(ch); }
+inline int isprint(int ch)  { return ::isprint(ch); }
+inline int ispunct(int ch)  { return ::ispunct(ch); }
+inline int isspace(int ch)  { return ::isspace(ch); }
+inline int isupper(int ch)  { return ::isupper(ch); }
+inline int isxdigit(int ch) { return ::isxdigit(ch); }
+inline int tolower(int ch)  { return ::tolower(ch); }
+inline int toupper(int ch)  { return ::toupper(ch); }
+
 inline char* strdup(const char* s) { return ::strdup(s); }
 
 MACOS_AARCH64_ONLY( \

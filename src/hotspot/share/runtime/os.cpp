@@ -71,6 +71,7 @@
 #include "services/attachListener.hpp"
 #include "services/threadService.hpp"
 #include "utilities/align.hpp"
+#include "utilities/characters.hpp"
 #include "utilities/checkedCast.hpp"
 #include "utilities/count_trailing_zeros.hpp"
 #include "utilities/defaultStream.hpp"
@@ -945,7 +946,7 @@ static void print_ascii_form(stringStream& ascii_form, uint64_t value, int units
   for (int i = 0; i < unitsize; i++) {
     const int idx = LITTLE_ENDIAN_ONLY(i) BIG_ENDIAN_ONLY(sizeof(u.v) - unitsize + i);
     const uint8_t c = u.c[idx];
-    ascii_form.put(isprint(c) && isascii(c) ? c : '.');
+    ascii_form.put(Characters::isprint(c) && Characters::is_ascii(c) ? c : '.');
   }
 }
 
