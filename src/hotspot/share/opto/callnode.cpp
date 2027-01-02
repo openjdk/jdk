@@ -1089,6 +1089,7 @@ bool CallJavaNode::cmp( const Node &n ) const {
 }
 
 void CallJavaNode::copy_call_debug_info(PhaseIterGVN* phase, SafePointNode* sfpt) {
+  CallNode::copy_call_debug_info(phase, sfpt);
   // Copy debug information and adjust JVMState information
   uint old_dbg_start = sfpt->is_Call() ? sfpt->as_Call()->tf()->domain_sig()->cnt() : (uint)TypeFunc::Parms+1;
   uint new_dbg_start = tf()->domain_sig()->cnt();
@@ -1123,6 +1124,9 @@ void CallJavaNode::copy_call_debug_info(PhaseIterGVN* phase, SafePointNode* sfpt
     jvms->set_monoff(jvms->monoff()+jvms_adj);
     jvms->set_scloff(jvms->scloff()+jvms_adj);
     jvms->set_endoff(jvms->endoff()+jvms_adj);
+  }
+  if (sfpt->is_CallJava()) {
+    set_arg_escape(sfpt->as_CallJava()->arg_escape());
   }
 }
 
