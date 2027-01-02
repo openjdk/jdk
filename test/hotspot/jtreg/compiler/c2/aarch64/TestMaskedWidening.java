@@ -65,6 +65,13 @@ public class TestMaskedWidening {
     }
 
     @Test
+    @IR(counts = {I2L_ANDI, "1"}, failOn = {I2L}, phase = CompilePhase.FINAL_CODE)
+    static long maskNonContiguousLongImmediate(long value) {
+        // This mask can be encoded in andw, but not in the 64-bit form.
+        return (long) (int) value & 0x0f0f0f0fL;
+    }
+
+    @Test
     @IR(counts = {I2L, "1"}, failOn = {I2L_ANDI}, phase = CompilePhase.FINAL_CODE)
     static long maskNegativeImmediate(long value) {
         return (int) value & -8;
@@ -76,7 +83,8 @@ public class TestMaskedWidening {
         return (int) value & 0x12345678;
     }
 
-    @Run(test = {"maskImmediate", "maskNonContiguousImmediate", "maskNegativeImmediate", "maskOutOfRangeImmediate"})
+    @Run(test = {"maskImmediate", "maskNonContiguousImmediate", "maskNonContiguousLongImmediate",
+                 "maskNegativeImmediate", "maskOutOfRangeImmediate"})
     static void runTests() {
         for (long value : VALUES) {
             verify(value);
@@ -87,6 +95,7 @@ public class TestMaskedWidening {
     static void verify(long value) {
         Asserts.assertEQ(maskImmediate(value), (long) ((int) value & 0x7ff));
         Asserts.assertEQ(maskNonContiguousImmediate(value), (long) ((int) value & 0x0f0f0f0f));
+        Asserts.assertEQ(maskNonContiguousLongImmediate(value), value & 0x0f0f0f0fL);
         Asserts.assertEQ(maskNegativeImmediate(value), (long) ((int) value & -8));
         Asserts.assertEQ(maskOutOfRangeImmediate(value), (long) ((int) value & 0x12345678));
     }

@@ -89,6 +89,29 @@ public class AndLNodeIdealizationTests {
         Asserts.assertEQ(a & 0xFFFFFFFFL, test11(a));
     }
 
+    @Run(test = { "test12", "test13", "test14", "test15" })
+    public void runMethodConvL2I() {
+        long a = RunInfo.getRandom().nextLong();
+
+        assertResultConvL2I(0);
+        assertResultConvL2I(1);
+        assertResultConvL2I(-1);
+        assertResultConvL2I(Integer.MIN_VALUE);
+        assertResultConvL2I(0x0000_0000_7FFF_FFFFL);
+        assertResultConvL2I(0x0000_0000_FFFF_FFFFL);
+        assertResultConvL2I(0x7FFF_FFFF_0000_0001L);
+        assertResultConvL2I(0x8000_0000_8000_0000L);
+        assertResultConvL2I(a);
+    }
+
+    @DontCompile
+    public void assertResultConvL2I(long a) {
+        Asserts.assertEQ((long)(int)a & 0xFFFFL, test12(a));
+        Asserts.assertEQ((long)(int)a & 0x8000_0001L, test13(a));
+        Asserts.assertEQ((long)(int)a & 0xFFFFFFFFL, test14(a));
+        Asserts.assertEQ((long)(int)a & 0x1_0000_FFFFL, test15(a));
+    }
+
     @Test
     @IR(failOn = { IRNode.AND })
     @IR(counts = { IRNode.OR, "1",
@@ -171,5 +194,43 @@ public class AndLNodeIdealizationTests {
     // sign extension of a 32-bit value, so the result must stay zero extended
     public long test11(int a) {
         return a & 0xFFFFFFFFL;
+    }
+
+    @Test
+    @IR(counts = { IRNode.AND_I, "1",
+                   IRNode.CONV_I2L, "1",
+                   IRNode.CONV_L2I, "1" })
+    @IR(failOn = { IRNode.AND_L })
+    // The mask fits in a signed int, so prefer commuting the AND with ConvI2L
+    // over removing the conversions.
+    public long test12(long a) {
+        return (long)(int)a & 0xFFFFL;
+    }
+
+    @Test
+    @IR(counts = { IRNode.AND_L, "1" })
+    @IR(failOn = { IRNode.CONV_I2L, IRNode.CONV_L2I })
+    // Checks ConvI2L(ConvL2I(a)) & 0x80000001 => a & 0x80000001: bit 31 is
+    // kept but bits 32..63 are cleared, so the sign extension is invisible
+    public long test13(long a) {
+        return (long)(int)a & 0x8000_0001L;
+    }
+
+    @Test
+    @IR(counts = { IRNode.AND_L, "1" })
+    @IR(failOn = { IRNode.CONV_I2L, IRNode.CONV_L2I })
+    // The full low-word mask also allows both conversions to be dropped.
+    public long test14(long a) {
+        return (long)(int)a & 0xFFFFFFFFL;
+    }
+
+    @Test
+    @IR(counts = { IRNode.AND_L, "1",
+                   IRNode.CONV_I2L, "1",
+                   IRNode.CONV_L2I, "1" })
+    // Checks that ConvI2L(ConvL2I(a)) & 0x10000FFFF is not simplified: the
+    // mask keeps bit 32
+    public long test15(long a) {
+        return (long)(int)a & 0x1_0000_FFFFL;
     }
 }
