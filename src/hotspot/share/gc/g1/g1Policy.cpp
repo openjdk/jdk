@@ -588,6 +588,9 @@ void G1Policy::record_full_collection_start() {
   collector_state()->set_in_full_gc();
   candidates()->clear();
   _g1h->humongous_card_set_groups()->clear();
+  // Full GC leaves the young generation empty, so discard the previous survivor
+  // age distribution.
+  _survivors_age_table.clear();
 }
 
 void G1Policy::record_full_collection_end(size_t allocation_word_size) {
