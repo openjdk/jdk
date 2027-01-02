@@ -90,7 +90,7 @@ final class LazyCollections {
         }
 
         private E getSlowPath(int i) {
-            return orElseComputeSlowPath(elements, i, mutexes, throwables, i, functionHolder);
+            return orElseComputeSlowPath(true, elements, i, mutexes, throwables, i, functionHolder);
         }
 
         @Override
@@ -439,7 +439,7 @@ final class LazyCollections {
             if (v != null) {
                 return v;
             }
-            return orElseComputeSlowPath(values, index, mutexes, throwables, key, functionHolder);
+            return orElseComputeSlowPath(false, values, index, mutexes, throwables, key, functionHolder);
         }
 
         @jdk.internal.vm.annotation.TrustFinalFields
@@ -769,7 +769,9 @@ final class LazyCollections {
 
 
     @SuppressWarnings("unchecked")
-    private static <T> T orElseComputeSlowPath(final T[] array,
+    private static <T> T orElseComputeSlowPath(
+                                       boolean fromList,
+                                       final T[] array,
                                        final int index,
                                        final Mutexes mutexes,
                                        final Throwables throwables,
@@ -794,11 +796,10 @@ final class LazyCollections {
             if (t == null) {
                 throwIfPreviousException(index, throwables, input);
                 try {
-                    final T newValue = switch (functionHolder.function()) {
-                        case IntFunction<?> iFun -> (T) iFun.apply((int) input);
-                        case Function<?, ?> fun  -> ((Function<Object, T>) fun).apply(input);
-                        default                  -> throw cannotReachHere(functionHolder, input);
-                    };
+                    final Object function = functionHolder.function();
+                    final T newValue = fromList
+                            ? ((IntFunction<T>) function).apply((int) input)
+                            : ((Function<Object, T>) function).apply(input);
                     Objects.requireNonNull(newValue);
 
                     // The mutex is not reentrant so we know newValue should be returned

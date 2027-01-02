@@ -143,6 +143,27 @@ final class LazyMapTest {
         assertNull(lazy.get(Value.ILLEGAL_BETWEEN));
     }
 
+    @Test
+    void computingFunctionImplementsBothFunAndIntFun() {
+        final class Mapper implements Function<Object, String>, IntFunction<String> {
+            @Override
+            public String apply(Object key) {
+                return "key " + key;
+            }
+
+            @Override
+            public String apply(int index) {
+                return "index " + index;
+            }
+        }
+
+        var mapper = new Mapper();
+        assertAll(
+                () -> assertEquals("key 0", Map.ofLazy(Set.of(0), mapper).get(0)),
+                () -> assertEquals("key " + KEY, Map.ofLazy(EnumSet.of(KEY), mapper).get(KEY)),
+                () -> assertEquals("index 0", List.ofLazy(1, mapper).get(0)));
+    }
+
     @ParameterizedTest
     @MethodSource("nonEmptySets")
     void getOrDefault(Set<Value> set) {
