@@ -24,6 +24,7 @@
 
 #include "ci/ciObjArrayKlass.hpp"
 #include "compiler/compileLog.hpp"
+#include "cppstdlib/cmath.hpp"
 #include "gc/shared/barrierSet.hpp"
 #include "gc/shared/c2/barrierSetC2.hpp"
 #include "memory/allocation.inline.hpp"
@@ -2116,9 +2117,9 @@ const Type* AbsNode::Value(PhaseGVN* phase) const {
     return integral_abs_value(tl);
   }
   case Type::FloatCon:
-    return TypeF::make(abs(t1->getf()));
+    return TypeF::make(std::abs(t1->getf()));
   case Type::DoubleCon:
-    return TypeD::make(abs(t1->getd()));
+    return TypeD::make(std::abs(t1->getd()));
   default:
     break;
   }

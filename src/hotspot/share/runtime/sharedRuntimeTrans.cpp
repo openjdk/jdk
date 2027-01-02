@@ -22,6 +22,7 @@
  *
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "cppstdlib/limits.hpp"
 #include "jni.h"
 #include "runtime/interfaceSupport.inline.hpp"
@@ -508,7 +509,7 @@ static double __ieee754_pow(double x, double y) {
     }
   }
 
-  ax   = fabsd(x);
+  ax   = std::abs(x);
   /* special value of x */
   if(lx==0) {
     if(ix==0x7ff00000||ix==0||ix==0x3ff00000){

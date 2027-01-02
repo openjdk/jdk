@@ -34,6 +34,7 @@
 #include "compiler/compileTask.hpp"
 #include "compiler/disassembler.hpp"
 #include "compiler/oopMap.hpp"
+#include "cppstdlib/cstdlib.hpp"
 #include "gc/shared/barrierSet.hpp"
 #include "gc/shared/barrierSetAssembler.hpp"
 #include "gc/shared/cardTableBarrierSet.hpp"
@@ -4094,7 +4095,7 @@ bool MacroAssembler::ldst_can_merge(T rt,
 
   int64_t cur_offset = adr.offset();
   int64_t prev_offset = prev_ldst->offset();
-  size_t diff = abs(cur_offset - prev_offset);
+  size_t diff = std::abs(cur_offset - prev_offset);
   if (diff != prev_size_in_bytes) {
     return false;
   }

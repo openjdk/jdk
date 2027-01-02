@@ -22,6 +22,7 @@
  *
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/g1/g1Analytics.hpp"
 #include "gc/g1/g1CollectedHeap.inline.hpp"
 #include "gc/g1/g1HeapSizingPolicy.hpp"
@@ -289,7 +290,7 @@ size_t G1HeapSizingPolicy::young_collection_resize_amount(bool& expand, size_t a
   }
   // Delta is negative when shrinking, but the calculation of the resize amount
   // always expects an absolute value. Do that here unconditionally.
-  delta = fabsd(delta);
+  delta = std::abs(delta);
 
   int count_threshold_for_shrink = (int)G1CPUUsageShrinkThreshold;
 

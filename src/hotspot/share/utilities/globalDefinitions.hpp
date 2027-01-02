@@ -636,14 +636,6 @@ const bool support_IRIW_for_not_multiple_copy_atomic_cpu = PPC64_ONLY(true) NOT_
 //----------------------------------------------------------------------------------------------------
 // Miscellaneous
 
-// 6302670 Eliminate Hotspot __fabsf dependency
-// All fabs() callers should call this function instead, which will implicitly
-// convert the operand to double, avoiding a dependency on __fabsf which
-// doesn't exist in early versions of Solaris 8.
-inline double fabsd(double value) {
-  return fabs(value);
-}
-
 // Returns numerator/denominator as percentage value from 0 to 100. If denominator
 // is zero, return 0.0.
 template<typename T>

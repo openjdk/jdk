@@ -22,6 +22,7 @@
  *
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "jni.h"
 #include "runtime/interfaceSupport.inline.hpp"
 #include "runtime/sharedRuntime.hpp"
@@ -420,7 +421,7 @@ static int __ieee754_rem_pio2(double x, double *y) {
     }
   }
   if(ix<=0x413921fb) { /* |x| ~<= 2^19*(pi/2), medium size */
-    t  = fabsd(x);
+    t  = std::abs(x);
     n  = (int) (t*invpio2+half);
     fn = (double)n;
     r  = t-fn*pio2_1;
@@ -654,7 +655,7 @@ static double __kernel_tan(double x, double y, int iy)
   if(ix<0x3e300000) {                     /* x < 2**-28 */
     if((int)x==0) {                       /* generate inexact */
       if (((ix | low(x)) | (iy + 1)) == 0)
-        return one / fabsd(x);
+        return one / std::abs(x);
       else {
         if (iy == 1)
           return x;
