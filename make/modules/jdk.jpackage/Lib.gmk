@@ -33,6 +33,10 @@ JPACKAGE_OUTPUT_DIR := \
 JPACKAGE_CFLAGS_windows := -DUNICODE -D_UNICODE
 JPACKAGE_CXXFLAGS_windows := -EHsc $(JPACKAGE_CFLAGS_windows)
 
+# The app launchers use the same manifest as the standard JDK launchers
+JPACKAGE_LAUNCHER_MANIFEST := \
+    $(TOPDIR)/src/java.base/windows/native/launcher/java.manifest
+
 ################################################################################
 ## Build jpackageapplauncher
 ################################################################################
@@ -68,7 +72,7 @@ $(eval $(call SetupJdkExecutable, BUILD_JPACKAGEAPPLAUNCHER, \
     LIBS_macosx := -framework Cocoa, \
     LIBS_windows := msi.lib ole32.lib shell32.lib shlwapi.lib user32.lib, \
     LIBS_linux := $(LIBDL) $(LIBPTHREAD), \
-    MANIFEST := $(JAVA_MANIFEST), \
+    MANIFEST := $(JPACKAGE_LAUNCHER_MANIFEST), \
     MANIFEST_VERSION := $(VERSION_NUMBER_FOUR_POSITIONS) \
 ))
 
@@ -181,7 +185,7 @@ ifeq ($(call isTargetOs, windows), true)
       CXXFLAGS_windows := -MT $(JPACKAGE_CXXFLAGS_windows), \
       LD_SET_ORIGIN := false, \
       LIBS_windows := msi.lib ole32.lib shell32.lib shlwapi.lib user32.lib, \
-      MANIFEST := $(JAVA_MANIFEST), \
+      MANIFEST := $(JPACKAGE_LAUNCHER_MANIFEST), \
       MANIFEST_VERSION := $(VERSION_NUMBER_FOUR_POSITIONS) \
   ))
 
