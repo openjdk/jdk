@@ -6178,12 +6178,17 @@ void MacroAssembler::adc(Register dst, Register src1, Register src2, Register ca
   add(dst, dst, carry);
 }
 
-void MacroAssembler::add2_with_carry(Register final_dest_hi, Register dest_hi, Register dest_lo,
-                                     Register src1, Register src2, Register carry) {
-  cad(dest_lo, dest_lo, src1, carry);
-  add(dest_hi, dest_hi, carry);
-  cad(dest_lo, dest_lo, src2, carry);
-  add(final_dest_hi, dest_hi, carry);
+// carry:lo = hi:lo + carry + src, where hi:lo must hold a full 64x64-bit product
+// and carry and src can be any 64-bit values. The sum always fits in 128 bits since
+// (2^64 - 1)^2 + 2 * (2^64 - 1) = 2^128 - 1. Clobbers src.
+void MacroAssembler::add_to_product_with_carry(Register carry, Register hi,
+                                               Register lo, Register src) {
+  assert_different_registers(carry, hi, lo, src);
+
+  cad(lo, lo, carry, carry);
+  add(carry, hi, carry);
+  cad(lo, lo, src, src);
+  add(carry, carry, src);
 }
 
 /**
@@ -6306,17 +6311,11 @@ void MacroAssembler::multiply_128_x_128_loop(Register y, Register z,
   mul(tmp, product_hi, yz_idx2); //  yz_idx2 * product_hi -> carry2:tmp
   mulhu(carry2, product_hi, yz_idx2);
 
-  cad(tmp3, tmp3, carry, carry);
-  add(tmp4, tmp4, carry);
-  cad(tmp3, tmp3, t0, t0);
-  add(t0, tmp4, t0);
-  cad(tmp4, tmp, t0, t0);
-  add(carry, carry2, t0);
-  cad(tmp4, tmp4, t1, carry2);
-  add(carry, carry, carry2);
+  add_to_product_with_carry(carry, tmp4, tmp3, t0);
+  add_to_product_with_carry(carry, carry2, tmp, t1);
 
   ror(tmp3, tmp3, 32); // convert little-endian to big-endian
-  ror(tmp4, tmp4, 32);
+  ror(tmp4, tmp, 32);
   sd(tmp4, Address(tmp6, 0));
   sd(tmp3, Address(tmp6, wordSize));
 
@@ -6342,7 +6341,7 @@ void MacroAssembler::multiply_128_x_128_loop(Register y, Register z,
   ld(yz_idx2, Address(t0, 0));
   ror(yz_idx2, yz_idx2, 32, tmp);
 
-  add2_with_carry(carry, tmp4, tmp3, carry, yz_idx2, tmp);
+  add_to_product_with_carry(carry, tmp4, tmp3, yz_idx2);
 
   ror(tmp3, tmp3, 32, tmp);
   sd(tmp3, Address(t0, 0));
@@ -6360,12 +6359,11 @@ void MacroAssembler::multiply_128_x_128_loop(Register y, Register z,
   shift_left_add(t0, idx, z, LogBytesPerInt);
   lwu(tmp4, Address(t0, 0));
 
-  add2_with_carry(carry2, carry2, tmp3, tmp4, carry, t0);
+  add_to_product_with_carry(carry, carry2, tmp3, tmp4);
 
-  shift_left_add(t0, idx, z, LogBytesPerInt);
   sw(tmp3, Address(t0, 0));
 
-  slli(t0, carry2, 32);
+  slli(t0, carry, 32);
   srli(carry, tmp3, 32);
   orr(carry, carry, t0);
 

@@ -1506,8 +1506,7 @@ INSN(sd_release, sd, sd_rl);
                  Register m, Register tmp1, Register tmp2);
   void cad(Register dst, Register src1, Register src2, Register carry);
   void adc(Register dst, Register src1, Register src2, Register carry);
-  void add2_with_carry(Register final_dest_hi, Register dest_hi, Register dest_lo,
-                       Register src1, Register src2, Register carry);
+  void add_to_product_with_carry(Register carry, Register hi, Register lo, Register src);
   void multiply_64_x_64_loop(Register x, Register xstart, Register x_xstart,
                              Register y, Register y_idx, Register z,
                              Register carry, Register product,
