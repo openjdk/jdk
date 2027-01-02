@@ -128,7 +128,8 @@ FileMapInfo* AOTMetaspace::_output_mapinfo = nullptr;
 //     rw  - read-write metadata
 //     ro  - read-only metadata and read-only tables
 //     hp  - heap region
-//     bm  - bitmap for relocating the above 7 regions.
+//     ac  - aot code
+//     bm  - bitmap for relocating the above regions.
 //
 // The rw and ro regions are linearly allocated, in the order of rw->ro.
 // These regions are aligned with AOTMetaspace::core_region_alignment().
@@ -798,6 +799,8 @@ char* VM_PopulateDumpSharedSpace::dump_read_only_tables(AOTClassLocationConfig*&
 }
 
 void VM_PopulateDumpSharedSpace::doit() {
+  // Verify the training data before applying the archive's class exclusion rules.
+  TrainingData::init_dumptime_table();
   CDSConfig::set_is_at_aot_safepoint(true);
 
   if (!CDSConfig::is_dumping_with_input_archive()) {
@@ -807,9 +810,11 @@ void VM_PopulateDumpSharedSpace::doit() {
   DEBUG_ONLY(AOTSystemDictionary::NoClassLoadingMark nclm);
 
   _pending_method_handle_intrinsics = new (mtClassShared) GrowableArray<Method*>(256, mtClassShared);
-  if (CDSConfig::is_dumping_method_handles()) {
-    // When dumping AOT-linked classes, some classes may have direct references to a method handle
-    // intrinsic. The easiest thing is to save all of them into the AOT cache.
+  if (CDSConfig::is_dumping_aot_configuration() || CDSConfig::is_dumping_aot_linked_classes()) {
+    // (a) Save all method handle intrinsics in the AOT config file, as we need them
+    //     for doing AOT compilation during the assembly phase.
+    // (b) When dumping AOT-linked classes, some classes may have direct references to a method handle
+    //     intrinsic. The easiest thing is to save all of them into the AOT cache.
     SystemDictionary::get_all_method_handle_intrinsics(_pending_method_handle_intrinsics);
   }
 
@@ -1185,7 +1190,6 @@ void AOTMetaspace::dump_static_archive_impl(StaticArchiveBuilder& builder, TRAPS
   // are implemented by K are not verified.
   link_shared_classes(CHECK);
   log_info(aot)("Rewriting and linking classes: done");
-  TrainingData::init_dumptime_table(CHECK); // captures TrainingDataSetLocker
 
   if (CDSConfig::is_dumping_regenerated_lambdaform_invokers()) {
     LambdaFormInvokers::regenerate_holder_classes(CHECK);
@@ -1227,7 +1231,7 @@ void AOTMetaspace::dump_static_archive_impl(StaticArchiveBuilder& builder, TRAPS
       CDSConfig::disable_dumping_aot_code();
     }
     // Write the contents to AOT code region before packing the region
-    if (AOTCodeCache::dump()) {
+    if (AOTCodeCache::dump(_output_mapinfo->aot_code_header())) {
       log_info(aot)("Dumped AOT code Cache");
     }
     builder.end_ac_region();

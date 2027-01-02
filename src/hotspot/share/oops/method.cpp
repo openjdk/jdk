@@ -761,15 +761,20 @@ int Method::extra_stack_words() {
 // ValueKlass the method is declared to return. This must not
 // safepoint as it is called with references live on the stack at
 // locations the GC is unaware of.
-ValueKlass* Method::returns_value_type() const {
+ValueKlass* Method::returned_value_klass() const {
   assert(ValueTypeReturnedAsFields, "Value types should never be returned as fields");
-  if (is_native()) {
-    return nullptr;
-  }
   NoSafepointVerifier nsv;
   SignatureStream ss(signature());
   ss.skip_to_return_type();
   return ss.as_value_klass(method_holder());
+}
+
+bool Method::may_return_value_type() const {
+  assert(ValueTypeReturnedAsFields, "Value types should never be returned as fields");
+  NoSafepointVerifier nsv;
+  SignatureStream ss(signature());
+  ss.skip_to_return_type();
+  return ss.maybe_value_klass(method_holder());
 }
 
 bool Method::compute_has_loops_flag() {
@@ -920,7 +925,7 @@ bool Method::is_getter() const {
     default:
       return false;
   }
-  if (ValueTypeReturnedAsFields && returns_value_type() != nullptr) {
+  if (ValueTypeReturnedAsFields && returned_value_klass() != nullptr) {
     // Don't treat this as (trivial) getter method because the
     // value type could be returned in a scalarized form.
     return false;
@@ -986,6 +991,20 @@ bool Method::needs_clinit_barrier() const {
 bool Method::is_object_wait0() const {
   return klass_name() == vmSymbols::java_lang_Object()
          && name() == vmSymbols::wait_name();
+}
+
+bool Method::is_try_init_class() const {
+  return klass_name() == vmSymbols::java_lang_Class()
+         && name() == vmSymbols::tryInitClass_name();
+}
+
+bool Method::is_preemptable_native() const {
+  if (is_object_wait0() || is_try_init_class()) {
+    assert(is_native(), "must be");
+    return true;
+  } else {
+    return false;
+  }
 }
 
 objArrayHandle Method::resolved_checked_exceptions_impl(Method* method, TRAPS) {

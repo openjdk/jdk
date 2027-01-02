@@ -24,7 +24,7 @@
 /*
  * @test
  * @summary Testing ClassFile Verifier.
- * @bug 8333812 8361526
+ * @bug 8333812 8361526 8398691
  * @run junit VerifierSelfTest
  * @run junit/othervm --enable-preview VerifierSelfTest
  */
@@ -624,5 +624,15 @@ class VerifierSelfTest {
                 }));
 
         assertEquals(List.of(), ClassFile.of().verify(bytes));
+    }
+
+    @Test // JDK-8398691
+    void testBridgeMethod() {
+        var bytes = ClassFile.of(StackMapsOption.DROP_STACK_MAPS).build(ClassDesc.of("Test"), clb -> clb
+                .withMethodBody("bridge", MTD_void, ACC_BRIDGE, cob -> {
+                    cob.trying(tb -> tb.return_(), cab -> cab.catchingAll(cb -> cb.athrow()));
+                }));
+        assertIterableEquals(List.of("Expecting a stackmap frame at branch target 1 in Test::bridge() @0"),
+                             ClassFile.of().verify(bytes).stream().map(VerifyError::getMessage).toList());
     }
 }

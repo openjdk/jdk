@@ -226,7 +226,6 @@ bool ShenandoahOldHeuristics::add_old_regions_to_cset(ShenandoahCollectionSet* c
   if (unprocessed_old_collection_candidates() == 0) {
     return false;
   }
-  _first_pinned_candidate = NOT_FOUND;
 
   // The number of old-gen regions that were selected as candidates for collection at the end of the most recent old-gen
   // concurrent marking phase and have not yet been collected is represented by unprocessed_old_collection_candidates().
@@ -841,7 +840,7 @@ void ShenandoahOldHeuristics::adjust_old_garbage_threshold() {
       } else {
         _old_garbage_threshold = ShenandoahOldGarbageThreshold - adjustment_potential / 3;
       }
-      log_info(gc, ergo)("Adjusting old garbage threshold to %lu because Old Generation used regions represents %lu%% of heap",
+      log_info(gc, ergo)("Adjusting old garbage threshold to %zu because Old Generation used regions represents %zu%% of heap",
                    _old_garbage_threshold, percent_used);
     }
   }
