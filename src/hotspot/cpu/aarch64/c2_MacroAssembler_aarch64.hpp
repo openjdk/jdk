@@ -31,8 +31,15 @@
   // Return true if the phase output is in the scratch emit size mode.
   virtual bool in_scratch_emit_size() override;
 
-  void neon_reduce_logical_helper(int opc, bool sf, Register Rd, Register Rn, Register Rm,
-                                  enum shift_kind kind = Assembler::LSL, unsigned shift = 0);
+  void neon_reduce_mul_integral_lanes_helper(Register dst, BasicType bt, FloatRegister vsrc,
+                                             unsigned vector_length_in_bytes,
+                                             FloatRegister vtmp1, FloatRegister vtmp2);
+
+  void reduce_logical_helper(int opc, bool sf, Register Rd, Register Rn, Register Rm,
+                             enum shift_kind kind = Assembler::LSL, unsigned shift = 0);
+
+  void neon_reduce_logical_lanes_helper(int opc, Register dst, BasicType bt, FloatRegister vsrc,
+                                        unsigned vector_length_in_bytes);
 
   // Helper functions for min/max reduction operations
 
@@ -174,10 +181,17 @@
                                 Register isrc, FloatRegister vsrc,
                                 unsigned vector_length_in_bytes, FloatRegister vtmp);
 
+  void neon_reduce_add_integral_lanes(Register dst, BasicType bt, FloatRegister vsrc,
+                                      unsigned vector_length_in_bytes, FloatRegister vtmp);
+
   void neon_reduce_mul_integral(Register dst, BasicType bt,
                                 Register isrc, FloatRegister vsrc,
                                 unsigned vector_length_in_bytes,
                                 FloatRegister vtmp1, FloatRegister vtmp2);
+
+  void neon_reduce_mul_integral_lanes(Register dst, BasicType bt, FloatRegister vsrc,
+                                      unsigned vector_length_in_bytes,
+                                      FloatRegister vtmp1, FloatRegister vtmp2);
 
   void neon_reduce_mul_fp(FloatRegister dst, BasicType bt,
                           FloatRegister fsrc, FloatRegister vsrc,
@@ -189,12 +203,28 @@
   void neon_reduce_logical(int opc, Register dst, BasicType bt, Register isrc,
                            FloatRegister vsrc, unsigned vector_length_in_bytes);
 
+  void neon_reduce_logical_lanes(int opc, Register dst, BasicType bt, FloatRegister vsrc,
+                                 unsigned vector_length_in_bytes);
+
   void neon_reduce_minmax_integral(int opc, Register dst, BasicType bt,
                                    Register isrc, FloatRegister vsrc,
                                    unsigned vector_length_in_bytes, FloatRegister vtmp);
 
+  Condition neon_reduce_minmax_integral_lanes(int opc, Register dst, BasicType bt,
+                                              FloatRegister vsrc, unsigned vector_length_in_bytes,
+                                              FloatRegister vtmp);
+
   void sve_reduce_integral(int opc, Register dst, BasicType bt, Register src1,
                            FloatRegister src2, PRegister pg, FloatRegister tmp);
+
+  void sve_reduce_add_integral_lanes(Register dst, BasicType bt, FloatRegister vsrc,
+                                     PRegister pg, FloatRegister vtmp);
+
+  void sve_reduce_logical_lanes(int opc, Register dst, BasicType bt,
+                                FloatRegister vsrc, PRegister pg, FloatRegister vtmp);
+
+  Condition sve_reduce_minmax_integral_lanes(int opc, Register dst, BasicType bt,
+                                             FloatRegister vsrc, PRegister pg, FloatRegister vtmp);
 
   // Set elements of the dst predicate to true for lanes in the range of
   // [0, lane_cnt), or to false otherwise. The input "lane_cnt" should be
