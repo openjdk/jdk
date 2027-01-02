@@ -276,6 +276,18 @@ void C1_MacroAssembler::build_frame(int frame_size_in_bytes, int bang_size_in_by
   }
 }
 
+void C1_MacroAssembler::build_osr_frame(int frame_size_in_bytes, int bang_size_in_bytes) {
+  assert(bang_size_in_bytes >= frame_size_in_bytes, "stack bang size incorrect");
+
+  // Make sure there is enough stack space for this method's activation.
+  // Note that we do this before creating a frame.
+  generate_stack_overflow_check(bang_size_in_bytes);
+  MacroAssembler::build_frame(frame_size_in_bytes);
+
+  // The caller of the OSR entry point (the interpreter) has already run the
+  // nmethod entry barrier, so the OSR frame is built without one.
+}
+
 void C1_MacroAssembler::verified_entry(bool breakAtEntry) {
   if (breakAtEntry) {
     ebreak();
