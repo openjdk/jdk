@@ -703,8 +703,8 @@ public class Infer {
                         Type captured = types.capture(current);
 
                         for (Type ta : captured.getTypeArguments()) {
-                            if (ta.hasTag(TYPEVAR) && ((TypeVar) ta).isCaptured()) {
-                                params = params.prepend((TypeVar) ta);
+                            if (ta instanceof CapturedType && !params.contains(ta)) {
+                                params = params.prepend(ta);
                                 capturedWildcards = capturedWildcards.prepend(ta);
                             }
                         }
