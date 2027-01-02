@@ -95,6 +95,9 @@ define_pd_global(bool, ValueTypeReturnedAsFields, false);
           "Extend i for r and o for w in the pred/succ flags of fence")          \
   product(bool, AvoidUnalignedAccesses, true,                                    \
           "Avoid generating unaligned memory accesses")                          \
+  product(bool, AvoidVectorIndexedLoadOverlap, false, DIAGNOSTIC,                 \
+          "Use disjoint destination and index registers for RVV gather loads "   \
+          "to work around SiFive erratum MAL-9174 (MAL-9191)")                   \
   product(bool, UseRVA20U64, false, DIAGNOSTIC, "Use RVA20U64 profile")          \
   product(bool, UseRVA22U64, false, DIAGNOSTIC, "Use RVA22U64 profile")          \
   product(bool, UseRVA23U64, false, DIAGNOSTIC, "Use RVA23U64 profile")          \

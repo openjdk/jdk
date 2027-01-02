@@ -58,7 +58,12 @@ class VM_Version : public Abstract_VM_Version {
   // JEDEC encoded as ((bank - 1) << 7) | (0x7f & JEDEC)
   enum VendorId {
     RIVOS   = 0x6cf, // JEDEC: 0x4f, Bank: 14
+    SIFIVE  = 0x489, // JEDEC: 0x89, Bank: 10
     XUANTIE = 0x5b7, // JEDEC: 0x37, Bank: 12
+  };
+
+  enum SiFiveArchitectureId : uint64_t {
+    P870_D_MARCHID = 0x8000000000000109ULL,
   };
 
   enum XuantieArchitectureId : uint64_t {

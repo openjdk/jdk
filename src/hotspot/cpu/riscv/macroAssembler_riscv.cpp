@@ -2186,6 +2186,9 @@ void MacroAssembler::vector_update_crc32(Register crc, Register buf, Register le
     const Register blks = tmp2;
     const Register tmpTable = tmp3, tableN16 = tmp4;
     const VectorRegister vcrc = v4, vword = v8, vtmp = v12;
+    // SiFive MAL-9174: a cached stub can run on a different CPU. Keep
+    // the lookup result disjoint from the indices even at LMUL=4.
+    const VectorRegister vlookup = v16;
     Label VectorLoop;
     Label LastBlock;
 
@@ -2233,9 +2236,9 @@ void MacroAssembler::vector_update_crc32(Register crc, Register buf, Register le
 
         vand_vx(vtmp, vtmp, tmp5);
         vsll_vi(vtmp, vtmp, 2);
-        vluxei32_v(vtmp, tmpTable, vtmp);
+        vluxei32_v(vlookup, tmpTable, vtmp);
 
-        vxor_vv(vcrc, vcrc, vtmp);
+        vxor_vv(vcrc, vcrc, vlookup);
 
         addi(tmp1, tmp1, 1);
       }
