@@ -31,8 +31,15 @@
 #include "gc/g1/g1CollectedHeap.inline.hpp"
 #include "gc/g1/g1OopStarChunkedList.inline.hpp"
 #include "gc/g1/g1RemSet.hpp"
+#include "gc/g1/g1ScannerTaskQueue.hpp"
 #include "oops/access.inline.hpp"
 #include "oops/oop.inline.hpp"
+
+#ifdef ASSERT
+inline bool G1ParScanThreadState::queue_is_empty() const {
+  return _task_queue->is_empty();
+}
+#endif
 
 inline void G1ParScanThreadState::push_on_queue(ScannerTask task) {
   verify_task(task);

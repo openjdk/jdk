@@ -1355,10 +1355,10 @@ G1CollectedHeap::G1CollectedHeap() :
   _stack_chunk_max_size = _humongous_object_threshold_in_words;
 
   uint num_queues = ParallelGCThreads;
-  _task_queues = new G1ScannerTasksQueueSet(num_queues);
+  _task_queues = new G1ScannerTaskQueueSet(num_queues);
 
   for (uint i = 0; i < num_queues; i++) {
-    G1ScannerTasksQueue* q = new G1ScannerTasksQueue();
+    G1ScannerTaskQueue* q = new G1ScannerTaskQueue();
     _task_queues->register_queue(i, q);
   }
 

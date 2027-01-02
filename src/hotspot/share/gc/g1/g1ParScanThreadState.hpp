@@ -34,7 +34,6 @@
 #include "gc/shared/partialArraySplitter.hpp"
 #include "gc/shared/partialArrayState.hpp"
 #include "gc/shared/stringdedup/stringDedup.hpp"
-#include "gc/shared/taskqueue.hpp"
 #include "memory/allocation.hpp"
 #include "oops/oop.hpp"
 #include "utilities/growableArray.hpp"
@@ -44,10 +43,13 @@ class G1CardTable;
 class G1CollectionSet;
 class G1EvacFailureRegions;
 class G1EvacuationRootClosures;
+class G1HeapRegion;
 class G1OopStarChunkedList;
 class G1ParScanThreadStateSet;
 class G1PLABAllocator;
-class G1HeapRegion;
+class G1ScannerTaskQueue;
+class G1ScannerTaskQueueSet;
+class ScannerTask;
 class outputStream;
 
 // A code root pair gathered during code root scanning.
@@ -57,7 +59,7 @@ struct G1CodeRootPair {
 };
 class G1ParScanThreadState : public CHeapObj<mtGC> {
   G1CollectedHeap* _g1h;
-  G1ScannerTasksQueue* _task_queue;
+  G1ScannerTaskQueue* _task_queue;
   G1CardTable* _ct;
   G1EvacuationRootClosures* _closures;
 
@@ -133,7 +135,7 @@ public:
   void set_ref_discoverer(ReferenceDiscoverer* rd) { _scanner.set_ref_discoverer(rd); }
 
 #ifdef ASSERT
-  bool queue_is_empty() const { return _task_queue->is_empty(); }
+  inline bool queue_is_empty() const;
 #endif
 
   void verify_task(narrowOop* task) const NOT_DEBUG_RETURN;
@@ -245,7 +247,7 @@ public:
 
   inline void trim_queue();
   inline void trim_queue_partially();
-  void steal_and_trim_queue(G1ScannerTasksQueueSet *task_queues);
+  void steal_and_trim_queue(G1ScannerTaskQueueSet *task_queues);
 
   Tickspan trim_ticks() const;
   void reset_trim_ticks();
