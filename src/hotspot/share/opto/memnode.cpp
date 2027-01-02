@@ -1544,7 +1544,20 @@ BasicType MemNode::get_reinterpret_variant(BasicType bt) {
 }
 
 bool MemNode::has_reinterpret_variant(const Type* vt) const {
-  return get_reinterpret_variant(value_basic_type()) == vt->basic_type();
+  // Only ordinary scalar loads and stores have equivalent reinterpret variants.
+  switch (Opcode()) {
+    case Op_LoadI:
+    case Op_LoadL:
+    case Op_LoadF:
+    case Op_LoadD:
+    case Op_StoreI:
+    case Op_StoreL:
+    case Op_StoreF:
+    case Op_StoreD:
+      return get_reinterpret_variant(value_basic_type()) == vt->basic_type();
+    default:
+      return false;
+  }
 }
 
 //----------------------is_instance_field_load_with_local_phi------------------
