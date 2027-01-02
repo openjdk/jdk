@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2018, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2018, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2017, Red Hat, Inc. and/or its affiliates.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -33,10 +33,15 @@ class CollectedHeap;
 class G1Arguments : public GCArguments {
   friend class G1HeapVerifierTest;
 
+  static void initialize_worker_threads();
+  static void initialize_heap_sizing();
+  static void initialize_pause_time_target();
+  static void initialize_loop_strip_mining();
   static void initialize_mark_stack_size();
   static void initialize_card_set_configuration();
   static void initialize_verification_types();
   static void parse_verification_type(const char* type);
+  static void verify_remembered_set_parallelism();
 
   virtual void initialize_alignments();
 
