@@ -1496,9 +1496,10 @@ public class Modules extends JCTree.Visitor {
     }
 
     private final Map<ModuleSymbol, Set<ModuleSymbol>> requiresTransitiveCache = new HashMap<>();
+    private boolean deferCompleteModule; //reduce recursion in completeModule for automatic modules
 
     private void completeModule(ModuleSymbol msym) {
-        if (inInitModules) {
+        if (inInitModules || deferCompleteModule) {
             msym.completer = sym -> completeModule(msym);
             return ;
         }
@@ -1536,9 +1537,14 @@ public class Modules extends JCTree.Visitor {
         Set<ModuleSymbol> readable = new LinkedHashSet<>();
 
         if ((msym.flags() & Flags.AUTOMATIC_MODULE) != 0) {
-            readable.addAll(allModules());
-            readable.remove(msym);
-            readable.forEach(Symbol::complete);
+            deferCompleteModule = true;
+            try {
+                readable.addAll(allModules());
+                readable.remove(msym);
+                readable.forEach(Symbol::complete);
+            } finally {
+                deferCompleteModule = false;
+            }
         } else {
             for (RequiresDirective d : msym.requires) {
                 d.module.complete();
