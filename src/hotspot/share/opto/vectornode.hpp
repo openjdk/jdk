@@ -2247,7 +2247,19 @@ private:
 class RotateRightVNode : public VectorNode {
 public:
   RotateRightVNode(Node* in1, Node* in2, const TypeVect* vt)
-  : VectorNode(in1, in2, vt) {}
+  : VectorNode(in1, in2, vt) {
+    assert(is_integral_type(vt->element_basic_type()),
+           "type must be integral: vt=%s",
+           Type::str(vt));
+    assert(Type::equals(in1->bottom_type(), vt),
+           "rotation input mismatch: input=%s, result=%s",
+           Type::str(in1->bottom_type()),
+           Type::str(vt));
+    assert(in2->is_Con() || Type::equals(in2->bottom_type(), vt),
+           "rotation count mismatch: count=%s, result=%s",
+           Type::str(in2->bottom_type()),
+           Type::str(vt));
+  }
 
   virtual int Opcode() const;
   Node* Ideal(PhaseGVN* phase, bool can_reshape);
@@ -2257,7 +2269,19 @@ public:
 class RotateLeftVNode : public VectorNode {
 public:
   RotateLeftVNode(Node* in1, Node* in2, const TypeVect* vt)
-  : VectorNode(in1, in2, vt) {}
+  : VectorNode(in1, in2, vt) {
+    assert(is_integral_type(vt->element_basic_type()),
+           "type must be integral: vt=%s",
+           Type::str(vt));
+    assert(Type::equals(in1->bottom_type(), vt),
+           "rotation input mismatch: input=%s, result=%s",
+           Type::str(in1->bottom_type()),
+           Type::str(vt));
+    assert(in2->is_Con() || Type::equals(in2->bottom_type(), vt),
+           "rotation count mismatch: count=%s, result=%s",
+           Type::str(in2->bottom_type()),
+           Type::str(vt));
+  }
 
   virtual int Opcode() const;
   Node* Ideal(PhaseGVN* phase, bool can_reshape);

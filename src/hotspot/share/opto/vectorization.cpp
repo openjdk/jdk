@@ -33,6 +33,7 @@
 #include "opto/phaseX.hpp"
 #include "opto/rootnode.hpp"
 #include "opto/vectorization.hpp"
+#include "opto/vectornode.hpp"
 
 bool VLoop::check_preconditions() {
 #ifndef PRODUCT
@@ -276,6 +277,27 @@ void VLoopMemorySlices::print() const {
   }
 }
 #endif
+
+// Determine the element type of the PopulateIndex vector used to replace
+// the use pack's scalar inputs [iv, iv + 1, iv+2, ...].
+BasicType VLoopTypes::populate_index_element_basic_type(Node* use, int use_idx) const {
+  assert(use->in(use_idx) == _vloop.iv(), "must be use of iv");
+
+  BasicType use_bt = velt_basic_type(use);
+
+  // Scalar rotate consumes an int rotation count, but the vector rotate consumes
+  // a vector of the same type as the output. For example:
+  //   RotateRight(int,  int) -> int   ==>  RotateRightV(vector<int>,  vector<int>)  -> vector<int>
+  //   RotateRight(long, int) -> long  ==>  RotateRightV(vector<long>, vector<long>) -> vector<long>
+  if (use_idx == 2 && VectorNode::is_scalar_rotate(use)) {
+    return use_bt;
+  }
+
+  // Scalar iv has int type, thus we will emit an int-vector PopulateIndex
+  // by default. However, if the use wants to consume a narrowed type (subword),
+  // we can generate subword-vector PopulateIndex.
+  return is_subword_type(use_bt) ? use_bt : T_INT;
+}
 
 void VLoopVPointers::compute_vpointers() {
   count_vpointers();
