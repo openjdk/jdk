@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2021, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2021, JetBrains s.r.o.. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -21,6 +21,8 @@
  * or visit www.oracle.com if you need additional information or have any
  * questions.
  */
+
+package jdk.test.lib.nio;
 
 import java.io.File;
 import java.io.IOException;
@@ -46,11 +48,16 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Set;
 
-public class CustomFileSystemProvider extends FileSystemProvider {
+/*
+ * This is a dummy implementation of FileSystemProvider for doing basic
+ * tests with -Djava.nio.file.spi.DefaultFileSystemProvider. Most of the
+ * functionalities are unimplemented.
+ */
+public class DummyFileSystemProvider extends FileSystemProvider {
 
     private final FileSystemProvider defaultProvider;
 
-    public CustomFileSystemProvider(FileSystemProvider defaultProvider) {
+    public DummyFileSystemProvider(FileSystemProvider defaultProvider) {
         this.defaultProvider = defaultProvider;
     }
 

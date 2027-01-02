@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2021, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2021, JetBrains s.r.o.. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -26,8 +26,9 @@
  * @test
  * @summary Verifies that an attempt to call Selector.open() on a non-default
  *          file system succeeds.
- * @build CustomFileSystem CustomFileSystemProvider
- * @run main/othervm -Djava.nio.file.spi.DefaultFileSystemProvider=CustomFileSystemProvider CustomFileSystem
+ * @library /test/lib
+ * @build CustomFileSystem jdk.test.lib.nio.DummyFileSystemProvider
+ * @run main/othervm -Djava.nio.file.spi.DefaultFileSystemProvider=jdk.test.lib.nio.DummyFileSystemProvider CustomFileSystem
  */
 
 public class CustomFileSystem {
