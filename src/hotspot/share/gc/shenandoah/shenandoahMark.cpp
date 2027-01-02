@@ -28,6 +28,7 @@
 #include "gc/shenandoah/shenandoahBarrierSet.hpp"
 #include "gc/shenandoah/shenandoahClosures.inline.hpp"
 #include "gc/shenandoah/shenandoahGeneration.hpp"
+#include "gc/shenandoah/shenandoahGenerationalHeap.hpp"
 #include "gc/shenandoah/shenandoahMark.inline.hpp"
 #include "gc/shenandoah/shenandoahReferenceProcessor.hpp"
 #include "gc/shenandoah/shenandoahScanRemembered.inline.hpp"
@@ -61,18 +62,22 @@ ShenandoahMark::ShenandoahMark(ShenandoahGeneration* generation, bool bootstrapp
 template<ShenandoahGenerationType GENERATION, bool CANCELLABLE>
 void ShenandoahMark::mark_loop(uint worker_id, ShenandoahTaskTerminator* terminator) {
   ShenandoahLiveData* ld = _heap->get_liveness_cache(worker_id);
+  ShenandoahAgeTable* ad = nullptr;
+  if (_heap->mode()->is_generational()) {
+    ad = ShenandoahGenerationalHeap::heap()->age_census()->local_age_table(worker_id);
+  }
   if (_string_dedup) {
     StringDedup::Requests req;
     if (UseCompressedOops) {
-      mark_loop_work<narrowOop, GENERATION, CANCELLABLE, true>(worker_id, terminator, ld, &req);
+      mark_loop_work<narrowOop, GENERATION, CANCELLABLE, true>(worker_id, terminator, ld, ad, &req);
     } else {
-      mark_loop_work<oop, GENERATION, CANCELLABLE, true>(worker_id, terminator, ld, &req);
+      mark_loop_work<oop, GENERATION, CANCELLABLE, true>(worker_id, terminator, ld, ad, &req);
     }
   } else {
     if (UseCompressedOops) {
-      mark_loop_work<narrowOop, GENERATION, CANCELLABLE, false>(worker_id, terminator, ld, nullptr);
+      mark_loop_work<narrowOop, GENERATION, CANCELLABLE, false>(worker_id, terminator, ld, ad, nullptr);
     } else {
-      mark_loop_work<oop, GENERATION, CANCELLABLE, false>(worker_id, terminator, ld, nullptr);
+      mark_loop_work<oop, GENERATION, CANCELLABLE, false>(worker_id, terminator, ld, ad, nullptr);
     }
   }
 
@@ -102,7 +107,7 @@ void ShenandoahMark::scan_remset(uint worker_id, ShenandoahTaskQueue* q, T* cl) 
 }
 
 template <class OT, ShenandoahGenerationType GENERATION, bool CANCELLABLE, bool STRING_DEDUP>
-void ShenandoahMark::mark_loop_work(uint worker_id, ShenandoahTaskTerminator* terminator, ShenandoahLiveData* live_data, StringDedup::Requests* const req) {
+void ShenandoahMark::mark_loop_work(uint worker_id, ShenandoahTaskTerminator* terminator, ShenandoahLiveData* live_data, ShenandoahAgeTable* age_data, StringDedup::Requests* const req) {
   assert(_generation->type() == GENERATION, "Sanity: %d != %d", _generation->type(), GENERATION);
 
   const uintx stride = ShenandoahMarkLoopStride;
@@ -148,7 +153,7 @@ void ShenandoahMark::mark_loop_work(uint worker_id, ShenandoahTaskTerminator* te
 
     for (uint i = 0; i < stride; i++) {
       if (q->pop(t)) {
-        do_task<MarkClosure, OT, GENERATION, STRING_DEDUP>(q, &cl, live_data, req, &t, worker_id);
+        do_task<MarkClosure, OT, GENERATION, STRING_DEDUP>(q, &cl, live_data, age_data, req, &t);
         has_work = true;
       } else {
         break;

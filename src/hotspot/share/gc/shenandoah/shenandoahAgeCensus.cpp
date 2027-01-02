@@ -24,8 +24,40 @@
  */
 
 #include "gc/shenandoah/mode/shenandoahGenerationalMode.hpp"
-#include "gc/shenandoah/shenandoahAgeCensus.inline.hpp"
+#include "gc/shenandoah/shenandoahAgeCensus.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
+#include "memory/memoryReserver.hpp"
+#include "runtime/os.hpp"
+
+ShenandoahAgeTable::ShenandoahAgeTable() {
+  clear();
+}
+
+void ShenandoahAgeTable::clear() {
+  for (size_t i = 0; i < MAX_TABLE; i++) {
+    _ages[i] = 0;
+  }
+}
+
+bool ShenandoahAgeTable::is_clear() const {
+  for (size_t i = 0; i < MAX_TABLE; i++) {
+    if (_ages[i] != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void ShenandoahAgeTable::merge(const ShenandoahAgeTable* other) {
+  // In-range ages are added directly.
+  for (size_t i = 0; i <= MAX_AGE; i++) {
+    _ages[i] += other->_ages[i];
+  }
+  // Out-range ages are saturated to the largest age.
+  for (size_t i = MAX_AGE + 1; i < MAX_TABLE; i++) {
+    _ages[MAX_AGE] += other->_ages[i];
+  }
+}
 
 ShenandoahAgeCensus::ShenandoahAgeCensus()
   : ShenandoahAgeCensus(ShenandoahHeap::heap()->max_workers())
@@ -43,60 +75,61 @@ ShenandoahAgeCensus::ShenandoahAgeCensus(uint max_workers)
               ShenandoahGenerationalMinTenuringAge, ShenandoahGenerationalMaxTenuringAge));
   }
 
-  _global_age_tables = NEW_C_HEAP_ARRAY(AgeTable*, MAX_SNAPSHOTS, mtGC);
   _tenuring_threshold = NEW_C_HEAP_ARRAY(uint, MAX_SNAPSHOTS, mtGC);
 
-  for (int i = 0; i < MAX_SNAPSHOTS; i++) {
-    // Note that we don't now get perfdata from age_table
-    _global_age_tables[i] = new AgeTable(false);
-    // Sentinel value
+  size_t total_table_bytes = align_up(BYTES_PER_TABLE * (MAX_SNAPSHOTS + max_workers), os::vm_allocation_granularity());
+  _rs_tables = MemoryReserver::reserve(total_table_bytes, os::vm_allocation_granularity(), os::vm_page_size(), mtGC);
+  if (!_rs_tables.is_reserved()) {
+    vm_exit_out_of_memory(total_table_bytes, OOM_MMAP_ERROR, "Cannot reserve age tables");
+  }
+  os::commit_memory_or_exit(_rs_tables.base(), _rs_tables.size(), !ExecMem, "Cannot commit age tables");
+
+  for (uint i = 0; i < MAX_SNAPSHOTS; i++) {
+    new (global_age_table(i)) ShenandoahAgeTable();
     _tenuring_threshold[i] = MAX_COHORTS;
   }
-  _local_age_tables = NEW_C_HEAP_ARRAY(AgeTable*, _max_workers, mtGC);
   for (uint i = 0; i < _max_workers; i++) {
-    _local_age_tables[i] = new AgeTable(false);
+    new (local_age_table(i)) ShenandoahAgeTable();
   }
   _epoch = MAX_SNAPSHOTS - 1;  // see prepare_for_census_update()
 }
 
 ShenandoahAgeCensus::~ShenandoahAgeCensus() {
-  for (uint i = 0; i < MAX_SNAPSHOTS; i++) {
-    delete _global_age_tables[i];
-  }
-  FREE_C_HEAP_ARRAY(_global_age_tables);
   FREE_C_HEAP_ARRAY(_tenuring_threshold);
-  if (_local_age_tables) {
-    for (uint i = 0; i < _max_workers; i++) {
-      delete _local_age_tables[i];
-    }
-    FREE_C_HEAP_ARRAY(_local_age_tables);
-  }
+  MemoryReserver::release(_rs_tables);
+}
+
+void ShenandoahAgeCensus::add(uint obj_age, uint region_age, size_t size, uint worker_id) {
+  assert(obj_age < MAX_COHORTS && region_age < MAX_COHORTS, "Should have been tenured");
+  local_age_table(worker_id)->add(obj_age + region_age, size);
 }
 
 // Prepare for a new census update, by clearing appropriate global slots.
 void ShenandoahAgeCensus::prepare_for_census_update() {
   assert(_epoch < MAX_SNAPSHOTS, "Out of bounds");
   if (++_epoch >= MAX_SNAPSHOTS) {
-    _epoch=0;
+    _epoch = 0;
   }
-  _global_age_tables[_epoch]->clear();
+  global_age_table(_epoch)->clear();
 }
 
 // Update the census data from appropriate sources,
 // and compute the new tenuring threshold.
 void ShenandoahAgeCensus::update_census(size_t age0_pop) {
   prepare_for_census_update();
-  assert(_global_age_tables[_epoch]->is_clear(), "Dirty decks");
+  ShenandoahAgeTable* global_table = global_age_table(_epoch);
+  assert(global_table->is_clear(), "Dirty decks");
 
   // Seed cohort 0 with population that may have been missed during
   // regular census.
-  _global_age_tables[_epoch]->add(0u, age0_pop);
+  global_table->add(0u, age0_pop);
 
   // Merge data from local age tables into the global age table for the epoch,
   // clearing the local tables.
   for (uint i = 0; i < _max_workers; i++) {
-    _global_age_tables[_epoch]->merge(_local_age_tables[i]);
-    _local_age_tables[i]->clear();   // clear for next census
+    ShenandoahAgeTable* table = local_age_table(i);
+    global_table->merge(table);
+    table->clear();   // clear for next census
   }
 
   update_tenuring_threshold();
@@ -104,29 +137,18 @@ void ShenandoahAgeCensus::update_census(size_t age0_pop) {
 
 size_t ShenandoahAgeCensus::get_tenurable_bytes(const uint tenuring_threshold) const {
   assert(_epoch < MAX_SNAPSHOTS, "Out of bounds");
+  ShenandoahAgeTable* global_table = global_age_table(_epoch);
   size_t total = 0;
-  const AgeTable* pv = _global_age_tables[_epoch];
   for (uint i = tenuring_threshold; i < MAX_COHORTS; i++) {
-    total += pv->sizes[i];
+    total += global_table->_ages[i];
   }
   return total * HeapWordSize;
-}
-
-// Reset the epoch for the global age tables,
-// clearing all history.
-void ShenandoahAgeCensus::reset_global() {
-  assert(_epoch < MAX_SNAPSHOTS, "Out of bounds");
-  for (uint i = 0; i < MAX_SNAPSHOTS; i++) {
-    _global_age_tables[i]->clear();
-  }
-  _epoch = MAX_SNAPSHOTS;
-  assert(_epoch < MAX_SNAPSHOTS, "Error");
 }
 
 // Reset the local age tables, clearing any partial census.
 void ShenandoahAgeCensus::reset_local() {
   for (uint i = 0; i < _max_workers; i++) {
-    _local_age_tables[i]->clear();
+    local_age_table(i)->clear();
   }
 }
 
@@ -135,7 +157,7 @@ void ShenandoahAgeCensus::reset_local() {
 bool ShenandoahAgeCensus::is_clear_global() {
   assert(_epoch < MAX_SNAPSHOTS, "Out of bounds");
   for (uint i = 0; i < MAX_SNAPSHOTS; i++) {
-    if (!_global_age_tables[i]->is_clear()) {
+    if (!global_age_table(i)->is_clear()) {
       return false;
     }
   }
@@ -145,7 +167,7 @@ bool ShenandoahAgeCensus::is_clear_global() {
 // Is local census information clear?
 bool ShenandoahAgeCensus::is_clear_local() {
   for (uint i = 0; i < _max_workers; i++) {
-    if (!_local_age_tables[i]->is_clear()) {
+    if (!local_age_table(i)->is_clear()) {
       return false;
     }
   }
@@ -184,11 +206,11 @@ uint ShenandoahAgeCensus::compute_tenuring_threshold() {
 
   // Current and previous epoch in ring
   const uint cur_epoch = _epoch;
-  const uint prev_epoch = cur_epoch > 0  ? cur_epoch - 1 : markWord::max_age;
+  const uint prev_epoch = cur_epoch > 0 ? cur_epoch - 1 : MAX_SNAPSHOTS - 1;
 
   // Current and previous population vectors in ring
-  const AgeTable* cur_pv = _global_age_tables[cur_epoch];
-  const AgeTable* prev_pv = _global_age_tables[prev_epoch];
+  const ShenandoahAgeTable* cur_pv = global_age_table(cur_epoch);
+  const ShenandoahAgeTable* prev_pv = global_age_table(prev_epoch);
   uint upper_bound = ShenandoahGenerationalMaxTenuringAge;
   const uint prev_tt = previous_tenuring_threshold();
   if (ShenandoahGenerationalCensusIgnoreOlderCohorts && prev_tt > 0) {
@@ -206,8 +228,8 @@ uint ShenandoahAgeCensus::compute_tenuring_threshold() {
     assert(i > 0, "Index (i-1) would underflow/wrap");
     assert(i <= markWord::max_age, "Index i would overflow");
     // Cohort of current age i
-    const size_t cur_pop = cur_pv->sizes[i];
-    const size_t prev_pop = prev_pv->sizes[i-1];
+    const size_t cur_pop = cur_pv->_ages[i];
+    const size_t prev_pop = prev_pv->_ages[i-1];
     const double mr = mortality_rate(prev_pop, cur_pop);
     if (prev_pop > ShenandoahGenerationalTenuringCohortPopulationThreshold &&
         mr > ShenandoahGenerationalTenuringMortalityRateThreshold) {
@@ -261,16 +283,16 @@ void ShenandoahAgeCensus::print() {
   // for the previous epoch, as well as the computed mortality
   // ratio for each extant cohort.
   const uint cur_epoch = _epoch;
-  const uint prev_epoch = cur_epoch > 0 ? cur_epoch - 1: markWord::max_age;
+  const uint prev_epoch = cur_epoch > 0 ? cur_epoch - 1 : MAX_SNAPSHOTS - 1;
 
-  const AgeTable* cur_pv = _global_age_tables[cur_epoch];
-  const AgeTable* prev_pv = _global_age_tables[prev_epoch];
+  const ShenandoahAgeTable* cur_pv = global_age_table(cur_epoch);
+  const ShenandoahAgeTable* prev_pv = global_age_table(prev_epoch);
 
   const uint tt = tenuring_threshold();
 
   for (uint i = 1; i < MAX_COHORTS; i++) {
-    const size_t prev_pop = prev_pv->sizes[i-1];  // (i-1) OK because i >= 1
-    const size_t cur_pop  = cur_pv->sizes[i];
+    const size_t prev_pop = prev_pv->_ages[i-1];  // (i-1) OK because i >= 1
+    const size_t cur_pop  = cur_pv->_ages[i];
     const double mr = mortality_rate(prev_pop, cur_pop);
     // Suppress printing when everything is zero
     if (prev_pop + cur_pop > 0) {
