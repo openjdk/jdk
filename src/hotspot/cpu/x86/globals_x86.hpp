@@ -141,6 +141,12 @@ define_pd_global(bool, ValueTypeReturnedAsFields, true);
   product(bool, UseFastStosb, false,                                        \
           "Use fast-string operation for zeroing: rep stosb")               \
                                                                             \
+  product(uint, ArrayCopyNonTemporalThreshold, 0, DIAGNOSTIC,               \
+          "AVX2 array copy size threshold (in bytes) for non-temporal "     \
+          "stores. Default uses local L3: 3/8 on Hygon, 1/4 on Intel, "     \
+          "3/4 on AMD, full size otherwise. Explicit 0 or failed L3 "       \
+          "detection disables this path.")                                  \
+                                                                            \
   /* assembler */                                                           \
   product(bool, UseCountLeadingZerosInstruction, false,                     \
           "Use count leading zeros instruction")                            \

@@ -694,6 +694,12 @@ protected:
     uint32_t      ext_cpuid1E_ecx;
     uint32_t      ext_cpuid1E_edx; // unused currently
 
+    // Deterministic L3 data/unified cache: leaf 4 or AMD/Hygon leaf 0x8000001D.
+    DcpCpuid4Eax l3_dcp_eax;
+    DcpCpuid4Ebx l3_dcp_ebx;
+    uint32_t     l3_dcp_ecx; // number of sets minus one
+    uint32_t     l3_dcp_edx; // reserved
+
     // extended control register XCR0 (the XFEATURE_ENABLED_MASK register)
     XemXcr0Eax   xem_xcr0_eax;
     uint32_t     xem_xcr0_edx; // reserved
@@ -767,6 +773,7 @@ public:
   static ByteSize std_cpuid24_offset() { return byte_offset_of(CpuidInfo, std_cpuid24_eax); }
   static ByteSize std_cpuid29_offset() { return byte_offset_of(CpuidInfo, std_cpuid29_ebx); }
   static ByteSize dcp_cpuid4_offset() { return byte_offset_of(CpuidInfo, dcp_cpuid4_eax); }
+  static ByteSize l3_dcp_offset() { return byte_offset_of(CpuidInfo, l3_dcp_eax); }
   static ByteSize sef_cpuid7_offset() { return byte_offset_of(CpuidInfo, sef_cpuid7_eax); }
   static ByteSize sefsl1_cpuid7_offset() { return byte_offset_of(CpuidInfo, sefsl1_cpuid7_eax); }
   static ByteSize ext_cpuid1_offset() { return byte_offset_of(CpuidInfo, ext_cpuid1_eax); }
