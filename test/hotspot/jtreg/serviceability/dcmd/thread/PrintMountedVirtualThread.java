@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2024, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -34,6 +34,7 @@ import java.util.regex.Pattern;
  * @summary Test of diagnostic command Thread.print with virtual threads
  * @requires vm.continuations
  * @library /test/lib
+ * @modules jdk.management
  * @run junit PrintMountedVirtualThread
  */
 public class PrintMountedVirtualThread {

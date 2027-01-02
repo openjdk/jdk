@@ -30,6 +30,7 @@ package gc.g1;
  * @requires vm.gc.G1
  * @requires vm.flagless
  * @library /test/lib /
+ * @modules jdk.management
  * @build jdk.test.whitebox.WhiteBox
  * @run driver jdk.test.lib.helpers.ClassFileInstaller jdk.test.whitebox.WhiteBox
  * @run main/othervm -Xbootclasspath/a:. -XX:+UnlockDiagnosticVMOptions -Xmx64M -Xms64M -Xmn6M

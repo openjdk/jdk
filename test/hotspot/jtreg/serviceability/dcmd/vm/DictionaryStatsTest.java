@@ -25,6 +25,7 @@
  * @test
  * @summary Test of diagnostic command VM.systemdictionary which prints dictionary stats
  * @library /test/lib
+ * @modules jdk.management
  * @run testng DictionaryStatsTest
  */
 

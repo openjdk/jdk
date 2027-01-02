@@ -30,7 +30,7 @@
  * @requires vm.flagless
  * @library /test/lib /runtime/CommandLine/OptionsValidation/common
  * @modules java.base/jdk.internal.misc
- *          java.management
+ *          jdk.management
  *          jdk.attach/sun.tools.attach
  *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run driver/timeout=1800 TestOptionsWithRanges 1 of 10
@@ -42,7 +42,7 @@
  * @requires vm.flagless
  * @library /test/lib /runtime/CommandLine/OptionsValidation/common
  * @modules java.base/jdk.internal.misc
- *          java.management
+ *          jdk.management
  *          jdk.attach/sun.tools.attach
  *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run driver/timeout=1800 TestOptionsWithRanges 2 of 10
@@ -54,7 +54,7 @@
  * @requires vm.flagless
  * @library /test/lib /runtime/CommandLine/OptionsValidation/common
  * @modules java.base/jdk.internal.misc
- *          java.management
+ *          jdk.management
  *          jdk.attach/sun.tools.attach
  *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run driver/timeout=1800 TestOptionsWithRanges 3 of 10
@@ -66,7 +66,7 @@
  * @requires vm.flagless
  * @library /test/lib /runtime/CommandLine/OptionsValidation/common
  * @modules java.base/jdk.internal.misc
- *          java.management
+ *          jdk.management
  *          jdk.attach/sun.tools.attach
  *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run driver/timeout=1800 TestOptionsWithRanges 4 of 10
@@ -78,7 +78,7 @@
  * @requires vm.flagless
  * @library /test/lib /runtime/CommandLine/OptionsValidation/common
  * @modules java.base/jdk.internal.misc
- *          java.management
+ *          jdk.management
  *          jdk.attach/sun.tools.attach
  *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run driver/timeout=1800 TestOptionsWithRanges 5 of 10
@@ -90,7 +90,7 @@
  * @requires vm.flagless
  * @library /test/lib /runtime/CommandLine/OptionsValidation/common
  * @modules java.base/jdk.internal.misc
- *          java.management
+ *          jdk.management
  *          jdk.attach/sun.tools.attach
  *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run driver/timeout=1800 TestOptionsWithRanges 6 of 10
@@ -102,7 +102,7 @@
  * @requires vm.flagless
  * @library /test/lib /runtime/CommandLine/OptionsValidation/common
  * @modules java.base/jdk.internal.misc
- *          java.management
+ *          jdk.management
  *          jdk.attach/sun.tools.attach
  *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run driver/timeout=1800 TestOptionsWithRanges 7 of 10
@@ -114,7 +114,7 @@
  * @requires vm.flagless
  * @library /test/lib /runtime/CommandLine/OptionsValidation/common
  * @modules java.base/jdk.internal.misc
- *          java.management
+ *          jdk.management
  *          jdk.attach/sun.tools.attach
  *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run driver/timeout=1800 TestOptionsWithRanges 8 of 10
@@ -126,7 +126,7 @@
  * @requires vm.flagless
  * @library /test/lib /runtime/CommandLine/OptionsValidation/common
  * @modules java.base/jdk.internal.misc
- *          java.management
+ *          jdk.management
  *          jdk.attach/sun.tools.attach
  *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run driver/timeout=1800 TestOptionsWithRanges 9 of 10
@@ -138,7 +138,7 @@
  * @requires vm.flagless
  * @library /test/lib /runtime/CommandLine/OptionsValidation/common
  * @modules java.base/jdk.internal.misc
- *          java.management
+ *          jdk.management
  *          jdk.attach/sun.tools.attach
  *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run driver/timeout=1800 TestOptionsWithRanges 10 of 10

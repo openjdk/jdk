@@ -43,7 +43,7 @@ import org.testng.annotations.Test;
  * @requires !jdk.static
  * @library /test/lib
  * @modules java.instrument
- *          java.management
+ *          jdk.management
  * @build SimpleJvmtiAgent
  * @run driver jdk.test.lib.helpers.ClassFileInstaller SimpleJvmtiAgent
  * @run testng/othervm -XX:+EnableDynamicAgentLoading LoadAgentDcmdTest

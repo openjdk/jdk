@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * @bug 8364182
  * @summary Test of diagnostic command VM.security_properties
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @run junit/othervm SecurityPropertiesTest
  */
 public class SecurityPropertiesTest {

@@ -33,6 +33,7 @@ import static org.testng.Assert.*;
  * @bug 8054890
  * @summary Test of VM.set_flag diagnostic command
  * @library /test/lib
+ * @modules jdk.management
  * @run testng SetVMFlagTest
  */
 

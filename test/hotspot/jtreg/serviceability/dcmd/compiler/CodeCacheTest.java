@@ -25,7 +25,7 @@
  * @test CodeCacheTest
  * @bug 8054889 8307537
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @run testng/othervm -XX:+SegmentedCodeCache CodeCacheTest
  * @run testng/othervm -XX:-SegmentedCodeCache CodeCacheTest
  * @run testng/othervm -Xint -XX:+SegmentedCodeCache CodeCacheTest

@@ -27,7 +27,7 @@
  * @bug 8254723
  * @requires os.family == "linux"
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @run testng/othervm PerfMapTest
  * @summary Test of diagnostic command Compiler.perfmap
  */

@@ -32,7 +32,7 @@ import jdk.test.lib.process.ProcessTools;
  * @summary Test of diagnostic command GC.run_finalization
  * @requires vm.flagless
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @build FinalizationRunner
  * @run driver RunFinalizationTest
  */

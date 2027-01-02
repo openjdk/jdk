@@ -37,7 +37,7 @@ import jdk.test.lib.dcmd.JMXExecutor;
  * @test
  * @summary Test of diagnostic command GC.run
  * @library /test/lib
- * @modules java.management
+ * @modules jdk.management
  * @run testng/othervm -Xlog:gc:RunGC.gclog -XX:-ExplicitGCInvokesConcurrent RunGCTest
  */
 public class RunGCTest {

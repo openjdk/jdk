@@ -37,6 +37,7 @@ import java.util.regex.Pattern;
  * @bug 8054890
  * @summary Test of JVMTI.data_dump diagnostic command
  * @library /test/lib
+ * @modules jdk.management
  * @run testng DataDumpDcmdTest
  */
 

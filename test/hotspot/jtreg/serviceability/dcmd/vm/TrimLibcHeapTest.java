@@ -33,7 +33,7 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @summary Test of diagnostic command VM.trim_libc_heap
  * @library /test/lib
  * @requires os.family == "linux"
- * @modules java.management
+ * @modules jdk.management
  * @run testng TrimLibcHeapTest
  */
 public class TrimLibcHeapTest {
