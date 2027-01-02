@@ -145,9 +145,9 @@ final class VirtualThread extends BaseVirtualThread {
 
     // monitor wait/timed-wait
     private static final int WAITING       = 14;
-    private static final int WAIT          = 15;    // waiting in Object.wait
+    private static final int WAIT          = 15;    // unmounted, waiting in Object.wait or for class init
     private static final int TIMED_WAITING = 16;
-    private static final int TIMED_WAIT    = 17;    // waiting in timed-Object.wait
+    private static final int TIMED_WAIT    = 17;    // unmounted, waiting in timed-Object.wait
 
     private static final int TERMINATED = 99;  // final state
 
@@ -567,7 +567,8 @@ final class VirtualThread extends BaseVirtualThread {
 
     /**
      * Invoked in the context of the carrier thread after the Continuation yields when
-     * parking, blocking on monitor enter, Object.wait, or Thread.yield.
+     * parking, blocking on monitor enter, waiting in Object.wait or for another thread
+     * to initialize a class, or Thread.yield.
      */
     private void afterYield() {
         assert carrierThread == null;
@@ -1104,7 +1105,7 @@ final class VirtualThread extends BaseVirtualThread {
         int s = state();
 
         // special case states that require accessing the carrier
-        if (s == RUNNING || s == PINNED) {
+        if (s == RUNNING || s == WAIT || s == PINNED) {
             disableSuspendAndPreempt();
             try {
                 synchronized (carrierThreadAccessLock()) {
@@ -1115,6 +1116,16 @@ final class VirtualThread extends BaseVirtualThread {
                         Thread carrier = this.carrierThread;
                         return carrier != null
                                 ? carrier.threadState()
+                                : Thread.State.RUNNABLE;
+                    }
+
+                    if (s == WAIT) {
+                        // interruptibleWait is needed to disambiguate waiting in
+                        // Object.wait from waiting for a class initializer. The
+                        // thread may have re-mounted and be in a new wait so need
+                        // to re-read carrierThread after reading interruptibleWait.
+                        return (interruptibleWait && carrierThread == null)
+                                ? Thread.State.WAITING     // waiting in Object.wait
                                 : Thread.State.RUNNABLE;
                     }
 
@@ -1155,7 +1166,6 @@ final class VirtualThread extends BaseVirtualThread {
                 // runnable, in transition
                 return Thread.State.RUNNABLE;
             case PARKED:
-            case WAIT:
                 return Thread.State.WAITING;
             case TIMED_PARKED:
             case TIMED_WAIT:

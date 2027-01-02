@@ -25,7 +25,7 @@
  * @test id=default
  * @bug 8400673
  * @requires vm.continuations
- * @modules jdk.management
+ * @modules java.base/java.lang:+open jdk.management
  * @library /test/lib
  * @run junit/othervm/native --enable-native-access=ALL-UNNAMED ${test.main.class}
  */
@@ -33,7 +33,7 @@
 /*
  * @test id=Xint
  * @requires vm.continuations
- * @modules jdk.management
+ * @modules java.base/java.lang:+open jdk.management
  * @library /test/lib
  * @run junit/othervm/native/timeout=480 -Xint --enable-native-access=ALL-UNNAMED ${test.main.class}
  */
@@ -41,7 +41,7 @@
 /*
  * @test id=Xcomp
  * @requires vm.continuations
- * @modules jdk.management
+ * @modules java.base/java.lang:+open jdk.management
  * @library /test/lib
  * @run junit/othervm/native/timeout=480 -Xcomp --enable-native-access=ALL-UNNAMED ${test.main.class}
  */
@@ -49,7 +49,7 @@
 /*
  * @test id=Xcomp-TieredStopAtLevel1
  * @requires vm.continuations
- * @modules jdk.management
+ * @modules java.base/java.lang:+open jdk.management
  * @library /test/lib
  * @run junit/othervm/native/timeout=480 -Xcomp -XX:TieredStopAtLevel=1
  *     --enable-native-access=ALL-UNNAMED ${test.main.class}
@@ -58,7 +58,7 @@
 /*
  * @test id=Xcomp-noTieredCompilation
  * @requires vm.continuations
- * @modules jdk.management
+ * @modules java.base/java.lang:+open jdk.management
  * @library /test/lib
  * @run junit/othervm/native/timeout=480 -Xcomp -XX:-TieredCompilation
  *     --enable-native-access=ALL-UNNAMED ${test.main.class}
@@ -67,7 +67,7 @@
 /*
  * @test id=gc
  * @requires vm.debug == true & vm.continuations
- * @modules jdk.management
+ * @modules java.base/java.lang:+open jdk.management
  * @library /test/lib
  * @run junit/othervm/native/timeout=480
  *     -XX:+UnlockDiagnosticVMOptions -XX:+FullGCALot -XX:FullGCALotInterval=1000
@@ -345,7 +345,7 @@ class ClassForName {
                 CLINIT_STARTED.acquire();
                 vthread.start();
                 vthreadStarted.acquire();
-                Thread.sleep(1000); // give time for virtual thread to unmount
+                VThreadRunner.awaitClassInitWait(vthread);
             } finally {
                 READY_TO_THROW.release();
                 initThread.join();

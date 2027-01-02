@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,11 +23,12 @@
 
 /*
  * @test id=default
- * @bug 8284161 8286788 8321270
+ * @bug 8284161 8286788 8321270 8399629
  * @summary Test Thread API with virtual threads
  * @modules java.base/java.lang:+open jdk.management
  * @library /test/lib
- * @run junit/othervm/native --enable-native-access=ALL-UNNAMED ThreadAPI
+ * @run junit/othervm/native -XX:CompileCommand=exclude,ThreadAPI::lambda$testGetState12*
+ *     --enable-native-access=ALL-UNNAMED ThreadAPI
  */
 
 /*
@@ -1927,6 +1928,64 @@ class ThreadAPI {
     }
 
     /**
+     * Test Thread::getState when thread is waiting for another thread to initialize a class.
+     */
+    @Test
+    void testGetState12() throws Exception {
+        assumeTrue(VMContinuations(), "Depends on java.lang.VirtualThread internals");
+
+        class InitSignals {
+            static volatile boolean started;
+            static volatile boolean done;
+        }
+
+        class TestClass {
+            static {
+                InitSignals.started = true;
+                while (!InitSignals.done) {
+                    LockSupport.park();
+                }
+            }
+        }
+
+        // start thread to initialize test class
+        Thread vthread1 = Thread.ofVirtual().start(TestClass::new);
+        Thread vthread2 = null;
+        try {
+            // wait for vthread1 to start executing class initializer
+            while (!InitSignals.started) {
+                Thread.sleep(10);
+            }
+
+            // start vthread2 and wait until it is waiting for vthread1 to init class
+            var started = new CountDownLatch(1);
+            vthread2 = Thread.ofVirtual().start(() -> {
+                started.countDown();
+                var _ = new TestClass();
+            });
+            started.await();
+            VThreadRunner.awaitClassInitWait(vthread2);
+
+            // vthread2 should be in RUNNABLE state
+            assertEquals(Thread.State.RUNNABLE, vthread2.getState());
+
+            // re-test with interrupted status set
+            vthread2.interrupt();
+            VThreadRunner.awaitClassInitWait(vthread2);
+            assertEquals(Thread.State.RUNNABLE, vthread2.getState());
+
+        } finally {
+            InitSignals.done = true;
+            LockSupport.unpark(vthread1);
+            vthread1.join();
+            if (vthread2 != null) {
+                vthread2.join();
+            }
+        }
+    }
+
+
+    /**
      * Test Thread::isAlive.
      */
     @Test
@@ -2607,7 +2666,7 @@ class ThreadAPI {
     /**
      * Waits for the given thread to reach a given state.
      */
-    private void await(Thread thread, Thread.State expectedState) throws InterruptedException {
+    private static void await(Thread thread, Thread.State expectedState) throws InterruptedException {
         Thread.State state = thread.getState();
         while (state != expectedState) {
             assertTrue(state != Thread.State.TERMINATED, "Thread has terminated");
@@ -2619,7 +2678,15 @@ class ThreadAPI {
     /**
      * Schedule a thread to be interrupted after a delay.
      */
-    private void scheduleInterrupt(Thread thread, long delayInMillis) {
+    private static void scheduleInterrupt(Thread thread, long delayInMillis) {
         scheduler.schedule(thread::interrupt, delayInMillis, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * Return true if VM continuations are enabled.
+     */
+    private static boolean VMContinuations() {
+        Thread thread = Thread.ofVirtual().unstarted(() -> {});
+        return thread.getClass().getName().equals("java.lang.VirtualThread");
     }
 }

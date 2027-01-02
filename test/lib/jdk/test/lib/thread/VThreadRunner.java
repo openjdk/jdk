@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2022, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2022, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,6 +23,9 @@
 
 package jdk.test.lib.thread;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodHandles.Lookup;
+import java.lang.invoke.VarHandle;
 import java.lang.management.ManagementFactory;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
@@ -167,5 +170,44 @@ public class VThreadRunner {
             bean.setParallelism(size);
         }
         return parallelism;
+    }
+
+    /**
+     * Holder class for VarHandles to access VirtualThread internal fields.
+     */
+    private static class VirtualThreadFields {
+        private static final Class<?> VTHREAD_CLASS;
+        private static final VarHandle VTHREAD_STATE;
+        private static final VarHandle INTERRUPTIBLE_WAIT;
+        private static final int WAIT_STATE;
+        static {
+            try {
+                VTHREAD_CLASS = Class.forName("java.lang.VirtualThread");
+                Lookup lookup = MethodHandles.privateLookupIn(VTHREAD_CLASS, MethodHandles.lookup());
+                VTHREAD_STATE = lookup.findVarHandle(VTHREAD_CLASS, "state", int.class);
+                INTERRUPTIBLE_WAIT = lookup.findVarHandle(VTHREAD_CLASS, "interruptibleWait", boolean.class);
+                WAIT_STATE = (int) lookup.findStaticVarHandle(VTHREAD_CLASS, "WAIT", int.class).get();
+            } catch (Exception e) {
+                throw new ExceptionInInitializerError(e);
+            }
+        }
+    }
+
+    /**
+     * Waits for a virtual thread to unmount while another thread initializes a class.
+     * Requires {@code @modules java.base/java.lang:+open}.
+     */
+    public static void awaitClassInitWait(Thread thread) throws InterruptedException {
+        Class<?> vtClass = VirtualThreadFields.VTHREAD_CLASS;
+        if (!vtClass.isInstance(thread)) {
+            throw new IllegalArgumentException("Not a " + vtClass.getName());
+        }
+        while ((int) VirtualThreadFields.VTHREAD_STATE.getVolatile(thread) != VirtualThreadFields.WAIT_STATE
+                || (boolean) VirtualThreadFields.INTERRUPTIBLE_WAIT.getVolatile(thread)) {
+            if (!thread.isAlive()) {
+                throw new RuntimeException("Thread has terminated");
+            }
+            Thread.sleep(10);
+        }
     }
 }
