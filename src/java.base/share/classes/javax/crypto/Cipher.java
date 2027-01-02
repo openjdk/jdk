@@ -319,12 +319,9 @@ public class Cipher {
     // optional mode and padding. If the transformation contains only
     // algorithm, then only algorithm is returned. Otherwise, the
     // transformation must contain all 3 and they must be non-empty.
+    // Current callers always ensure transformation is non-null
     private static String[] tokenizeTransformation(String transformation)
             throws NoSuchAlgorithmException {
-        if (transformation == null) {
-            throw new NoSuchAlgorithmException("No transformation given");
-        }
-
         /*
          * Components of a cipher transformation:
          *
@@ -361,6 +358,16 @@ public class Cipher {
             throw new NoSuchAlgorithmException(
                     "Invalid transformation format: " + transformation);
         }
+    }
+
+    private static String trimTransformation(String transformation)
+            throws NoSuchAlgorithmException {
+
+        if ((transformation == null) || transformation.isEmpty()) {
+            throw new NoSuchAlgorithmException("Null or empty transformation");
+        }
+        String[] parts = tokenizeTransformation(transformation);
+        return parts.length == 1 ? parts[0] : String.join("/", parts);
     }
 
     // Provider attribute name for supported chaining mode
@@ -557,22 +564,21 @@ public class Cipher {
     public static final Cipher getInstance(String transformation)
             throws NoSuchAlgorithmException, NoSuchPaddingException
     {
-        if ((transformation == null) || transformation.isEmpty()) {
-            throw new NoSuchAlgorithmException("Null or empty transformation");
-        }
+        // rejects null, emptry transformation w/ NSAE
+        String trimmed = trimTransformation(transformation);
 
         // throws NoSuchAlgorithmException if java.security disables it
-        if (!CryptoAlgorithmConstraints.permits("Cipher", transformation)) {
+        if (!CryptoAlgorithmConstraints.permits("Cipher", trimmed)) {
             throw new NoSuchAlgorithmException(transformation +
                     " is disabled");
         }
 
-        if (CryptoAlgorithmConstraints.isLegacy("Cipher", transformation)) {
-            CryptoAlgorithmConstraints.warn("Cipher", transformation,
+        if (CryptoAlgorithmConstraints.isLegacy("Cipher", trimmed)) {
+            CryptoAlgorithmConstraints.warn("Cipher", trimmed,
                     Reflection.getCallerClass());
         }
 
-        List<Transform> transforms = getTransforms(transformation);
+        List<Transform> transforms = getTransforms(trimmed);
         List<ServiceId> cipherServices = new ArrayList<>(transforms.size());
         for (Transform transform : transforms) {
             cipherServices.add(new ServiceId("Cipher", transform.transform));
@@ -697,9 +703,6 @@ public class Cipher {
             throws NoSuchAlgorithmException, NoSuchProviderException,
             NoSuchPaddingException
     {
-        if ((transformation == null) || transformation.isEmpty()) {
-            throw new NoSuchAlgorithmException("Null or empty transformation");
-        }
         if ((provider == null) || (provider.isEmpty())) {
             throw new IllegalArgumentException("Missing provider");
         }
@@ -789,36 +792,34 @@ public class Cipher {
                                            Provider provider)
             throws NoSuchAlgorithmException, NoSuchPaddingException
     {
-        if ((transformation == null) || transformation.isEmpty()) {
-            throw new NoSuchAlgorithmException("Null or empty transformation");
-        }
-        if (provider == null) {
-            throw new IllegalArgumentException("Missing provider");
-        }
-
+        // rejects null provider w/ IAE
         return getInstance(transformation, provider, Reflection.getCallerClass());
     }
 
     private static Cipher getInstance(String transformation, Provider provider,
             Class<?> callerClass)
             throws NoSuchAlgorithmException, NoSuchPaddingException {
+
         if (provider == null) {
             throw new IllegalArgumentException("Missing provider");
         }
 
+        // rejects null, emptry transformation w/ NSAE
+        String trimmed = trimTransformation(transformation);
+
         // throws NoSuchAlgorithmException if java.security disables it
-        if (!CryptoAlgorithmConstraints.permits("Cipher", transformation)) {
+        if (!CryptoAlgorithmConstraints.permits("Cipher", trimmed)) {
             throw new NoSuchAlgorithmException(transformation +
                     " is disabled");
         }
 
-        if (CryptoAlgorithmConstraints.isLegacy("Cipher", transformation)) {
-            CryptoAlgorithmConstraints.warn("Cipher", transformation,
+        if (CryptoAlgorithmConstraints.isLegacy("Cipher", trimmed)) {
+            CryptoAlgorithmConstraints.warn("Cipher", trimmed,
                     callerClass);
         }
 
         Exception failure = null;
-        List<Transform> transforms = getTransforms(transformation);
+        List<Transform> transforms = getTransforms(trimmed);
         boolean providerChecked = false;
         String paddingError = null;
         for (Transform tr : transforms) {
