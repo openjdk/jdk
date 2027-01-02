@@ -37,11 +37,11 @@
 
 // Implementation of StubCodeDesc
 
-StubCodeDesc* StubCodeDesc::_list = nullptr;
-bool          StubCodeDesc::_frozen = false;
+Atomic<StubCodeDesc*> StubCodeDesc::_list;
+bool                  StubCodeDesc::_frozen = false;
 
 StubCodeDesc* StubCodeDesc::desc_for(address pc) {
-  StubCodeDesc* p = _list;
+  StubCodeDesc* p = first();
   while (p != nullptr && !p->contains(pc)) {
     p = p->_next;
   }
@@ -102,6 +102,7 @@ void StubCodeGenerator::setup_code_desc(const char* name, address start, address
   if (loaded_from_cache) {
     cdesc->set_loaded_from_cache();
   }
+  cdesc->publish();
   print_stub_code_desc(cdesc);
   // copied from ~StubCodeMark()
   Forte::register_stub(cdesc->name(), cdesc->begin(), cdesc->end());
@@ -293,12 +294,12 @@ StubCodeMark::StubCodeMark(StubCodeGenerator* cgen, StubId stub_id) : StubCodeMa
 StubCodeMark::~StubCodeMark() {
   _cgen->assembler()->invalidate_icache();
   _cdesc->set_end(_cgen->assembler()->pc());
-  assert(StubCodeDesc::_list == _cdesc, "expected order on list");
 #ifndef PRODUCT
   address base = _cgen->assembler()->code_section()->outer()->insts_begin();
   address head = _cdesc->begin();
   _cdesc->set_disp(uint(head - base));
 #endif
+  _cdesc->publish();
   _cgen->stub_epilog(_cdesc);
   Forte::register_stub(_cdesc->name(), _cdesc->begin(), _cdesc->end());
 

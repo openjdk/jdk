@@ -28,6 +28,7 @@
 #include "asm/assembler.hpp"
 #include "code/aotCodeCache.hpp"
 #include "memory/allocation.hpp"
+#include "runtime/atomic.hpp"
 #include "runtime/stubInfo.hpp"
 
 // All the basic framework for stub code generation/debugging/printing.
@@ -40,7 +41,7 @@
 
 class StubCodeDesc: public CHeapObj<mtCode> {
  private:
-  static StubCodeDesc* _list;     // the list of all descriptors
+  static Atomic<StubCodeDesc*> _list; // the list of all descriptors
   static bool          _frozen;   // determines whether _list modifications are allowed
 
   StubCodeDesc*        _next;     // the next element in the linked list
@@ -71,8 +72,14 @@ class StubCodeDesc: public CHeapObj<mtCode> {
 
   void set_loaded_from_cache() { _loaded_from_cache = true; }
 
+  void publish() {
+    assert(_end != nullptr, "stub must be complete");
+    assert(_next == first(), "expected order on list");
+    _list.release_store(this);
+  }
+
  public:
-  static StubCodeDesc* first() { return _list; }
+  static StubCodeDesc* first() { return _list.load_acquire(); }
   static StubCodeDesc* next(StubCodeDesc* desc)  { return desc->_next; }
 
   static StubCodeDesc* desc_for(address pc);     // returns the code descriptor for the code containing pc or null
@@ -80,13 +87,12 @@ class StubCodeDesc: public CHeapObj<mtCode> {
   StubCodeDesc(const char* group, const char* name, address begin, address end = nullptr, StubId stub_id = StubId::NO_STUBID) {
     assert(!_frozen, "no modifications allowed");
     assert(name != nullptr, "no name specified");
-    _next           = _list;
+    _next           = first();
     _group          = group;
     _name           = name;
     _begin          = begin;
     _end            = end;
     _disp           = 0;
-    _list           = this;
     _loaded_from_cache = false;
     _stub_id = stub_id;
   };
