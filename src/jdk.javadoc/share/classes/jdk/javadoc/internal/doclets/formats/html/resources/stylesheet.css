@@ -155,7 +155,7 @@
     --button-focus-filter: brightness(104%);
     --invalid-tag-background-color: #ffe6e6;
     --invalid-tag-text-color: #000000;
-    --icon-filter: invert(100%) brightness(160%);
+    --icon-filter: invert(91%) brightness(150%);
     --caption-link-color: #98c0e3;
     /* Inline SVG icons for dark theme */
     --right-svg: url('data:image/svg+xml; utf8, \
@@ -275,7 +275,7 @@ ul {
     list-style-type:disc;
 }
 main li {
-    margin-top: 4px;
+    margin-bottom: 4px;
 }
 tt {
     font-family:var(--code-font-family);
