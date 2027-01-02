@@ -1757,7 +1757,8 @@ public interface Map<K, V> {
      * The returned map is an {@linkplain Collection##unmodifiable unmodifiable} map whose
      * keys are known at construction. The map's values are lazily computed via the
      * provided {@code computingFunction} when they are first accessed
-     * (e.g., via {@linkplain Map#get(Object) Map::get}).
+     * (e.g., via {@linkplain Map#get(Object) Map::get}). The computing function receives
+     * the original key, even when an equal object triggers initialization.
      * <p>
      * The provided computing function is guaranteed to be invoked
      * at most once per key, even in a multi-threaded environment. Competing

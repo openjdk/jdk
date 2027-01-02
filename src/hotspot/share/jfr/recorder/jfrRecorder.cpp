@@ -258,7 +258,6 @@ static bool _created = false;
 // Non-protected initializations assume single-threaded setup.
 //
 bool JfrRecorder::create(bool simulate_failure) {
-  assert(!is_disabled(), "invariant");
   assert(!is_created(), "invariant");
   if (!is_enabled()) {
     enable();

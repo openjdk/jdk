@@ -1122,7 +1122,7 @@ bool LoadNode::is_immutable_value(Node* adr) {
 //----------------------------LoadNode::make-----------------------------------
 // Polymorphic factory method:
 Node* LoadNode::make(PhaseGVN& gvn, Node* ctl, Node* mem, Node* adr, const TypePtr* adr_type, const Type* rt, BasicType bt, MemOrd mo,
-                     ControlDependency control_dependency, bool require_atomic_access, bool unaligned, bool mismatched, bool unsafe, uint8_t barrier_data, bool special) {
+                     ControlDependency control_dependency, bool require_atomic_access, bool unaligned, bool mismatched, bool unsafe, uint8_t barrier_data, bool has_embedded_oops) {
   Compile* C = gvn.C;
   assert(adr->is_top() || C->get_alias_index(gvn.type(adr)->as_ptr(), true) == C->get_alias_index(adr_type, true), "adr and adr_type must agree");
 
@@ -1138,7 +1138,7 @@ Node* LoadNode::make(PhaseGVN& gvn, Node* ctl, Node* mem, Node* adr, const TypeP
           // oop will be recorded in oop map if load crosses safepoint
           rt->is_oopptr() || is_immutable_value(adr),
           "raw memory operations should have control edge");
-  assert(!special || bt == T_LONG, "Special loads are T_LONG");
+  assert(!has_embedded_oops || bt == T_LONG, "Loads with embedded oops are T_LONG");
 
   LoadNode* load = nullptr;
   switch (bt) {
@@ -1151,8 +1151,8 @@ Node* LoadNode::make(PhaseGVN& gvn, Node* ctl, Node* mem, Node* adr, const TypeP
   case T_DOUBLE:  load = new LoadDNode (ctl, mem, adr, adr_type, rt,            mo, control_dependency, require_atomic_access); break;
   case T_ADDRESS: load = new LoadPNode (ctl, mem, adr, adr_type, rt->as_ptr(),  mo, control_dependency); break;
   case T_LONG: {
-    if (special) {
-      load = new LoadLSpecialNode(ctl, mem, adr, adr_type, mo, control_dependency);
+    if (has_embedded_oops) {
+      load = new LoadLWithNarrowOopsNode(ctl, mem, adr, adr_type, mo, control_dependency);
     } else {
       load = new LoadLNode (ctl, mem, adr, adr_type, rt->as_long(), mo, control_dependency, require_atomic_access);
     }
@@ -1620,7 +1620,8 @@ Node* LoadNode::Identity(PhaseGVN* phase) {
     for (DUIterator_Fast imax, i = region->fast_outs(imax); i < imax; i++) {
       Node* phi = region->fast_out(i);
       if (phi->is_Phi() && phi != mem &&
-          phi->as_Phi()->is_same_inst_field(this_type, (int)mem->_idx, this_iid, this_index, this_offset)) {
+          phi->as_Phi()->is_same_inst_field(this_type, (int)mem->_idx,
+                                            this_iid, this_index, this_offset, value_basic_type())) {
         return phi;
       }
     }
@@ -1895,9 +1896,9 @@ bool LoadNode::can_split_through_phi_base(PhaseGVN* phase) {
 // Split instance or boxed field load through Phi.
 Node* LoadNode::split_through_phi(PhaseGVN* phase, bool ignore_missing_instance_id) {
   if (req() > 3) {
-    assert(Opcode() == Op_LoadLSpecial ||
+    assert(Opcode() == Op_LoadLWithNarrowOops ||
            (is_LoadVector() && Opcode() != Op_LoadVector), "load has too many inputs");
-    // LoadVector subclasses such as LoadVectorMasked and LoadLSpecial
+    // LoadVector subclasses such as LoadVectorMasked and LoadLWithNarrowOops
     // have extra inputs that the logic below doesn't take into account
     return nullptr;
   }
@@ -2015,15 +2016,17 @@ Node* LoadNode::split_through_phi(PhaseGVN* phase, bool ignore_missing_instance_
     return nullptr;
   }
 
-  Node* phi = nullptr;
+  PhiNode* phi = nullptr;
   const Type* this_type = this->bottom_type();
   if (t_oop != nullptr && (t_oop->is_known_instance_field() || load_boxed_values)) {
     int this_index = C->get_alias_index(t_oop);
     int this_offset = t_oop->offset();
     int this_iid = t_oop->is_known_instance_field() ? t_oop->instance_id() : base->_idx;
-    phi = new PhiNode(region, this_type, nullptr, mem->_idx, this_iid, this_index, this_offset);
+    phi = new PhiNode(region, this_type, nullptr, mem->_idx,
+                      this_iid, this_index, this_offset, value_basic_type());
   } else if (ignore_missing_instance_id) {
-    phi = new PhiNode(region, this_type, nullptr, mem->_idx);
+    phi = new PhiNode(region, this_type, nullptr);
+    phi->set_inst_mem_id(mem->_idx);
   } else {
     return nullptr;
   }
@@ -2146,7 +2149,7 @@ Node* LoadNode::Ideal_load_common(PhaseGVN* phase, bool can_reshape) {
   Node* ctrl = in(MemNode::Control);
   Node* address = in(MemNode::Address);
 
-  bool addr_mark = (phase->type(address)->is_oopptr() || phase->type(address)->is_narrowoop()) &&
+  bool addr_mark = phase->type(address)->is_oopptr() &&
                    phase->type(address)->as_ptr()->offset() == oopDesc::mark_offset_in_bytes();
 
   // Skip up past a SafePoint control.  Cannot do this for Stores because
@@ -3109,7 +3112,7 @@ Node* LoadRangeNode::Identity(PhaseGVN* phase) {
 //=============================================================================
 //---------------------------StoreNode::make-----------------------------------
 // Polymorphic factory method:
-StoreNode* StoreNode::make(PhaseGVN& gvn, Node* ctl, Node* mem, Node* adr, const TypePtr* adr_type, Node* val, BasicType bt, MemOrd mo, bool require_atomic_access, bool store_special) {
+StoreNode* StoreNode::make(PhaseGVN& gvn, Node* ctl, Node* mem, Node* adr, const TypePtr* adr_type, Node* val, BasicType bt, MemOrd mo, bool require_atomic_access, bool has_embedded_oops) {
   assert((mo == unordered || mo == release), "unexpected");
   Compile* C = gvn.C;
   assert(adr_type == nullptr || adr->is_top() || C->get_alias_index(gvn.type(adr)->as_ptr()) == C->get_alias_index(adr_type), "adr and adr_type must agree");
@@ -3123,8 +3126,8 @@ StoreNode* StoreNode::make(PhaseGVN& gvn, Node* ctl, Node* mem, Node* adr, const
   case T_CHAR:
   case T_SHORT:   return new StoreCNode(ctl, mem, adr, adr_type, val, mo);
   case T_LONG: {
-    if (store_special) {
-      return new StoreLSpecialNode(ctl, mem, adr, adr_type, val, mo);
+    if (has_embedded_oops) {
+      return new StoreLWithNarrowOopsNode(ctl, mem, adr, adr_type, val, mo);
     }
     return new StoreLNode(ctl, mem, adr, adr_type, val, mo, require_atomic_access);
   }

@@ -642,6 +642,7 @@ static address reserve_multiple(int num_stripes, size_t stripe_len) {
         tty->print_cr("reserve_multiple: retry (%d)...", stripe);
         carefully_release_multiple(p, stripe, stripe_len);
         p = nullptr;
+        break;
       } else {
         EXPECT_TRUE(os::commit_memory((char*)q, stripe_len, executable));
       }

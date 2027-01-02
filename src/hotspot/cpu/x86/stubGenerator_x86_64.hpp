@@ -106,8 +106,6 @@ class StubGenerator: public StubCodeGenerator {
 
   address generate_vector_byte_shift_gfni_matrix();
 
-  address generate_vector_fp_mask(StubId stub_id, int64_t mask);
-
   address generate_vector_custom_i32(StubId stub_id, Assembler::AvxVectorLen len,
                                      int32_t val0, int32_t val1, int32_t val2, int32_t val3,
                                      int32_t val4 = 0, int32_t val5 = 0, int32_t val6 = 0, int32_t val7 = 0,

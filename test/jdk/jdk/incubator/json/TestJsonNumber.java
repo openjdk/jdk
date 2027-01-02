@@ -26,7 +26,6 @@
  * @bug 8381976
  * @summary Unit tests for JsonNumber
  * @modules jdk.incubator.json
- * @enablePreview
  * @run junit TestJsonNumber
  */
 
@@ -404,21 +403,21 @@ public class TestJsonNumber {
         @MethodSource
         void factoryTest(Number n) {
             var str = switch (n) {
-                case byte b -> JsonNumber.of(b).toString();
-                case short s -> JsonNumber.of(s).toString();
-                case int i -> JsonNumber.of(i).toString();
-                case long l -> JsonNumber.of(l).toString();
-                case float f -> JsonNumber.of(f).toString();
-                case double d -> JsonNumber.of(d).toString();
+                case Byte b -> JsonNumber.of(b).toString();
+                case Short s -> JsonNumber.of(s).toString();
+                case Integer i -> JsonNumber.of(i).toString();
+                case Long l -> JsonNumber.of(l).toString();
+                case Float f -> JsonNumber.of(f).toString();
+                case Double d -> JsonNumber.of(d).toString();
                 default -> throw new IllegalArgumentException("incorrect test argument");
             };
             var expected = switch (n) {
-                case byte b -> Long.toString(b);
-                case short s -> Long.toString(s);
-                case int i -> Long.toString(i);
-                case long l -> Long.toString(l);
-                case float f -> Double.toString(f);
-                case double d -> Double.toString(d);
+                case Byte b -> Long.toString(b);
+                case Short s -> Long.toString(s);
+                case Integer i -> Long.toString(i);
+                case Long l -> Long.toString(l);
+                case Float f -> Double.toString(f);
+                case Double d -> Double.toString(d);
                 default -> throw new IllegalArgumentException("incorrect test argument");
             };
             assertEquals(str, expected);

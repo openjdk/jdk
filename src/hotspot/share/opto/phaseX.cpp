@@ -419,8 +419,7 @@ PhaseRemoveUseless::PhaseRemoveUseless(PhaseGVN* gvn, Unique_Node_List<Node>& wo
 // numbering ("C->node_hash()", referenced by PhaseValue::_table) is not updated because
 // computing the hash values is not based on node IDs.
 PhaseRenumberLive::PhaseRenumberLive(PhaseGVN* gvn,
-                                     Unique_Node_List<Node>& worklist,
-                                     PhaseNumber phase_num) :
+                                     Unique_Node_List<Node>& worklist) :
   PhaseRemoveUseless(gvn, worklist, Remove_Useless_And_Renumber_Live),
   _new_type_array(C->comp_arena()),
   _old2new_map(C->unique(), C->unique(), -1),
@@ -1057,7 +1056,7 @@ bool PhaseIterGVN::can_kill(Node* n) const {
   if (n->outcnt() == 0) {
     return true;
   }
-  if (n->is_Phi() && n->as_Phi()->is_dead_phi()) {
+  if (n->is_Phi() && n->as_Phi()->is_dead_memory_phi()) {
     return true;
   }
   return false;
@@ -2066,6 +2065,25 @@ void PhaseIterGVN::make_dependent_paths_dead_if_top(Node* dead_node, const Type*
     if (n->is_CFG()) {
       Node* control_input = n->in(0);
       if (control_input != nullptr && !control_input->is_top()) {
+        // If the dead node is the safepoint of an outer strip mined loop, it causes the outer strip mined loop's
+        // backedge to be removed while the inner loop remains marked as strip mined. The safepoint captures the state
+        // at the end of a single java loop from which the inner and outer loops were created. If the safepoint is dead,
+        // the tail of the java loop is unreachable and so are the tails of both the inner and outer loops: it's safe to
+        // remove the backedge of the inner loop as well.
+        // Do this before the control input of the safepoint is made top so it's feasible to find the inner loop and
+        // verify that the safepoint indeed belongs to the outer strip mined loop for that inner loop.
+        if (n->is_SafePoint()) {
+          if (n->in(0) != nullptr && n->in(0)->in(0) != nullptr && n->in(0)->in(0)->is_CountedLoopEnd()) {
+            CountedLoopEndNode* cle = n->in(0)->in(0)->as_CountedLoopEnd();
+            CountedLoopNode* cl = cle->loopnode();
+            if (cl != nullptr && cl->is_strip_mined()) {
+              SafePointNode* sfpt = cl->outer_safepoint();
+              if (sfpt == n) {
+                replace_input_of(cle, 1, intcon(0));
+              }
+            }
+          }
+        }
         // record it in dead path to later insert a Halt node, if it doesn't die in the meantime
         dead_path()->add_req(control_input);
         _worklist.push(dead_path());
@@ -3598,10 +3616,7 @@ Node *PhaseCCP::transform( Node *n ) {
   if (KillPathsReachableByDeadDataNode) {
     for (uint i = 0; i < _maybe_top_type_or_div_mod_nodes.size(); ++i) {
       Node* data_node = _maybe_top_type_or_div_mod_nodes.at(i);
-      if (type(data_node) == Type::TOP) {
-        ResourceMark rm;
-        data_node->make_paths_from_here_dead(this, nullptr, "ccp");
-      }
+      make_dependent_paths_dead_if_top(data_node, type(data_node));
     }
   } else {
     assert(_maybe_top_type_or_div_mod_nodes.size() == 0, "we don't need type nodes");

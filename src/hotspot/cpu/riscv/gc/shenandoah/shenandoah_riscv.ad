@@ -38,8 +38,8 @@ instruct load_P_shenandoah(iRegPNoSp dst, memory mem, rFlagsReg cr)
   ins_is_late_expanded_null_check_candidate(true);
   format %{ "ld  $dst, $mem\t# ptr, shenandoah late-barrier, #@loadP_shenandoah" %}
   ins_encode %{
-    ShenandoahBarrierSet::assembler()->load_c2(this, masm, as_Register($dst$$reg),
-        Address(as_Register($mem$$base), $mem$$disp), t0, t1,
+    ShenandoahBarrierSet::assembler()->load_c2(this, masm, $dst$$Register,
+        Address($mem$$base$$Register, $mem$$disp), t0, t1,
         /* is_narrow = */ false, /* is_acquire = */ false);
   %}
   ins_cost(3 * LOAD_COST);
@@ -55,7 +55,7 @@ instruct load_P_volatile_shenandoah(iRegPNoSp dst, indirect mem, rFlagsReg cr)
   ins_is_late_expanded_null_check_candidate(true);
   format %{ "ld.aq  $dst, $mem\t# ptr, shenandoah late-barrier, #@load_P_volatile_shenandoah" %}
   ins_encode %{
-    ShenandoahBarrierSet::assembler()->load_c2(this, masm, as_Register($dst$$reg),
+    ShenandoahBarrierSet::assembler()->load_c2(this, masm, $dst$$Register,
         Address($mem$$Register), t0, t1,
         /* is_narrow = */ false, /* is_acquire = */ true);
   %}
@@ -72,8 +72,8 @@ instruct load_N_shenandoah(iRegNNoSp dst, memory mem, rFlagsReg cr)
   ins_is_late_expanded_null_check_candidate(true);
   format %{ "lwu  $dst, $mem\t# compressed ptr, shenandoah late-barrier, #@loadN_shenandoah" %}
   ins_encode %{
-    ShenandoahBarrierSet::assembler()->load_c2(this, masm, as_Register($dst$$reg),
-        Address(as_Register($mem$$base), $mem$$disp), t0, t1,
+    ShenandoahBarrierSet::assembler()->load_c2(this, masm, $dst$$Register,
+        Address($mem$$base$$Register, $mem$$disp), t0, t1,
         /* is_narrow = */ true, /* is_acquire = */ false);
   %}
   ins_cost(3 * LOAD_COST);
@@ -89,7 +89,7 @@ instruct load_N_volatile_shenandoah(iRegNNoSp dst, indirect mem, rFlagsReg cr)
   ins_is_late_expanded_null_check_candidate(true);
   format %{ "lw.aq  $dst, $mem\t# compressed ptr, shenandoah late-barrier, #@load_N_volatile_shenandoah" %}
   ins_encode %{
-    ShenandoahBarrierSet::assembler()->load_c2(this, masm, as_Register($dst$$reg),
+    ShenandoahBarrierSet::assembler()->load_c2(this, masm, $dst$$Register,
         Address($mem$$Register), t0, t1,
         /* is_narrow = */ true, /* is_acquire = */ true);
   %}
@@ -99,15 +99,15 @@ instruct load_N_volatile_shenandoah(iRegNNoSp dst, indirect mem, rFlagsReg cr)
 
 instruct loadLSpecial_shenandoah(iRegLNoSp dst, indirect mem, immI off, iRegLNoSp tmp, rFlagsReg cr)
 %{
-  match(Set dst (LoadLSpecial mem off));
+  match(Set dst (LoadLWithNarrowOops mem off));
   predicate(UseShenandoahGC);
   effect(TEMP_DEF dst, TEMP tmp, KILL cr);
   // The main load is a candidate to implement implicit null checks.
   ins_is_late_expanded_null_check_candidate(true);
   format %{ "ld  $dst, $mem\t# compressed ptr, shenandoah late-barrier, #@loadLSpecial_shenandoah" %}
   ins_encode %{
-    ShenandoahBarrierSet::assembler()->load_c2_special(this, masm, as_Register($dst$$reg),
-        Address(as_Register($mem$$base), $mem$$disp), $off$$constant, as_Register($tmp$$reg), t0, t1);
+    ShenandoahBarrierSet::assembler()->load_c2_special(this, masm, $dst$$Register,
+        Address($mem$$base$$Register, $mem$$disp), $off$$constant, $tmp$$Register, t0, t1);
   %}
   ins_cost(3 * LOAD_COST);
   ins_pipe(iload_reg_mem);
@@ -121,9 +121,9 @@ instruct storeP_shenandoah(iRegP src, memory mem, iRegPNoSp tmp, rFlagsReg cr)
   format %{ "sd  $src, $mem\t# ptr, shenandoah late-barrier, #@storeP_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->store_c2(this, masm,
-      Address(as_Register($mem$$base), $mem$$disp), /* dst_narrow = */ false,
-      as_Register($src$$reg),                       /* src_narrow = */ false,
-      as_Register($tmp$$reg),
+      Address($mem$$base$$Register, $mem$$disp), /* dst_narrow = */ false,
+      $src$$Register,                            /* src_narrow = */ false,
+      $tmp$$Register,
       t0,
       t1,
       /* is_volatile = */ false);
@@ -140,9 +140,9 @@ instruct storeP_volatile_shenandoah(iRegP src, indirect mem, iRegPNoSp tmp, rFla
   format %{ "sd.rl  $src, $mem\t# ptr, shenandoah late-barrier, #@storeP_volatile_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->store_c2(this, masm,
-      Address(as_Register($mem$$base)), /* dst_narrow = */ false,
-      as_Register($src$$reg),           /* src_narrow = */ false,
-      as_Register($tmp$$reg),
+      Address($mem$$base$$Register), /* dst_narrow = */ false,
+      $src$$Register,                /* src_narrow = */ false,
+      $tmp$$Register,
       t0,
       t1,
       /* is_volatile = */ true);
@@ -159,9 +159,9 @@ instruct storeN_shenandoah(iRegN src, memory mem, iRegPNoSp tmp, rFlagsReg cr)
   format %{ "sw  $src, $mem\t# compressed ptr, shenandoah late-barrier, #@storeN_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->store_c2(this, masm,
-        Address(as_Register($mem$$base), $mem$$disp), /* dst_narrow = */ true,
-        as_Register($src$$reg),                       /* src_narrow = */ true,
-        as_Register($tmp$$reg),
+        Address($mem$$base$$Register, $mem$$disp), /* dst_narrow = */ true,
+        $src$$Register,                            /* src_narrow = */ true,
+        $tmp$$Register,
         t0,
         t1,
         /* is_volatile = */ false);
@@ -178,9 +178,9 @@ instruct storeN_volatile_shenandoah(iRegN src, indirect mem, iRegPNoSp tmp, rFla
   format %{ "sw.rl  $src, $mem\t# compressed ptr, shenandoah late-barrier, #@storeN_volatile_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->store_c2(this, masm,
-        Address(as_Register($mem$$base)), /* dst_narrow = */ true,
-        as_Register($src$$reg),           /* src_narrow = */ true,
-        as_Register($tmp$$reg),
+        Address($mem$$base$$Register), /* dst_narrow = */ true,
+        $src$$Register,                /* src_narrow = */ true,
+        $tmp$$Register,
         t0,
         t1,
         /* is_volatile = */ true);
@@ -200,9 +200,9 @@ instruct encodePAndStoreN_shenandoah(iRegP src, memory mem, iRegPNoSp tmp, rFlag
   %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->store_c2(this, masm,
-        Address(as_Register($mem$$base), $mem$$disp), /* dst_narrow = */ true,
-        as_Register($src$$reg),                       /* src_narrow = */ false,
-        as_Register($tmp$$reg),
+        Address($mem$$base$$Register, $mem$$disp), /* dst_narrow = */ true,
+        $src$$Register,                            /* src_narrow = */ false,
+        $tmp$$Register,
         t0,
         t1,
         /* is_volatile = */ false);
@@ -222,9 +222,9 @@ instruct encodePAndStoreN_volatile_shenandoah(iRegP src, indirect mem, iRegPNoSp
   %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->store_c2(this, masm,
-        Address(as_Register($mem$$base)), /* dst_narrow = */ true,
-        as_Register($src$$reg),           /* src_narrow = */ false,
-        as_Register($tmp$$reg),
+        Address($mem$$base$$Register), /* dst_narrow = */ true,
+        $src$$Register,                /* src_narrow = */ false,
+        $tmp$$Register,
         t0,
         t1,
         /* is_volatile = */ true);
@@ -235,16 +235,16 @@ instruct encodePAndStoreN_volatile_shenandoah(iRegP src, indirect mem, iRegPNoSp
 
 instruct storeLSpecial_both_shenandoah(iRegLNoSp src, indirect mem, iRegPNoSp tmp, rFlagsReg cr)
 %{
-  match(Set mem (StoreLSpecial mem src));
+  match(Set mem (StoreLWithNarrowOops mem src));
   predicate(UseShenandoahGC);
   effect(TEMP tmp, KILL cr);
   format %{ "sd  $src, $mem\t# shenandoah late-barrier, both oops #@storeLSpecial_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->store_c2_special(this, masm,
-        Address(as_Register($mem$$base), $mem$$disp),
-        as_Register($src$$reg),
+        Address($mem$$base$$Register, $mem$$disp),
+        $src$$Register,
         -1,
-        as_Register($tmp$$reg),
+        $tmp$$Register,
         t0,
         t1);
   %}
@@ -254,16 +254,16 @@ instruct storeLSpecial_both_shenandoah(iRegLNoSp src, indirect mem, iRegPNoSp tm
 
 instruct storeLSpecial_single_shenandoah(iRegLNoSp src, immI off, indirect mem, iRegPNoSp tmp, rFlagsReg cr)
 %{
-  match(Set mem (StoreLSpecial mem (Binary src off)));
+  match(Set mem (StoreLWithNarrowOops mem (Binary src off)));
   predicate(UseShenandoahGC);
   effect(TEMP tmp, KILL cr);
   format %{ "sd  $src, $mem\t# shenandoah late-barrier, single oop #@storeLSpecial_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->store_c2_special(this, masm,
-        Address(as_Register($mem$$base), $mem$$disp),
-        as_Register($src$$reg),
+        Address($mem$$base$$Register, $mem$$disp),
+        $src$$Register,
         (int)$off$$constant,
-        as_Register($tmp$$reg),
+        $tmp$$Register,
         t0,
         t1);
   %}
@@ -278,11 +278,11 @@ instruct compareAndSwap_P_A_shenandoah(iRegINoSp res, indirect mem, iRegPNoSp ol
   format %{ "cmpxchg_P_A_shenandoah $mem, $oldval, $newval\t# (ptr) if $mem == $oldval then $mem <-- $newval, #@compareAndSwap_P_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->compare_and_set_c2(this, masm,
-                                                          as_Register($res$$reg),
-                                                          as_Register($mem$$base),
-                                                          as_Register($oldval$$reg),
-                                                          as_Register($newval$$reg),
-                                                          as_Register($tmp$$reg),
+                                                          $res$$Register,
+                                                          $mem$$base$$Register,
+                                                          $oldval$$Register,
+                                                          $newval$$Register,
+                                                          $tmp$$Register,
                                                           t0,
                                                           t1,
                                                           /* exchange */ false,
@@ -300,11 +300,11 @@ instruct compareAndSwap_N_A_shenandoah(iRegINoSp res, indirect mem, iRegNNoSp ol
   format %{ "cmpxchg_N_shenandoah $mem, $oldval, $newval\t# (narrow ptr) if $mem == $oldval then $mem <-- $newval, #@compareAndSwap_N_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->compare_and_set_c2(this, masm,
-                                                          as_Register($res$$reg),
-                                                          as_Register($mem$$base),
-                                                          as_Register($oldval$$reg),
-                                                          as_Register($newval$$reg),
-                                                          as_Register($tmp$$reg),
+                                                          $res$$Register,
+                                                          $mem$$base$$Register,
+                                                          $oldval$$Register,
+                                                          $newval$$Register,
+                                                          $tmp$$Register,
                                                           t0,
                                                           t1,
                                                           /* exchange */ false,
@@ -322,11 +322,11 @@ instruct compareAndExchange_N_A_shenandoah(iRegNNoSp res, indirect mem, iRegN ol
   format %{ "cae_N_shenandoah $res = $mem, $oldval, $newval\t# (narrow oop) if $mem == $oldval then $mem <-- $newval, #@compareAndExchange_N_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->compare_and_set_c2(this, masm,
-                                                          as_Register($res$$reg),
-                                                          as_Register($mem$$base),
-                                                          as_Register($oldval$$reg),
-                                                          as_Register($newval$$reg),
-                                                          as_Register($tmp$$reg),
+                                                          $res$$Register,
+                                                          $mem$$base$$Register,
+                                                          $oldval$$Register,
+                                                          $newval$$Register,
+                                                          $tmp$$Register,
                                                           t0,
                                                           t1,
                                                           /* exchange */ true,
@@ -344,11 +344,11 @@ instruct compareAndExchange_N_shenandoah(iRegNNoSp res, indirect mem, iRegN oldv
   format %{ "cae_N_shenandoah $res = $mem, $oldval, $newval\t# (narrow oop) if $mem == $oldval then $mem <-- $newval, #@compareAndExchange_N_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->compare_and_set_c2(this, masm,
-                                                          as_Register($res$$reg),
-                                                          as_Register($mem$$base),
-                                                          as_Register($oldval$$reg),
-                                                          as_Register($newval$$reg),
-                                                          as_Register($tmp$$reg),
+                                                          $res$$Register,
+                                                          $mem$$base$$Register,
+                                                          $oldval$$Register,
+                                                          $newval$$Register,
+                                                          $tmp$$Register,
                                                           t0,
                                                           t1,
                                                           /* exchange */ true,
@@ -366,11 +366,11 @@ instruct compareAndExchange_P_A_shenandoah(iRegPNoSp res, indirect mem, iRegP ol
   format %{ "cae_P_shenandoah $res = $mem, $oldval, $newval\t# (ptr) if $mem == $oldval then $mem <-- $newval, #@compareAndExchange_P_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->compare_and_set_c2(this, masm,
-                                                          as_Register($res$$reg),
-                                                          as_Register($mem$$base),
-                                                          as_Register($oldval$$reg),
-                                                          as_Register($newval$$reg),
-                                                          as_Register($tmp$$reg),
+                                                          $res$$Register,
+                                                          $mem$$base$$Register,
+                                                          $oldval$$Register,
+                                                          $newval$$Register,
+                                                          $tmp$$Register,
                                                           t0,
                                                           t1,
                                                           /* exchange */ true,
@@ -388,11 +388,11 @@ instruct compareAndExchange_P_shenandoah(iRegPNoSp res, indirect mem, iRegP oldv
   format %{ "cae_P_shenandoah $res = $mem, $oldval, $newval\t# (ptr) if $mem == $oldval then $mem <-- $newval, #@compareAndExchange_P_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->compare_and_set_c2(this, masm,
-                                                          as_Register($res$$reg),
-                                                          as_Register($mem$$base),
-                                                          as_Register($oldval$$reg),
-                                                          as_Register($newval$$reg),
-                                                          as_Register($tmp$$reg),
+                                                          $res$$Register,
+                                                          $mem$$base$$Register,
+                                                          $oldval$$Register,
+                                                          $newval$$Register,
+                                                          $tmp$$Register,
                                                           t0,
                                                           t1,
                                                           /* exchange */ true,
@@ -410,11 +410,11 @@ instruct weakCompareAndSwap_N_A_shenandoah(iRegINoSp res, indirect mem, iRegNNoS
   format %{ "cae_N_weak_shenandoah $res = $mem, $oldval, $newval\t# (N, weak) if $mem == $oldval then $mem <-- $newval, #@weakCompareAndSwap_N_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->compare_and_set_c2(this, masm,
-                                                          as_Register($res$$reg),
-                                                          as_Register($mem$$base),
-                                                          as_Register($oldval$$reg),
-                                                          as_Register($newval$$reg),
-                                                          as_Register($tmp$$reg),
+                                                          $res$$Register,
+                                                          $mem$$base$$Register,
+                                                          $oldval$$Register,
+                                                          $newval$$Register,
+                                                          $tmp$$Register,
                                                           t0,
                                                           t1,
                                                           /* exchange */ false,
@@ -432,11 +432,11 @@ instruct weakCompareAndSwap_N_shenandoah(iRegINoSp res, indirect mem, iRegNNoSp 
   format %{ "cae_N_weak_shenandoah $res = $mem, $oldval, $newval\t# (N, weak) if $mem == $oldval then $mem <-- $newval, #@weakCompareAndSwap_N_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->compare_and_set_c2(this, masm,
-                                                          as_Register($res$$reg),
-                                                          as_Register($mem$$base),
-                                                          as_Register($oldval$$reg),
-                                                          as_Register($newval$$reg),
-                                                          as_Register($tmp$$reg),
+                                                          $res$$Register,
+                                                          $mem$$base$$Register,
+                                                          $oldval$$Register,
+                                                          $newval$$Register,
+                                                          $tmp$$Register,
                                                           t0,
                                                           t1,
                                                           /* exchange */ false,
@@ -454,11 +454,11 @@ instruct weakCompareAndSwap_P_A_shenandoah(iRegINoSp res, indirect mem, iRegPNoS
   format %{ "cae_P_weak_shenandoah $res = $mem, $oldval, $newval\t# (P, weak) if $mem == $oldval then $mem <-- $newval, #@weakCompareAndSwap_P_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->compare_and_set_c2(this, masm,
-                                                          as_Register($res$$reg),
-                                                          as_Register($mem$$base),
-                                                          as_Register($oldval$$reg),
-                                                          as_Register($newval$$reg),
-                                                          as_Register($tmp$$reg),
+                                                          $res$$Register,
+                                                          $mem$$base$$Register,
+                                                          $oldval$$Register,
+                                                          $newval$$Register,
+                                                          $tmp$$Register,
                                                           t0,
                                                           t1,
                                                           /* exchange */ false,
@@ -476,11 +476,11 @@ instruct weakCompareAndSwap_P_shenandoah(iRegINoSp res, indirect mem, iRegPNoSp 
   format %{ "cae_P_weak_shenandoah $res = $mem, $oldval, $newval\t# (P, weak) if $mem == $oldval then $mem <-- $newval, #@weakCompareAndSwap_P_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->compare_and_set_c2(this, masm,
-                                                          as_Register($res$$reg),
-                                                          as_Register($mem$$base),
-                                                          as_Register($oldval$$reg),
-                                                          as_Register($newval$$reg),
-                                                          as_Register($tmp$$reg),
+                                                          $res$$Register,
+                                                          $mem$$base$$Register,
+                                                          $oldval$$Register,
+                                                          $newval$$Register,
+                                                          $tmp$$Register,
                                                           t0,
                                                           t1,
                                                           /* exchange */ false,
@@ -499,10 +499,10 @@ instruct getAndSet_P_A_shenandoah(indirect mem, iRegP newval, iRegPNoSp preval, 
   format %{ "get_and_set_P $preval, $newval, [$mem], #@getAndSet_P_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->get_and_set_c2(this, masm,
-                                                      as_Register($preval$$reg),
-                                                      as_Register($newval$$reg),
-                                                      as_Register($mem$$base),
-                                                      as_Register($tmp$$reg),
+                                                      $preval$$Register,
+                                                      $newval$$Register,
+                                                      $mem$$base$$Register,
+                                                      $tmp$$Register,
                                                       t0,
                                                       t1,
                                                       /* acquire */ true);
@@ -519,10 +519,10 @@ instruct getAndSet_N_A_shenandoah(indirect mem, iRegN newval, iRegNNoSp preval, 
   format %{ "get_and_set_N $preval, $newval, [$mem], #@getAndSet_N_shenandoah" %}
   ins_encode %{
     ShenandoahBarrierSet::assembler()->get_and_set_c2(this, masm,
-                                                      as_Register($preval$$reg),
-                                                      as_Register($newval$$reg),
-                                                      as_Register($mem$$base),
-                                                      as_Register($tmp$$reg),
+                                                      $preval$$Register,
+                                                      $newval$$Register,
+                                                      $mem$$base$$Register,
+                                                      $tmp$$Register,
                                                       t0,
                                                       t1,
                                                       /* acquire */ true);

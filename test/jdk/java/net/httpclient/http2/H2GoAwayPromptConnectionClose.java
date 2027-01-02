@@ -43,6 +43,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Flow.Subscriber;
@@ -76,7 +79,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /*
  * @test
- * @bug 8385131 8394607 8396058
+ * @bug 8385131 8394607 8396058 8398571
  * @summary Verifies that if the HttpClient receives a GOAWAY frame on an HTTP/2 connection,
  *          then the HttpClient terminates the connection as promptly as appropriate instead
  *          of relying on the idle connection management to do so. Also verifies that if
@@ -256,10 +259,12 @@ class H2GoAwayPromptConnectionClose {
             // released when the request body publisher is subscribed
             var publisherReady = new Semaphore(0);
             // released when we have pulled all response body bytes
-            var responseBodyObtained = new Semaphore(0);
-            // a reference to the publisher's thread
-            var publisherThread = new AtomicReference<Thread>();
-            // A delayed body publisher which will delay invonking onSubscribe
+            var responseBodyObtained = new CountDownLatch(1);
+            // a reference to the publisher's tasks
+            var publisherTasks = new CopyOnWriteArrayList<CompletableFuture<Void>>();
+            // completed when connTerminationLatch is released
+            var closeObserved = new CompletableFuture<Void>();
+            // A delayed body publisher which will delay invoking onSubscribe
             // on its subscriber until the connTerminationLatch has been released,
             // and all response body bytes have been obtained
             final DelayedBodyPublisher publisher = new DelayedBodyPublisher(
@@ -267,7 +272,8 @@ class H2GoAwayPromptConnectionClose {
                     connTerminationLatch,
                     publisherReady,
                     responseBodyObtained,
-                    publisherThread);
+                    closeObserved,
+                    publisherTasks);
 
             final HttpRequest req = HttpRequest.newBuilder().version(HTTP_2)
                     .uri(reqURI)
@@ -278,6 +284,7 @@ class H2GoAwayPromptConnectionClose {
                 System.out.printf("issuing request[%s]: %s%n", i, req);
                 System.err.printf("issuing request[%s]: %s%n", i, req);
                 final HttpResponse<InputStream> resp = client.send(req, BodyHandlers.ofInputStream());
+                publisher.closeObserved.get(); // ensure no failure so far
                 publisherReady.acquire(); // wait until the body publisher is subscribed
                 assertEquals(200, resp.statusCode(), "unexpected status code");
                 assertEquals(HTTP_2, resp.version(), "unexpected HTTP version in response");
@@ -290,14 +297,13 @@ class H2GoAwayPromptConnectionClose {
             } finally {
                 // tell the request body publisher that we got all the
                 // response bytes
-                responseBodyObtained.release();
+                responseBodyObtained.countDown();
             }
             // wait for the publisher thread to finish
-            Thread thread = publisherThread.get();
-            if (thread != null) {
-                System.out.println("Joining publisher's thread");
-                System.err.println("Joining publisher's thread");
-                thread.join();
+            for (CompletableFuture<Void> task : publisherTasks) {
+                System.out.println("Joining publisher's task");
+                System.err.println("Joining publisher's task");
+                task.get();
             }
         }
     }
@@ -305,14 +311,47 @@ class H2GoAwayPromptConnectionClose {
     record DelayedBodyPublisher(String requestBody,
                                 Semaphore connectionClosed,
                                 Semaphore publisherReady,
-                                Semaphore responseAcquired,
-                                AtomicReference<Thread> threadRef)
+                                CountDownLatch responseAcquired,
+                                CompletableFuture<Void> closeObserved,
+                                List<CompletableFuture<Void>> publisherTasks)
             implements BodyPublisher {
+        DelayedBodyPublisher {
+            // This is a bit tricky: the publisher could be subscribed twice in
+            //    case of retry, if the GOAWAY and connection FIN are delayed
+            //    and observed/handled only after the next request (this request)
+            //    has started. In that case, request on stream 3 will be retried
+            //    (on a new connection) even if it's a POST, because GOAWAY has
+            //    promised that the last stream id that it will handle is stream 1.
+            // To work around that, we use a single thread to wait on the
+            //    connTerminationLatch (the Waiter) and use a CompletableFuture
+            //    (closeObserved) to wake up all subscription tasks.
+            // The main Thread also uses a CountDownLatch (responseAcquired) to
+            //    allow all subscriptions to proceed. Not proceeding with a
+            //    subscription would cause the main thread to wait forever when
+            //    it tries to join the subscription tasks.
+            record Waiter(Semaphore connectionClosed, CompletableFuture<Void> closedObserved) implements Runnable {
+                @Override
+                public void run() {
+                    try {
+                        connectionClosed.acquire();
+                        closedObserved.complete(null);
+                    } catch (InterruptedException x) {
+                        closedObserved.completeExceptionally(x);
+                    }
+                }
+            }
+            Thread thread = Thread.ofPlatform().unstarted(new Waiter(connectionClosed, closeObserved));
+            publisherTasks.add(closeObserved);
+            thread.start();
+        }
         @Override
         public void subscribe(Subscriber<? super ByteBuffer> subscriber) {
             DelayedSubscription subscription =
                     new DelayedSubscription(new AtomicBoolean(), this, subscriber);
-            threadRef.set(Thread.ofPlatform().start(new SubscriberTask(subscription)));
+            CompletableFuture<Void> completion = new CompletableFuture<>();
+            Thread thread = Thread.ofPlatform().unstarted(new SubscriberTask(subscription, completion));
+            publisherTasks.add(completion);
+            thread.start();
         }
         @Override
         public long contentLength() {return requestBody.getBytes(StandardCharsets.UTF_8).length;}
@@ -332,27 +371,33 @@ class H2GoAwayPromptConnectionClose {
         @Override
         public void cancel() { completed.compareAndSet(false, true);}
     }
-    record SubscriberTask(DelayedSubscription subscription) implements Runnable {
+    record SubscriberTask(DelayedSubscription subscription, CompletableFuture<Void> completion) implements Runnable {
         @Override
         public void run() {
             DelayedBodyPublisher publisher = subscription.publisher();
             var subscriber = subscription.subscriber();
+            boolean subscribed = false;
             try {
                 System.out.println("awaiting connection termination");
                 System.err.println("awaiting connection termination");
-                publisher.connectionClosed().acquire();
+                publisher.closeObserved.get();
                 publisher.publisherReady().release();
                 System.out.println("awaiting response body");
                 System.err.println("awaiting response body");
-                publisher.responseAcquired().acquire();
+                publisher.responseAcquired().await();
                 boolean noBody = publisher.contentLength() == 0;
                 subscriber.onSubscribe(subscription);
+                subscribed = true;
                 // complete immediately if no body
                 if (noBody && subscription.completed().compareAndSet(false, true)) {
                     subscriber.onComplete();
                 }
+                completion.complete(null);
             } catch (Throwable t) {
-                subscriber.onError(t);
+                completion.completeExceptionally(t);
+                if (subscribed) {
+                    subscriber.onError(t);
+                }
             }
         }
     }
@@ -510,7 +555,7 @@ class H2GoAwayPromptConnectionClose {
                     : null;
 
             // send the HTTP/2 response for the stream as well as a GOAWAY frame on the connection.
-            // we randomly decide which one gets sent first and it shouldn't matter
+            // we randomly decide which one gets sent first, and it shouldn't matter
             // which order they are sent, the end result for the client should be the same
             // (i.e. the HTTP request should complete normally and the underlying connection
             // is closed)

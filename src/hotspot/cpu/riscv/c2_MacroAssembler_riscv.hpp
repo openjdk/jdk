@@ -121,12 +121,6 @@
                         FloatRegister op1, FloatRegister op2,
                         Label& label, bool is_far = false);
 
-  void enc_cmpUEqNeLeGt_imm0_branch(int cmpFlag, Register op,
-                                    Label& L, bool is_far = false);
-
-  void enc_cmpEqNe_imm0_branch(int cmpFlag, Register op,
-                               Label& L, bool is_far = false);
-
   void enc_cmove(int cmpFlag,
                  Register op1, Register op2,
                  Register dst, Register src);
@@ -201,9 +195,17 @@
 
   void spill_copy_vector_stack_to_stack(int src_offset, int dst_offset, uint vector_length_in_bytes) {
     assert(vector_length_in_bytes % 16 == 0, "unexpected vector reg size");
-    for (int i = 0; i < (int)vector_length_in_bytes / 8; i++) {
-      unspill(t0, true, src_offset + (i * 8));
-      spill(t0, true, dst_offset + (i * 8));
+    const int size = checked_cast<int>(vector_length_in_bytes);
+    // find_first_set() in chaitin.cpp aligns scalable vector stack slots to
+    // SlotsPerVecA (16 bytes) only, so slots wider than 16 bytes can partially
+    // overlap. Copy backwards when dst starts inside src. Vector mask slots are
+    // aligned to their full size there, so they cannot partially overlap and
+    // spill_copy_vmask_stack_to_stack can stay forward-only.
+    const bool backwards = dst_offset > src_offset && dst_offset - src_offset < size;
+    for (int i = 0; i < size; i += wordSize) {
+      const int offset = backwards ? size - wordSize - i : i;
+      unspill(t0, true, src_offset + offset);
+      spill(t0, true, dst_offset + offset);
     }
   }
 
@@ -297,7 +299,8 @@
                              VectorRegister vtmp1, VectorRegister vtmp2, BasicType bt,
                              uint vector_length, VectorMask vm = Assembler::unmasked);
 
-  void vsetvli_helper(BasicType bt, uint vector_length, LMUL vlmul = Assembler::m1, Register tmp = t0);
+  void vsetvli_helper(BasicType bt, uint vector_length, LMUL vlmul = Assembler::m1,
+                      VMA vma = Assembler::ma, VTA vta = Assembler::ta, Register tmp = t0);
 
   void compare_integral_v(VectorRegister dst, VectorRegister src1, VectorRegister src2, int cond,
                           BasicType bt, uint vector_length, VectorMask vm = Assembler::unmasked);
@@ -323,7 +326,8 @@
   void integer_narrow_v(VectorRegister dst, BasicType dst_bt, uint vector_length,
                         VectorRegister src, BasicType src_bt);
 
-  void vfcvt_rtz_x_f_v_safe(VectorRegister dst, VectorRegister src);
+  void vfcvt_rtz_x_f_v_safe(VectorRegister dst, VectorRegister src,
+                            BasicType src_bt, uint vector_length);
 
   void extract_v(Register dst, VectorRegister src,
                  BasicType bt, int idx, VectorRegister vtmp);

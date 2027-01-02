@@ -59,6 +59,14 @@
  */
 
 /* @test
+ * @summary WinMsiPackageBuilder unit tests
+ * @requires (os.family == "windows")
+ * @compile/module=jdk.jpackage -Xlint:all -Werror
+ *    jdk/jpackage/internal/WinMsiPackageBuilderTest.java
+ * @run junit jdk.jpackage/jdk.jpackage.internal.WinMsiPackageBuilderTest
+ */
+
+/* @test
  * @summary RtfConverter unit tests
  * @requires (os.family == "windows")
  * @compile/module=jdk.jpackage -Xlint:all -Werror
