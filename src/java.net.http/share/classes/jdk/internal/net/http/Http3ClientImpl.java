@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2020, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -606,8 +606,14 @@ final class Http3ClientImpl implements AutoCloseable {
                     debug.log("Creating connection for Exchange %s", describe(exchange));
                 }
 
-                CompletableFuture<Http3Connection> h3Cf = Http3Connection
-                        .createAsync(request, this, exchange);
+                CompletableFuture<Http3Connection> h3Cf;
+                try {
+                    h3Cf = Http3Connection.createAsync(request, this, exchange);
+                } catch (Throwable t) {
+                    // make sure that the pending connection, and any waiters
+                    // registered on it, are completed below
+                    h3Cf = MinimalFuture.failedFuture(t);
+                }
                 if (reconnecting) {
                     // System.err.println("Recreating connection for: " + request + " #"
                     //        + exchange.multi.id);
