@@ -81,18 +81,6 @@ ciType* ciArrayKlass::base_element_type() {
   }
 }
 
-
-// ------------------------------------------------------------------
-// ciArrayKlass::is_leaf_type
-bool ciArrayKlass::is_leaf_type() {
-  if (is_type_array_klass()) {
-    return true;
-  } else {
-    return as_obj_array_klass()->base_element_klass()->is_leaf_type();
-  }
-}
-
-
 // ------------------------------------------------------------------
 // ciArrayKlass::make
 //
