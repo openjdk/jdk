@@ -434,8 +434,10 @@ ParallelCompactData::is_region_aligned(HeapWord* addr) const
 // See ParallelCompactData for precise details.  The summary phase also
 // calculates the dense prefix for the compaction.  The dense prefix is a
 // portion at the beginning of the space that is not moved.  The objects in the
-// dense prefix do need to have their object references updated.  See method
-// summarize_dense_prefix().
+// dense prefix do need to have their object references updated.  See
+// compute_dense_prefix_and_assumed_live_bytes() for the dense prefix calculation
+// and summarize_spaces() for how the summary phase processes old space beyond
+// the dense prefix and all young-generation spaces.
 //
 // The forward (to new address) phase calculates the new address of each
 // objects and records old-addr-to-new-addr asssociation.
