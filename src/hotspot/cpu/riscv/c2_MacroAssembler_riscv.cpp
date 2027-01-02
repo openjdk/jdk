@@ -3163,7 +3163,8 @@ void C2_MacroAssembler::string_indexof_char_v(Register str1, Register cnt1,
 // Set dst to NaN if any NaN input.
 void C2_MacroAssembler::minmax_fp_v(VectorRegister dst, VectorRegister src1, VectorRegister src2,
                                     BasicType bt, bool is_min, uint vector_length) {
-  assert_different_registers(dst, src1, src2);
+  assert_different_registers(dst, src1);
+  assert_different_registers(dst, src2);
 
   vsetvli_helper(bt, vector_length, Assembler::m1, Assembler::mu);
 

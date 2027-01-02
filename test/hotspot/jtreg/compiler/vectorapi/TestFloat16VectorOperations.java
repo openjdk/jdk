@@ -23,7 +23,7 @@
 
 /**
 * @test
-* @bug 8370691 8391717
+* @bug 8370691 8391717 8401197
 * @summary Test intrinsification of Float16Vector operations
 * @modules jdk.incubator.vector
 * @library /test/lib /
@@ -275,6 +275,37 @@ public class TestFloat16VectorOperations {
         for (int i = 0; i < LEN; ++i) {
             short expected = floatToFloat16(Math.max(float16ToFloat(input1[i]), float16ToFloat(input2[i])));
             assertResults(2, input1[i], input2[i], expected, output[i]);
+        }
+    }
+
+    // Both source operands of min and max can share a register.
+    @Test
+    @IR(counts = {IRNode.MIN_VHF, " >0 "},
+        applyIfPlatform = {"riscv64", "true"}, applyIf = {"UseZvfh", "true"})
+    void vectorMinFloat16SameInput() {
+        Float16Vector v = Float16Vector.fromArray(SPECIES, input1, 0);
+        v.min(v).intoArray(output, 0);
+    }
+
+    @Check(test="vectorMinFloat16SameInput")
+    void checkResultMinSameInput() {
+        for (int i = 0; i < SPECIES.length(); ++i) {
+            assertResults(2, input1[i], input1[i], input1[i], output[i]);
+        }
+    }
+
+    @Test
+    @IR(counts = {IRNode.MAX_VHF, " >0 "},
+        applyIfPlatform = {"riscv64", "true"}, applyIf = {"UseZvfh", "true"})
+    void vectorMaxFloat16SameInput() {
+        Float16Vector v = Float16Vector.fromArray(SPECIES, input2, 0);
+        v.max(v).intoArray(output, 0);
+    }
+
+    @Check(test="vectorMaxFloat16SameInput")
+    void checkResultMaxSameInput() {
+        for (int i = 0; i < SPECIES.length(); ++i) {
+            assertResults(2, input2[i], input2[i], input2[i], output[i]);
         }
     }
 
