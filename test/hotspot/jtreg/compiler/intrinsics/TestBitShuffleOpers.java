@@ -499,7 +499,7 @@ public class TestBitShuffleOpers {
     }
 
     public static void main(String[] args) {
-        if (Platform.getOsArch().equals("x86_64")) {
+        if (Platform.isX64()) {
             TestFramework.runWithFlags("-XX:-TieredCompilation",
                                        "-XX:CompileThresholdScaling=0.3",
                                        "-XX:+UseParallelBitInstructions");
