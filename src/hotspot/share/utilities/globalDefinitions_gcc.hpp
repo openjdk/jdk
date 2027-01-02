@@ -31,6 +31,7 @@
 // globally used constants & types, class (forward)
 // declarations and a few frequently used utility functions.
 
+#include "cppstdlib/cmath.hpp"
 #include "cppstdlib/cstdlib.hpp"
 
 #include <alloca.h>
@@ -40,7 +41,6 @@
 #include <fcntl.h>
 #include <inttypes.h>
 #include <limits.h>
-#include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stddef.h>

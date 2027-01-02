@@ -25,8 +25,7 @@
 
 #include "cgroupUtil_linux.hpp"
 #include "cgroupV2Subsystem_linux.hpp"
-
-#include <math.h>
+#include "cppstdlib/cmath.hpp"
 
 // Constructor
 CgroupV2Controller::CgroupV2Controller(char* mount_path,

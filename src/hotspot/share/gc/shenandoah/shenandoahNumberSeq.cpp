@@ -25,12 +25,12 @@
  */
 
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/shenandoah/shenandoahNumberSeq.hpp"
 #include "runtime/atomicAccess.hpp"
 #include "utilities/globalDefinitions.hpp"
 
 #include <cfloat>
-#include <cmath>
 
 HdrSeq::HdrSeq() :
   _hdr(nullptr),

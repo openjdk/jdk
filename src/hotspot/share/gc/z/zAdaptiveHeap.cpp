@@ -21,6 +21,7 @@
  * questions.
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/shared/gc_globals.hpp"
 #include "gc/shared/gcLogPrecious.hpp"
 #include "gc/z/zAdaptiveHeap.hpp"
@@ -37,7 +38,6 @@
 #include "utilities/debug.hpp"
 #include "utilities/globalDefinitions.hpp"
 
-#include <cmath>
 #include <limits>
 
 bool ZAdaptiveHeap::_explicit_max_capacity;

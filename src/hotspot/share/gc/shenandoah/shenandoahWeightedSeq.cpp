@@ -22,10 +22,9 @@
  *
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/shenandoah/shenandoahWeightedSeq.hpp"
 #include "memory/allocation.hpp"
-
-#include <cmath>
 
 ShenandoahWeightedSeq::ShenandoahWeightedSeq(uint size)
 : _size(size),

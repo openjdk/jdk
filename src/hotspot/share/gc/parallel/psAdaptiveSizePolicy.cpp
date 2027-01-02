@@ -22,6 +22,7 @@
  *
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/parallel/parallelScavengeHeap.hpp"
 #include "gc/parallel/psAdaptiveSizePolicy.hpp"
 #include "gc/parallel/psScavenge.hpp"
@@ -33,8 +34,6 @@
 #include "runtime/atomicAccess.hpp"
 #include "runtime/timer.hpp"
 #include "utilities/align.hpp"
-
-#include <math.h>
 
 PSAdaptiveSizePolicy::PSAdaptiveSizePolicy(size_t space_alignment,
                                            double gc_pause_goal_sec) :

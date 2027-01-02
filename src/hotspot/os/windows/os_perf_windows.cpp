@@ -22,6 +22,7 @@
  *
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "iphlp_interface.hpp"
 #include "jvm_io.h"
 #include "logging/log.hpp"
@@ -35,7 +36,6 @@
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/macros.hpp"
 
-#include <math.h>
 #include <psapi.h>
 #include <TlHelp32.h>
 

@@ -22,6 +22,7 @@
  *
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "memory/allocation.inline.hpp"
 #include "opto/addnode.hpp"
 #include "opto/connode.hpp"
@@ -39,8 +40,6 @@
 // Portions of code courtesy of Clifford Click
 
 // Optimization - Graph Style
-
-#include <math.h>
 
 ModFloatingNode::ModFloatingNode(Compile* C, const TypeFunc* tf, address addr, const char* name) : CallLeafPureNode(tf, addr, name) {
   C->add_macro_node(this);

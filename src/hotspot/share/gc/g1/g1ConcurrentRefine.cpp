@@ -22,6 +22,7 @@
  *
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/g1/g1Analytics.hpp"
 #include "gc/g1/g1BarrierSet.hpp"
 #include "gc/g1/g1CardTableClaimTable.inline.hpp"
@@ -45,8 +46,6 @@
 #include "utilities/debug.hpp"
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/ticks.hpp"
-
-#include <math.h>
 
 G1ConcurrentRefineThread* G1ConcurrentRefineThreadControl::create_refinement_thread() {
   G1ConcurrentRefineThread* result = nullptr;

@@ -1,5 +1,5 @@
 /*
-* Copyright (c) 2020, 2025, Oracle and/or its affiliates. All rights reserved.
+* Copyright (c) 2020, 2026, Oracle and/or its affiliates. All rights reserved.
 * Copyright (c) 2020, Datadog, Inc. All rights reserved.
 * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
 *
@@ -23,6 +23,7 @@
 *
 */
 
+#include "cppstdlib/cmath.hpp"
 #include "jfr/support/jfrAdaptiveSampler.hpp"
 #include "jfr/utilities/jfrRandom.inline.hpp"
 #include "jfr/utilities/jfrTime.hpp"
@@ -32,8 +33,6 @@
 #include "runtime/atomicAccess.hpp"
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/spinCriticalSection.hpp"
-
-#include <cmath>
 
 JfrSamplerWindow::JfrSamplerWindow() :
   _params(),

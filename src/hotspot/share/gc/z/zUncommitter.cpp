@@ -21,6 +21,7 @@
  * questions.
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/shared/gc_globals.hpp"
 #include "gc/z/zAdaptiveHeap.inline.hpp"
 #include "gc/z/zGlobals.hpp"
@@ -37,7 +38,6 @@
 #include "utilities/globalDefinitions.hpp"
 #include "utilities/ticks.hpp"
 
-#include <cmath>
 #include <limits>
 
 static const ZStatCounter ZCounterUncommit("Memory", "Uncommit", ZStatUnitBytesPerSecond);

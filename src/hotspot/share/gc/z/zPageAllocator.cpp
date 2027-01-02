@@ -21,6 +21,7 @@
  * questions.
  */
 
+#include "cppstdlib/cmath.hpp"
 #include "gc/shared/gc_globals.hpp"
 #include "gc/shared/gcLogPrecious.hpp"
 #include "gc/shared/suspendibleThreadSet.hpp"
@@ -66,8 +67,6 @@
 #include "utilities/powerOfTwo.hpp"
 #include "utilities/ticks.hpp"
 #include "utilities/vmError.hpp"
-
-#include <cmath>
 
 class ZMemoryAllocation;
 
