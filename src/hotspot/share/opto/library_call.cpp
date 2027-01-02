@@ -534,8 +534,14 @@ bool LibraryCallKit::try_to_inline(int predicate) {
   case vmIntrinsics::_copyOfRange:              return inline_array_copyOf(true);
   case vmIntrinsics::_equalsB:                  return inline_array_equals(StrIntrinsicNode::LL);
   case vmIntrinsics::_equalsC:                  return inline_array_equals(StrIntrinsicNode::UU);
-  case vmIntrinsics::_Preconditions_checkIndex: return inline_preconditions_checkIndex(T_INT);
-  case vmIntrinsics::_Preconditions_checkLongIndex: return inline_preconditions_checkIndex(T_LONG);
+
+  case vmIntrinsics::_Preconditions_checkIndex:             return inline_preconditions_checkIndex(T_INT);
+  case vmIntrinsics::_Preconditions_checkLongIndex:         return inline_preconditions_checkIndex(T_LONG);
+  case vmIntrinsics::_Preconditions_checkFromToIndex:       return inline_preconditions_checkFromToIndex(T_INT);
+  case vmIntrinsics::_Preconditions_checkLongFromToIndex:   return inline_preconditions_checkFromToIndex(T_LONG);
+  case vmIntrinsics::_Preconditions_checkFromIndexSize:     return inline_preconditions_checkFromIndexSize(T_INT);
+  case vmIntrinsics::_Preconditions_checkLongFromIndexSize: return inline_preconditions_checkFromIndexSize(T_LONG);
+
   case vmIntrinsics::_clone:                    return inline_native_clone(intrinsic()->is_virtual());
 
   case vmIntrinsics::_allocateUninitializedArray: return inline_unsafe_newArray(true);
@@ -1206,73 +1212,319 @@ bool LibraryCallKit::inline_countPositives() {
   return true;
 }
 
+// Helper function for inserting an uncommon trap for non-negative (>= 0) checks for intrinsic arguments. Returns a
+// casted target node with improved lower bound, or nullptr if the check is known to always fail at compile time and
+// the caller should stop inlining.
+Node* insert_non_negative_check(LibraryCallKit& kit, Node* target, BoolTest::mask mask, BasicType bt) {
+  assert(mask == BoolTest::gt || mask == BoolTest::ge, "");
+  PhaseGVN& gvn = kit.gvn();
+
+  Node* cmp = gvn.transform(CmpNode::make(target, kit.integercon(0, bt), bt));
+  Node* bol = gvn.transform(new BoolNode(cmp, mask));
+
+  // Branch to slow path
+  {
+    // Let the interpreter throw the exception since the actual exception that needs throwing is the
+    // result of oobef, which is not trivial
+    BuildCutout unless(&kit, bol, PROB_MAX);
+    kit.uncommon_trap(Deoptimization::Reason_intrinsic,
+                  Deoptimization::Action_none);
+  }
+
+  if (kit.stopped()) {
+    // Non-negative is known to always fail during compilation and the IR graph so far constructed is good so return
+    // success
+    return nullptr;
+  }
+
+  // target is now known positive, add a cast node to make this explicit
+  jlong upper_bound = gvn.type(target)->as_integer(bt)->hi_as_long();
+
+  Node* casted = ConstraintCastNode::make_cast_for_basic_type(
+      kit.control(),
+      target,
+      TypeInteger::make(mask == BoolTest::ge ? 0 : 1, upper_bound, Type::WidenMax, bt),
+      ConstraintCastNode::DependencyType::FloatingNarrowing, bt);
+  return gvn.transform(casted);
+}
+
+// Helper function for inserting an unsigned range check: lhs u< rhs. Uses strict less-than (not <=)
+// because range check elimination only recognizes BoolTest::lt comparisons. Callers that need a
+// closed-interval (lhs <= bound) semantic can check lhs u< bound + 1 instead, provided the
+// addition is guarded not to wrap around (see insert_length_plus_one_limit).
+// Returns a casted lhs node with improved upper bound if can be deduced from rhs, or nullptr if
+// the check is known to always fail at compile time and the caller should stop inlining.
+// Requires rhs known to be a signed positive.
+Node* insert_unsigned_range_check(LibraryCallKit& kit, Node* lhs, Node* rhs, BasicType bt) {
+  PhaseGVN& gvn = kit.gvn();
+
+  Node* rc_cmp = gvn.transform(CmpNode::make(lhs, rhs, bt, true));
+  Node* rc_bool = gvn.transform(new BoolNode(rc_cmp, BoolTest::lt));
+  RangeCheckNode* rc = new RangeCheckNode(kit.control(), rc_bool, PROB_MAX, COUNT_UNKNOWN);
+  gvn.set_type(rc, rc->Value(&gvn));
+  if (!rc_bool->is_Con()) {
+    kit.record_for_igvn(rc);
+  }
+
+  kit.set_control(gvn.transform(new IfTrueNode(rc)));
+
+  // Branch to slow path
+  {
+    // Let the interpreter throw the exception since the actual exception that needs throwing is the
+    // result of oobef, which is not trivial
+    PreserveJVMState pjvms(&kit);
+    kit.set_control(gvn.transform(new IfFalseNode(rc)));
+    kit.uncommon_trap(Deoptimization::Reason_range_check,
+                  Deoptimization::Action_none);
+  }
+
+  if (kit.stopped()) {
+    // Range check is known to always fail during compilation and the IR graph so far constructed is good so return
+    // success
+    return nullptr;
+  }
+
+  // 'lhs' is now known to be u< 'rhs', so cast its type to be more specific.
+  jlong lo_lhs = 0; // implied from unsigned comparisons
+  jlong hi_rhs = gvn.type(rhs)->as_integer(bt)->hi_as_long();
+  assert(lo_lhs <= hi_rhs, "");
+
+  Node* result = ConstraintCastNode::make_cast_for_basic_type(
+      kit.control(), lhs, TypeInteger::make(lo_lhs, hi_rhs, Type::WidenMax, bt),
+        ConstraintCastNode::DependencyType::FloatingNarrowing, bt);
+  return gvn.transform(result);
+}
+
+// Helper function for computing the limit = `length + 1` used by close range checks. Since range
+// check elimination only works with non-negative RHS, guards are in place to ensure `length == MAX_VALUE`
+// is accounted and deoptmized.
+//
+// `length == MAX_VALUE` deopts with Action_make_not_entrant so that the too_many_traps guard in the
+// callers disables the intrinsic at this specific call site. In contrast, actual out-of-bound traps
+// deopts with Action_none and never invalidates the compilation.
+//
+// Returns the limit node, or nullptr if the guard is known to always fail at compile time and the
+// caller should stop inlining.
+// Requires length known to be a signed non-negative.
+Node* insert_length_plus_one_limit(LibraryCallKit& kit, Node* length, BasicType bt) {
+  PhaseGVN& gvn = kit.gvn();
+  jlong max = (bt == T_INT) ? max_jint : max_jlong;
+  jlong hi = gvn.type(length)->as_integer(bt)->hi_as_long();
+
+  if (hi < max) {
+    // length + 1 cannot wrap around, so no guard needed.
+    return gvn.transform(AddNode::make(length, gvn.integercon(1, bt), bt));
+  }
+
+  // length < MAX_VALUE, or deopt once and give up the intrinsic at this call site. Other call sites
+  // are not affected.
+  {
+    Node* cmp = gvn.transform(CmpNode::make(length, kit.integercon(max - 1, bt), bt));
+    Node* bol = gvn.transform(new BoolNode(cmp, BoolTest::le));
+    BuildCutout unless(&kit, bol, PROB_MAX);
+    kit.uncommon_trap(Deoptimization::Reason_intrinsic,
+                  Deoptimization::Action_make_not_entrant);
+  }
+
+  if (kit.stopped()) {
+    // length is known to be always MAX_VALUE during compilation and the IR graph so far
+    // constructed is good so return success
+    return nullptr;
+  }
+
+  // length + 1 is now known to be within [1, MAX_VALUE]. Make this explicit for range check
+  // elimination, which only recognizes checks against a non-negative limit.
+  Node* limit = gvn.transform(AddNode::make(length, gvn.integercon(1, bt), bt));
+  return gvn.transform(ConstraintCastNode::make_cast_for_basic_type(
+      kit.control(), limit, TypeInteger::make(1, max, Type::WidenMax, bt),
+      ConstraintCastNode::DependencyType::FloatingNarrowing, bt));
+}
+
 // <X extends RuntimeException>
 // int checkIndex(int index, int length,
 //                BiFunction<String, List<Number>, X> oobef)
 // <X extends RuntimeException>
 // long checkIndex(long index, long length,
 //                 BiFunction<String, List<Number>, X> oobef)
+//
+//    !(index < 0 || index >= length)
+// => (index >= 0) && (index < length)
 bool LibraryCallKit::inline_preconditions_checkIndex(BasicType bt) {
+  // (IILjava/util/function/BiFunction;)I]: (0: index),   (1: length),   (3: biFunction)
+  // (JJLjava/util/function/BiFunction;)J]: (0-1: index), (2-3: length), (6: biFunction)
   Node* index = argument(0);
   Node* length = bt == T_INT ? argument(1) : argument(2);
 
-  // check that length is positive
-  Node* len_pos_cmp = _gvn.transform(CmpNode::make(length, integercon(0, bt), bt));
-  Node* len_pos_bol = _gvn.transform(new BoolNode(len_pos_cmp, BoolTest::ge));
-
-  {
-    // Let the intepreter throw the exception since the actual exception that needs throwing is the
-    // result of oobef, which is not trivial
-    BuildCutout unless(this, len_pos_bol, PROB_MAX);
-    uncommon_trap(Deoptimization::Reason_intrinsic,
-                  Deoptimization::Action_none);
+  // Check that length is positive
+  Node* casted_length = insert_non_negative_check(*this, length, BoolTest::ge, bt);
+  if (casted_length == nullptr) {
+    // Length is known to be always negative during compilation and the IR graph so far constructed is good so return
+    // success
+    return true;
   }
 
-  if (stopped()) {
+  // Use an unsigned comparison for the range check itself
+  Node* casted_index = insert_unsigned_range_check(*this, index, casted_length, bt);
+  if (casted_index == nullptr) {
+    // Range check is known to always fail during compilation and the IR graph so far constructed is good so return
+    // success
+    return true;
+  }
+
+  replace_in_map(length, casted_length);
+  replace_in_map(index, casted_index);
+
+  set_result(casted_index);
+  return true;
+}
+
+// <X extends RuntimeException>
+// int checkFromIndexSize(int fromIndex, int size, int length,
+//                        BiFunction<String, List<Number>, X> oobef)
+// <X extends RuntimeException>
+// long checkFromIndexSize(long fromIndex, long size, long length,
+//                         BiFunction<String, List<Number>, X> oobef)
+//
+//    !((length | from | size) < 0 || size > length - from)
+// => (from >= 0) && (size >= 0) && (length >= 0) && (from + size <= length)
+//
+// The bounds are closed (both ends inclusive), so the range checks are expressed against
+// the loop-invariant limit (length + 1):
+//    1) length        >= 0          (non-negative guard)
+//    2) length        <  MAX_VALUE  (limit guard, see insert_length_plus_one_limit)
+//    3) from         u<  length + 1 (range check, RCE-hoistable, encodes 0 <= from <= length)
+//    4) size         u<  length + 1 (range check, RCE-hoistable, encodes 0 <= size <= length)
+//    5) from + size  u<  length + 1 (range check, RCE-hoistable, encodes from + size <= length)
+//
+// All range checks use strict `u<` and avoid `u<=` which RCE doesn't recognize natively.
+bool LibraryCallKit::inline_preconditions_checkFromIndexSize(BasicType bt) {
+  assert(bt == T_INT || bt == T_LONG, "");
+
+  // Bail out if the `limit == MAX_VALUE` guard deoptimized for this specific call site with
+  // Reason_intrinsic and Action_make_not_entrant. Actual out-of-bound traps deopts with
+  // Reason_range_check and Action_none.
+  if (too_many_traps(Deoptimization::Reason_intrinsic)) {
+    return false;
+  }
+
+  // (IIILjava/util/function/BiFunction;)I]: (0: from),   (1: size),   (2: length),   (3: biFunction)
+  // (JJJLjava/util/function/BiFunction;)J]: (0-1: from), (2-3: size), (4-5: length), (6: biFunction)
+  Node* from = argument(0);
+  Node* size = bt == T_INT ? argument(1) : argument(2);
+  Node* length = bt == T_INT ? argument(2) : argument(4);
+
+  // 1) length >= 0 — non-negative guard
+  Node* casted_length = insert_non_negative_check(*this, length, BoolTest::ge, bt);
+  if (casted_length == nullptr) {
     // Length is known to be always negative during compilation and the IR graph so far constructed is good so return success
     return true;
   }
 
-  // length is now known positive, add a cast node to make this explicit
-  jlong upper_bound = _gvn.type(length)->as_integer(bt)->hi_as_long();
-  Node* casted_length = ConstraintCastNode::make_cast_for_basic_type(
-      control(), length, TypeInteger::make(0, upper_bound, Type::WidenMax, bt),
-      ConstraintCastNode::DependencyType::FloatingNarrowing, bt);
-  casted_length = _gvn.transform(casted_length);
-  replace_in_map(length, casted_length);
-  length = casted_length;
-
-  // Use an unsigned comparison for the range check itself
-  Node* rc_cmp = _gvn.transform(CmpNode::make(index, length, bt, true));
-  BoolTest::mask btest = BoolTest::lt;
-  Node* rc_bool = _gvn.transform(new BoolNode(rc_cmp, btest));
-  RangeCheckNode* rc = new RangeCheckNode(control(), rc_bool, PROB_MAX, COUNT_UNKNOWN);
-  _gvn.set_type(rc, rc->Value(&_gvn));
-  if (!rc_bool->is_Con()) {
-    record_for_igvn(rc);
-  }
-  set_control(_gvn.transform(new IfTrueNode(rc)));
-  {
-    // Let the intepreter throw the exception since the actual exception that needs throwing is the
-    // result of oobef, which is not trivial
-    PreserveJVMState pjvms(this);
-    set_control(_gvn.transform(new IfFalseNode(rc)));
-    uncommon_trap(Deoptimization::Reason_range_check,
-                  Deoptimization::Action_none);
-  }
-
-  if (stopped()) {
-    // Range check is known to always fail during compilation and the IR graph so far constructed is good so return success
+  // 2) length < MAX_VALUE — guard the limit of the closed range checks below
+  Node* limit = insert_length_plus_one_limit(*this, casted_length, bt);
+  if (limit == nullptr) {
     return true;
   }
 
-  // index is now known to be >= 0 and < length, cast it
-  Node* result = ConstraintCastNode::make_cast_for_basic_type(
-      control(), index, TypeInteger::make(0, upper_bound, Type::WidenMax, bt),
-      ConstraintCastNode::DependencyType::FloatingNarrowing, bt);
-  result = _gvn.transform(result);
-  set_result(result);
-  replace_in_map(index, result);
+  // 3) from u< length + 1 — range check (RCE-hoistable, encodes 0 <= from <= length)
+  Node* casted_from = insert_unsigned_range_check(*this, from, limit, bt);
+  if (casted_from == nullptr) {
+    return true;
+  }
+
+  // 4) size u< length + 1 — range check (RCE-hoistable, encodes 0 <= size <= length)
+  Node* casted_size = insert_unsigned_range_check(*this, size, limit, bt);
+  if (casted_size == nullptr) {
+    return true;
+  }
+
+  // 5) from + size u< length + 1 — range check (RCE-hoistable, encodes from + size <= length)
+  Node* from_plus_size = _gvn.transform(AddNode::make(from, size, bt));
+  Node* casted_from_plus_size = insert_unsigned_range_check(*this, from_plus_size, limit, bt);
+  if (casted_from_plus_size == nullptr) {
+    return true;
+  }
+
+  replace_in_map(from, casted_from);
+  replace_in_map(size, casted_size);
+  replace_in_map(length, casted_length);
+
+  set_result(casted_from);
+  return true;
+}
+
+// <X extends RuntimeException>
+// int checkFromToIndex(int fromIndex, int toIndex, int length,
+//                      BiFunction<String, List<Number>, X> oobef)
+// <X extends RuntimeException>
+// long checkFromToIndex(long fromIndex, long toIndex, long length,
+//                       BiFunction<String, List<Number>, X> oobef)
+//
+//    !(from < 0 || from > to || to > length)
+// => (from >= 0) && (from <= to) && (to <= length)
+//
+// The bounds are closed (both ends inclusive), so the range checks are expressed against
+// the loop-invariant limit (length + 1):
+//     1) length       >= 0          (non-negative guard)
+//     2) length       <  MAX_VALUE  (limit guard, see insert_length_plus_one_limit)
+//     3) from        u<  length + 1 (range check, RCE-hoistable, encodes 0 <= from <= length)
+//     4) to          u<  length + 1 (range check, RCE-hoistable, encodes 0 <= to <= length)
+//     5) to - from   u<  length + 1 (range check, RCE-hoistable, encodes from <= to)
+//
+// All range checks use strict `u<` and avoid `u<=` which RCE doesn't recognize natively.
+bool LibraryCallKit::inline_preconditions_checkFromToIndex(BasicType bt) {
+  assert(bt == T_INT || bt == T_LONG, "");
+
+  // Bail out if the `limit == MAX_VALUE` guard deoptimized for this specific call site with
+  // Reason_intrinsic and Action_make_not_entrant. Actual out-of-bound traps deopts with
+  // Reason_range_check and Action_none.
+  if (too_many_traps(Deoptimization::Reason_intrinsic)) {
+    return false;
+  }
+
+  // (IIILjava/util/function/BiFunction;)I]: (0: from),   (1: to),   (2: length),   (3: biFunction)
+  // (JJJLjava/util/function/BiFunction;)J]: (0-1: from), (2-3: to), (4-5: length), (6: biFunction)
+  Node* from = argument(0);
+  Node* to = bt == T_INT ? argument(1) : argument(2);
+  Node* length = bt == T_INT ? argument(2) : argument(4);
+
+  // 1) length >= 0 — non-negative guard
+  Node* casted_length = insert_non_negative_check(*this, length, BoolTest::ge, bt);
+  if (casted_length == nullptr) {
+    // Length is known to be always negative during compilation and the IR graph so far constructed is good so return success
+    return true;
+  }
+
+  // 2) length < MAX_VALUE — guard the limit of the closed range checks below
+  Node* limit = insert_length_plus_one_limit(*this, casted_length, bt);
+  if (limit == nullptr) {
+    return true;
+  }
+
+  // 3) from u< length + 1 — range check (RCE-hoistable, encodes 0 <= from <= length)
+  Node* casted_from = insert_unsigned_range_check(*this, from, limit, bt);
+  if (casted_from == nullptr) {
+    return true;
+  }
+
+  // 4) to u< length + 1 — range check (RCE-hoistable, encodes 0 <= to <= length)
+  Node* casted_to = insert_unsigned_range_check(*this, to, limit, bt);
+  if (casted_to == nullptr) {
+    return true;
+  }
+
+  // 5) (to - from) u< length + 1 — range check (RCE-hoistable, encodes from <= to)
+  Node* to_minus_from = _gvn.transform(SubNode::make(to, from, bt));
+  Node* casted_to_minus_from = insert_unsigned_range_check(*this, to_minus_from, limit, bt);
+  if (casted_to_minus_from == nullptr) {
+    return true;
+  }
+
+  replace_in_map(from, casted_from);
+  replace_in_map(to, casted_to);
+  replace_in_map(length, casted_length);
+
+  set_result(casted_from);
   return true;
 }
 
