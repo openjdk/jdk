@@ -782,7 +782,7 @@ const TypeInt* IfNode::filtered_int_type(PhaseGVN* gvn, Node* val, Node* if_proj
 //------------------------------fold_compares----------------------------
 // See if a pair of CmpIs/CmpLs can be converted into a CmpU/CmpUL.
 // In some cases the direction of this if is determined by the preceding
-// if so it can be eliminate entirely.
+// if so it can be eliminated entirely.
 //
 // Given an if testing (CmpI n v) check for an immediately control
 // dependent if that is testing (CmpI n v2) and has one projection

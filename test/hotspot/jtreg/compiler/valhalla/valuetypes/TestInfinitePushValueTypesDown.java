@@ -23,34 +23,51 @@
 
 /**
  * @test
- * @bug 8392784
+ * @bug 8392784 8399619
  * @enablePreview
- * @run main/othervm -Xbatch -XX:CompileCommand=compileonly,${test.main.class}::test ${test.main.class}
+ * @run main/othervm -Xbatch -XX:CompileCommand=compileonly,${test.main.class}::test* ${test.main.class}
  * @run main ${test.main.class}
  */
 
 public class TestInfinitePushValueTypesDown {
 
-    static value class MyValue {
+    static value class MyValue1 {
         Object other;
 
-        MyValue(Object other) {
+        MyValue1(Object other) {
             this.other = other;
         }
     }
 
-    static Object test() {
+    static value class MyValue2 {
+        MyValue2 other;
+
+        MyValue2(MyValue2 other) {
+            this.other = other;
+        }
+    }
+
+    static Object test1() {
         Object other = null;
         for (int i = 0; i < 1; i++) {
-            other = new MyValue(other);
+            other = new MyValue1(other);
         }
         return other;
     }
 
+    static MyValue2 test2() {
+        MyValue2 v = null;
+        for (int j = 0; j < 10; j++) {
+            v = new MyValue2(v);
+        }
+        return v;
+    }
+
+
     public static void main(String[] args) {
         for (int i = 0; i < 50_000; i++) {
-            test();
+            test1();
+            test2();
         }
     }
 }
-
