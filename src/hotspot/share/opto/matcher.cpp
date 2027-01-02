@@ -1551,6 +1551,11 @@ static bool match_into_reg( const Node *n, Node *m, Node *control, int i, bool s
       // float above the encode's control node because it is pinned to the
       // store's control node.
       return false;
+    } else if (m->is_FastLock() || m->is_FastUnlock()) {
+      // Retain the concrete flag producer in the match tree so its flags
+      // operand type is preserved, even across a deep control chain.
+      assert(!shared, "%s is shared", m->Name());
+      return false;
     }
     // Stop recursion if they have different Controls.
     Node* m_control = m->in(0);
@@ -1929,6 +1934,13 @@ void Matcher::ReduceInst_Chain_Rule(State* s, int rule, Node* &mem, MachNode* ma
 
 
 uint Matcher::ReduceInst_Interior( State *s, int rule, Node *&mem, MachNode *mach, uint num_opnds ) {
+  // FastLock and FastUnlock are pinned and hence must reduce to a separate Mach instruction.
+  // Some other Cmp instructions can be subsumed into complex instructions, so should stay control-free.
+  assert(rule >= _LAST_MACH_OPER || // reducing the root of its own Mach instruction or ...
+         !(s->_leaf->is_Cmp() && s->_leaf->in(0) != nullptr), // not a pinned Cmp
+         "pinned Cmp must not be subsumed into another instruction (%s %s %s)",
+         s->_leaf->Name(), ruleName[rule], ruleName[mach->rule()]);
+
   handle_precedence_edges(s->_leaf, mach);
   combine_adr_type(s->_leaf, mach);
 
