@@ -66,10 +66,12 @@ public final class CoreMetrics {
         return ((FontLineMetrics)lm).cm;
     }
 
+    @Override
     public int hashCode() {
         return Float.floatToIntBits(ascent + ssOffset);
     }
 
+    @Override
     public boolean equals(Object o) {
         if (o == this) {
             return true;

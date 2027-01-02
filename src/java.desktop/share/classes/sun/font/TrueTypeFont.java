@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2003, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2003, 2027, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -128,6 +128,7 @@ public class TrueTypeFont extends FileFont {
 
         FileChannel channel = null;
 
+        @Override
         public synchronized void dispose() {
             try {
                 if (channel != null) {
@@ -267,6 +268,7 @@ public class TrueTypeFont extends FileFont {
         return disposerRecord.channel;
     }
 
+    @Override
     protected synchronized void close() {
         disposerRecord.dispose();
     }
@@ -375,6 +377,7 @@ public class TrueTypeFont extends FileFont {
         return bread;
     }
 
+    @Override
     ByteBuffer readBlock(int offset, int length) {
 
         ByteBuffer buffer = ByteBuffer.allocate(length);
@@ -1243,6 +1246,7 @@ public class TrueTypeFont extends FileFont {
         return directoryCount;
     }
 
+    @Override
     protected synchronized FontScaler getScaler() {
         if (scaler == null) {
             scaler = FontScaler.getScaler(this, fontIndex,
@@ -1521,6 +1525,7 @@ public class TrueTypeFont extends FileFont {
         }
     }
 
+    @Override
     public CharToGlyphMapper getMapper() {
         if (mapper == null) {
             mapper = new TrueTypeGlyphMapper(this);

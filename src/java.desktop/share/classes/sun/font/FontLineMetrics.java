@@ -50,54 +50,67 @@ public final class FontLineMetrics extends LineMetrics implements Cloneable {
         this.frc = frc;
     }
 
+    @Override
     public int getNumChars() {
         return numchars;
     }
 
+    @Override
     public float getAscent() {
         return cm.ascent;
     }
 
+    @Override
     public float getDescent() {
         return cm.descent;
     }
 
+    @Override
     public float getLeading() {
         return cm.leading;
     }
 
+    @Override
     public float getHeight() {
         return cm.height;
     }
 
+    @Override
     public int getBaselineIndex() {
         return cm.baselineIndex;
     }
 
+    @Override
     public float[] getBaselineOffsets() {
         return cm.baselineOffsets.clone();
     }
 
+    @Override
     public float getStrikethroughOffset() {
         return cm.strikethroughOffset;
     }
 
+    @Override
     public float getStrikethroughThickness() {
         return cm.strikethroughThickness;
     }
 
+    @Override
     public float getUnderlineOffset() {
         return cm.underlineOffset;
     }
 
+    @Override
     public float getUnderlineThickness() {
         return cm.underlineThickness;
     }
 
+    @Override
     public int hashCode() {
         return cm.hashCode();
     }
 
+    @Override
     public boolean equals(Object rhs) {
         if (rhs == this) {
             return true;
@@ -105,6 +118,7 @@ public final class FontLineMetrics extends LineMetrics implements Cloneable {
         return rhs instanceof FontLineMetrics other && cm.equals(other.cm);
     }
 
+    @Override
     public Object clone() {
         // frc, cm do not need deep clone
         try {
