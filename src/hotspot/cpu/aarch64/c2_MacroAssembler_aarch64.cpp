@@ -392,7 +392,7 @@ void C2_MacroAssembler::fast_unlock(Register obj, Register box, Register t1,
     // Restore lock-stack and handle the unlock in runtime.
     DEBUG_ONLY(str(obj, Address(rthread, t2_top));)
     addw(t2_top, t2_top, oopSize);
-    str(t2_top, Address(rthread, JavaThread::lock_stack_top_offset()));
+    strw(t2_top, Address(rthread, JavaThread::lock_stack_top_offset()));
     b(slow_path);
   }
 
