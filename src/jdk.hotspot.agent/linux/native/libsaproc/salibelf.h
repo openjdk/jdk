@@ -68,6 +68,12 @@ struct elf_section *find_section_by_name(char *name,
                                          ELF_EHDR *ehdr,
                                          struct elf_section *scn_cache);
 
+// Get the descriptor of target_type in PT_NOTE of the binary
+bool get_desc_from_note_segment(const char *filename, int fd,
+                                ELF_EHDR* ehdr, int target_type,
+                                bool (*callback)(void *desc, size_t desc_sz, void *data),
+                                void *data);
+
 #ifdef __cplusplus
 }
 #endif
