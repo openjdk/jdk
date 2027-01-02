@@ -77,6 +77,24 @@ public:
 
   void contended_lock(bool allow_block_for_safepoint);
 
+  // Single non-blocking attempt to acquire the lock. Returns true if this call won it. Applies
+  // TTAS like contended_lock_internal(), so finding the lock held costs a relaxed load rather than
+  // an exclusive cache line. May fail spuriously if the lock is released concurrently.
+  bool try_lock() {
+    if (_state.load_relaxed() == locked) {
+      return false;
+    }
+    bool const acquired = _state.compare_exchange(unlocked, locked) == unlocked;
+#ifdef ASSERT
+    if (acquired) {
+      assert(_state.load_relaxed() == locked, "must be locked");
+      assert(_owner.load_relaxed() == nullptr, "must not be owned");
+      DEBUG_ONLY(_owner.store_relaxed(Thread::current());)
+    }
+#endif
+    return acquired;
+  }
+
   bool owned_by_self() {
 #ifdef ASSERT
     return _state.load_relaxed() == locked && _owner.load_relaxed() == Thread::current();

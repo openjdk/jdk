@@ -27,12 +27,18 @@
 #include "gc/shenandoah/shenandoahFreeSet.hpp"
 #include "gc/shenandoah/shenandoahHeap.inline.hpp"
 #include "gc/shenandoah/shenandoahHeapRegion.hpp"
+#include "logging/log.hpp"
 
 ShenandoahAllocator::ShenandoahAllocator(ShenandoahFreeSet* free_set)
   : _free_set(free_set),
-    _mutator_alloc(free_set),
-    _collector_alloc(free_set),
-    _old_collector_alloc(free_set) {}
+    _mutator_alloc(free_set, ShenandoahMutatorAllocRegions),
+    _collector_alloc(free_set, ShenandoahCollectorAllocRegions),
+    _old_collector_alloc(free_set, ShenandoahOldCollectorAllocRegions) {
+  log_info(gc, init)("CAS Alloc Regions: mutator=%u, collector=%u, old collector=%u",
+                     _mutator_alloc.alloc_region_count(),
+                     _collector_alloc.alloc_region_count(),
+                     _old_collector_alloc.alloc_region_count());
+}
 
 HeapWord* ShenandoahAllocator::allocate(ShenandoahAllocRequest& req, bool& in_new_region) {
   if (ShenandoahHeapRegion::requires_humongous(req.size())) {
@@ -62,8 +68,43 @@ HeapWord* ShenandoahAllocator::allocate(ShenandoahAllocRequest& req, bool& in_ne
   }
 }
 
-void ShenandoahAllocator::release_alloc_regions() {
-  _mutator_alloc.release_alloc_region();
-  _collector_alloc.release_alloc_region();
-  _old_collector_alloc.release_alloc_region();
+void ShenandoahAllocator::release_collector_alloc_regions() {
+  _collector_alloc.release_alloc_regions();
+  if (ShenandoahHeap::heap()->mode()->is_generational()) {
+    _old_collector_alloc.release_alloc_regions();
+  }
+}
+
+void ShenandoahAllocator::release_collector_alloc_regions_under_lock() {
+  ShenandoahHeapLocker locker(ShenandoahHeap::heap()->lock());
+  release_collector_alloc_regions();
+}
+
+void ShenandoahAllocator::release_mutator_alloc_regions_under_lock() {
+  ShenandoahHeapLocker locker(ShenandoahHeap::heap()->lock());
+  _mutator_alloc.release_alloc_regions();
+}
+
+void ShenandoahAllocator::reserve_collector_alloc_regions_under_lock() {
+  ShenandoahHeapLocker locker(ShenandoahHeap::heap()->lock());
+  _collector_alloc.reserve_alloc_regions();
+  if (ShenandoahHeap::heap()->mode()->is_generational()) {
+    _old_collector_alloc.reserve_alloc_regions();
+  }
+}
+
+void ShenandoahAllocator::reserve_mutator_alloc_regions_under_lock() {
+  ShenandoahHeapLocker locker(ShenandoahHeap::heap()->lock());
+  _mutator_alloc.reserve_alloc_regions();
+}
+
+size_t ShenandoahAllocator::remnant_bytes(ShenandoahFreeSetPartitionId partition) const {
+  switch (partition) {
+    case ShenandoahFreeSetPartitionId::Mutator:      return _mutator_alloc.remnant_bytes();
+    case ShenandoahFreeSetPartitionId::Collector:    return _collector_alloc.remnant_bytes();
+    case ShenandoahFreeSetPartitionId::OldCollector: return _old_collector_alloc.remnant_bytes();
+    default:
+      ShouldNotReachHere();
+      return 0;
+  }
 }
