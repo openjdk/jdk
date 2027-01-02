@@ -2854,6 +2854,14 @@ typedef void (MacroAssembler::* mem_vector_insn)(FloatRegister Rt,
     }
   }
 
+  static void setup_scalar_popcount_ptrue(C2_MacroAssembler* masm) {
+    if (Compile::current()->max_vector_size() == 0) {
+      __ reinitialize_ptrue();
+    } else {
+      DEBUG_ONLY(__ verify_ptrue();)
+    }
+  }
+
 %}
 
 
@@ -7881,7 +7889,8 @@ instruct countTrailingZerosL(iRegINoSp dst, iRegL src) %{
 //---------- Population Count Instructions -------------------------------------
 //
 
-instruct popCountI(iRegINoSp dst, iRegIorL2I src, vRegF tmp) %{
+instruct popCountI_neon(iRegINoSp dst, iRegIorL2I src, vRegF tmp) %{
+  predicate(UseSVE == 0);
   match(Set dst (PopCountI src));
   effect(TEMP tmp);
   ins_cost(INSN_COST * 13);
@@ -7900,7 +7909,8 @@ instruct popCountI(iRegINoSp dst, iRegIorL2I src, vRegF tmp) %{
   ins_pipe(pipe_class_default);
 %}
 
-instruct popCountI_mem(iRegINoSp dst, memory4 mem, vRegF tmp) %{
+instruct popCountI_mem_neon(iRegINoSp dst, memory4 mem, vRegF tmp) %{
+  predicate(UseSVE == 0);
   match(Set dst (PopCountI (LoadI mem)));
   effect(TEMP tmp);
   ins_cost(INSN_COST * 13);
@@ -7921,8 +7931,47 @@ instruct popCountI_mem(iRegINoSp dst, memory4 mem, vRegF tmp) %{
   ins_pipe(pipe_class_default);
 %}
 
+instruct popCountI_sve(iRegINoSp dst, iRegIorL2I src, vRegF tmp) %{
+  predicate(UseSVE > 0);
+  match(Set dst (PopCountI src));
+  effect(TEMP tmp);
+
+  format %{ "fmovs    $tmp, $src\t# vector (1S)\n\t"
+            "sve_cnt  $tmp, ptrue, $tmp\t# vector (1S)\n\t"
+            "fmovs    $dst, $tmp\t# vector (1S)" %}
+  ins_encode %{
+    setup_scalar_popcount_ptrue(masm);
+    __ fmovs($tmp$$FloatRegister, $src$$Register);
+    __ sve_cnt($tmp$$FloatRegister, __ S, ptrue, $tmp$$FloatRegister);
+    __ fmovs($dst$$Register, $tmp$$FloatRegister);
+  %}
+
+  ins_pipe(pipe_class_default);
+%}
+
+instruct popCountI_mem_sve(iRegINoSp dst, memory4 mem, vRegF tmp) %{
+  predicate(UseSVE > 0);
+  match(Set dst (PopCountI (LoadI mem)));
+  effect(TEMP tmp);
+
+  format %{ "ldrs     $tmp, $mem\n\t"
+            "sve_cnt  $tmp, ptrue, $tmp\t# vector (1S)\n\t"
+            "fmovs    $dst, $tmp\t# vector (1S)" %}
+  ins_encode %{
+    FloatRegister tmp_reg = as_FloatRegister($tmp$$reg);
+    loadStore(masm, &MacroAssembler::ldrs, tmp_reg, $mem->opcode(),
+              as_Register($mem$$base), $mem$$index, $mem$$scale, $mem$$disp, 4);
+    setup_scalar_popcount_ptrue(masm);
+    __ sve_cnt($tmp$$FloatRegister, __ S, ptrue, $tmp$$FloatRegister);
+    __ fmovs($dst$$Register, $tmp$$FloatRegister);
+  %}
+
+  ins_pipe(pipe_class_default);
+%}
+
 // Note: Long.bitCount(long) returns an int.
-instruct popCountL(iRegINoSp dst, iRegL src, vRegD tmp) %{
+instruct popCountL_neon(iRegINoSp dst, iRegL src, vRegD tmp) %{
+  predicate(UseSVE == 0);
   match(Set dst (PopCountL src));
   effect(TEMP tmp);
   ins_cost(INSN_COST * 13);
@@ -7941,7 +7990,8 @@ instruct popCountL(iRegINoSp dst, iRegL src, vRegD tmp) %{
   ins_pipe(pipe_class_default);
 %}
 
-instruct popCountL_mem(iRegINoSp dst, memory8 mem, vRegD tmp) %{
+instruct popCountL_mem_neon(iRegINoSp dst, memory8 mem, vRegD tmp) %{
+  predicate(UseSVE == 0);
   match(Set dst (PopCountL (LoadL mem)));
   effect(TEMP tmp);
   ins_cost(INSN_COST * 13);
@@ -7957,6 +8007,44 @@ instruct popCountL_mem(iRegINoSp dst, memory8 mem, vRegD tmp) %{
     __ cnt($tmp$$FloatRegister, __ T8B, $tmp$$FloatRegister);
     __ addv($tmp$$FloatRegister, __ T8B, $tmp$$FloatRegister);
     __ mov($dst$$Register, $tmp$$FloatRegister, __ D, 0);
+  %}
+
+  ins_pipe(pipe_class_default);
+%}
+
+instruct popCountL_sve(iRegINoSp dst, iRegL src, vRegD tmp) %{
+  predicate(UseSVE > 0);
+  match(Set dst (PopCountL src));
+  effect(TEMP tmp);
+
+  format %{ "fmovd    $tmp, $src\t# vector (1D)\n\t"
+            "sve_cnt  $tmp, ptrue, $tmp\t# vector (1D)\n\t"
+            "fmovs    $dst, $tmp\t# vector (1S)" %}
+  ins_encode %{
+    setup_scalar_popcount_ptrue(masm);
+    __ fmovd($tmp$$FloatRegister, $src$$Register);
+    __ sve_cnt($tmp$$FloatRegister, __ D, ptrue, $tmp$$FloatRegister);
+    __ fmovs($dst$$Register, $tmp$$FloatRegister);
+  %}
+
+  ins_pipe(pipe_class_default);
+%}
+
+instruct popCountL_mem_sve(iRegINoSp dst, memory8 mem, vRegD tmp) %{
+  predicate(UseSVE > 0);
+  match(Set dst (PopCountL (LoadL mem)));
+  effect(TEMP tmp);
+
+  format %{ "ldrd     $tmp, $mem\n\t"
+            "sve_cnt  $tmp, ptrue, $tmp\t# vector (1D)\n\t"
+            "fmovs    $dst, $tmp\t# vector (1S)" %}
+  ins_encode %{
+    FloatRegister tmp_reg = as_FloatRegister($tmp$$reg);
+    loadStore(masm, &MacroAssembler::ldrd, tmp_reg, $mem->opcode(),
+              as_Register($mem$$base), $mem$$index, $mem$$scale, $mem$$disp, 8);
+    setup_scalar_popcount_ptrue(masm);
+    __ sve_cnt($tmp$$FloatRegister, __ D, ptrue, $tmp$$FloatRegister);
+    __ fmovs($dst$$Register, $tmp$$FloatRegister);
   %}
 
   ins_pipe(pipe_class_default);
