@@ -10164,7 +10164,8 @@ bool LibraryCallKit::inline_profileBoolean() {
                      false_cnt, true_cnt);
     }
 
-    if (false_cnt + true_cnt == 0) {
+    bool can_trap = !too_many_recompiles(Deoptimization::Reason_intrinsic);
+    if (can_trap && false_cnt + true_cnt == 0) {
       // According to profile, never executed.
       uncommon_trap(Deoptimization::Reason_intrinsic,
                     Deoptimization::Action_reinterpret);
@@ -10174,7 +10175,7 @@ bool LibraryCallKit::inline_profileBoolean() {
     // result is a boolean (0 or 1) and its profile (false_cnt & true_cnt)
     // is a number of each value occurrences.
     Node* result = argument(0);
-    if (false_cnt == 0 || true_cnt == 0) {
+    if (can_trap && (false_cnt == 0 || true_cnt == 0)) {
       // According to profile, one value has been never seen.
       int expected_val = (false_cnt == 0) ? 1 : 0;
 
