@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014, 2026, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2014, 2027, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -797,4 +797,8 @@ const TypeInteger* ConstraintCastNode::widen_type(const PhaseGVN* phase, const T
     return in_type->filter(TypeInteger::make(lo, hi, w, bt))->as_integer(bt);
   }
   return this_type;
+}
+
+const Type* IdentityNode::Value(PhaseGVN* phase) const {
+  return phase->type(in(1));
 }
