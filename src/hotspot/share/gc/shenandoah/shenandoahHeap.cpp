@@ -160,6 +160,26 @@ public:
   }
 };
 
+class ShenandoahPretouchRememberedSetTask : public WorkerTask {
+private:
+  ShenandoahRegionIterator _regions;
+  ShenandoahOldGeneration* const _old_generation;
+public:
+  ShenandoahPretouchRememberedSetTask(ShenandoahOldGeneration* old_generation) :
+    WorkerTask("Shenandoah Pretouch Remembered Set"),
+    _old_generation(old_generation) {}
+
+  virtual void work(uint worker_id) {
+    ShenandoahHeapRegion* r = _regions.next();
+    while (r != nullptr) {
+      if (r->is_committed()) {
+        _old_generation->card_scan()->pretouch_remembered_set_for_region(r);
+      }
+      r = _regions.next();
+    }
+  }
+};
+
 static ReservedSpace reserve(size_t size, size_t preferred_page_size) {
   // When a page size is given we don't want to mix large
   // and normal pages. If the size is not a multiple of the
@@ -473,6 +493,11 @@ jint ShenandoahHeap::initialize() {
 
     ShenandoahPretouchHeapTask hcl(_pretouch_heap_page_size);
     _workers->run_task(&hcl);
+
+    if (ShenandoahCardBarrier) {
+      ShenandoahPretouchRememberedSetTask rscl(_old_generation);
+      _workers->run_task(&rscl);
+    }
   }
 
   //
