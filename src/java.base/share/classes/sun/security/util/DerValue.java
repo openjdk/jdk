@@ -27,8 +27,6 @@ package sun.security.util;
 
 import jdk.internal.util.ArraysSupport;
 import sun.nio.cs.UTF_32BE;
-import sun.util.calendar.CalendarDate;
-import sun.util.calendar.CalendarSystem;
 
 import java.io.*;
 import java.math.BigInteger;
@@ -157,6 +155,8 @@ public class DerValue {
      * "SET OF" (one to N members, order does not matter).
      */
     public static final byte    tag_SetOf = 0x31;
+
+    private static final long   DAYS_0000_TO_1970 = 719528;
 
     // Max nested depth for constructed data
     private static final int MAX_CONSTRUCTED_NEST = 30;
@@ -1010,20 +1010,10 @@ public class DerValue {
             second = 0;
 
         if (month == 0 || day == 0
-                || month > 12 || day > 31
+                || month > 12 || day > daysInMonth(year, month)
                 || hour >= 24 || minute >= 60 || second >= 60) {
             throw new IOException("Parse " + type + " time, invalid format");
         }
-
-        /*
-         * Generalized time can theoretically allow any precision,
-         * but we're not supporting that.
-         */
-        CalendarSystem gcal = CalendarSystem.getGregorianCalendar();
-        CalendarDate date = gcal.newCalendarDate(null); // no time zone
-        date.setDate(year, month, day);
-        date.setTimeOfDay(hour, minute, second, millis);
-        long time = gcal.getTime(date);
 
         /*
          * Finally, "Z" or "+hhmm" or "-hhmm" ... offsets change hhmm
@@ -1033,6 +1023,7 @@ public class DerValue {
         }
 
         int hr, min;
+        int offsetSeconds;
 
         switch (buffer[pos++]) {
             case '+':
@@ -1048,7 +1039,7 @@ public class DerValue {
                     throw new IOException("Parse " + type + " time, +hhmm");
                 }
 
-                time -= ((hr * 60L) + min) * 60 * 1000;
+                offsetSeconds = (hr * 60 + min) * 60;
                 break;
 
             case '-':
@@ -1064,19 +1055,61 @@ public class DerValue {
                     throw new IOException("Parse " + type + " time, -hhmm");
                 }
 
-                time += ((hr * 60L) + min) * 60 * 1000;
+                offsetSeconds = -1 * ((hr * 60 + min) * 60);
                 break;
 
             case 'Z':
                 if (len != 1) {
                     throw new IOException("Parse " + type + " time, invalid format");
                 }
+                offsetSeconds = 0;
                 break;
 
             default:
                 throw new IOException("Parse " + type + " time, garbage offset");
         }
-        return Instant.ofEpochMilli(time);
+
+        long epochSecond = toEpochDay(year, month, day) * 86_400L
+                + hour * 3_600L + minute * 60L + second
+                - offsetSeconds;
+        return Instant.ofEpochSecond(epochSecond, millis * 1_000_000L);
+    }
+
+    private static int daysInMonth(int year, int month) {
+        if (month == 2) {
+            return isLeapYear(year) ? 29: 28;
+        }
+
+        if (month == 1 || month == 3 || month == 5 || month == 7 ||
+            month == 8 || month == 10 || month == 12) {
+            return 31;
+        }
+
+        return 30;
+    }
+
+    private static boolean isLeapYear(int year) {
+        return ((year & 3) == 0) && ((year % 100) != 0 || (year % 400) == 0);
+    }
+
+    private static long toEpochDay(int year, int month, int day) {
+        long previousYear = year - 1;
+        long leapDaysBeforeYear = 1 + Math.floorDiv(previousYear, 4)
+                - Math.floorDiv(previousYear, 100)
+                + Math.floorDiv(previousYear, 400);
+
+        long totalDays = 365L * year + leapDaysBeforeYear;
+        totalDays += (367L * month - 362) / 12;
+        totalDays += day - 1;
+
+        if (month > 2) {
+            totalDays--;
+            if (!isLeapYear(year)) {
+                totalDays--;
+            }
+        }
+
+        return totalDays - DAYS_0000_TO_1970;
     }
 
     /**
