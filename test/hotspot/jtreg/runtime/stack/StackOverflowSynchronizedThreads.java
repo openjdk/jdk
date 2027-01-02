@@ -50,8 +50,11 @@
  *     4366625 (P4/S4) multiple stack overflow causes HS crash
  *
  * @requires vm.opt.DeoptimizeALot != true
+ * @library /test/lib
  * @run main/othervm/timeout=900 StackOverflowSynchronizedThreads
  */
+
+import jdk.test.lib.thread.ThreadWrapper;
 
 public class StackOverflowSynchronizedThreads extends StackOverflowSynchronizedThread {
     final static int THREADS = 10;
@@ -110,7 +113,7 @@ public class StackOverflowSynchronizedThreads extends StackOverflowSynchronizedT
     }
 }
 
-abstract class StackOverflowSynchronizedThread extends Thread {
+abstract class StackOverflowSynchronizedThread extends ThreadWrapper {
     //
     // Pure virtual method:
     //

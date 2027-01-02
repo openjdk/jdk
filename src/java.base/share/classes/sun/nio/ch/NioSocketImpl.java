@@ -462,13 +462,10 @@ public final class NioSocketImpl extends SocketImpl implements PlatformSocketImp
 
     /**
      * Creates the socket.
-     * @param stream {@code true} for a streams socket
+     * @param ignored ignored
      */
     @Override
-    protected void create(boolean stream) throws IOException {
-        if (!stream) {
-            throw new IOException("Datagram socket creation not supported");
-        }
+    protected void create(boolean ignored) throws IOException {
         synchronized (stateLock) {
             if (state != ST_NEW)
                 throw new IOException("Already created");

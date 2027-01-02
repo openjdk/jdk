@@ -26,19 +26,19 @@
 package gc.stress.systemgc;
 
 /*
- * @test id=default
+ * @test id=satb
  * @key stress
  * @library /
  * @requires vm.gc.Shenandoah
  * @summary Stress the Shenandoah GC full GC by allocating objects of different lifetimes concurrently with System.gc().
  *
  * @run main/othervm/timeout=540 -Xlog:gc*=info -Xmx512m -XX:+UnlockExperimentalVMOptions -XX:+UnlockDiagnosticVMOptions
- *      -XX:+UseShenandoahGC
+ *      -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *      -XX:+ShenandoahVerify
  *      gc.stress.systemgc.TestSystemGCWithShenandoah 270
  *
  * @run main/othervm/timeout=540 -Xlog:gc*=info -Xmx512m -XX:+UnlockExperimentalVMOptions -XX:+UnlockDiagnosticVMOptions
- *      -XX:+UseShenandoahGC
+ *      -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  *      gc.stress.systemgc.TestSystemGCWithShenandoah 270
  */
 

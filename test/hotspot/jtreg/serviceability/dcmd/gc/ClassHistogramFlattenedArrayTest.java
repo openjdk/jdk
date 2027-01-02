@@ -35,12 +35,9 @@ import jdk.internal.value.ValueClass;
  * @summary Test of diagnostic command GC.class_histogram for arrays with different layouts
  * @enablePreview
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.management
+ * @modules java.management
  *          java.base/jdk.internal.vm.annotation
  *          java.base/jdk.internal.value
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run main ${test.main.class}
  */
 public class ClassHistogramFlattenedArrayTest {

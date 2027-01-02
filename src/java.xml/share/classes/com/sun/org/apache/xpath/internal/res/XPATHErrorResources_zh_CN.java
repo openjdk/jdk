@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2019, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2019, 2026, Oracle and/or its affiliates. All rights reserved.
  */
 /*
  * Licensed to the Apache Software Foundation (ASF) under one or more
@@ -31,7 +31,7 @@ import java.util.ListResourceBundle;
   * Also you need to  update the count of messages(MAX_CODE)or
  * the count of warnings(MAX_WARNING) [ Information purpose only]
  * @xsl.usage advanced
- * @LastModified: Apr 2025
+ * @LastModified: June 2026
  */
 public class XPATHErrorResources_zh_CN extends ListResourceBundle
 {
@@ -327,6 +327,7 @@ public static final String ER_IGNORABLE_WHITESPACE_NOT_HANDLED =
   public static final String ER_GETTING_UNKNOWN_PROPERTY = "ER_GETTING_UNKNOWN_PROPERTY";
   public static final String ER_XPATH_GROUP_LIMIT = "ER_XPATH_GROUP_LIMIT";
   public static final String ER_XPATH_OPERATOR_LIMIT = "ER_XPATH_OPERATOR_LIMIT";
+  public static final String ER_NON_XSLT_SYSTEM_PROPERTY = "ER_NON_XSLT_SYSTEM_PROPERTY";
 
   //END: Keys needed for exception messages of  JAXP 1.3 XPath API implementation
 
@@ -859,6 +860,9 @@ public static final String ER_IGNORABLE_WHITESPACE_NOT_HANDLED =
 
   { ER_XPATH_OPERATOR_LIMIT,
       "JAXP0801002\uFF1A\u7F16\u8BD1\u5668\u9047\u5230\u5305\u542B ''{0}'' \u8FD0\u7B97\u7B26\u7684 XPath \u8868\u8FBE\u5F0F\uFF0C\u8BE5\u8868\u8FBE\u5F0F\u8D85\u8FC7\u4E86 ''{2}'' \u8BBE\u7F6E\u7684 ''{1}'' \u9650\u5236\u3002"},
+
+  { ER_NON_XSLT_SYSTEM_PROPERTY,
+      "\u4E0D\u5141\u8BB8\u8BBF\u95EE\u975E XSLT \u7CFB\u7EDF\u5C5E\u6027 ''{0}''\u3002\u5C06 ''{1}'' \u8BBE\u7F6E\u4E3A ''true'' \u4EE5\u5141\u8BB8\u8BBF\u95EE\u3002"},
 
   //END:  Definitions of error keys used  in exception messages of  JAXP 1.3 XPath API implementation
 

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1999, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1999, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -333,6 +333,7 @@ class IR: public CompilationResourceObj {
   void compute_predecessors();
   void split_critical_edges();
   void compute_code();
+  void recompute_code();
   void compute_use_counts();
 
   // The linear-scan order and the code emission order are equal, but
@@ -351,6 +352,7 @@ class IR: public CompilationResourceObj {
   void expand_with_neighborhood(BlockList& blocks)                          NOT_DEBUG_RETURN;
   void verify_local(BlockList&)                                             NOT_DEBUG_RETURN;
   void verify()                                                             NOT_DEBUG_RETURN;
+  void verify_late_controlflow()                                            NOT_DEBUG_RETURN;
 };
 
 

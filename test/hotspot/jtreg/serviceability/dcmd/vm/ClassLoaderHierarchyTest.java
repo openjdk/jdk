@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014, 2022, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2014, 2026, Oracle and/or its affiliates. All rights reserved.
  * Copyright (c) 2018 SAP SE. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
@@ -26,9 +26,6 @@
  * @test
  * @summary Test of diagnostic command VM.classloaders
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          jdk.compiler
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
  * @run testng ClassLoaderHierarchyTest
  */
 

@@ -121,6 +121,12 @@ public class Poly1305KAT {
             "E33594D7505E43B900000000000000003394D7505E4379CD0100000000000000" +
             "00000000000000000000000000000000",
             "13000000000000000000000000000000"));
+        add(new TestData("Carry out of the high word with carry in",
+            "0100000000000000000000000000000000000000000000000000000000000000",
+            "ffffffffffffffffffffffffffffffff" +
+            "0100000000000000ffffffffffffffff" +
+            "00000000000000000000000000000000",
+            "0500000000000000ffffffffffffffff"));
     }};
 
     public static void main(String args[]) throws Exception {

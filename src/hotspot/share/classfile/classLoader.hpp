@@ -347,8 +347,6 @@ class ClassLoader: AllStatic {
 
   static bool is_in_patch_mod_entries(Symbol* module_name);
 
-  static void  record_result(JavaThread* current, InstanceKlass* ik,
-                             const ClassFileStream* stream, bool redefined) NOT_CDS_RETURN;
 #if INCLUDE_CDS
   static char* uri_to_path(const char* uri);
   static void append_boot_classpath(ClassPathEntry* new_entry);

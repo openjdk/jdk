@@ -756,10 +756,11 @@ public interface Set<E> extends Collection<E> {
      * construction in combination with evaluating each element's membership status. The
      * set's element membership statuses are lazily computed via the provided
      * {@code computingFunction} when first accessed (e.g., via
-     * {@linkplain Set#contains(Object) Set::contains}). Once the membership status has
-     * been successfully computed for an element candidate, the associated membership
-     * status is initialized (i.e., either as <em>a logical member</em> or as
-     * <em>a logical non-member</em>).
+     * {@linkplain Set#contains(Object) Set::contains}). The computing function receives
+     * the original element candidate, even when an equal object triggers initialization.
+     * Once the membership status has been successfully computed for an element
+     * candidate, the associated membership status is initialized (i.e., either as
+     * <em>a logical member</em> or as <em>a logical non-member</em>).
      * <p>
      * The provided computing function is guaranteed to be invoked at most once per
      * element candidate, even in a multi-threaded environment. Competing threads

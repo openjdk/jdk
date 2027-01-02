@@ -26,10 +26,7 @@
  * @bug 8253442
  * @summary Test of diagnostic command Thread.print prints a deadlock of only JVMTI raw monitors.
  * @library /test/lib
- * @modules java.base/jdk.internal.misc
- *          java.compiler
- *          java.management
- *          jdk.internal.jvmstat/sun.jvmstat.monitor
+ * @modules java.management
  * @requires vm.jvmti
  * @run testng/othervm/native -agentlib:PrintRawMonitorLockTest PrintRawMonitorLockTest
  */

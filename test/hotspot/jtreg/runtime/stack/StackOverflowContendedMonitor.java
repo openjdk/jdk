@@ -82,6 +82,10 @@ public class StackOverflowContendedMonitor extends StackOverflowContendedMonitor
         //
         // Execute multiple threads repeatedly provoking stack overflows:
         //
+        // This test uses platform threads on purpose. A virtual thread blocked
+        // on the contended monitor gets its frames moved to the heap, the depth
+        // measured above may not overflow it anymore.
+        //
         StackOverflowContendedMonitorThread threads[] = new StackOverflowContendedMonitorThread[THREADS];
         for (int i = 0; i < threads.length; i++) {
             threads[i] = new StackOverflowContendedMonitor();

@@ -46,6 +46,8 @@ vmTestbase/nsk/stress/thread/thread006.java 8321476 linux-all
 
 gc/arguments/TestNewSizeFlags.java 8299116 macosx-aarch64
 
+runtime/cds/appcds/aotCache/ConcurrentTrainingDataMerge.java 8400627 generic-all
+
 #############################################################################
 
 # Preview project specific failures go here at the end of the file.

@@ -3660,11 +3660,6 @@ public class JavacParser implements Parser {
             }
             flags |= flag;
         }
-        switch (token.kind) {
-        case ENUM: flags |= Flags.ENUM; break;
-        case INTERFACE: flags |= Flags.INTERFACE; break;
-        default: break;
-        }
 
         /* A modifiers tree with no modifier tokens or annotations
          * has no text position. */
@@ -4517,6 +4512,7 @@ public class JavacParser implements Parser {
 
         List<JCTree> defs;
         defs = classInterfaceOrRecordBody(name, true, false);
+        mods.flags |= Flags.INTERFACE;
         JCClassDecl result = toP(F.at(pos).ClassDef(
             mods, name, typarams, null, extending, permitting, defs));
         return attach(result, dc);

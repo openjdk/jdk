@@ -780,8 +780,10 @@ jint Threads::create_vm(JavaVMInitArgs* args, bool* canTryAgain) {
   CompileBroker::compilation_init(CHECK_JNI_ERR);
 #endif // COMPILER1_OR_COMPILER2
 
-  if (CDSConfig::is_using_aot_linked_classes()) {
+  if (CDSConfig::is_dumping_aot_cache() || CDSConfig::is_using_aot_linked_classes()) {
     SystemDictionary::restore_archived_method_handle_intrinsics();
+  }
+  if (CDSConfig::is_using_aot_linked_classes()) {
     AOTLinkedClassBulkLoader::init_javabase_classes(THREAD);
   }
 
