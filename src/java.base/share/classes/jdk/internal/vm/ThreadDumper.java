@@ -203,7 +203,7 @@ public class ThreadDumper {
                 }
             });
 
-            // if parkBlocker set, or blocked/waiting on monitor, then print after top frame
+            // if parkBlocker set, blocked, or waiting on class init, then print after top frame
             if (depth == 0) {
                 // park blocker
                 Object parkBlocker = snapshot.parkBlocker();
@@ -220,6 +220,11 @@ public class ThreadDumper {
                 } else if ((state == Thread.State.WAITING || state == Thread.State.TIMED_WAITING)
                         && snapshot.waitingOn() instanceof Object obj) {
                     writer.println("    - waiting on " + decorateObject(obj));
+                }
+
+                // waiting for another thread to initialize a class
+                if (snapshot.classToBeInitialized() instanceof Class<?> cl) {
+                    writer.println("    - waiting for initialization of class " + escape(cl.getName()));
                 }
             }
 
@@ -386,6 +391,13 @@ public class ThreadDumper {
         } else if ((state == Thread.State.WAITING || state == Thread.State.TIMED_WAITING)
                 && snapshot.waitingOn() instanceof Object obj) {
             jsonWriter.writeProperty("waitingOn", Objects.toIdentityString(obj));
+        }
+
+        // waiting for another thread to initialize a class
+        if (snapshot.classToBeInitialized() instanceof Class<?> cl) {
+            jsonWriter.startObject("waitingOnClassInit");
+            jsonWriter.writeProperty("class", cl.getName());
+            jsonWriter.endObject();
         }
 
         // stack trace
