@@ -195,7 +195,7 @@
 
   // Is SIMD sort supported for this CPU?
   static bool supports_simd_sort(BasicType bt) {
-    return false;
+    return UseRVV && UseZbb && bt == T_INT;
   }
 
   // Return true if VectorSlice is better served by a two source permute than by
