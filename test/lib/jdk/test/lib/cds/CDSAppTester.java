@@ -24,11 +24,11 @@
 package jdk.test.lib.cds;
 
 import java.io.File;
-import jdk.test.lib.cds.CDSTestUtils;
+
 import jdk.test.lib.Platform;
-import jdk.test.lib.process.ProcessTools;
-import jdk.test.lib.process.OutputAnalyzer;
 import jdk.test.lib.StringArrayUtils;
+import jdk.test.lib.process.OutputAnalyzer;
+import jdk.test.lib.process.ProcessTools;
 import jdk.test.whitebox.WhiteBox;
 import jtreg.SkippedException;
 
@@ -565,7 +565,6 @@ abstract public class CDSAppTester {
     public OutputAnalyzer productionRun(String[] extraVmArgs, String[] extraAppArgs) throws Exception {
         RunMode runMode = RunMode.PRODUCTION;
         String[] cmdLine = addCommonVMArgs(runMode);
-        cmdLine = StringArrayUtils.concat(cmdLine, vmArgs(runMode));
         cmdLine = StringArrayUtils.concat(cmdLine,
                                           logToFile(productionRunLog(), "aot", "cds"));
 
@@ -573,9 +572,10 @@ abstract public class CDSAppTester {
             cmdLine = StringArrayUtils.concat(cmdLine, "-Xshare:on", "-XX:SharedArchiveFile=" + staticArchiveFile);
         } else if (isDynamicWorkflow()) {
             cmdLine = StringArrayUtils.concat(cmdLine, "-Xshare:on", "-XX:SharedArchiveFile=" + dynamicArchiveFile);
-       } else if (isAOTWorkflow()) {
+        } else if (isAOTWorkflow()) {
             cmdLine = StringArrayUtils.concat(cmdLine, "-XX:AOTMode=required", "-XX:AOTCache=" + aotCacheFile);
         }
+        cmdLine = StringArrayUtils.concat(cmdLine, vmArgs(runMode));
 
         if (extraVmArgs != null) {
             cmdLine = StringArrayUtils.concat(cmdLine, extraVmArgs);
@@ -693,6 +693,17 @@ abstract public class CDSAppTester {
 
     public boolean isAOTRetraining() {
         return this.isAOTRetraining;
+    }
+
+    public void runAOTTraining() throws Exception {
+        this.workflow = Workflow.AOT;
+        recordAOTConfiguration();
+    }
+
+    // Ensure Training has already run
+    public void runAOTAssembly() throws Exception {
+        this.workflow = Workflow.AOT;
+        createAOTCache();
     }
 
     // See JEP 483; stop at the assembly run; do not execute production run

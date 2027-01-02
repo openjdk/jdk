@@ -1,7 +1,7 @@
 /*
  * Copyright (c) 2020, Red Hat, Inc. All rights reserved.
  * Copyright Amazon.com Inc. or its affiliates. All Rights Reserved.
- * Copyright (c) 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2025, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -49,7 +49,6 @@ void ShenandoahInitLogger::print_heap() {
 void ShenandoahInitLogger::print_gc_specific() {
   GCInitLogger::print_gc_specific();
 
-  ShenandoahHeap* heap = ShenandoahHeap::heap();
-  log_info(gc, init)("Mode: %s", heap->mode()->name());
-  log_info(gc, init)("Heuristics: %s", heap->heuristics()->name());
+  log_info(gc, init)("Mode: %s", ShenandoahGCMode);
+  log_info(gc, init)("Heuristics: %s", ShenandoahGCHeuristics);
 }

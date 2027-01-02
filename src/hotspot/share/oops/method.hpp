@@ -516,7 +516,8 @@ public:
   Symbol* klass_name() const;                    // returns the name of the method holder
   BasicType result_type() const                  { return constMethod()->result_type(); }
   bool is_returning_oop() const                  { BasicType r = result_type(); return is_reference_type(r); }
-  ValueKlass* returns_value_type() const;
+  ValueKlass* returned_value_klass() const;
+  bool may_return_value_type() const;
 
   // Checked exceptions thrown by this method (resolved to mirrors)
   objArrayHandle resolved_checked_exceptions(TRAPS) { return resolved_checked_exceptions_impl(this, THREAD); }
@@ -602,8 +603,14 @@ public:
   // returns true if the method name is <init>
   bool is_object_constructor() const;
 
-  // returns true if the method name is wait0
+  // returns true if the method is Object.wait0
   bool is_object_wait0() const;
+
+  // returns true if the method is Class.tryInitClass
+  bool is_try_init_class() const;
+
+  // returns true if the method is a preemptable native method
+  bool is_preemptable_native() const;
 
   // compiled code support
   // NOTE: code() is inherently racy as deopt can be clearing code
@@ -782,12 +789,6 @@ public:
 
   bool is_scalarized_arg(int idx) const;
   bool is_scalarized_buffer_arg(int idx) const;
-
-  bool needs_stack_repair() const { return constMethod()->needs_stack_repair(); }
-  void set_needs_stack_repair() { constMethod()->set_needs_stack_repair(); }
-
-  bool mismatch() const { return constMethod()->mismatch(); }
-  void set_mismatch() { constMethod()->set_mismatch(); }
 
   JFR_ONLY(DEFINE_TRACE_FLAG_ACCESSOR;)
 

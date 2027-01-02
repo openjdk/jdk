@@ -43,6 +43,7 @@ class MemRegion;
 class AOTMappedHeapWriter : AllStatic {
   friend class AOTHeap;
   friend class AOTMappedHeapLoader;
+  friend class HeapRootSegmentsTest;
   // AOTMappedHeapWriter manipulates three types of addresses:
   //
   //     "source" vs "buffered" vs "requested"

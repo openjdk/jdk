@@ -23,6 +23,7 @@
  */
 
 #include "cds/aotClassFilter.hpp"
+#include "cds/aotClassLocation.hpp"
 #include "cds/aotCompressedPointers.hpp"
 #include "cds/aotMetaspace.hpp"
 #include "cds/aotSystemDictionary.hpp"
@@ -190,9 +191,9 @@ void LambdaFormInvokers::regenerate_holder_classes(TRAPS) {
       TempNewSymbol class_name_sym = SymbolTable::new_symbol(class_name);
       Klass* klass = SystemDictionary::resolve_or_null(class_name_sym, THREAD);
       assert(klass != nullptr, "must already be loaded");
-      if (!klass->in_aot_cache() && klass->shared_classpath_index() < 0) {
+      if (!klass->in_aot_cache() && klass->aot_class_location_id() == AOTClassLocationID::INVALID) {
         // Fake it, so that it will be included into the archive.
-        klass->set_shared_classpath_index(0);
+        klass->set_aot_class_location_id(AOTClassLocationID::MODULES_IMAGE);
         // Set the "generated" bit, so it won't interfere with JVMTI.
         // See AOTSystemDictionary::find_builtin_class().
         klass->set_is_aot_generated_class();
@@ -290,12 +291,12 @@ void LambdaFormInvokers::read_static_archive_invokers() {
 
 void LambdaFormInvokers::serialize(SerializeClosure* soc) {
   soc->do_ptr(&_static_archive_invokers);
-  if (soc->reading() && CDSConfig::is_dumping_final_static_archive()) {
+  if (soc->reading() && CDSConfig::is_dumping_aot_cache()) {
     if (!CDSConfig::is_dumping_aot_linked_classes()) {
       // See CDSConfig::is_dumping_regenerated_lambdaform_invokers() -- a dynamic archive can
       // regenerate lambda form invokers only if the base archive does not contain aot-linked classes.
-      // If so, we copy the contents of _static_archive_invokers (from the preimage) into
-      //_lambdaform_lines, which will be written as _static_archive_invokers into final static archive.
+      // If so, we copy the contents of _static_archive_invokers (from the AOT configuration) into
+      //_lambdaform_lines, which will be written as _static_archive_invokers into the AOT cache.
       LambdaFormInvokers::read_static_archive_invokers();
     }
     _static_archive_invokers = nullptr;

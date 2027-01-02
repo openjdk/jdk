@@ -33,7 +33,6 @@
 #include "gc/g1/g1HeapRegionManager.inline.hpp"
 #include "gc/g1/g1HeapRegionRemSet.inline.hpp"
 #include "gc/g1/g1HeapRegionTracer.hpp"
-#include "gc/g1/g1HeapRegionTraceType.hpp"
 #include "gc/g1/g1NUMA.hpp"
 #include "gc/g1/g1OopClosures.inline.hpp"
 #include "logging/log.hpp"
@@ -102,7 +101,7 @@ void G1HeapRegion::setup_heap_region_size(size_t max_heap_size) {
   }
 }
 
-void G1HeapRegion::handle_evacuation_failure(bool retain) {
+void G1HeapRegion::handle_evacuation_failure() {
   uninstall_surv_rate_group();
   clear_young_index_in_cset();
   clear_index_in_opt_cset();
@@ -110,11 +109,6 @@ void G1HeapRegion::handle_evacuation_failure(bool retain) {
 
   _rem_set->clean_code_roots(this);
   assert(!_rem_set->has_card_set_group(), "must not have a card set group");
-  if (retain) {
-    assert(_rem_set->is_tracked(), "must be");
-  } else {
-    _rem_set->set_state_untracked();
-  }
 }
 
 void G1HeapRegion::unlink_from_list() {
@@ -132,7 +126,7 @@ void G1HeapRegion::hr_clear(bool clear_space) {
   set_free();
   reset_pre_dummy_top();
 
-  rem_set()->clear();
+  rem_set()->clear_code_roots();
 
   _parsable_bottom.store_relaxed(bottom());
   _garbage_bytes.store_relaxed(0);
@@ -158,35 +152,35 @@ void G1HeapRegion::clear_both_card_tables() {
 
 void G1HeapRegion::set_free() {
   if (!is_free()) {
-    report_region_type_change(G1HeapRegionTraceType::Free);
+    report_region_type_change(G1HeapRegionType::Free);
   }
   _type.set_free();
 }
 
 void G1HeapRegion::set_eden() {
-  report_region_type_change(G1HeapRegionTraceType::Eden);
+  report_region_type_change(G1HeapRegionType::Eden);
   _type.set_eden();
 }
 
 void G1HeapRegion::set_eden_pre_gc() {
-  report_region_type_change(G1HeapRegionTraceType::Eden);
+  report_region_type_change(G1HeapRegionType::Eden);
   _type.set_eden_pre_gc();
 }
 
 void G1HeapRegion::set_survivor() {
-  report_region_type_change(G1HeapRegionTraceType::Survivor);
+  report_region_type_change(G1HeapRegionType::Survivor);
   _type.set_survivor();
 }
 
 void G1HeapRegion::move_to_old() {
-  G1HeapRegionTraceType::Type prev_trace_type = _type.get_trace_type();
+  const G1HeapRegionType previous_type = _type;
   if (_type.relabel_as_old()) {
-    report_region_type_change(prev_trace_type);
+    report_region_type_change(previous_type);
   }
 }
 
 void G1HeapRegion::set_old() {
-  report_region_type_change(G1HeapRegionTraceType::Old);
+  report_region_type_change(G1HeapRegionType::Old);
   _type.set_old();
 }
 
@@ -194,12 +188,9 @@ void G1HeapRegion::set_starts_humongous(HeapWord* obj_top, size_t fill_size) {
   assert(!is_humongous(), "sanity / pre-condition");
   assert(top() == bottom(), "should be empty");
 
-  report_region_type_change(G1HeapRegionTraceType::StartsHumongous);
+  report_region_type_change(G1HeapRegionType::Humongous);
   _type.set_starts_humongous();
   _humongous_start_region = this;
-
-  G1CardSetGroup* card_set_group = new G1CardSetGroup();
-  card_set_group->add(this);
 
   _bot->update_for_block(bottom(), obj_top);
   if (fill_size > 0) {
@@ -212,7 +203,7 @@ void G1HeapRegion::set_continues_humongous(G1HeapRegion* first_hr) {
   assert(top() == bottom(), "should be empty");
   assert(first_hr->is_starts_humongous(), "pre-condition");
 
-  report_region_type_change(G1HeapRegionTraceType::ContinuesHumongous);
+  report_region_type_change(G1HeapRegionType::ContinuesHumongous);
   _type.set_continues_humongous();
   _humongous_start_region = first_hr;
 }
@@ -221,13 +212,6 @@ void G1HeapRegion::clear_humongous() {
   assert(is_humongous(), "pre-condition");
 
   assert(capacity() == G1HeapRegion::GrainBytes, "pre-condition");
-  if (is_starts_humongous()) {
-    G1CardSetGroup* card_set_group = _rem_set->card_set_group();
-    assert(card_set_group != nullptr, "pre-condition %u missing card set group", hrm_index());
-    uninstall_card_set_group();
-    card_set_group->clear();
-    delete card_set_group;
-  }
   _humongous_start_region = nullptr;
 }
 
@@ -235,7 +219,9 @@ void G1HeapRegion::prepare_remset_for_scan() {
   if (is_young()) {
     uninstall_card_set_group();
   }
-  _rem_set->reset_table_scanner();
+  if (in_collection_set() || has_index_in_opt_cset()) {
+    _rem_set->reset_code_root_table_scanner();
+  }
 }
 
 G1HeapRegion::G1HeapRegion(uint hrm_index,
@@ -284,9 +270,9 @@ void G1HeapRegion::initialize(bool clear_space, bool mangle_space) {
   hr_clear(false /*clear_space*/);
 }
 
-void G1HeapRegion::report_region_type_change(G1HeapRegionTraceType::Type to) {
+void G1HeapRegion::report_region_type_change(const G1HeapRegionType& to) {
   G1HeapRegionTracer::send_region_type_change(_hrm_index,
-                                              get_trace_type(),
+                                              _type,
                                               to,
                                               (uintptr_t)bottom(),
                                               used());

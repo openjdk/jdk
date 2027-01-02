@@ -2217,17 +2217,19 @@ nmethod *SharedRuntime::generate_native_wrapper(MacroAssembler *masm,
     assert(vep_offset != -1,        "Must be set");
 #endif
 
+    CodeOffsets offsets;
+    offsets.set_value(CodeOffsets::Verified_Entry, vep_offset);
+    offsets.set_value(CodeOffsets::Frame_Complete, frame_complete);
+    offsets.set_value(CodeOffsets::Exceptions, exception_offset);
     // Code will be copied. No ICache sync required.
     nmethod* nm = nmethod::new_native_nmethod(method,
                                               compile_id,
                                               masm->code(),
-                                              vep_offset,
-                                              frame_complete,
+                                              offsets,
                                               stack_slots,
                                               in_ByteSize(-1),
                                               in_ByteSize(-1),
-                                              oop_maps,
-                                              exception_offset);
+                                              oop_maps);
     if (nm == nullptr) return nm;
     if (method->is_continuation_enter_intrinsic()) {
       ContinuationEntry::set_enter_code(nm, interpreted_entry_offset);
@@ -2251,11 +2253,13 @@ nmethod *SharedRuntime::generate_native_wrapper(MacroAssembler *masm,
 
     int stack_slots = SharedRuntime::out_preserve_stack_slots();  // No out slots at all, actually.
 
+    CodeOffsets offsets;
+    offsets.set_value(CodeOffsets::Verified_Entry, vep_offset);
+    offsets.set_value(CodeOffsets::Frame_Complete, frame_complete);
     return nmethod::new_native_nmethod(method,
                                        compile_id,
                                        masm->code(),
-                                       vep_offset,
-                                       frame_complete,
+                                       offsets,
                                        stack_slots / VMRegImpl::slots_per_word,
                                        in_ByteSize(-1),
                                        in_ByteSize(-1),
@@ -2618,7 +2622,8 @@ nmethod *SharedRuntime::generate_native_wrapper(MacroAssembler *masm,
   // So if we must call out we must push a new frame.
   //////////////////////////////////////////////////////////////////////
 
-  // The last java pc will also be used as resume pc if this is the wrapper for wait0.
+  // The last java pc will also be used as resume pc if this is the wrapper for
+  // Object.wait0() or Class.tryInitClass().
   // For this purpose the precise location matters but not for oopmap lookup.
   __ z_larl(Z_R10, last_java_pc);
 
@@ -2782,8 +2787,8 @@ nmethod *SharedRuntime::generate_native_wrapper(MacroAssembler *masm,
     restore_native_result(masm, ret_type, workspace_slot_offset);
   }
 
-  // Check preemption for Object.wait()
-  if (method->is_object_wait0()) {
+  // Check preemption of Object.wait() or Class.tryInitClass().
+  if (method->is_preemptable_native()) {
     NearLabel not_preempted;
     __ z_ltg(Z_R1_scratch, Address(Z_thread, JavaThread::preempt_alternate_return_offset()));
     __ z_brz(not_preempted); // if 0, jump to not_preempted
@@ -2903,7 +2908,7 @@ nmethod *SharedRuntime::generate_native_wrapper(MacroAssembler *masm,
 
 
   // Last java frame won't be set if we're resuming after preemption
-  bool maybe_preempted = method->is_object_wait0();
+  bool maybe_preempted = method->is_preemptable_native();
   __ reset_last_Java_frame(/* check_last_java_sp = */ !maybe_preempted);
 
   // Unpack oop result, e.g. JNIHandles::resolve result.
@@ -2963,11 +2968,13 @@ nmethod *SharedRuntime::generate_native_wrapper(MacroAssembler *masm,
   //////////////////////////////////////////////////////////////////////
 
 
+  CodeOffsets offsets;
+  offsets.set_value(CodeOffsets::Verified_Entry, (int)(wrapper_VEPStart-wrapper_CodeStart));
+  offsets.set_value(CodeOffsets::Frame_Complete, (int)(wrapper_FrameDone-wrapper_CodeStart));
   nmethod *nm = nmethod::new_native_nmethod(method,
                                             compile_id,
                                             masm->code(),
-                                            (int)(wrapper_VEPStart-wrapper_CodeStart),
-                                            (int)(wrapper_FrameDone-wrapper_CodeStart),
+                                            offsets,
                                             stack_slots / VMRegImpl::slots_per_word,
                                             (method_is_static ? in_ByteSize(klass_offset) : in_ByteSize(receiver_offset)),
                                             in_ByteSize(lock_offset),
@@ -4368,6 +4375,11 @@ BufferedValueTypeBlob* SharedRuntime::generate_buffered_value_type_adapter(const
 // Call here from the interpreter or compiled code to store returned
 // values to a newly allocated value type instance.
 RuntimeStub* SharedRuntime::generate_return_value_stub(address destination) {
+  Unimplemented();
+  return nullptr;
+}
+
+RuntimeStub* SharedRuntime::generate_buffer_value_args_stub(address destination, bool allocate_receiver) {
   Unimplemented();
   return nullptr;
 }

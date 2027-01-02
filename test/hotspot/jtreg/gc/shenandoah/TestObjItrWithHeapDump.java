@@ -56,8 +56,8 @@ public class TestObjItrWithHeapDump {
         }
 
         String[][][] modeHeuristics = new String[][][] {
-             {{"satb"},         {"adaptive", "compact", "static", "aggressive"}},
-             {{"generational"}, {"adaptive"}},
+             {{"satb"},         {"adaptive", "compact", "aggressive", "passive"}},
+             {{"generational"}, {"adaptive", "compact", "aggressive", "passive"}},
              {{"passive"},      {"passive"}}
         };
 

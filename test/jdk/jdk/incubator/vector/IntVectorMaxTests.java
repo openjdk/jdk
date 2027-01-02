@@ -1513,6 +1513,14 @@ public class IntVectorMaxTests extends AbstractVectorTest {
         return Integer.numberOfLeadingZeros(a);
     }
 
+    static int compress(int a, int b) {
+        return Integer.compress(a, b);
+    }
+
+    static int expand(int a, int b) {
+        return Integer.expand(a, b);
+    }
+
     static int REVERSE_scalar(int a) {
         return Integer.reverse(a);
     }
@@ -2290,7 +2298,7 @@ public class IntVectorMaxTests extends AbstractVectorTest {
     }
 
     static int COMPRESS_BITS(int a, int b) {
-        return (int)(Integer.compress(a, b));
+        return (int)(compress(a, b));
     }
 
     @Test(dataProvider = "intBinaryOpProvider")
@@ -2331,7 +2339,7 @@ public class IntVectorMaxTests extends AbstractVectorTest {
     }
 
     static int EXPAND_BITS(int a, int b) {
-        return (int)(Integer.expand(a, b));
+        return (int)(expand(a, b));
     }
 
     @Test(dataProvider = "intBinaryOpProvider")
@@ -6962,7 +6970,8 @@ public class IntVectorMaxTests extends AbstractVectorTest {
             String str = av.toString();
 
             int subarr[] = Arrays.copyOfRange(a, i, i + SPECIES.length());
-            Assert.assertTrue(str.equals(Arrays.toString(subarr)), "at index " + i + ", string should be = " + Arrays.toString(subarr) + ", but is = " + str);
+            String expectedStr = Arrays.toString(subarr);
+            Assert.assertTrue(str.equals(expectedStr), "at index " + i + ", string should be = " + expectedStr + ", but is = " + str);
         }
     }
 

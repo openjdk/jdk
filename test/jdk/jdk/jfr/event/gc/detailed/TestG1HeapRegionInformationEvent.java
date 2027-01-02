@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2016, 2018, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2016, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -33,6 +33,18 @@ import jdk.test.lib.Asserts;
 import jdk.test.lib.jfr.EventNames;
 import jdk.test.lib.jfr.Events;
 import jdk.test.lib.jfr.GCHelper;
+
+/*
+ * @test
+ * @bug 8327062
+ * @summary Verify the JFR G1 heap region information event
+ * @requires vm.hasJFR
+ * @requires vm.gc.G1
+ * @requires vm.flagless
+ * @library /test/lib /test/jdk
+ * @run main/othervm -Xmx32m -XX:G1HeapRegionSize=1m -XX:+UseG1GC
+ *                   jdk.jfr.event.gc.detailed.TestG1HeapRegionInformationEvent
+ */
 
 public class TestG1HeapRegionInformationEvent {
     private final static String EVENT_NAME = EventNames.G1HeapRegionInformation;

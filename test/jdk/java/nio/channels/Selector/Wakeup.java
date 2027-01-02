@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2001, 2018, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2001, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -25,6 +25,12 @@
  * @bug 6405995
  * @summary Unit test for selector wakeup and interruption
  * @library .. /test/lib
+ */
+
+/* @test
+ * @requires (os.family != "windows")
+ * @library .. /test/lib
+ * @run main/othervm -Djava.nio.channels.spi.SelectorProvider=sun.nio.ch.PollSelectorProvider Wakeup
  */
 
 import java.io.*;

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2017, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2017, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -54,11 +54,16 @@ class DefaultPollerProvider extends PollerProvider {
 
     @Override
     Poller readPoller(boolean subPoller) throws IOException {
-        return new EPollPoller(pollerMode(), subPoller, true);
+        return new EPollPoller(false, subPoller, true);
     }
 
     @Override
     Poller writePoller(boolean subPoller) throws IOException {
-        return new EPollPoller(pollerMode(), subPoller, false);
+        return new EPollPoller(false, subPoller, false);
+    }
+
+    @Override
+    Poller masterPoller() throws IOException {
+        return new EPollPoller(true, false, true);
     }
 }

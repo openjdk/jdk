@@ -488,7 +488,7 @@ ValueKlass* ValueKlass::returned_value_klass(const RegisterMap& map, bool* retur
   if (return_oop != nullptr && o != nullptr && o->is_value_type()) {
     // Check if value type is also returned in scalarized form
     ValueKlass* vk_val = ValueKlass::cast(o->klass());
-    ValueKlass* vk_sig = method->returns_value_type();
+    ValueKlass* vk_sig = method->returned_value_klass();
     if (vk_val->can_be_returned_as_fields() && vk_sig != nullptr) {
       assert(vk_val == vk_sig, "Unexpected return value");
       return vk_val;
@@ -522,6 +522,10 @@ void ValueKlass::print_on(outputStream* st) const {
   InstanceKlass::print_on(st);
   members().print_on(st);
   st->print_cr(" - ---- LayoutKinds:");
+  auto print_buffered = [&]() {
+    st->print_cr(" - BUFFERED layout: %d/%d",
+                 payload_size_in_bytes(), payload_alignment());
+  };
   auto print_layout_kind = [&](LayoutKind lk) {
     if (is_layout_supported(lk)) {
       st->print_cr(" - %s layout: %d/%d",
@@ -532,7 +536,7 @@ void ValueKlass::print_on(outputStream* st) const {
                    LayoutKindHelper::layout_kind_as_string(lk));
     }
   };
-  print_layout_kind(LayoutKind::BUFFERED);
+  print_buffered();
   print_layout_kind(LayoutKind::NULL_FREE_NON_ATOMIC_FLAT);
   print_layout_kind(LayoutKind::NULL_FREE_ATOMIC_FLAT);
   print_layout_kind(LayoutKind::NULLABLE_ATOMIC_FLAT);

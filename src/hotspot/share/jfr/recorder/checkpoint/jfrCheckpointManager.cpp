@@ -447,6 +447,21 @@ class CheckpointWriteOp {
   size_t processed() const { return _processed; }
 };
 
+class CopyCheckpointBufferOp {
+ private:
+  JfrChunkWriter& _writer;
+ public:
+  explicit CopyCheckpointBufferOp(JfrChunkWriter& writer) : _writer(writer) {}
+  bool process(BufferPtr buffer) {
+    const u1* const top = buffer->top();
+    const size_t size = get_unflushed_size(top, buffer);
+    if (size > 0) {
+      write_checkpoints(_writer, top, size);
+    }
+    return true;
+  }
+};
+
 // This op will collapse all individual vthread checkpoints into a single checkpoint.
 template <typename T>
 class VirtualThreadLocalCheckpointWriteOp {
@@ -623,6 +638,13 @@ void JfrCheckpointManager::write_type_set() {
     }
     JfrDeprecationManager::on_type_set(_chunkwriter, thread);
   }
+  // Following an epoch shift, class unloading may interleave and serialize metadata
+  // for a Klass utilized by the closing chunk into a global buffer for the current epoch.
+  // Draining only the buffers from the previous epoch would omit this metadata.
+  // Therefore, copy committed checkpoints from global buffers of the current epoch into
+  // the closing chunk without advancing the top, thereby preserving data for the subsequent chunk.
+  CopyCheckpointBufferOp copy(chunkwriter());
+  process_live_list(copy, _global_mspace);
   write();
 }
 
@@ -664,11 +686,14 @@ size_t JfrCheckpointManager::flush_type_set() {
     assert(_global_mspace->free_list_is_empty(), "invariant");
     assert(_global_mspace->live_list_is_nonempty(), "invariant");
     process_live_list(mwo, _global_mspace); // current epoch list
-    // Do virtual thread local list last. Careful, the vtlco destructor writes to chunk.
-    VirtualThreadLocalCheckpointOperation vtlco(chunkwriter());
-    VirtualThreadLocalWriteOperation vtlwo(vtlco);
-    _virtual_thread_local_mspace->iterate(vtlwo); // current epoch list
   }
+  // Carriers retain their virtual thread checkpoint buffers, so committing a
+  // checkpoint to one of these buffers does not signal _new_checkpoint.
+  // Therefore, the virtual thread local list must be processed here,
+  // outside of the _new_checkpoint signal check.
+  VirtualThreadLocalCheckpointOperation vtlco(chunkwriter());
+  VirtualThreadLocalWriteOperation vtlwo(vtlco);
+  _virtual_thread_local_mspace->iterate(vtlwo); // current epoch list
   return elements;
 }
 

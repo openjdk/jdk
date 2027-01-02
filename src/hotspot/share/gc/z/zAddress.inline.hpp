@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2015, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -330,7 +330,7 @@ inline bool is_valid(zpointer ptr, bool assert_on_failure = false) {
   }
 
   if ((value & ~ZPointerStoreMetadataMask) != 0) {
-#ifndef AARCH64
+#if !defined(AARCH64) && !defined(RISCV64)
     const int index = ZPointer::load_shift_lookup_index(value);
     if (index != 0 && !is_power_of_2(index)) {
       report_is_valid_failure("Invalid remap bits");

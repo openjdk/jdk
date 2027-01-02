@@ -33,6 +33,7 @@
 #include "opto/opcodes.hpp"
 #include "opto/output.hpp"
 #include "opto/regalloc.hpp"
+#include "opto/type.hpp"
 #include "utilities/vmError.hpp"
 
 //=============================================================================
@@ -295,8 +296,8 @@ const Node* MachNode::get_base_and_disp(intptr_t &offset, const TypePtr* &adr_ty
     // See if it adds up to a base + offset.
     if (index != nullptr) {
       const Type* t_index = index->bottom_type();
-      if (t_index->isa_narrowoop() || t_index->isa_narrowklass()) { // EncodeN, LoadN, LoadConN, LoadNKlass,
-                                                                    // EncodeNKlass, LoadConNklass.
+      if (t_index->is_narrowoop() || t_index->is_narrowklass()) { // EncodeN, LoadN, LoadConN, LoadNKlass,
+                                                                  // EncodeNKlass, LoadConNklass.
         // Memory references through narrow oops have a
         // funny base so grab the type from the index:
         // [R12 + narrow_oop_reg<<3 + offset]
@@ -326,8 +327,8 @@ const Node* MachNode::get_base_and_disp(intptr_t &offset, const TypePtr* &adr_ty
       if (t_disp != nullptr) {
         offset = Type::OffsetBot;
         const Type* t_base = base->bottom_type();
-        if (t_base->isa_intptr_t()) {
-          const TypeX *t_offset = t_base->is_intptr_t();
+        if (t_base->is_intptr_t()) {
+          const TypeX* t_offset = t_base->as_intptr_t();
           if( t_offset->is_con() ) {
             offset = t_offset->get_con();
           }
@@ -348,28 +349,24 @@ const Node* MachNode::get_base_and_disp(intptr_t &offset, const TypePtr* &adr_ty
 
 const TypePtr* MachNode::out_adr_type_impl() const {
   // A node produces memory if it is a memory node, or if it has a memory Proj
-  bool produce_memory = bottom_type() == Type::MEMORY;
-  if (!produce_memory) {
-    for (DUIterator_Fast imax, i = fast_outs(imax); i < imax; i++) {
-      const Node* out = fast_out(i);
-      if (out->is_Proj() && out->bottom_type() == Type::MEMORY) {
-        produce_memory = true;
-        break;
+  auto compute_produce_memory = [&]() {
+    bool produce_memory = bottom_type() == Type::MEMORY;
+    if (!produce_memory) {
+      for (DUIterator_Fast imax, i = fast_outs(imax); i < imax; i++) {
+        const Node* out = fast_out(i);
+        if (out->is_Proj() && out->bottom_type() == Type::MEMORY) {
+          produce_memory = true;
+          break;
+        }
       }
     }
-  }
+    return produce_memory;
+  };
+
 
   if (const TypePtr* res = _out_adr_type; res != TYPE_PTR_SENTINAL) {
-#ifdef ASSERT
-    if (produce_memory) {
-      assert(res != nullptr, "must declare an out_adr_type");
-      verify_adr_type(res, compute_adr_type_from_inputs());
-    } else {
-      assert(res == nullptr, "unexpected memory producer");
-    }
-#endif // ASSERT
     return res;
-  } else if (produce_memory) {
+  } else if (compute_produce_memory()) {
     return compute_adr_type_from_inputs();
   } else {
     return nullptr;
@@ -378,36 +375,10 @@ const TypePtr* MachNode::out_adr_type_impl() const {
 
 const TypePtr* MachNode::in_adr_type_impl() const {
   if (const TypePtr* res = _in_adr_type; res != TYPE_PTR_SENTINAL) {
-    DEBUG_ONLY(verify_adr_type(res, compute_adr_type_from_inputs()));
     return res;
   } else {
     return compute_adr_type_from_inputs();
   }
-}
-
-void MachNode::verify_adr_type(const TypePtr* declared, const TypePtr* verify) const {
-#ifdef ASSERT
-  if (Node::in_dump() || VMError::is_error_reported()) {
-    return;
-  }
-
-  if (verify == nullptr) {
-    return;
-  }
-
-  if (declared == nullptr) {
-    assert(ideal_Opcode() == Op_PrefetchAllocation, "must either not declare an adr_type, or declare a non-null adr_type");
-    return;
-  }
-
-  if (declared != verify && declared->cast_to_ptr_type(TypePtr::BotPTR) != verify) {
-    stringStream ss;
-    verify->dump_on(&ss); ss.cr();
-    declared->dump_on(&ss); ss.cr();
-    tty->print_cr("%s", ss.as_string());
-    assert(false, "adr_type may be incorrect");
-  }
-#endif // ASSERT
 }
 
 // Fall-back computation for nodes that miss _adr_type assignments due to post-match expansion,
@@ -421,9 +392,9 @@ const TypePtr* MachNode::compute_adr_type_from_inputs() const {
   }
 
 #ifdef ASSERT
-  if (base != nullptr && base->is_Mach() && base->as_Mach()->ideal_Opcode() == Op_VerifyVectorAlignment) {
+  if (auto base_mach = isa<MachNode>(base); base_mach != nullptr && base_mach->ideal_Opcode() == Op_VerifyVectorAlignment) {
     // For VerifyVectorAlignment we just pass the type through
-    return base->bottom_type()->is_ptr();
+    return base->bottom_type()->as_ptr();
   }
 #endif
 
@@ -450,16 +421,16 @@ const TypePtr* MachNode::compute_adr_type_from_inputs() const {
   if (base == NodeSentinel)  return TypePtr::BOTTOM;
 
   const Type* t = base->bottom_type();
-  if (t->isa_narrowoop() && CompressedOops::shift() == 0) {
+  if (t->is_narrowoop() && CompressedOops::shift() == 0) {
     // 32-bit unscaled narrow oop can be the base of any address expression
     t = t->make_ptr();
   }
-  if (t->isa_narrowklass() && CompressedKlassPointers::shift() == 0) {
+  if (t->is_narrowklass() && CompressedKlassPointers::shift() == 0) {
     // 32-bit unscaled narrow oop can be the base of any address expression
     t = t->make_ptr();
   }
 
-  if (t->isa_intptr_t() &&
+  if (t->is_intptr_t() &&
 #if !defined(AARCH64) && !defined(RISCV)
       // AArch64 and RISC-V support the addressing mode:
       // [base, 0], in which [base] is converted from a long value
@@ -483,7 +454,7 @@ const TypePtr* MachNode::compute_adr_type_from_inputs() const {
   }
   assert(tp->base() != Type::AnyPtr, "not a bare pointer");
 
-  if (tp->isa_aryptr()) {
+  if (tp->is_aryptr()) {
     // In the case of a flat value type array, each field has its
     // own slice so we need to extract the field being accessed from
     // the address computation
@@ -493,10 +464,10 @@ const TypePtr* MachNode::compute_adr_type_from_inputs() const {
       const MachOper* oper = memory_inputs(base, index);
       if (oper != (MachOper*)-1) {
         offset = oper->constant_disp();
-        return tp->is_aryptr()->add_field_offset_and_offset(offset)->add_offset(Type::OffsetBot);
+        return tp->as_aryptr()->add_field_offset_and_offset(offset)->add_offset(Type::OffsetBot);
       }
     }
-    return tp->is_aryptr()->add_field_offset_and_offset(offset);
+    return tp->as_aryptr()->add_field_offset_and_offset(offset);
   }
 
   return tp->add_offset(offset);
@@ -718,7 +689,7 @@ const Type *MachProjNode::bottom_type() const {
   // Try the normal mechanism first
   const Type *t = in(0)->bottom_type();
   if( t->base() == Type::Tuple ) {
-    const TypeTuple *tt = t->is_tuple();
+    const TypeTuple* tt = t->as_tuple();
     if (_con < tt->cnt())
       return tt->field_at(_con);
   }
@@ -896,7 +867,7 @@ bool MachCallNode::return_value_is_used() const {
 bool MachCallNode::returns_pointer() const {
   const TypeTuple *r = tf()->range_sig();
   return (r->cnt() > TypeFunc::Parms &&
-          r->field_at(TypeFunc::Parms)->isa_ptr());
+          r->field_at(TypeFunc::Parms)->is_ptr());
 }
 
 bool MachCallNode::returns_scalarized() const {

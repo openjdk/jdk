@@ -41,6 +41,7 @@
 #include "oops/fieldStreams.inline.hpp"
 #include "oops/flatArrayKlass.hpp"
 #include "oops/flatArrayOop.inline.hpp"
+#include "oops/instanceKlass.hpp"
 #include "oops/klass.inline.hpp"
 #include "oops/objArrayKlass.hpp"
 #include "oops/objArrayOop.inline.hpp"
@@ -49,6 +50,7 @@
 #include "runtime/arguments.hpp"
 #include "runtime/atomicAccess.hpp"
 #include "runtime/continuationWrapper.inline.hpp"
+#include "runtime/fieldDescriptor.hpp"
 #include "runtime/frame.inline.hpp"
 #include "runtime/handles.inline.hpp"
 #include "runtime/javaCalls.hpp"
@@ -664,6 +666,10 @@ DumpWriter::DumpWriter(const char* path, bool overwrite, AbstractCompressor* com
   _out_pos(0),
   _tmp_buffer(nullptr),
   _tmp_size(0) {
+  if (_writer == nullptr) {
+    set_error("Could not allocate writer");
+    return;
+  }
   _error = (char*)_writer->open_writer();
   if (_error == nullptr) {
     _buffer = (char*)os::malloc(io_buffer_max_size, mtServiceability);
@@ -842,33 +848,51 @@ public:
   private:
     char _sigs_start;
     int _offset;
-    ValueKlass* _value_klass; // nullptr for heap object
-    LayoutKind _layout_kind;
+    ValueKlass* _value_klass; // nullptr for non-flat fields
+    FlatLayoutSlot _flat_layout_slot;
+
+    template<typename FieldStreamType>
+    static ValueFieldInfo* calc_value_field_info(const FieldStreamType& field) {
+      precond(field.is_flat());
+      const fieldDescriptor& fd = field.field_descriptor();
+      InstanceKlass* holder_klass = fd.field_holder();
+      return holder_klass->value_field_info_adr(fd.index());
+    }
+
+    template<typename FieldStreamType>
+    static ValueKlass* calc_value_klass(const FieldStreamType& field) {
+      if (field.is_flat()) {
+        return calc_value_field_info(field)->klass();
+      } else {
+        return nullptr;
+      }
+    }
+
+    template<typename FieldStreamType>
+    static FlatLayoutSlot calc_flat_layout_slot(const FieldStreamType& field) {
+      if (field.is_flat()) {
+        return FlatLayoutSlot(calc_value_field_info(field)->flat_layout());
+      } else {
+        return FlatLayoutSlot();
+      }
+    }
+
   public:
-    FieldDescriptor(): _sigs_start(0), _offset(0), _value_klass(nullptr), _layout_kind(LayoutKind::UNKNOWN) {}
+    FieldDescriptor(): _sigs_start(0), _offset(0), _value_klass(nullptr), _flat_layout_slot() {}
 
     template<typename FieldStreamType>
     FieldDescriptor(const FieldStreamType& field)
-      : _sigs_start(field.signature()->char_at(0)), _offset(field.offset())
-    {
-      if (field.is_flat()) {
-        const fieldDescriptor& fd = field.field_descriptor();
-        InstanceKlass* holder_klass = fd.field_holder();
-        ValueFieldInfo* vfi = holder_klass->value_field_info_adr(fd.index());
-        _value_klass = vfi->klass();
-        _layout_kind = vfi->kind();
-      } else {
-        _value_klass = nullptr;
-        _layout_kind = LayoutKind::REFERENCE;
-      }
-    }
+      : _sigs_start(field.signature()->char_at(0)),
+        _offset(field.offset()),
+        _value_klass(calc_value_klass(field)),
+        _flat_layout_slot(calc_flat_layout_slot(field)) {}
 
     char sig_start() const            { return _sigs_start; }
     int offset() const                { return _offset; }
     bool is_flat() const              { return _value_klass != nullptr; }
     ValueKlass* value_klass() const   { return _value_klass; }
-    LayoutKind layout_kind() const    { return _layout_kind; }
-    bool is_flat_nullable() const     { return LayoutKindHelper::is_nullable_flat(_layout_kind); }
+    FlatLayout flat_layout() const    { return _flat_layout_slot.get_if(is_flat()); }
+    bool is_flat_nullable() const     { return is_flat() && flat_layout().is_nullable(); }
   };
 
 private:
@@ -1482,7 +1506,7 @@ void DumperSupport::dump_object_array(AbstractDumpWriter* writer, objArrayOop ar
     FlatArrayKlass* fak = farray->klass();
 
     ValueKlass* vk = fak->element_klass();
-    bool need_null_check = LayoutKindHelper::is_nullable_flat(fak->layout_kind());
+    bool need_null_check = fak->flat_layout().is_nullable();
 
     for (int index = 0; index < length; index++) {
       address addr = (address)farray->value_at_addr(index, fak->layout_helper());
@@ -2051,7 +2075,7 @@ void ThreadDumper::dump_stack_refs(AbstractDumpWriter * writer) {
         if (is_top_frame) {
           // JNI locals for the top frame if mounted
           assert(_java_thread != nullptr || jvf->method()->is_synchronized()
-                 || jvf->method()->is_object_wait0(), "impossible for unmounted vthread");
+                 || jvf->method()->is_preemptable_native(), "impossible for unmounted vthread");
           if (_java_thread != nullptr) {
             _java_thread->active_handles()->oops_do(&blk);
           }
@@ -2889,6 +2913,7 @@ int HeapDumper::dump(const char* path, outputStream* out, int compression, bool 
       out->print_cr("Unable to create %s: %s", path,
         (error() != nullptr) ? error() : "reason unknown");
     }
+    delete compressor;
     return -1;
   }
 

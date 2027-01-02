@@ -157,9 +157,10 @@ inline void FreezeBase::relativize_interpreted_frame_metadata(const frame& f, co
 
   // The interpreter native wrapper code adds space in the stack equal to size_of_parameters()
   // after the fixed part of the frame. For wait0 this is equal to 3 words (this + long parameter).
+  // For Class.tryInitClass this is 1 word (this).
   // We adjust by this size since otherwise the saved last sp will be less than the extended_sp.
   DEBUG_ONLY(Method* m = hf.interpreter_frame_method();)
-  DEBUG_ONLY(int extra_space = m->is_object_wait0() ? m->size_of_parameters() : 0;)
+  DEBUG_ONLY(int extra_space = m->is_preemptable_native() ? m->size_of_parameters() : 0;)
 
   assert((hf.fp() - hf.unextended_sp()) == (f.fp() - f.unextended_sp()), "");
   assert(hf.unextended_sp() == (intptr_t*)hf.at(frame::interpreter_frame_last_sp_offset), "");
@@ -364,7 +365,7 @@ inline void ThawBase::derelativize_interpreted_frame_metadata(const frame& hf, c
 
   // Make sure that extended_sp is kept relativized.
   DEBUG_ONLY(Method* m = hf.interpreter_frame_method();)
-  DEBUG_ONLY(int extra_space = m->is_object_wait0() ? m->size_of_parameters() : 0;) // see comment in relativize_interpreted_frame_metadata()
+  DEBUG_ONLY(int extra_space = m->is_preemptable_native() ? m->size_of_parameters() : 0;) // see comment in relativize_interpreted_frame_metadata()
   assert((intptr_t*)f.at_relative(frame::interpreter_frame_extended_sp_offset) < f.unextended_sp() + extra_space, "");
 }
 

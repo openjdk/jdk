@@ -119,6 +119,9 @@ public enum Target {
 
     /** JDK 28. */
     JDK1_28("28", 72, 0),
+
+    /** JDK 29. */
+    JDK1_29("29", 73, 0),
     ; // Reduce code churn when appending new constants
 
     private static final Context.Key<Target> targetKey = new Context.Key<>();
@@ -253,12 +256,5 @@ public enum Target {
      */
     public boolean nullCheckOuterThisByDefault() {
         return compareTo(JDK1_25) >= 0;
-    }
-
-    /** Releases prior to JDK 23 don't allow primitive types as case labels in
-     *  SwitchBootstrap.typeSwitch
-     */
-    public boolean switchBootstrapOnlyAllowsReferenceTypesAsCaseLabels() {
-        return compareTo(Target.JDK1_23) < 0;
     }
 }

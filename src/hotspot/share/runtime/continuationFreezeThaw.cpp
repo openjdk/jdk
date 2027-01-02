@@ -37,15 +37,18 @@
 #include "interpreter/bytecodeStream.hpp"
 #include "interpreter/interpreter.hpp"
 #include "interpreter/interpreterRuntime.hpp"
+#include "interpreter/oopMapCache.hpp"
 #include "jfr/jfrEvents.hpp"
 #include "logging/log.hpp"
 #include "logging/logStream.hpp"
 #include "oops/access.inline.hpp"
 #include "oops/constantPool.inline.hpp"
 #include "oops/method.inline.hpp"
+#include "oops/methodData.hpp"
 #include "oops/objArrayOop.inline.hpp"
 #include "oops/oopsHierarchy.hpp"
 #include "oops/stackChunkOop.inline.hpp"
+#include "prims/jvmtiExport.hpp"
 #include "prims/jvmtiThreadState.hpp"
 #include "runtime/arguments.hpp"
 #include "runtime/continuation.hpp"
@@ -70,6 +73,7 @@
 #include "runtime/stackWatermarkSet.inline.hpp"
 #include "runtime/vframe.inline.hpp"
 #include "runtime/vframe_hp.hpp"
+#include "utilities/copy.hpp"
 #include "utilities/debug.hpp"
 #include "utilities/exceptions.hpp"
 #include "utilities/macros.hpp"
@@ -1113,14 +1117,19 @@ freeze_result FreezeBase::finalize_freeze(const frame& callee, frame& caller, in
     // Do this now so should_process_args_at_top() is set before calling finish_freeze
     // in case we might need to apply GC barriers to frames in this stackChunk.
     if (_thread->at_preemptable_init()) {
-      assert(top_frame.is_interpreted_frame(), "only InterpreterRuntime::_new/resolve_from_cache allowed");
       chunk->set_at_klass_init(true);
-      methodHandle m(_thread, top_frame.interpreter_frame_method());
-      Bytecode_invoke call = Bytecode_invoke_check(m, top_frame.interpreter_frame_bci());
-      assert(!call.is_valid() || call.is_invokestatic(), "only invokestatic allowed");
-      if (call.is_invokestatic() && call.size_of_parameters() > 0) {
-        assert(top_frame.interpreter_frame_expression_stack_size() > 0, "should have parameters in exp stack");
-        chunk->set_has_args_at_top(true);
+      // An interpreted invokestatic, e.g. C.m(obj), can wait for class initialization
+      // with obj still on the operand stack. An interpreted new has no invocation
+      // arguments. For Class.tryInitClass(), the top frame is a native wrapper
+      // with no Java bytecode to inspect.
+      if (top_frame.is_interpreted_frame() && !top_frame.interpreter_frame_method()->is_native()) {
+        methodHandle m(_thread, top_frame.interpreter_frame_method());
+        Bytecode_invoke call = Bytecode_invoke_check(m, top_frame.interpreter_frame_bci());
+        assert(!call.is_valid() || call.is_invokestatic(), "only invokestatic allowed");
+        if (call.is_invokestatic() && call.size_of_parameters() > 0) {
+          assert(top_frame.interpreter_frame_expression_stack_size() > 0, "should have parameters in exp stack");
+          chunk->set_has_args_at_top(true);
+        }
       }
     }
   }
@@ -1363,7 +1372,7 @@ NOINLINE freeze_result FreezeBase::recurse_freeze_stub_frame(frame& f, frame& ca
 }
 
 NOINLINE freeze_result FreezeBase::recurse_freeze_native_frame(frame& f, frame& caller) {
-  if (!f.cb()->as_nmethod()->method()->is_object_wait0()) {
+  if (!f.cb()->as_nmethod()->method()->is_preemptable_native()) {
     assert(f.cb()->as_nmethod()->method()->is_synchronized(), "");
     // Synchronized native method case. Unlike the interpreter native wrapper, the compiled
     // native wrapper tries to acquire the monitor after marshalling the arguments from the
@@ -1715,6 +1724,68 @@ static void jvmti_mount_end(JavaThread* current, ContinuationWrapper& cont, fram
     }
   JRT_BLOCK_END
 }
+
+static bool popframe_reexecutes_interpreted_caller(JavaThread* thread, const frame& f) {
+  if (!JvmtiExport::can_pop_frame() || !thread->popframe_forcing_deopt_reexecution()) {
+    return false;
+  }
+  if (!f.is_interpreted_frame()) {
+    assert(f.is_deoptimized_frame(), "popframe reexecution into a frozen compiled caller that was not deoptimized");
+    return false;
+  }
+  return true;
+}
+
+// Called after fix_thawed_frame in case we need to recover MemberName from local0.
+static void popframe_restore_args(JavaThread* thread, frame& f) {
+  // The expression stack already includes the callee arguments, since last_sp
+  // was saved after they were pushed.
+  int top_element = f.interpreter_frame_expression_stack_size() - 1;
+  // For a linkTo* call the trailing MemberName was consumed by the linker and
+  // is not among the preserved arguments. Take it from local 0 like the
+  // interpreter's popframe entry does.
+  Method* method = f.interpreter_frame_method();
+  address local0 = method->max_locals() > 0 ? (address)*f.interpreter_frame_local_at(0) : nullptr;
+  oop member_name = InterpreterRuntime::popframe_member_name_arg_or_null(local0, method, f.interpreter_frame_bcp());
+  int words = in_words(thread->popframe_preserved_args_size_in_words());
+#ifdef ASSERT
+  ResourceMark rm;
+  InterpreterOopMap mask;
+  f.interpreted_frame_oop_map(&mask);
+  assert(f.interpreter_frame_expression_stack_size() ==
+             mask.expression_stack_size() + words + (member_name != nullptr ? 1 : 0), "not enough room for arguments");
+#endif
+  if (words > 0) {
+    int first = top_element - (member_name != nullptr ? 1 : 0);
+    Copy::conjoint_jbytes(thread->popframe_preserved_args(), f.interpreter_frame_expression_stack_at(first), words * wordSize);
+    thread->popframe_free_preserved_args();
+  }
+  if (member_name != nullptr) {
+    *f.interpreter_frame_expression_stack_at(top_element) = cast_from_oop<intptr_t>(member_name);
+  }
+  if (ProfileInterpreter) {
+    // Call profiling moved the mdp past the invoke, set it back for the current bci
+    // like the interpreter's popframe entry does.
+    MethodData* mdo = method->method_data();
+    f.interpreter_frame_set_mdp(mdo != nullptr ? mdo->bci_to_dp(f.interpreter_frame_bci()) : nullptr);
+  }
+  thread->clear_popframe_condition();
+}
+
+// Check if the callee frame was popped by JVMTI PopFrame. If so, the interpreter's
+// popframe entry has preserved the arguments and set the deopt reexecution bit as for a
+// deoptimized caller. If the top frame is compiled, UpdateForPopTopFrameClosure already
+// marked it for deoptimization, so we just return and let the deoptimization code handle
+// the pop frame as usual. If the top frame is interpreted, we need to copy the arguments
+// back in the expression stack and patch the return address so that the invoke is reexecuted.
+static void popframe_reexecute_invoke(JavaThread* thread, frame& f) {
+  if (!popframe_reexecutes_interpreted_caller(thread, f)) {
+    return;
+  }
+  assert(Interpreter::cont_popframe_reexecute_entry() != nullptr, "PopFrame should have rejected this frame");
+  ContinuationHelper::Frame::patch_pc(f, Interpreter::cont_popframe_reexecute_entry());
+  popframe_restore_args(thread, f);
+}
 #endif // INCLUDE_JVMTI
 
 #ifdef ASSERT
@@ -1790,6 +1861,12 @@ static void verify_frame_kind(frame& top, Continuation::preempt_kind preempt_kin
     assert(m->is_object_wait0(), "");
     bci = 0;
     code_name = "";
+  } else if (preempt_kind == Continuation::object_locker &&
+             (top.is_native_frame() || (top.is_interpreted_frame() && top.interpreter_frame_method()->is_native()))) {
+    m  = top.is_interpreted_frame() ? top.interpreter_frame_method() : top.cb()->as_nmethod()->method();
+    assert(m->is_try_init_class(), "unexpected native method");
+    bci = 0;
+    code_name = "";
   } else {
     assert(preempt_kind == Continuation::object_locker, "invalid preempt kind");
     assert(top.is_interpreted_frame(), "");
@@ -1831,7 +1908,7 @@ static void log_preempt_after_freeze(const ContinuationWrapper& cont) {
   ResourceMark rm(current);
   if (bci < 0) {
     log_trace(continuations, preempt)("Preempted " INT64_FORMAT " while synchronizing on %smethod %s", tid, m->is_native() ? "native " : "", m->external_name());
-  } else if (m->is_object_wait0()) {
+  } else if (m->is_preemptable_native()) {
     log_trace(continuations, preempt)("Preempted " INT64_FORMAT " at native method %s", tid, m->external_name());
   } else {
     Klass* k = current->preempt_init_klass();
@@ -1918,7 +1995,10 @@ static inline freeze_result freeze_internal(JavaThread* current, intptr_t* const
   Freeze<ConfigT> freeze(current, cont, sp, preempt);
 
   assert(!current->cont_fastpath() || freeze.check_valid_fast_path(), "");
-  bool fast = UseContinuationFastPath && current->cont_fastpath();
+  // When preempting in initialize_preemptable(), use slow freeze to record
+  // at_klass_init in the stack chunk. Thaw uses the flag to release the
+  // initialization monitor if it was reacquired.
+  bool fast = UseContinuationFastPath && current->cont_fastpath() && (!preempt || !current->at_preemptable_init());
   if (fast && freeze.size_if_fast_freeze_available() > 0) {
     freeze.freeze_fast_existing_chunk();
     CONT_JFR_ONLY(freeze.jfr_info().post_jfr_event(&event, oopCont, current);)
@@ -2459,7 +2539,9 @@ NOINLINE intptr_t* Thaw<ConfigT>::thaw_slow(stackChunkOop chunk, Continuation::t
         log_develop_trace(continuations, preempt)("Failed to acquire monitor, unmounting again");
         return push_cleanup_continuation();
       }
-      chunk = _cont.tail();  // reload oop in case of safepoint in resume_operation (if posting JVMTI events).
+      // Reload oop and _barriers in case of safepoint in resume_operation (if posting JVMTI events)
+      chunk = _cont.tail();
+      _barriers = chunk->requires_barriers();
       JVMTI_ONLY(assert(_thread->contended_entered_monitor() == nullptr || _thread->contended_entered_monitor() == mon, ""));
     } else {
       // Preemption cancelled on moniterenter or ObjectLocker case. We
@@ -2470,8 +2552,10 @@ NOINLINE intptr_t* Thaw<ConfigT>::thaw_slow(stackChunkOop chunk, Continuation::t
       preempt_kind = Continuation::monitorenter;
     }
 
-    // Call this first to avoid racing with GC threads later when modifying the chunk flags.
-    relativize_chunk_concurrently(chunk);
+    if (_barriers) {
+      // Call this first to avoid racing with GC threads later when modifying the chunk flags.
+      relativize_chunk_concurrently(chunk);
+    }
 
     if (chunk->at_klass_init()) {
       preempt_kind = Continuation::object_locker;
@@ -2486,7 +2570,7 @@ NOINLINE intptr_t* Thaw<ConfigT>::thaw_slow(stackChunkOop chunk, Continuation::t
     }
     chunk->set_preempted(false);
     retry_fast_path = true;
-  } else {
+  } else if (_barriers) {
     relativize_chunk_concurrently(chunk);
   }
 
@@ -2702,6 +2786,9 @@ void ThawBase::clear_bitmap_bits(address start, address end) {
 }
 
 intptr_t* ThawBase::handle_preempted_continuation(intptr_t* sp, Continuation::preempt_kind preempt_kind, bool fast_case) {
+  assert(Continuation::continuation_scope(_cont.continuation()) == java_lang_VirtualThread::vthread_scope(), "invalid scope");
+  assert(java_lang_VirtualThread::state(_thread->vthread()) == java_lang_VirtualThread::RUNNING, "wrong state for vthread");
+
   frame top(sp);
   assert(top.pc() == ContinuationHelper::return_address_at(sp - frame::sender_sp_ret_address_offset()), "");
   DEBUG_ONLY(verify_frame_kind(top, preempt_kind);)
@@ -2709,18 +2796,15 @@ intptr_t* ThawBase::handle_preempted_continuation(intptr_t* sp, Continuation::pr
 
   // Finish the VTMS transition.
   assert(_thread->is_in_vthread_transition(), "must be");
-  bool is_vthread = Continuation::continuation_scope(_cont.continuation()) == java_lang_VirtualThread::vthread_scope();
-  if (is_vthread) {
 #if INCLUDE_JVMTI
-    if (MountUnmountDisabler::notify_jvmti_events()) {
-      jvmti_mount_end(_thread, _cont, top, preempt_kind);
-    } else
+  if (MountUnmountDisabler::notify_jvmti_events()) {
+    jvmti_mount_end(_thread, _cont, top, preempt_kind);
+  } else
 #endif
-    { // Faster version of MountUnmountDisabler::end_transition() to avoid
-      // unnecessary extra instructions from jvmti_mount_end().
-      java_lang_Thread::set_is_in_vthread_transition(_thread->vthread(), false);
-      _thread->set_is_in_vthread_transition(false);
-    }
+  { // Faster version of MountUnmountDisabler::end_transition() to avoid
+    // unnecessary extra instructions from jvmti_mount_end().
+    java_lang_Thread::set_is_in_vthread_transition(_thread->vthread(), false);
+    _thread->set_is_in_vthread_transition(false);
   }
 
   if (fast_case) {
@@ -2754,7 +2838,12 @@ intptr_t* ThawBase::handle_preempted_continuation(intptr_t* sp, Continuation::pr
     // case where it was already released).
     assert(preempt_kind == Continuation::object_locker, "");
     if (_init_lock != nullptr) _init_lock->exit(_thread);
-    sp = redo_vmcall(_thread, top);
+    // Replay the VM call for class initialization triggered by interpreted
+    // bytecode. For Class.tryInitClass(), return through the native wrapper so
+    // implForName() can recheck the class state and retry if needed.
+    if (top.is_interpreted_frame() && !top.interpreter_frame_method()->is_native()) {
+      sp = redo_vmcall(_thread, top);
+    }
   }
   return sp;
 }
@@ -3029,7 +3118,7 @@ void ThawBase::recurse_thaw_stub_frame(const frame& hf, frame& caller, int num_f
 
 void ThawBase::recurse_thaw_native_frame(const frame& hf, frame& caller, int num_frames) {
   assert(hf.is_native_frame(), "");
-  assert(_preempted_case && hf.cb()->as_nmethod()->method()->is_object_wait0(), "");
+  assert(_preempted_case && hf.cb()->as_nmethod()->method()->is_preemptable_native(), "");
 
   if (UNLIKELY(seen_by_gc())) { // recurse_thaw_stub_frame already invoked our barriers with a full regmap
     _cont.tail()->do_barriers<stackChunkOopDesc::BarrierType::Store>(_stream, SmallRegisterMap::instance_no_args());
@@ -3104,6 +3193,7 @@ void ThawBase::finish_thaw(frame& f) {
   } else {
     chunk->fix_thawed_frame(f, SmallRegisterMap::instance_no_args());
   }
+  JVMTI_ONLY(popframe_reexecute_invoke(_thread, f);)
 
   assert(_cont.is_empty() == _cont.last_frame().is_empty(), "");
 

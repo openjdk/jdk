@@ -39,7 +39,7 @@ G1FullGCMarker::G1FullGCMarker(G1FullCollector* collector,
     _worker_id(worker_id),
     _bitmap(collector->mark_bitmap()),
     _task_queue(),
-    _partial_array_splitter(collector->partial_array_state_manager(), collector->workers()),
+    _partial_array_splitter(collector->workers()),
     _mark_closure(this, ClassLoaderData::_claim_stw_fullgc_mark, G1CollectedHeap::heap()->ref_processor_stw()),
     _stack_closure(this),
     _cld_closure(mark_closure(), ClassLoaderData::_claim_stw_fullgc_mark),
@@ -51,6 +51,8 @@ G1FullGCMarker::G1FullGCMarker(G1FullCollector* collector,
 G1FullGCMarker::~G1FullGCMarker() {
   assert(is_task_queue_empty(), "Must be empty at this point");
 }
+
+void G1MarkStackClosure::do_void() { _marker->process_marking_stacks(); }
 
 void G1FullGCMarker::process_partial_array(PartialArrayState* state, bool stolen) {
   PartialArraySplitter::Claim claim =
