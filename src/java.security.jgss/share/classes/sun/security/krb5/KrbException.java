@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -134,6 +134,17 @@ public class KrbException extends Exception {
 
     public String toString() {
         return ("KrbException: " + getMessage());
+    }
+
+    static String errorText(KRBError error) {
+        String text = error.getErrorString();
+        if (text == null || text.isEmpty()) {
+            return null;
+        }
+        if (text.charAt(text.length() - 1) == '\0') {
+            return text.substring(0, text.length() - 1);
+        }
+        return text;
     }
 
     @Override public int hashCode() {
