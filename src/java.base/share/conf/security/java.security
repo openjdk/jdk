@@ -562,7 +562,7 @@ sun.security.krb5.acceptor.checkTransitedPolicy = true
 #       Integer value of the algorithm's key length in bits
 #
 #   CAConstraint:
-#       jdkCA
+#       jdkCA | CA
 #
 #   DenyAfterConstraint:
 #       denyAfter YYYY-MM-DD
@@ -621,6 +621,19 @@ sun.security.krb5.acceptor.checkTransitedPolicy = true
 #       Example:  To apply this constraint to SHA-1 certificates, include
 #       the following:  "SHA1 jdkCA"
 #
+#     CA
+#       This constraint applies to the public key of the selected trust
+#       anchor and to the public keys and signatures of CA certificates in
+#       the certification path. It applies to an end-entity certificate's
+#       public key only when that certificate is the selected trust anchor.
+#       CA may only be used once in a DisabledAlgorithm expression.
+#       Example: "secp256r1 CA" prohibits P-256 CA keys.
+#       Example: "secp256r1 CA & jdkCA" prohibits paths chaining to a marked
+#       trust anchor in the lib/security/cacerts keystore if the trust anchor
+#       or a CA certificate in the path has a P-256 public key.
+#       Example: "EC CA & usage SignedJAR" prohibits EC CA keys during
+#       validation of JAR signer and timestamp authority certification paths.
+#
 #   DenyAfterConstraint:
 #     denyAfter YYYY-MM-DD
 #       This constraint prohibits a certificate with the specified algorithm
@@ -657,8 +670,11 @@ sun.security.krb5.acceptor.checkTransitedPolicy = true
 # before larger keysize constraints of the same algorithm.  For example:
 # "RSA keySize < 1024 & jdkCA, RSA keySize < 2048".
 #
-# Note: The algorithm restrictions do not apply to trust anchors or
-# self-signed certificates.
+# Note: For a non-empty certification path, the selected trust anchor's
+# public key is checked against the applicable algorithm restrictions.
+# For an empty path, only CA-qualified restrictions apply to that key.
+# The trust anchor's certificate, whether self-signed or issued by another CA,
+# is outside the certification path, so its signature is not checked.
 #
 # Note: This property is currently used by Oracle's PKIX implementation. It
 # is not guaranteed to be examined and used by other implementations.
@@ -806,8 +822,16 @@ http.auth.digest.disabledAlgorithms = MD5, SHA-1
 #     can be specified with a whitespace delimiter.
 #     Example: "rsa_pkcs1_sha1 usage HandshakeSignature"
 #
-# Note: The algorithm restrictions do not apply to trust anchors or
-# self-signed certificates.
+# Note: The jdk.tls.disabledAlgorithms property ignores the jdkCA and CA
+# constraints. To apply these constraints to TLS certification paths,
+# use jdk.certpath.disabledAlgorithms.
+#
+# Note: For a non-empty certification path, the selected trust anchor's
+# public key is checked against the applicable algorithm restrictions.
+# For an empty path, this property imposes no restrictions on that key
+# during path validation.
+# The trust anchor's certificate, whether self-signed or issued by another CA,
+# is outside the certification path, so its signature is not checked.
 #
 # Note: This property is currently used by the JDK Reference implementation.
 # It is not guaranteed to be examined and used by other implementations.

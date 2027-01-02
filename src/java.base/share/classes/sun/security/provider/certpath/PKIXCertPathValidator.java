@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -172,12 +172,19 @@ public final class PKIXCertPathValidator extends CertPathValidatorSpi {
 
         int certPathLen = params.certificates().size();
 
+        // AlgorithmChecker.check() is never called for an empty path.
+        // Check the trust anchor's public key here.
+        if (certPathLen == 0) {
+            AlgorithmChecker.checkAnchorKey(
+                    anchor, params.timestamp(), params.variant());
+        }
+
         // create PKIXCertPathCheckers
         List<PKIXCertPathChecker> certPathCheckers = new ArrayList<>();
         // add standard checkers that we will be using
         certPathCheckers.add(untrustedChecker);
         certPathCheckers.add(new AlgorithmChecker(anchor, params.timestamp(),
-                params.variant()));
+                params.variant(), params.certificates()));
         certPathCheckers.add(new KeyChecker(certPathLen,
                                             params.targetCertConstraints()));
         certPathCheckers.add(new ConstraintsChecker(certPathLen));

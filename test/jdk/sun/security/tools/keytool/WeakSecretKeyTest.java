@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2023, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -23,13 +23,12 @@
 
 /*
  * @test
- * @bug 8255552 8286090 8286907
+ * @bug 8255552 8286090 8286907 8399102
  * @summary Test keytool commands associated with secret key entries which use weak algorithms
  * @library /test/lib
  */
 
 import jdk.test.lib.SecurityTools;
-import jdk.test.lib.process.OutputAnalyzer;
 
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -107,6 +106,16 @@ public class WeakSecretKeyTest {
                 JAVA_SECURITY_FILE)
                 .shouldContain("Warning")
                 .shouldMatch("The generated secret key uses a 128-bit AES key.*considered a security risk")
+                .shouldHaveExitValue(0);
+
+        // The SignedJAR usage constraint does not apply to secret keys.
+        Files.writeString(Paths.get(JAVA_SECURITY_FILE),
+                "jdk.security.legacyAlgorithms=AES usage SignedJAR & CA\n");
+
+        SecurityTools.keytool("-keystore ks.p12 -storepass changeit " +
+                "-genseckey -keyalg AES -alias aeskey2 -keysize 128 " +
+                "-J-Djava.security.properties=" + JAVA_SECURITY_FILE)
+                .shouldNotContain("Warning")
                 .shouldHaveExitValue(0);
 
         SecurityTools.keytool("-keystore ks.p12 -storepass changeit " +

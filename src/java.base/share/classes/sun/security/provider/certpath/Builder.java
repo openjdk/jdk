@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -80,15 +80,14 @@ abstract class Builder {
         throws CertStoreException, CertificateException, IOException;
 
     /**
-     * Verifies the cert against the currentState, using the certPathList
-     * generated thus far to help with loop detection
+     * Verifies the cert against the currentState.
      *
      * @param cert the certificate to be verified
      * @param currentState the current state against which the cert is verified
-     * @param certPathList the certPathList generated thus far
+     * @param isTrustedCert true if the cert is the selected trust anchor
      */
     abstract void verifyCert(X509Certificate cert, State currentState,
-                             List<X509Certificate> certPathList)
+                             boolean isTrustedCert)
         throws GeneralSecurityException;
 
     /**
@@ -97,9 +96,14 @@ abstract class Builder {
      * complete the path.
      *
      * @param cert the certificate to test
+     * @param isTarget true if the candidate is the target certificate
      * @return a boolean value indicating whether the cert completes the path.
+     * @throws CertPathValidatorException if constraints prevent the
+     *         target certificate from serving as a trust anchor and no
+     *         other trust anchor completes the path with this certificate
      */
-    abstract boolean isPathCompleted(X509Certificate cert);
+    abstract boolean isPathCompleted(X509Certificate cert, boolean isTarget)
+        throws CertPathValidatorException;
 
     /**
      * Adds the certificate to the certPathList

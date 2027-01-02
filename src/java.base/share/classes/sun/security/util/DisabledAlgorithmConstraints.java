@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2010, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2010, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -185,7 +185,7 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
     // Checks if algorithm is disabled for the given TLS scopes.
     public boolean permits(String algorithm, Set<SSLScope> scopes) {
         List<Constraint> list = algorithmConstraints.getConstraints(algorithm);
-        return list == null || list.stream().allMatch(c -> c.permits(scopes));
+        return list.stream().allMatch(c -> c.permits(scopes));
     }
 
     /*
@@ -269,7 +269,14 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
                 }
             }
         }
-        algorithmConstraints.permits(algorithm, cp, checkKey);
+        algorithmConstraints.permits(algorithm, cp, checkKey, false);
+    }
+
+    public void permitsCAKey(ConstraintsParameters cp)
+            throws CertPathValidatorException {
+        if (algorithmConstraints.hasCAConstraints) {
+            algorithmConstraints.permits(null, cp, true, true);
+        }
     }
 
     private static List<String> getNamedParametersFromKey(Key key) {
@@ -343,6 +350,7 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
      */
     private static class Constraints {
         private final Map<String, List<Constraint>> constraintsMap = new HashMap<>();
+        private boolean hasCAConstraints;
 
         private static class Holder {
             private static final Pattern DENY_AFTER_PATTERN = Pattern.compile(
@@ -388,6 +396,9 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
 
                 // Convert constraint conditions into Constraint classes
                 Constraint c, lastConstraint = null;
+                boolean caPresent = false;
+                boolean keySizePresent = false;
+
                 // Allow only one jdkCA entry per constraint entry
                 boolean jdkCALimit = false;
                 // Allow only one denyAfter entry per constraint entry
@@ -411,7 +422,18 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
                         c = new KeySizeConstraint(algorithm,
                                 KeySizeConstraint.Operator.of(tokens.nextToken()),
                                 Integer.parseInt(tokens.nextToken()));
+                        keySizePresent = true;
 
+                    } else if (entry.equalsIgnoreCase("CA")) {
+                        if (caPresent) {
+                            throw new IllegalArgumentException(
+                                    "CA may only be used once in a "
+                                            + "DisabledAlgorithm expression: "
+                                            + constraintEntry);
+                        }
+                        caPresent = true;
+                        hasCAConstraints = true;
+                        c = new CAConstraint(algorithm);
                     } else if (entry.equalsIgnoreCase("jdkCA")) {
                         if (debug != null) {
                             debug.println("Constraints set to jdkCA.");
@@ -461,20 +483,24 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
                     }
                     lastConstraint = c;
                 }
+
+                if (caPresent || keySizePresent) {
+                    Constraint start = constraintList.getLast();
+                    start.containsCA = caPresent;
+                    start.requiresKey = keySizePresent;
+                }
             }
         }
 
         // Get applicable constraints based off the algorithm
         private List<Constraint> getConstraints(String algorithm) {
-            return constraintsMap.get(algorithm.toUpperCase(Locale.ENGLISH));
+            return constraintsMap.getOrDefault(
+                    algorithm.toUpperCase(Locale.ENGLISH), List.of());
         }
 
         // Check if KeySizeConstraints permit the specified key
         public boolean permits(Key key) {
             List<Constraint> list = getConstraints(KeyUtil.getAlgorithm(key));
-            if (list == null) {
-                return true;
-            }
             for (Constraint constraint : list) {
                 if (!constraint.permits(key)) {
                     if (debug != null) {
@@ -489,12 +515,7 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
 
         // Check if constraints permit this AlgorithmParameters.
         public boolean permits(String algorithm, AlgorithmParameters aps) {
-            List<Constraint> list = getConstraints(algorithm);
-            if (list == null) {
-                return true;
-            }
-
-            for (Constraint constraint : list) {
+            for (Constraint constraint : getConstraints(algorithm)) {
                 if (!constraint.permits(aps)) {
                     if (debug != null) {
                         debug.println("Constraints: failed algorithm " +
@@ -508,8 +529,11 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
             return true;
         }
 
+        // AlgorithmChecker uses this method for TLS and non-TLS certification
+        // paths. JAR verification, keytool, and jarsigner also use it.
         public void permits(String algorithm, ConstraintsParameters cp,
-                boolean checkKey) throws CertPathValidatorException {
+                boolean checkKey, boolean caOnly)
+                throws CertPathValidatorException {
 
             if (debug != null) {
                 debug.println("Constraints.permits(): " + algorithm + ", "
@@ -531,15 +555,32 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
 
             // Check all applicable constraints
             for (String alg : algorithms) {
-                List<Constraint> list = getConstraints(alg);
-                if (list == null) {
-                    continue;
-                }
-                for (Constraint constraint : list) {
-                    if (!checkKey && constraint instanceof KeySizeConstraint) {
+                for (Constraint constraint : getConstraints(alg)) {
+                    // Only CA-qualified entries apply to an empty path.
+                    // Signature-only checks skip entries containing keySize.
+                    if ((caOnly && !constraint.containsCA)
+                            || (!checkKey && constraint.requiresKey)) {
                         continue;
                     }
+
                     constraint.permits(cp);
+                }
+            }
+
+            // cp.getKeys() can return a key even for a signature-only check.
+            // Skip the extra lookup unless CA constraints apply to the key.
+            if (!hasCAConstraints || !checkKey || !cp.isCA()) {
+                return;
+            }
+
+            // Check only CA-qualified entries for names inferred from the key.
+            for (Key key : cp.getKeys()) {
+                for (String name : getNamedParametersFromKey(key)) {
+                    for (Constraint constraint : getConstraints(name)) {
+                        if (constraint.containsCA) {
+                            constraint.permits(cp);
+                        }
+                    }
                 }
             }
         }
@@ -557,6 +598,10 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
     private abstract static class Constraint {
         String algorithm;
         Constraint nextConstraint = null;
+        // Set on the first constraint if the entry contains keySize.
+        boolean requiresKey;
+        // Set on the first constraint if the entry contains CA.
+        boolean containsCA;
 
         // operator
         enum Operator {
@@ -682,6 +727,29 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
         boolean next(Key key) {
             return nextConstraint != null && nextConstraint.permits(key);
         }
+
+        boolean next(AlgorithmParameters parameters) {
+            return nextConstraint != null && nextConstraint.permits(parameters);
+        }
+    }
+
+    // Check CA certificates and the public keys of trust anchors.
+    private static class CAConstraint extends Constraint {
+
+        CAConstraint(String algorithm) {
+            this.algorithm = algorithm;
+        }
+
+        @Override
+        public void permits(ConstraintsParameters cp)
+                throws CertPathValidatorException {
+            if (cp.isCA() && !next(cp)) {
+                throw new CertPathValidatorException(
+                        "Algorithm constraints check failed on certificate " +
+                                "CA limits. " + algorithm + cp.extendedExceptionMsg(),
+                        null, null, -1, BasicReason.ALGORITHM_CONSTRAINED);
+            }
+        }
     }
 
     /*
@@ -798,6 +866,11 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
 
             return denyAfterDate.isAfter(Instant.now());
         }
+
+        @Override
+        public boolean permits(AlgorithmParameters parameters) {
+            return next(parameters) || denyAfterDate.isAfter(Instant.now());
+        }
     }
 
     /*
@@ -840,7 +913,9 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
 
         @Override
         public boolean permits(Set<SSLScope> scopes) {
-            if (this.scopes == null || scopes == null) {
+            // A TLS signature scope does not indicate whether the key
+            // belongs to a CA.
+            if (containsCA || this.scopes == null || scopes == null) {
                 return true;
             }
 
@@ -851,6 +926,13 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
         public void permits(ConstraintsParameters cp)
                 throws CertPathValidatorException {
             String variant = cp.getVariant();
+
+            // TLS signature scopes are checked separately. Secret keys
+            // have no validation variant.
+            if (usages == null || variant == null) {
+                return;
+            }
+
             for (String usage : usages) {
 
                 boolean match = false;
@@ -945,8 +1027,7 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
                 throws CertPathValidatorException {
             for (Key key : cp.getKeys()) {
                 if (!permitsImpl(key)) {
-                    if (nextConstraint != null) {
-                        nextConstraint.permits(cp);
+                    if (next(cp)) {
                         continue;
                     }
                     throw new CertPathValidatorException(
@@ -965,7 +1046,7 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
         public boolean permits(Key key) {
             // If we recursively find a constraint that permits us to use
             // this key, return true and skip any other constraint checks.
-            if (nextConstraint != null && nextConstraint.permits(key)) {
+            if (next(key)) {
                 return true;
             }
             if (debug != null) {
@@ -977,6 +1058,11 @@ public class DisabledAlgorithmConstraints extends AbstractAlgorithmConstraints {
 
         @Override
         public boolean permits(AlgorithmParameters parameters) {
+            // All conditions in the entry must restrict the parameters.
+            if (next(parameters)) {
+                return true;
+            }
+
             String paramAlg = parameters.getAlgorithm();
             if (!algorithm.equalsIgnoreCase(parameters.getAlgorithm())) {
                 // Consider the impact of the algorithm aliases.

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2000, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2000, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -292,8 +292,22 @@ public final class SunCertPathBuilder extends CertPathBuilderSpi {
             ForwardState nextState = (ForwardState) currentState.clone();
             X509Certificate cert = vertex.getCertificate();
 
+            // If constraints reject the target as a trust anchor, verify it
+            // as part of the path and record the failure only on backtracking.
+            boolean completesPath = false;
+            CertPathValidatorException anchorFailure = null;
+
             try {
-                builder.verifyCert(cert, nextState, cpList);
+                completesPath = builder.isPathCompleted(
+                        cert, currentState.isInitial());
+            } catch (CertPathValidatorException cpve) {
+                // The target can still chain to another trust anchor.
+                anchorFailure = cpve;
+            }
+
+            try {
+                builder.verifyCert(cert, nextState, completesPath
+                        && builder.trustAnchor.getTrustedCert() != null);
             } catch (GeneralSecurityException gse) {
                 if (debug != null) {
                     debug.println("SunCertPathBuilder.depthFirstSearchForward()"
@@ -313,7 +327,7 @@ public final class SunCertPathBuilder extends CertPathBuilderSpi {
              * else if cert does not complete the path,
              *    add it to the path
              */
-            if (builder.isPathCompleted(cert)) {
+            if (completesPath) {
 
                 if (debug != null)
                     debug.println("SunCertPathBuilder.depthFirstSearchForward()"
@@ -368,7 +382,8 @@ public final class SunCertPathBuilder extends CertPathBuilderSpi {
 
                 // add the algorithm checker
                 checkers.add(new AlgorithmChecker(builder.trustAnchor,
-                        buildParams.timestamp(), buildParams.variant()));
+                        buildParams.timestamp(), buildParams.variant(),
+                        appendedCerts));
 
 
                 buildParams.setCertPath(cf.generateCertPath(appendedCerts));
@@ -555,6 +570,10 @@ public final class SunCertPathBuilder extends CertPathBuilderSpi {
                 if (debug != null)
                     debug.println("SunCertPathBuilder.depthFirstSearchForward()"
                                   + ": backtracking");
+                if (anchorFailure != null) {
+                    vertex.setThrowable(anchorFailure);
+                }
+
                 builder.removeFinalCertFromPath(cpList);
             }
         }

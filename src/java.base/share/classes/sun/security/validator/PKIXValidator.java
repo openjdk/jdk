@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2002, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2002, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -233,6 +233,33 @@ public final class PKIXValidator extends Validator {
 
             if (i == 0) {
                 if (trustedCerts.contains(cert)) {
+                    // Check CA constraints before using the target certificate
+                    // as the trust anchor.
+                    setDate(pkixParameters);
+                    Date date = parameter instanceof Timestamp ts
+                            ? ts.getTimestamp()
+                            : pkixParameters.getDate();
+
+                    try {
+                        AlgorithmChecker.checkAnchorKey(
+                                new TrustAnchor(cert, null), date, variant);
+                    } catch (CertPathValidatorException e) {
+                        // If the rejected certificate is the only trust anchor,
+                        // doBuild() cannot find another path. Preserve the
+                        // ALGORITHM_CONSTRAINED failure.
+                        Set<TrustAnchor> anchors =
+                                pkixParameters.getTrustAnchors();
+
+                        if (anchors.size() == 1 && cert.equals(
+                                anchors.iterator().next().getTrustedCert())) {
+                            throw new ValidatorException(
+                                    "PKIX path validation failed: " + e, e);
+                        }
+
+                        // The target can still chain to another trust anchor.
+                        return doBuild(chain, otherCerts, pkixParameters);
+                    }
+
                     return new X509Certificate[] {chain[0]};
                 }
             } else {
