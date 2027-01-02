@@ -1672,6 +1672,34 @@ int MachCallRuntimeNode::ret_addr_offset() const {
   }
   return offset;
 }
+
+//=============================================================================
+// Compact uncommon trap sequence: a call to the uncommon trap blob followed
+// by the 32-bit trap request as inline data. The call never returns, so the
+// trap request is never executed. The blob reads it through the return
+// address and saves all registers itself, which allows the register
+// allocator to keep the values live at the trap in registers.
+
+// The size of 'call rel32'. The uncommon trap blob is located in the code
+// cache, so it is always reachable by a rel32 call.
+static const int uncommon_trap_call_size = 5;
+
+void MachUncommonTrapNode::emit_impl(C2_MacroAssembler* masm, PhaseRegAlloc* ra_) const {
+  address entry_point = OptoRuntime::uncommon_trap_blob()->entry_point();
+  DEBUG_ONLY(int start_offset = __ offset());
+  __ call(RuntimeAddress(entry_point));
+  assert(__ offset() - start_offset == uncommon_trap_call_size, "unexpected size of uncommon trap call");
+  __ emit_int32(trap_request());
+}
+
+uint MachUncommonTrapNode::size_impl(PhaseRegAlloc* ra_) const {
+  // CALL rel32 followed by 32-bit integer constant. No call stub is needed.
+  return uncommon_trap_call_size + sizeof(int32_t);
+}
+
+int MachUncommonTrapNode::ret_addr_offset_impl() const {
+  return uncommon_trap_call_size;
+}
 //
 // Compute padding required for nodes which need alignment
 //
@@ -4612,7 +4640,13 @@ encode %{
         }
       }
     }
-    __ post_call_nop();
+    int trap_request;
+    if (is_uncommon_trap(&trap_request)) {
+      // The uncommon trap blob reads the trap request through the return address.
+      __ emit_int32(trap_request);
+    } else {
+      __ post_call_nop();
+    }
   %}
 
   enc_class Java_Dynamic_Call(method meth) %{

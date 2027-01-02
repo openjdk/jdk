@@ -29,6 +29,7 @@
 #include "code/vmreg.hpp"
 #include "interpreter/interpreter.hpp"
 #include "opto/runtime.hpp"
+#include "registerSaver_x86.hpp"
 #include "runtime/sharedRuntime.hpp"
 #include "runtime/stubRoutines.hpp"
 #include "runtime/vframeArray.hpp"
@@ -72,20 +73,25 @@ UncommonTrapBlob* OptoRuntime::generate_uncommon_trap_blob() {
   }
   MacroAssembler* masm = new MacroAssembler(&buffer);
 
-  assert(SimpleRuntimeFrame::framesize % 4 == 0, "sp not 16-byte aligned");
+  OopMap* map = nullptr;
+  int frame_size_in_words;
+  int frame_size_in_bytes;
 
   address start = __ pc();
 
-  // Push self-frame.  We get here with a return address on the
-  // stack, so rsp is 8-byte aligned until we allocate our frame.
-  __ subptr(rsp, SimpleRuntimeFrame::return_off << LogBytesPerInt); // Epilog!
+  // Push self-frame.  We get here with a return address on the stack, so
+  // rsp is 8-byte aligned until we allocate our frame. Compiled code does
+  // not spill the registers live across an uncommon trap, so save all of
+  // them (including wide vectors, which can be referenced from the JVM
+  // state) and describe them in the oop map.
+  map = RegisterSaver::save_live_registers(masm, 0, &frame_size_in_words, /*save_wide_vectors*/ true);
+  frame_size_in_bytes = frame_size_in_words * wordSize;
 
-  // No callee saved registers. rbp is assumed implicitly saved
-  __ movptr(Address(rsp, SimpleRuntimeFrame::rbp_off << LogBytesPerInt), rbp);
-
-  // compiler left unloaded_class_index in j_rarg0 move to where the
-  // runtime expects it.
-  __ movl(c_rarg1, j_rarg0);
+  // The return address points at the 32-bit trap request, which is
+  // emitted right after the call to this blob. Move it to where the
+  // runtime expects unloaded_class_index.
+  __ movptr(rax, Address(rsp, RegisterSaver::return_offset_in_bytes()));
+  __ movl(c_rarg1, Address(rax, 0));
 
   __ set_last_Java_frame(noreg, noreg, nullptr, rscratch1);
 
@@ -102,7 +108,6 @@ UncommonTrapBlob* OptoRuntime::generate_uncommon_trap_blob() {
 
   // Set an oopmap for the call site
   OopMapSet* oop_maps = new OopMapSet();
-  OopMap* map = new OopMap(SimpleRuntimeFrame::framesize, 0);
 
   // location of rbp is known implicitly by the frame sender code
 
@@ -130,8 +135,9 @@ UncommonTrapBlob* OptoRuntime::generate_uncommon_trap_blob() {
   // 2: deopting frame  (no frame link)
   // 3: caller of deopting frame (could be compiled/interpreted).
 
-  // Pop self-frame.  We have no frame, and must rely only on rax and rsp.
-  __ addptr(rsp, (SimpleRuntimeFrame::framesize - 2) << LogBytesPerInt); // Epilog!
+  // Pop self-frame, but keep the return address.  We have no frame, and
+  // must rely only on rax and rsp.
+  __ addptr(rsp, frame_size_in_bytes - wordSize); // Epilog!
 
   // Pop deoptimized frame (int)
   __ movl(rcx, Address(rdi,
@@ -197,7 +203,7 @@ UncommonTrapBlob* OptoRuntime::generate_uncommon_trap_blob() {
 
   // Re-push self-frame
   __ enter();                 // Save old & set new rbp
-  __ subptr(rsp, (SimpleRuntimeFrame::framesize - 4) << LogBytesPerInt);
+  __ subptr(rsp, frame_size_in_bytes - 2 * wordSize);
                               // Prolog
 
   // Use rbp because the frames look interpreted now
@@ -220,7 +226,9 @@ UncommonTrapBlob* OptoRuntime::generate_uncommon_trap_blob() {
 
   // Set an oopmap for the call site
   // Use the same PC we used for the last java frame
-  oop_maps->add_gc_map(the_pc - start, new OopMap(SimpleRuntimeFrame::framesize, 0));
+  // OopMap frame size is in compiler stack slots (jint's) not bytes or words
+  int frame_size_in_slots = frame_size_in_bytes / BytesPerInt;
+  oop_maps->add_gc_map(the_pc - start, new OopMap(frame_size_in_slots, 0));
 
   // Clear fp AND pc
   __ reset_last_Java_frame(true);
@@ -234,7 +242,7 @@ UncommonTrapBlob* OptoRuntime::generate_uncommon_trap_blob() {
   // Code will be copied. No ICache sync required.
 
   UncommonTrapBlob *ut_blob = UncommonTrapBlob::create(&buffer, oop_maps,
-                                                       SimpleRuntimeFrame::framesize >> 1);
+                                                       frame_size_in_words);
   AOTCodeCache::store_code_blob(*ut_blob, AOTCodeEntry::C2Blob, BlobId::c2_uncommon_trap_id);
   return ut_blob;
 }
