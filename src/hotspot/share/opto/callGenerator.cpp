@@ -69,6 +69,11 @@ void CallGenerator::mark_projs_not_dead_loop_safe(Node* ret) const {
     return;
   }
   CallNode* call = call_node();
+  // Late inlining can also leave a dead loop in the I/O chain.
+  ProjNode* io = call->proj_out_or_null(TypeFunc::I_O, false);
+  if (io != nullptr) {
+    io->mark_not_dead_loop_safe();
+  }
   if (ret->is_Proj() && ret->in(0) == call) {
     ret->mark_not_dead_loop_safe();
   } else if (ValueTypeNode* vt = ret->isa_ValueType(); vt != nullptr) {
