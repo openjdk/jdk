@@ -1342,10 +1342,16 @@ public final class PKCS12KeyStore extends KeyStoreSpi {
                 Key key = internalGetKey(entry, password);
                 if (key instanceof PrivateKey) {
                     Certificate[] chain = internalGetCertificateChain(entry);
-
-                    return new KeyStore.PrivateKeyEntry((PrivateKey)key, chain,
-                        entry.attributes);
-
+                    if (chain == null) {
+                        throw new KeyStoreException(
+                            "private key entry has no certificate chain");
+                    }
+                    try {
+                        return new KeyStore.PrivateKeyEntry((PrivateKey)key,
+                                chain, entry.attributes);
+                    } catch (IllegalArgumentException e) {
+                        throw new KeyStoreException(e.getMessage(), e);
+                    }
                 } else if (key instanceof SecretKey) {
 
                     return new KeyStore.SecretKeyEntry((SecretKey)key,
