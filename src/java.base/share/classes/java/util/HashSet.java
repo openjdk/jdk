@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 1997, 2024, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 1997, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -228,6 +228,26 @@ public class HashSet<E>
      */
     public boolean add(E e) {
         return map.put(e, PRESENT)==null;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * @implNote
+     * If the runtime class of both this set and {@code c} is exactly
+     * {@code HashSet}, this method can reuse previously computed hash codes
+     * for the elements of {@code c}. Otherwise, it delegates to
+     * {@link AbstractCollection#addAll(Collection)}.
+     */
+    @Override
+    public boolean addAll(Collection<? extends E> c) {
+        // Plain HashSets share the same PRESENT value.
+        if (getClass() == HashSet.class && c.getClass() == HashSet.class) {
+            int oldSize = map.size();
+            map.putHashMapEntries(((HashSet<? extends E>) c).map, true);
+            return map.size() != oldSize;
+        }
+        return super.addAll(c);
     }
 
     /**
