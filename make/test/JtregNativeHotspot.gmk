@@ -53,6 +53,9 @@ HOTSPOT_JTREG_LIBRARIES_OPTIMIZATION_libNoFramePointer := HIGH
 
 HOTSPOT_JTREG_LIBRARIES_OPTIMIZATION_libDebuginfoTest := NONE
 
+HOTSPOT_JTREG_LIBRARIES_OPTIMIZATION_libNoEhFrame := NONE
+HOTSPOT_JTREG_LIBRARIES_OPTIMIZATION_libNoUnwindInfo := NONE
+
 HOTSPOT_JTREG_EXECUTABLES_JDK_LIBS_exesigtest := java.base:libjvm
 HOTSPOT_JTREG_EXECUTABLES_JDK_LIBS_exedaemonDestroy := java.base:libjvm
 
@@ -61,6 +64,12 @@ HOTSPOT_JTREG_EXECUTABLES_JDK_LIBS_exedaemonDestroy := java.base:libjvm
 
 ifeq ($(call isTargetOs, linux), true)
   HOTSPOT_JTREG_LIBRARIES_CFLAGS_libNoFramePointer := -fomit-frame-pointer
+  HOTSPOT_JTREG_LIBRARIES_CFLAGS_libNoEhFrame := -fno-unwind-tables -fno-asynchronous-unwind-tables
+  HOTSPOT_JTREG_LIBRARIES_LDFLAGS_libNoEhFrame := -nostartfiles
+  HOTSPOT_JTREG_LIBRARIES_CFLAGS_libMixedEhFrame := -funwind-tables
+  HOTSPOT_JTREG_LIBRARIES_LDFLAGS_libMixedEhFrame := -nostartfiles
+  HOTSPOT_JTREG_LIBRARIES_CFLAGS_libNoUnwindInfo := -fno-unwind-tables -fno-asynchronous-unwind-tables -g0
+  HOTSPOT_JTREG_LIBRARIES_LDFLAGS_libNoUnwindInfo := -nostartfiles -Wl,--build-id=none
   HOTSPOT_JTREG_LIBRARIES_LDFLAGS_libtest-rw := -z noexecstack
   HOTSPOT_JTREG_LIBRARIES_LDFLAGS_libtest-rwx := -z execstack
   HOTSPOT_JTREG_EXECUTABLES_JDK_LIBS_exeinvoke := java.base:libjvm
@@ -76,13 +85,16 @@ ifeq ($(call isTargetOs, linux), true)
   BUILD_TEST_libDebuginfoTest_ZIP_EXTERNAL_DEBUG_SYMBOLS := false
   HOTSPOT_JTREG_LIBRARIES_STRIP_SYMBOLS_libDebuginfoTest := true
   BUILD_TEST_libDebuginfoTest_STRIPFLAGS := --strip-all -R .note.gnu.build-id
+  BUILD_TEST_libNoEhFrame_COMPILE_WITH_DEBUG_SYMBOLS := true
+  BUILD_TEST_libMixedEhFrame_EXTRA_OBJECT_FILES := $(HOTSPOT_JTREG_OUTPUT_DIR)/support/libNoEhFrame/libNoEhFrame$(OBJ_SUFFIX)
+  BUILD_TEST_libNoUnwindInfo_COMPILE_WITH_DEBUG_SYMBOLS := false
   ifeq ($(call isTargetCpuBits, 32), true)
     HOTSPOT_JTREG_LIBRARIES_LIBS_libSuspendInCritical += -latomic
   endif
 else
   HOTSPOT_JTREG_EXCLUDE += libtest-rw.c libtest-rwx.c \
       exeinvoke.c exestack-gap.c exestack-tls.c libAsyncGetCallTraceTest.cpp \
-      libDebuginfoTest.c
+      libDebuginfoTest.c libNoEhFrame.c libMixedEhFrame.c libNoUnwindInfo.c
 endif
 
 ifneq ($(call isTargetOs, linux)+$(call isTargetCpu, aarch64), true+true)
