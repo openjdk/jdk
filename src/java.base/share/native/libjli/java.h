@@ -48,21 +48,6 @@
 # define MB (1024UL * KB)
 # define GB (1024UL * MB)
 
-/*
- * Older versions of java launcher used to support JRE version selection - specifically,
- * the java launcher in JDK 1.8 can be used to launch a java application using a different
- * java runtime (older, newer or same version JRE installed at a different location) than
- * the one the launcher belongs to.
- * That support was discontinued starting JDK 9. However, the JDK 8 launcher can still
- * be started with JRE version selection options to launch Java runtimes greater than JDK 8.
- * In such cases, the JDK 8 launcher when exec()ing the JDK N launcher, will set and propagate
- * the _JAVA_VERSION_SET environment variable. The value of this environment variable is the
- * Main-Class name from within the executable jar file (if any).
- * The java launcher in the current version of the JDK doesn't use this environment variable
- * in any way other than merely using it in debug logging.
- */
-#define MAIN_CLASS_ENV_ENTRY "_JAVA_VERSION_SET"
-
 #define SPLASH_FILE_ENV_ENTRY "_JAVA_SPLASH_FILE"
 #define SPLASH_JAR_ENV_ENTRY "_JAVA_SPLASH_JAR"
 #define JDK_JAVA_OPTIONS "JDK_JAVA_OPTIONS"

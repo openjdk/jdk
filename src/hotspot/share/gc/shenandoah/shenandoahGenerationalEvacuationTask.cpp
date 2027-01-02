@@ -83,7 +83,7 @@ void ShenandoahGenerationalEvacuationTask::do_work() {
 }
 
 void log_region(const ShenandoahHeapRegion* r, LogStream* ls) {
-  ls->print_cr("GenerationalEvacuationTask, looking at %s region %zu, (age: %d) [%s, %s, %s]",
+  ls->print_cr("GenerationalEvacuationTask, looking at %s region %zu, (age: %u) [%s, %s, %s]",
               r->is_old()? "old": r->is_young()? "young": "free", r->index(), r->age(),
               r->is_active()? "active": "inactive",
               r->is_humongous()? (r->is_humongous_start()? "humongous_start": "humongous_continuation"): "regular",

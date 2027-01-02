@@ -578,6 +578,11 @@ address TemplateInterpreterGenerator::generate_result_handler_for(
     __ ldr(r0, Address(rfp, frame::interpreter_frame_oop_temp_offset*wordSize));
     // and verify it
     __ verify_oop(r0);
+    if (ValueTypeReturnedAsFields) {
+      __ mov(esp, lr);
+      __ return_value_as_fields();
+      __ mov(lr, esp);
+    }
     break;
   default       : ShouldNotReachHere();
   }
@@ -1427,7 +1432,7 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
   // It is enough that the pc() points into the right code
   // segment. It does not have to be the correct return pc.
   // For convenience we use the pc we want to resume to in
-  // case of preemption on Object.wait.
+  // case of preemption on Object.wait0 or Class.tryInitClass.
   Label native_return;
   __ set_last_Java_frame(esp, rfp, native_return, rscratch1);
 
@@ -1507,7 +1512,7 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
     __ bind(Continue);
   }
 
-  // Check preemption for Object.wait()
+  // Check whether the native call was preempted (Object.wait0() or Class.tryInitClass()).
   Label not_preempted;
   __ ldr(rscratch1, Address(rthread, JavaThread::preempt_alternate_return_offset()));
   __ cbz(rscratch1, not_preempted);

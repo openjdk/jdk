@@ -43,6 +43,7 @@
 #include "classfile/symbolTable.hpp"
 #include "classfile/vmClasses.hpp"
 #include "classfile/vmSymbols.hpp"
+#include "code/aotCodeCache.hpp"
 #include "compiler/compilerDefinitions.inline.hpp"
 #include "jvm.h"
 #include "logging/log.hpp"
@@ -159,10 +160,10 @@ void AOTMustMatchFlags::print_info() const {
   }
 }
 
-void AOTMustMatchFlags::print(outputStream* st) const {
+void AOTMustMatchFlags::print(outputStream* st, bool actual_jvm_setting) const {
 #define PRINT_AOT_MUST_MATCH_FLAG(n) \
   st->print("- %-41s ", #n ":");     \
-  do_print(st, _v_##n);              \
+  do_print(st, actual_jvm_setting ? n : _v_##n); \
   st->cr();
   AOT_MUST_MATCH_FLAGS_DO(PRINT_AOT_MUST_MATCH_FLAG);
 #undef PRINT_AOT_MUST_MATCH_FLAG
@@ -254,14 +255,18 @@ void FileMapInfo::populate_header(size_t core_region_alignment) {
   size_t header_size;
   size_t base_archive_name_size = 0;
   size_t base_archive_name_offset = 0;
+  int aot_code_header_offset = -1;
   int cpu_features_size = 0;
   int cpu_features_offset = -1;
   if (is_static()) {
     c_header_size = sizeof(FileMapHeader);
     header_size = c_header_size;
     if (CDSConfig::new_aot_flags_used() && AOTCodeCache::is_caching_enabled()) {
+      int aot_code_header_size = align_up((int)sizeof(AOTCodeCache::Header), HeapWordSize);
+      aot_code_header_offset = align_up((int)c_header_size, HeapWordSize);
       cpu_features_size += VM_Version::cpu_features_size();
-      cpu_features_offset = align_up((int)c_header_size, VM_Version::cpu_features_alignment());
+      cpu_features_offset = align_up((aot_code_header_offset + aot_code_header_size),
+                                     VM_Version::cpu_features_alignment());
       header_size = cpu_features_offset + cpu_features_size;
     }
   } else {
@@ -284,14 +289,15 @@ void FileMapInfo::populate_header(size_t core_region_alignment) {
                     header_size,
                     base_archive_name_size,
                     base_archive_name_offset,
+                    aot_code_header_offset,
                     cpu_features_size,
                     cpu_features_offset);
 }
 
 void FileMapHeader::populate(FileMapInfo *info, size_t core_region_alignment,
                              size_t header_size, size_t base_archive_name_size,
-                             size_t base_archive_name_offset, int cpu_features_size,
-                             int cpu_features_offset) {
+                             size_t base_archive_name_offset, int aot_code_header_offset,
+                             int cpu_features_size, int cpu_features_offset) {
   // 1. We require _generic_header._magic to be at the beginning of the file
   // 2. FileMapHeader also assumes that _generic_header is at the beginning of the file
   assert(offset_of(FileMapHeader, _generic_header) == 0, "must be");
@@ -354,11 +360,12 @@ void FileMapHeader::populate(FileMapInfo *info, size_t core_region_alignment,
   _requested_base_address = (char*)SharedBaseAddress;
   _mapped_base_address = (char*)SharedBaseAddress;
   _must_match.init();
+  _aot_code_header_offset = aot_code_header_offset;
   _cpu_features_size = cpu_features_size;
   _cpu_features_offset = cpu_features_offset;
   if (_cpu_features_offset != -1) {
     char* buffer = ((char *)this) + _cpu_features_offset;
-    VM_Version::store_cpu_features(buffer);
+    VM_Version::cpu_features_for_aot_cache(buffer);
   }
 }
 
@@ -369,40 +376,55 @@ void FileMapHeader::copy_base_archive_name(const char* archive) {
   memcpy((char*)this + base_archive_name_offset(), archive, base_archive_name_size());
 }
 
-void FileMapHeader::print(outputStream* st) {
+void FileMapHeader::print(outputStream* st, bool output_for_diff, bool actual_jvm_setting) {
   ResourceMark rm;
 
-  st->print_cr("- magic:                          0x%08x", magic());
-  st->print_cr("- crc:                            0x%08x", crc());
-  st->print_cr("- version:                        0x%x", version());
-  st->print_cr("- header_size:                    " UINT32_FORMAT, header_size());
-  st->print_cr("- base_archive_name_offset:       " UINT32_FORMAT, base_archive_name_offset());
-  st->print_cr("- base_archive_name_size:         " UINT32_FORMAT, base_archive_name_size());
+  if (!output_for_diff) {
+    st->print_cr("- magic:                          0x%08x", magic());
+    st->print_cr("- crc:                            0x%08x", crc());
+    st->print_cr("- version:                        0x%x", version());
+    st->print_cr("- header_size:                    " UINT32_FORMAT, header_size());
+    st->print_cr("- base_archive_name_offset:       " UINT32_FORMAT, base_archive_name_offset());
+    st->print_cr("- base_archive_name_size:         " UINT32_FORMAT, base_archive_name_size());
 
-  for (int i = 0; i < NUM_CDS_REGIONS; i++) {
-    FileMapRegion* r = region_at(i);
-    r->print(st, i);
+    for (int i = 0; i < NUM_CDS_REGIONS; i++) {
+      FileMapRegion* r = region_at(i);
+      r->print(st, i);
+    }
+    st->print_cr("============ end regions ======== ");
   }
-  st->print_cr("============ end regions ======== ");
 
-  st->print_cr("- core_region_alignment:                    %zu", _core_region_alignment);
-  st->print_cr("- narrow_oop_base:                          " INTPTR_FORMAT, p2i(_narrow_oop_base));
-  st->print_cr("- narrow_oop_shift                          %d", _narrow_oop_shift);
-  st->print_cr("- max_heap_size:                            %zu", _max_heap_size);
-  st->print_cr("- narrow_oop_mode:                          %d", _narrow_oop_mode);
-  st->print_cr("- compressed_oops:                          %d", _compressed_oops);
-  st->print_cr("- narrow_klass_pointer_bits:                %d", _narrow_klass_pointer_bits);
-  st->print_cr("- narrow_klass_shift:                       %d", _narrow_klass_shift);
-  st->print_cr("- cloned_vtables:                           %u", cast_to_u4(_cloned_vtables));
-  st->print_cr("- early_serialized_data:                    %u", cast_to_u4(_early_serialized_data));
-  st->print_cr("- serialized_data:                          %u", cast_to_u4(_serialized_data));
-  st->print_cr("- jvm_ident:                                %s", _jvm_ident);
-  st->print_cr("- class_location_config:                    %d", cast_to_u4(_class_location_config));
-  st->print_cr("- verify_local:                             %d", _verify_local);
-  st->print_cr("- verify_remote:                            %d", _verify_remote);
-  st->print_cr("- has_platform_or_app_classes:              %d", _has_platform_or_app_classes);
-  st->print_cr("- requested_base_address:                   " INTPTR_FORMAT, p2i(_requested_base_address));
-  st->print_cr("- mapped_base_address:                      " INTPTR_FORMAT, p2i(_mapped_base_address));
+  st->print_cr("- core_region_alignment:                    %zu", actual_jvm_setting ? os::cds_core_region_alignment() : _core_region_alignment);
+  if (!output_for_diff) {
+    st->print_cr("- narrow_oop_base:                          " INTPTR_FORMAT, p2i(_narrow_oop_base));
+    st->print_cr("- narrow_oop_shift                          %d", actual_jvm_setting ? CompressedOops::shift() : _narrow_oop_shift);
+    st->print_cr("- max_heap_size:                            %zu", _max_heap_size);
+    st->print_cr("- narrow_oop_mode:                          %d", actual_jvm_setting ? CompressedOops::mode() : _narrow_oop_mode);
+  }
+  st->print_cr("- compressed_oops:                          %d", actual_jvm_setting ? UseCompressedOops : _compressed_oops);
+  st->print_cr("- narrow_klass_pointer_bits:                %d", actual_jvm_setting ? CompressedKlassPointers::narrow_klass_pointer_bits() : _narrow_klass_pointer_bits);
+  st->print_cr("- narrow_klass_shift:                       %d", actual_jvm_setting ? ArchiveBuilder::precomputed_narrow_klass_shift() : _narrow_klass_shift);
+  if (!output_for_diff) {
+    st->print_cr("- cloned_vtables:                           %u", cast_to_u4(_cloned_vtables));
+    st->print_cr("- early_serialized_data:                    %u", cast_to_u4(_early_serialized_data));
+    st->print_cr("- serialized_data:                          %u", cast_to_u4(_serialized_data));
+  }
+  if (actual_jvm_setting) {
+    char actual_jvm_ident[JVM_IDENT_MAX];
+    get_jvm_ident(actual_jvm_ident);
+    st->print_cr("- jvm_ident:                                %s", actual_jvm_ident);
+  } else {
+    st->print_cr("- jvm_ident:                                %s", _jvm_ident);
+  }
+  if (!output_for_diff) {
+    st->print_cr("- class_location_config:                    %d", cast_to_u4(_class_location_config));
+  }
+  st->print_cr("- verify_local:                             %d",actual_jvm_setting ? BytecodeVerificationLocal : _verify_local);
+  st->print_cr("- verify_remote:                            %d", actual_jvm_setting ? BytecodeVerificationRemote : _verify_remote);
+  if (!output_for_diff) {
+    st->print_cr("- has_platform_or_app_classes:              %d", _has_platform_or_app_classes);
+    st->print_cr("- requested_base_address:                   " INTPTR_FORMAT, p2i(_requested_base_address));
+    st->print_cr("- mapped_base_address:                      " INTPTR_FORMAT, p2i(_mapped_base_address));
 
   st->print_cr("- object_streaming_mode:                    %d", _object_streaming_mode);
   st->print_cr("- mapped_heap_header");
@@ -420,18 +442,26 @@ void FileMapHeader::print(outputStream* st) {
   st->print_cr("  - root_highest_object_index_table_offset: %zu", _streamed_heap_header.root_highest_object_index_table_offset());
   st->print_cr("  - num_archived_objects:                   %zu", _streamed_heap_header.num_archived_objects());
 
-  st->print_cr("- _rw_ptrmap_start_pos:                     %zu", _rw_ptrmap_start_pos);
-  st->print_cr("- _ro_ptrmap_start_pos:                     %zu", _ro_ptrmap_start_pos);
-  st->print_cr("- has_full_module_graph                     %d", _has_full_module_graph);
-  st->print_cr("- has_valhalla_patched_classes              %d", _has_valhalla_patched_classes);
-  _must_match.print(st);
-  st->print_cr("- has_aot_linked_classes                    %d", _has_aot_linked_classes);
-  stringStream ss;
-  void* cpu_features = archived_cpu_features();
-  if (cpu_features != nullptr) {
-    VM_Version::get_cpu_features_name(cpu_features, ss);
-    st->print_cr("- cpu features:                             %s", ss.as_string());
+    st->print_cr("- _rw_ptrmap_start_pos:                     %zu", _rw_ptrmap_start_pos);
+    st->print_cr("- _ro_ptrmap_start_pos:                     %zu", _ro_ptrmap_start_pos);
   }
+  if (!output_for_diff) {
+    st->print_cr("- has_full_module_graph                     %d", _has_full_module_graph);
+  }
+  st->print_cr("- has_valhalla_patched_classes              %d", actual_jvm_setting ? Arguments::is_valhalla_enabled() : _has_valhalla_patched_classes);
+  _must_match.print(st, actual_jvm_setting);
+  if (!output_for_diff) {
+    st->print_cr("- has_aot_linked_classes                    %d", _has_aot_linked_classes);
+  }
+  st->print_cr("- type_profile_level:                       %u", actual_jvm_setting ? TypeProfileLevel : _type_profile_level);
+  st->print_cr("- type_profile_args_limit:                  %d", actual_jvm_setting ? TypeProfileArgsLimit : _type_profile_args_limit);
+  st->print_cr("- type_profile_parms_limit:                 %d", actual_jvm_setting ? TypeProfileParmsLimit : _type_profile_parms_limit);
+  st->print_cr("- type_profile_width:                       %zd", actual_jvm_setting ? TypeProfileWidth : _type_profile_width);
+  st->print_cr("- bci_profile_width:                        %zd", actual_jvm_setting ? BciProfileWidth : _bci_profile_width);
+  st->print_cr("- type_profile_casts:                       %d", actual_jvm_setting ? TypeProfileCasts : _type_profile_casts);
+  st->print_cr("- profile_traps:                            %d", actual_jvm_setting ? ProfileTraps : _profile_traps);
+  st->print_cr("- profile_exception_handlers:               %d", actual_jvm_setting ? ProfileExceptionHandlers : _profile_exception_handlers);
+  st->print_cr("- spec_trap_limit_extra_entries:            %d", actual_jvm_setting ? SpecTrapLimitExtraEntries : _spec_trap_limit_extra_entries);
 }
 
 bool FileMapInfo::validate_class_location() {
@@ -458,6 +488,11 @@ bool FileMapInfo::validate_class_location() {
 #endif
 
   return true;
+}
+
+void* FileMapInfo::aot_code_header() const {
+  assert(CDSConfig::is_using_archive(), "runtime only");
+  return header()->aot_code_header();
 }
 
 int FileMapInfo::cpu_features_size() const {
@@ -1925,7 +1960,6 @@ bool FileMapInfo::open_as_input() {
       return false;
     }
   }
-
   return true;
 }
 
@@ -1985,8 +2019,8 @@ FileMapRegion* FileMapInfo::last_core_region() const {
   return region_at(AOTMetaspace::ro);
 }
 
-void FileMapInfo::print(outputStream* st) const {
-  header()->print(st);
+void FileMapInfo::print(outputStream* st, bool output_for_diff,  bool actual_jvm_settig) const {
+  header()->print(st, output_for_diff, actual_jvm_settig);
   if (!is_static()) {
     dynamic_header()->print(st);
   }
@@ -2028,20 +2062,6 @@ bool FileMapHeader::validate_settings() {
     CHECK_OTHER_MUST_MATCH_FLAG(_profile_traps,                 ProfileTraps);
     CHECK_OTHER_MUST_MATCH_FLAG(_profile_exception_handlers,    ProfileExceptionHandlers);
     CHECK_OTHER_MUST_MATCH_FLAG(_spec_trap_limit_extra_entries, SpecTrapLimitExtraEntries);
-  }
-
-  if (_cpu_features_offset != -1) {
-    if (_cpu_features_size != VM_Version::cpu_features_size()) {
-      AOTMetaspace::report_loading_error("The %s's cpu features size (%d) does not match runtime value (%d).", file_type,
-                                         _cpu_features_size, VM_Version::cpu_features_size());
-      return false;
-    }
-    if ((_cpu_features_offset < (int)sizeof(FileMapHeader)) ||
-        (_cpu_features_offset > (int)header_size()) ||
-        (_cpu_features_size > ((int)header_size() - _cpu_features_offset))) {
-      AOTMetaspace::report_loading_error("The %s's cpu features offset is invalid (%d)", file_type, _cpu_features_offset);
-      return false;
-    }
   }
 
   // This must be done after header validation because it might change the
@@ -2133,6 +2153,28 @@ bool FileMapHeader::check_enable_preview() const {
 }
 
 bool FileMapInfo::validate_aot_cache_settings() {
+  // Output aot cache config and actual jvm config to compare
+  // this will allow you to create two files with the configuration
+  // and make an easy diff between them
+  if (log_is_enabled(Info, aot, setting, required)) {
+    LogStreamHandle(Info, aot, setting, required) cache_config_out;
+    print(&cache_config_out, true, false);
+  }
+  if (log_is_enabled(Info, aot, setting, selected)) {
+    LogStreamHandle(Info, aot, setting, selected) os_config_out;
+    print(&os_config_out, true, true);
+  }
+  if (AOTCodeCache::is_caching_enabled() &&
+      region_at(AOTMetaspace::ac)->used() != 0) {
+    assert(is_static(), "should be");
+    // AOT code cache region has data. Both, cpu_features and
+    // aot_code_header, should be present.
+    assert(archived_cpu_features() != nullptr, "should be");
+    assert(aot_code_header() != nullptr, "should be");
+    AOTCodeCache::log_cpu_features();
+    ((AOTCodeCache::Header*)aot_code_header())->log_settings();
+  }
+
   if (!header()->validate_settings()) {
     return false;
   }

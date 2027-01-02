@@ -25,13 +25,16 @@
 #include "gc/shared/gc_globals.hpp"
 #include "memory/allocation.inline.hpp"
 #include "oops/instanceKlass.hpp"
+#include "oops/oop.inline.hpp"
 #include "oops/symbol.hpp"
 #include "runtime/atomic.hpp"
 #include "runtime/javaThread.hpp"
 #include "runtime/mutexLocker.hpp"
+#include "runtime/os.hpp"
 #include "runtime/osThread.hpp"
 #include "runtime/timer.hpp"
 #include "utilities/events.hpp"
+#include "utilities/utf8.hpp"
 
 static Atomic<EventLog*> event_logs_list{};
 
@@ -163,13 +166,84 @@ void ExceptionsEventLog::log(Thread* thread, Handle h_exception,
   _records[index].timestamp = timestamp;
   stringStream st(_records[index].data.buffer(),
                   _records[index].data.size());
-  st.print("Exception <");
-  h_exception->print_value_on(&st);
-  if (message != nullptr) {
-    int len = message_length_limit > 0 ? message_length_limit : (int)strlen(message);
-    st.print(": %.*s", len, message);
+
+  // Record layout, in a fixed size buffer:
+  //   Exception <a 'NAME'{ADDR}: MESSAGE> (ADDR) \nthrown [FILE, line LINE]
+  // NAME, MESSAGE and FILE can be any length, so NAME and FILE are capped and
+  // MESSAGE gets what is left. Worst case, with ADDR <= 18 and LINE <= 11:
+  //   "Exception <a '..." NAME "'{" ADDR "}"            17 + 128 + 21 = 166
+  //   ": "                                                              2
+  //   "> (" ADDR ") \nthrown [" FILE ", line " LINE "]"  32 + 160 + 19 = 211
+  // That is 379 of the 511 bytes, leaving at least 132 for MESSAGE.
+  // All cuts are made on UTF-8 character boundaries.
+  static const size_t max_name_len = 128;
+  static const size_t max_file_len = 160;
+
+  // FILE too long: drop its directories, then the start of the name if needed.
+  size_t file_len = strlen(file);
+  if (file_len > max_file_len) {
+    const char* last_separator = strrchr(file, os::file_separator()[0]);
+    if (last_separator != nullptr) {
+      file = last_separator + 1;
+      file_len = strlen(file);
+    }
+    if (file_len > max_file_len) {
+      file += UTF8::boundary_at_or_after(file, file_len, file_len - max_file_len);
+    }
   }
-  st.print("> (" PTR_FORMAT ") \n"
-           "thrown [%s, line %d]",
-           p2i(h_exception()), file, line);
+  char trailer[256];
+  int printed = jio_snprintf(trailer, sizeof(trailer),
+                             "> (" PTR_FORMAT ") \n"
+                             "thrown [%s, line %d]",
+                             p2i(h_exception()), file, line);
+  assert(printed > 0, "the trailer is bounded and must fit");
+  const size_t trailer_len = strlen(trailer);
+
+  // As oopDesc::print_value_on, but a NAME over the cap only keeps its end.
+  st.print_raw("Exception <");
+  Symbol* name = h_exception->klass()->name();
+  size_t name_len = name->utf8_length();
+  if (name_len <= max_name_len) {
+    h_exception->print_value_on(&st);
+  } else {
+    const char* base = (const char*)name->base();
+    size_t start = UTF8::boundary_at_or_after(base, name_len, name_len - max_name_len);
+    st.print_raw("a '...");
+    st.write(base + start, name_len - start);
+    st.print_raw("'");
+    h_exception->print_address_on(&st);
+  }
+
+  if (message != nullptr) {
+    st.print_raw(": ");
+    // st.size() is the prefix plus ": ". The last byte is for the NUL.
+    const size_t capacity = _records[index].data.size() - 1;
+    const size_t used = st.size() + trailer_len;
+    const size_t available = capacity > used ? capacity - used : 0;
+    const size_t full_len = strlen(message);
+    size_t len = full_len;
+    if (message_length_limit > 0 && len > (size_t)message_length_limit) {
+      len = UTF8::boundary_at_or_before(message, full_len, message_length_limit);
+    }
+    if (len <= available) {
+      st.write(message, len);
+    } else {
+      // MESSAGE too long: keep its start and its end around a marker, which
+      // is sized with len first, the largest count it could show. If even
+      // the marker does not fit, MESSAGE is dropped.
+      char marker[64];
+      jio_snprintf(marker, sizeof(marker), " ... (%zu bytes omitted) ... ", len);
+      size_t marker_len = strlen(marker);
+      if (available >= marker_len) {
+        size_t half = (available - marker_len) / 2;
+        size_t head_len = UTF8::boundary_at_or_before(message, len, half);
+        size_t tail_start = UTF8::boundary_at_or_after(message, len, len - half);
+        jio_snprintf(marker, sizeof(marker), " ... (%zu bytes omitted) ... ", tail_start - head_len);
+        st.write(message, head_len);
+        st.print_raw(marker);
+        st.write(message + tail_start, len - tail_start);
+      }
+    }
+  }
+  st.print_raw(trailer);
 }

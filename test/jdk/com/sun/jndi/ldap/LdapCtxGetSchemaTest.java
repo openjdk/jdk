@@ -158,9 +158,9 @@ class LdapCtxGetSchemaTest {
     }
 
     // construct the SearchResultEntry for the given message id
-    private static void makeSearchResultEntry(final BerEncoder ber,
-                                              final byte msgId) throws IOException {
+    private static byte[] makeSearchResultEntry(final byte msgId) throws IOException {
 
+        final BerEncoder ber = new BerEncoder();
         //  SearchResultEntry ::= [APPLICATION 4] SEQUENCE {
         //      objectName      LDAPDN,
         //      attributes      PartialAttributeList
@@ -181,6 +181,7 @@ class LdapCtxGetSchemaTest {
             ber.endSeq();
         }
         ber.endSeq();
+        return ber.getTrimmedBuf();
     }
 
     // construct an attribute with zero values for the given attribute name
@@ -202,8 +203,8 @@ class LdapCtxGetSchemaTest {
     }
 
     // construct a SearchResultDone LDAP message for the given message id
-    private static void makeSearchResultDone(final BerEncoder ber,
-                                             final byte msgId) throws IOException {
+    private static byte[] makeSearchResultDone(final byte msgId) throws IOException {
+        final BerEncoder ber = new BerEncoder();
         // SearchResultDone ::= [APPLICATION 5] LDAPResult
         //
         // LDAPResult ::= SEQUENCE {
@@ -225,6 +226,7 @@ class LdapCtxGetSchemaTest {
             ber.endSeq();
         }
         ber.endSeq();
+        return ber.getTrimmedBuf();
     }
 
     private static String toHexString(final byte[] bytes) {
@@ -293,15 +295,18 @@ class LdapCtxGetSchemaTest {
             switch (request.getOperation()) {
                 case SEARCH_REQUEST: {
                     System.err.println("handling SEARCH_REQUEST with id: " + msgId + " from " + socket);
-                    // create the response
-                    final BerEncoder ber = new BerEncoder();
-                    makeSearchResultEntry(ber, msgId);
-                    makeSearchResultDone(ber, msgId);
-                    final byte[] resp = ber.getTrimmedBuf();
-                    System.err.println("response for message id " + msgId + ": " + toHexString(resp));
-                    // write out a search response
-                    out.write(resp);
+                    // create and write out the SearchResultEntry message
+                    final byte[] searchResEntry = makeSearchResultEntry(msgId);
+                    out.write(searchResEntry);
                     out.flush();
+                    System.err.println("wrote out SearchResultEntry for message id " + msgId
+                            + ": " + toHexString(searchResEntry));
+                    // create and write out the SearchResultDone message
+                    final byte[] searchResultDone = makeSearchResultDone(msgId);
+                    out.write(searchResultDone);
+                    out.flush();
+                    System.err.println("wrote out SearchResultDone for message id " + msgId
+                            + ": " + toHexString(searchResultDone));
                     return;
                 }
                 case ABANDON_REQUEST: {

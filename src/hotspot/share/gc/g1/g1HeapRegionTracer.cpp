@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2013, 2025, Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2013, 2026, Oracle and/or its affiliates. All rights reserved.
  * DO NOT ALTER OR REMOVE COPYRIGHT NOTICES OR THIS FILE HEADER.
  *
  * This code is free software; you can redistribute it and/or modify it
@@ -26,15 +26,15 @@
 #include "jfr/jfrEvents.hpp"
 
 void G1HeapRegionTracer::send_region_type_change(uint index,
-                                               G1HeapRegionTraceType::Type from,
-                                               G1HeapRegionTraceType::Type to,
+                                               const G1HeapRegionType& from,
+                                               const G1HeapRegionType& to,
                                                uintptr_t start,
                                                size_t used) {
   EventG1HeapRegionTypeChange e;
   if (e.should_commit()) {
     e.set_index(index);
-    e.set_from(from);
-    e.set_to(to);
+    e.set_from(from.jfr_id());
+    e.set_to(to.jfr_id());
     e.set_start(start);
     e.set_used(used);
     e.commit();

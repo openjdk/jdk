@@ -78,17 +78,7 @@ Node* PhaseIdealLoop::split_thru_phi(Node* n, Node* region, int policy) {
   assert(!n->is_CFG(), "");
   assert(region->is_Region(), "");
 
-  const Type* type = n->bottom_type();
-  const TypeOopPtr* t_oop = _igvn.type(n)->isa_oopptr();
-  Node* phi;
-  if (t_oop != nullptr && t_oop->is_known_instance_field()) {
-    int iid    = t_oop->instance_id();
-    int index  = C->get_alias_index(t_oop);
-    int offset = t_oop->offset();
-    phi = new PhiNode(region, type, nullptr, iid, index, offset);
-  } else {
-    phi = PhiNode::make_blank(region, n);
-  }
+  Node* phi = PhiNode::make_blank(region, n);
   uint old_unique = C->unique();
   for (uint i = 1; i < region->req(); i++) {
     Node* x;
@@ -1976,7 +1966,8 @@ void PhaseIdealLoop::try_sink_out_of_loop(Node* n) {
             // Find control for 'x' next to use but not inside inner loops.
             x_ctrl = place_outside_loop(x_ctrl, n_loop);
             // Replace all uses
-            if (u->is_ConstraintCast() && _igvn.type(n)->higher_equal(u->bottom_type()) && u->in(0) == x_ctrl) {
+            if (ConstraintCastNode* c = u->isa_ConstraintCast();
+                c != nullptr && c->higher_equal_types(&_igvn, n) && c->in(0) == x_ctrl) {
               // If we're sinking a chain of data nodes, we might have inserted a cast to pin the use which is not necessary
               // anymore now that we're going to pin n as well
               _igvn.replace_node(u, x);

@@ -237,6 +237,7 @@ public:
   void dump(bool print_state=true, outputStream* out=tty, bool newline=true) const;
   void dump_header(bool print_state=true, outputStream* out=tty) const;
   const char* esc_name() const;
+  static const char* esc_name(PointsToNode::EscapeState es);
 #endif
 
 };
@@ -391,6 +392,13 @@ private:
   // Add final simple edges to graph.
   void add_final_edges(Node *n);
 
+  // Record escape states on AllocateNodes.
+  void record_escape_states(const GrowableArray<JavaObjectNode*>& java_objects_worklist);
+
+#ifdef ASSERT
+  void verify_global_escape_states(const GrowableArray<JavaObjectNode*>& java_objects_worklist);
+#endif
+
   // Finish Graph construction.
   bool complete_connection_graph(GrowableArray<PointsToNode*>&   ptnodes_worklist,
                                  GrowableArray<JavaObjectNode*>& non_escaped_worklist,
@@ -401,7 +409,7 @@ private:
   void verify_connection_graph(GrowableArray<PointsToNode*>&   ptnodes_worklist,
                                GrowableArray<JavaObjectNode*>& non_escaped_worklist,
                                GrowableArray<JavaObjectNode*>& java_objects_worklist,
-                               GrowableArray<Node*>& addp_worklist);
+                               GrowableArray<AddPNode*>& addp_worklist);
 #endif
 
   // Add all references to this JavaObject node.
@@ -493,7 +501,7 @@ private:
   void find_scalar_replaceable_allocs(GrowableArray<JavaObjectNode*>& jobj_worklist, Unique_Node_List<PhiNode>& reducible_merges) const;
 
   // Optimize ideal graph.
-  void optimize_ideal_graph(GrowableArray<Node*>& ptr_cmp_worklist,
+  void optimize_ideal_graph(GrowableArray<CmpNode*>& ptr_cmp_worklist,
                             GrowableArray<MemBarStoreStoreNode*>& storestore_worklist);
   // Expand flat accesses to accesses to each component if the object does not escape
   void optimize_flat_accesses(GrowableArray<SafePointNode*>& sfn_worklist);
