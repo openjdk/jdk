@@ -2947,6 +2947,15 @@ static Node* LowerSelectFromTwoVectorOperation(PhaseGVN& phase, Node* index_vec,
   // Compute the blend mask for merging two independently permitted vectors
   // using shuffle index in two vector index range [0, VLEN * 2).
   BoolTest::mask pred = BoolTest::le;
+
+  // If it's a byte vector selection with 128 elements in each vector, the combined table would
+  // contain 256 elements. If the index is -1, the wrapped index computation - (2*VLEN - 1) AND INDEX
+  // would result in 0xff which will be interpreted as -1 in case of signed comparison. Make it
+  // unsigned in this case. See JDK-8399538
+  if (shuffle_bt == T_BYTE && num_elem == 128) {
+    pred = BoolTest::ule;
+  }
+
   ConINode* pred_node = phase.makecon(TypeInt::make(pred))->as_ConI();
   const TypeVect* vmask_type = TypeVect::makemask(shuffle_bt, num_elem);
   Node* lane_cnt_m1 = phase.makecon(TypeInteger::make(num_elem - 1, num_elem - 1, Type::WidenMin, shuffle_bt == T_LONG ? T_LONG : T_INT));
@@ -3040,6 +3049,13 @@ bool LibraryCallKit::inline_vector_select_from_two_vectors() {
       log_if_needed("  ** not supported: opc=%d vlen=%d etype=%s ismask=useload",
                     Op_SelectFromTwoVector, num_elem, type2name(elem_bt));
       return false; // not supported
+    }
+
+    if (index_elem_bt == T_BYTE && num_elem == 128) {
+      // Ensure unsigned comparison operation is supported on the target machine
+      if (!Matcher::supports_vector_comparison_unsigned(num_elem, index_elem_bt)) {
+        return false;
+      }
     }
     lowerSelectFromOp = true;
   }
