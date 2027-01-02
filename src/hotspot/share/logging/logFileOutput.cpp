@@ -286,13 +286,13 @@ int LogFileOutput::write_blocking(const LogDecorations& decorations, const char*
   return written;
 }
 
-int LogFileOutput::write(const LogDecorations& decorations, const char* msg) {
+int LogFileOutput::write(const LogDecorations& decorations, const char* msg, size_t msg_len) {
   if (_stream == nullptr) {
     // An error has occurred with this output, avoid writing to it.
     return 0;
   }
 
-  if (AsyncLogWriter::enqueue(*this, decorations, msg)) {
+  if (AsyncLogWriter::enqueue(*this, decorations, msg, msg_len)) {
     return 0;
   }
 

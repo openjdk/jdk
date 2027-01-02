@@ -131,6 +131,7 @@ void LogMessageBuffer::vwrite(LogLevelType level, const char* fmt, va_list args)
 
   _lines[_line_count].level = level;
   _lines[_line_count].message_offset = _message_buffer_size;
+  _lines[_line_count].message_length = written - 1;
   _message_buffer_size += written;
   _line_count++;
 }

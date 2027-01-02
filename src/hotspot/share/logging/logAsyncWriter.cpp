@@ -102,12 +102,12 @@ void AsyncLogWriter::Buffer::push_flush_token() {
   assert(result, "fail to enqueue the flush token.");
 }
 
-void AsyncLogWriter::enqueue_locked(LogFileStreamOutput* output, const LogDecorations& decorations, const char* msg) {
+void AsyncLogWriter::enqueue_locked(LogFileStreamOutput* output, const LogDecorations& decorations, const char* msg, size_t msg_len) {
   // To save space and streamline execution, we just ignore null message.
   // client should use "" instead.
   assert(msg != nullptr, "enqueuing a null message!");
+  assert(strlen(msg) == msg_len, "message length mismatch");
 
-  size_t msg_len = strlen(msg);
   void* stalled_message = nullptr;
   {
     ConsumerLocker clocker;
@@ -178,7 +178,7 @@ bool AsyncLogWriter::is_enqueue_allowed() {
   return true;
 }
 
-bool AsyncLogWriter::enqueue(LogFileStreamOutput& output, const LogDecorations& decorations, const char* msg) {
+bool AsyncLogWriter::enqueue(LogFileStreamOutput& output, const LogDecorations& decorations, const char* msg, size_t msg_len) {
   if (!is_enqueue_allowed()) {
     return false;
   }
@@ -191,7 +191,7 @@ bool AsyncLogWriter::enqueue(LogFileStreamOutput& output, const LogDecorations& 
   }
 #endif // ASSERT
 
-  AsyncLogWriter::instance()->enqueue_locked(&output, decorations, msg);
+  AsyncLogWriter::instance()->enqueue_locked(&output, decorations, msg, msg_len);
   return true;
 }
 
@@ -205,7 +205,7 @@ bool AsyncLogWriter::enqueue(LogFileStreamOutput& output, LogMessageBuffer::Iter
   // If we get here we know the AsyncLogWriter is initialized.
   ProducerLocker plocker;
   for (; !msg_iterator.is_at_end(); msg_iterator++) {
-    AsyncLogWriter::instance()->enqueue_locked(&output, msg_iterator.decorations(), msg_iterator.message());
+    AsyncLogWriter::instance()->enqueue_locked(&output, msg_iterator.decorations(), msg_iterator.message(), msg_iterator.message_length());
   }
   return true;
 }
