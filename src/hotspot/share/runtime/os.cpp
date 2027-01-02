@@ -2237,6 +2237,10 @@ bool os::Machine::used_memory(physical_memory_size_type& value) {
 }
 
 #ifndef LINUX
+uint os::cpu_socket_count() {
+  return 1;
+}
+
 bool os::is_containerized() {
   return false;
 }
