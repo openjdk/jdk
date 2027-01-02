@@ -79,6 +79,8 @@ class JfrFrameTypeSerializer : public JfrSerializer {
     writer.write("Inlined");
     writer.write_key(JfrStackFrame::FRAME_NATIVE);
     writer.write("Native");
+    writer.write_key(JfrStackFrame::FRAME_NON_JAVA);
+    writer.write("Non-Java");
   }
 };
 
