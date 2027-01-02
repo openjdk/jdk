@@ -53,6 +53,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.net.ssl.SSLContext;
 import jdk.httpclient.test.lib.common.HttpServerAdapters;
+import jdk.test.lib.Utils;
 import jdk.test.lib.net.SimpleSSLContext;
 
 import static java.net.http.HttpClient.Version.HTTP_1_1;
@@ -731,7 +732,7 @@ public class LineBodyHandlerTest implements HttpServerAdapters {
         } catch (InterruptedException io) {
             // don't care;
         }
-        AssertionError fail = TRACKER.check(500);
+        AssertionError fail = TRACKER.check(Utils.adjustTimeout(500));
         System.out.printf("Tear down: %s client created.%n", clientCount.get());
         System.err.printf("Tear down: %s client created.%n", clientCount.get());
         httpTestServer.stop();

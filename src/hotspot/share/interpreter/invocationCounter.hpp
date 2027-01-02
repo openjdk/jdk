@@ -51,6 +51,7 @@ class InvocationCounter {
   enum PublicConstants {
     count_increment      = count_grain,          // use this value to increment the 32bit _counter word
     count_mask_value     = count_mask,           // use this value to mask the backedge counter
+    carry_mask_value     = carry_mask,
     count_shift          = number_of_noncount_bits,
     number_of_count_bits = BitsPerInt - number_of_noncount_bits,
     count_limit          = nth_bit(number_of_count_bits - 1)

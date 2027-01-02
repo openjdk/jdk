@@ -69,7 +69,7 @@ import jdk.test.lib.hprof.HprofParser;
  * @requires vm.gc.Shenandoah
  * @summary Verify the integrity of generated heap dump and capability of parallel dump (Shenandoah GC)
  * @library /test/lib
- * @run driver HeapDumpParallelTest -XX:+UseShenandoahGC
+ * @run driver HeapDumpParallelTest -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  */
 
 /*

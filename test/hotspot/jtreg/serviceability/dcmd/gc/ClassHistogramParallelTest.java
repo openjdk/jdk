@@ -64,7 +64,7 @@ import jdk.test.lib.process.OutputAnalyzer;
  * @requires vm.gc.Shenandoah
  * @summary Verify parallel heap inspection uses the diagnostic worker pool (Shenandoah GC)
  * @library /test/lib
- * @run driver ClassHistogramParallelTest -XX:+UseShenandoahGC
+ * @run driver ClassHistogramParallelTest -XX:+UseShenandoahGC -XX:ShenandoahGCMode=satb
  */
 
 /*

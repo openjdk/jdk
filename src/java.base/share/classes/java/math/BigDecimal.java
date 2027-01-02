@@ -5182,7 +5182,7 @@ public class BigDecimal extends Number implements Comparable<BigDecimal> {
      * {@code FIVE_TO_2_TO[n] == 5^(2^n)}
      */
     @Stable
-    private static final BigInteger[] FIVE_TO_2_TO = new BigInteger[16 + 1];
+    private static final BigInteger[] FIVE_TO_2_TO = new BigInteger[10 + 1];
 
     static {
         BigInteger pow = FIVE_TO_2_TO[0] = BigInteger.valueOf(5L);

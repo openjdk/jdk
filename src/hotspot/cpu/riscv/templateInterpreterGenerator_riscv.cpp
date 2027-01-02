@@ -1243,7 +1243,7 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
   // It is enough that the pc() points into the right code
   // segment. It does not have to be the correct return pc.
   // For convenience we use the pc we want to resume to in
-  // case of preemption on Object.wait.
+  // case of preemption on Object.wait0 or Class.tryInitClass.
   Label native_return;
   __ set_last_Java_frame(esp, fp, native_return, x30);
 
@@ -1319,7 +1319,7 @@ address TemplateInterpreterGenerator::generate_native_entry(bool synchronized) {
     __ bind(Continue);
   }
 
-  // Check preemption for Object.wait()
+  // Check preemption for Object.wait() or Class.tryInitClass().
   Label not_preempted;
   __ ld(t1, Address(xthread, JavaThread::preempt_alternate_return_offset()));
   __ beqz(t1, not_preempted);
@@ -1935,12 +1935,14 @@ address TemplateInterpreterGenerator::generate_trace_code(TosState state) {
 
 void TemplateInterpreterGenerator::count_bytecode() {
   __ mv(x7, (address) &BytecodeCounter::_counter_value);
-  __ atomic_add(noreg, 1, x7);
+  __ mv(t0, 1);
+  __ atomic_add(noreg, t0, x7);
 }
 
 void TemplateInterpreterGenerator::histogram_bytecode(Template* t) {
   __ mv(x7, (address) &BytecodeHistogram::_counters[t->bytecode()]);
-  __ atomic_addw(noreg, 1, x7);
+  __ mv(t0, 1);
+  __ atomic_addw(noreg, t0, x7);
 }
 
 void TemplateInterpreterGenerator::histogram_bytecode_pair(Template* t) {
@@ -1960,7 +1962,8 @@ void TemplateInterpreterGenerator::histogram_bytecode_pair(Template* t) {
   Register counter_addr = t1;
   __ mv(x7, (address) &BytecodePairHistogram::_counters);
   __ shift_left_add(counter_addr, index, x7, LogBytesPerInt);
-  __ atomic_addw(noreg, 1, counter_addr);
+  __ mv(t0, 1);
+  __ atomic_addw(noreg, t0, counter_addr);
  }
 
 void TemplateInterpreterGenerator::trace_bytecode(Template* t) {

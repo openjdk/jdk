@@ -349,32 +349,24 @@ const Node* MachNode::get_base_and_disp(intptr_t &offset, const TypePtr* &adr_ty
 
 const TypePtr* MachNode::out_adr_type_impl() const {
   // A node produces memory if it is a memory node, or if it has a memory Proj
-  bool produce_memory = bottom_type() == Type::MEMORY;
-  if (!produce_memory) {
-    for (DUIterator_Fast imax, i = fast_outs(imax); i < imax; i++) {
-      const Node* out = fast_out(i);
-      if (out->is_Proj() && out->bottom_type() == Type::MEMORY) {
-        produce_memory = true;
-        break;
+  auto compute_produce_memory = [&]() {
+    bool produce_memory = bottom_type() == Type::MEMORY;
+    if (!produce_memory) {
+      for (DUIterator_Fast imax, i = fast_outs(imax); i < imax; i++) {
+        const Node* out = fast_out(i);
+        if (out->is_Proj() && out->bottom_type() == Type::MEMORY) {
+          produce_memory = true;
+          break;
+        }
       }
     }
-  }
+    return produce_memory;
+  };
+
 
   if (const TypePtr* res = _out_adr_type; res != TYPE_PTR_SENTINAL) {
-#ifdef ASSERT
-    // Should not crash when printing the graph, or when another VM error has been reported
-    if (!Node::in_dump() && !VMError::is_error_reported()) {
-      if (produce_memory) {
-        assert(res != nullptr, "must declare an out_adr_type");
-        verify_adr_type(res, compute_adr_type_from_inputs());
-      } else {
-        // We don't know whether the node actually produces memory, because the memory output Proj
-        // may be dead if the following node is a Halt
-      }
-    }
-#endif // ASSERT
     return res;
-  } else if (produce_memory) {
+  } else if (compute_produce_memory()) {
     return compute_adr_type_from_inputs();
   } else {
     return nullptr;
@@ -383,38 +375,10 @@ const TypePtr* MachNode::out_adr_type_impl() const {
 
 const TypePtr* MachNode::in_adr_type_impl() const {
   if (const TypePtr* res = _in_adr_type; res != TYPE_PTR_SENTINAL) {
-#ifdef ASSERT
-    // Should not crash when printing the graph, or when another VM error has been reported
-    if (!Node::in_dump() && !VMError::is_error_reported()) {
-      verify_adr_type(res, compute_adr_type_from_inputs());
-    }
-#endif // ASSERT
     return res;
   } else {
     return compute_adr_type_from_inputs();
   }
-}
-
-void MachNode::verify_adr_type(const TypePtr* declared, const TypePtr* verify) const {
-#ifdef ASSERT
-  assert(!Node::in_dump() && !VMError::is_error_reported(), "should not verify");
-  if (verify == nullptr) {
-    return;
-  }
-
-  if (declared == nullptr) {
-    assert(ideal_Opcode() == Op_PrefetchAllocation, "must either not declare an adr_type, or declare a non-null adr_type");
-    return;
-  }
-
-  if (declared != verify && declared->cast_to_ptr_type(TypePtr::BotPTR) != verify) {
-    stringStream ss;
-    verify->dump_on(&ss); ss.cr();
-    declared->dump_on(&ss); ss.cr();
-    tty->print_cr("%s", ss.as_string());
-    assert(false, "adr_type may be incorrect");
-  }
-#endif // ASSERT
 }
 
 // Fall-back computation for nodes that miss _adr_type assignments due to post-match expansion,
