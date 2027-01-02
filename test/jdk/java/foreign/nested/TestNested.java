@@ -58,8 +58,7 @@ public class TestNested extends NativeTestHelper {
     @MethodSource("nestedLayouts")
     public void testNested(GroupLayout layout) throws Throwable {
         try (Arena arena = Arena.ofConfined()) {
-            Random random = new Random(0);
-            TestValue testValue = genTestValue(random, layout, arena);
+            TestValue testValue = genTestValue(layout, arena);
 
             String funcName = "test_" + layout.name().orElseThrow();
             FunctionDescriptor downcallDesc = FunctionDescriptor.of(layout, layout, C_POINTER);
@@ -80,7 +79,7 @@ public class TestNested extends NativeTestHelper {
     public static Object[][] nestedLayouts() {
         List<GroupLayout> layouts = List.of(
                 S1, U1, U17, S2, S3, S4, S5, S6, U2, S7, U3, U4, U5, U6, U7, S8, S9, U8, U9, U10, S10,
-                U11, S11, U12, S12, U13, U14, U15, S13, S14, U16, S15);
+                U11, S11, U12, S12, U13, U14, U15, S13, S14, U16, S15, S17, S19);
         return layouts.stream().map(l -> new Object[]{l}).toArray(Object[][]::new);
     }
 
@@ -258,4 +257,24 @@ public class TestNested extends NativeTestHelper {
             C_INT.withName("f2"),
             C_LONG_LONG.withName("f3")
     ).withName("S15");
+    static final StructLayout S16 = MemoryLayout.structLayout(
+        C_FLOAT.withName("f0"),
+        C_FLOAT.withName("f1"),
+        C_FLOAT.withName("f2"),
+        C_FLOAT.withName("f3")
+    ).withName("S16");
+    static final UnionLayout U18 = MemoryLayout.unionLayout(
+        MemoryLayout.sequenceLayout(4, C_FLOAT).withName("f0"),
+        S16.withName("f1")
+    ).withName("U18");
+    static final StructLayout S17 = MemoryLayout.structLayout(
+        U18.withName("f0")
+    ).withName("S17");
+    static final StructLayout S18 = MemoryLayout.structLayout(
+        C_FLOAT.withName("f0"),
+        C_FLOAT.withName("f1")
+    ).withName("S18");
+    static final StructLayout S19 = MemoryLayout.structLayout(
+        MemoryLayout.sequenceLayout(2, S18).withName("f0")
+    ).withName("S19");
 }
