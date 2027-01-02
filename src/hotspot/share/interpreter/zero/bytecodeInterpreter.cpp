@@ -106,18 +106,13 @@
 JRT_ENTRY(void, at_safepoint(JavaThread* current)) {}
 JRT_END
 
-/*
-  Interpreter safepoint: it is expected that the interpreter will have no live
-  handles of its own creation live at an interpreter safepoint. Therefore we
-  run a HandleMarkCleaner and trash all handles allocated in the call chain
-  since the JavaCalls::call_helper invocation that initiated the chain.
-  There really shouldn't be any handles remaining to trash but this is cheap
-  in relation to a safepoint.
-*/
-#define RETURN_SAFEPOINT                                    \
-    if (SafepointMechanism::should_process(THREAD)) {       \
-      CALL_VM(at_safepoint(THREAD), handle_exception);      \
-    }
+// Poll for pending safepoints, handshakes, and async exceptions.
+#define SAFEPOINT                                           \
+    do {                                                    \
+      if (SafepointMechanism::local_poll_armed(THREAD)) {   \
+        CALL_VM(at_safepoint(THREAD), handle_exception);    \
+      }                                                     \
+    } while (0)
 
 /*
  * VM_JAVA_ERROR - Macro for throwing a java exception from
@@ -302,12 +297,12 @@ JRT_END
     *pc = val;
 
 #define METHOD istate->method()
-#define GET_METHOD_COUNTERS(res)
-#define DO_BACKEDGE_CHECKS(skip, branch_pc)
-
-/*
- * For those opcodes that need to have a GC point on a backwards branch
- */
+#define DO_BACKEDGE_CHECKS(skip)                            \
+    do {                                                    \
+      if ((skip) <= 0) {                                    \
+        SAFEPOINT;                                          \
+      }                                                     \
+    } while (0)
 
 /*
  * Macros for caching and flushing the interpreter state. Some local
@@ -1001,7 +996,8 @@ run:
               }
               case Bytecodes::_ret:
                   pc = istate->method()->code_base() + (intptr_t)(LOCALS_ADDR(reg));
-                  UPDATE_PC_AND_CONTINUE(0);
+                  SAFEPOINT;
+                  CONTINUE;
               default:
                   VM_JAVA_ERROR(vmSymbols::java_lang_InternalError(), "undefined opcode");
           }
@@ -1311,17 +1307,15 @@ run:
       CASE(_if_icmp##name): {                                                \
           int skip = (STACK_INT(-2) comparison STACK_INT(-1))                \
                       ? (int16_t)Bytes::get_Java_u2(pc + 1) : 3;             \
-          address branch_pc = pc;                                            \
           UPDATE_PC_AND_TOS(skip, -2);                                       \
-          DO_BACKEDGE_CHECKS(skip, branch_pc);                               \
+          DO_BACKEDGE_CHECKS(skip);                                          \
           CONTINUE;                                                          \
       }                                                                      \
       CASE(_if##name): {                                                     \
           int skip = (STACK_INT(-1) comparison 0)                            \
                       ? (int16_t)Bytes::get_Java_u2(pc + 1) : 3;             \
-          address branch_pc = pc;                                            \
           UPDATE_PC_AND_TOS(skip, -1);                                       \
-          DO_BACKEDGE_CHECKS(skip, branch_pc);                               \
+          DO_BACKEDGE_CHECKS(skip);                                          \
           CONTINUE;                                                          \
       }
 
@@ -1330,9 +1324,8 @@ run:
       CASE(_if_acmp##name): {                                                \
           int skip = (STACK_OBJECT(-2) comparison STACK_OBJECT(-1))          \
                        ? (int16_t)Bytes::get_Java_u2(pc + 1) : 3;            \
-          address branch_pc = pc;                                            \
           UPDATE_PC_AND_TOS(skip, -2);                                       \
-          DO_BACKEDGE_CHECKS(skip, branch_pc);                               \
+          DO_BACKEDGE_CHECKS(skip);                                          \
           CONTINUE;                                                          \
       }
 
@@ -1340,9 +1333,8 @@ run:
       CASE(_if##name): {                                                     \
           int skip = (!(STACK_OBJECT(-1) == nullptr))                           \
                       ? (int16_t)Bytes::get_Java_u2(pc + 1) : 3;             \
-          address branch_pc = pc;                                            \
           UPDATE_PC_AND_TOS(skip, -1);                                       \
-          DO_BACKEDGE_CHECKS(skip, branch_pc);                               \
+          DO_BACKEDGE_CHECKS(skip);                                          \
           CONTINUE;                                                          \
       }
 
@@ -1350,9 +1342,8 @@ run:
       CASE(_if##name): {                                                     \
           int skip = ((STACK_OBJECT(-1) == nullptr))                            \
                       ? (int16_t)Bytes::get_Java_u2(pc + 1) : 3;             \
-          address branch_pc = pc;                                            \
           UPDATE_PC_AND_TOS(skip, -1);                                       \
-          DO_BACKEDGE_CHECKS(skip, branch_pc);                               \
+          DO_BACKEDGE_CHECKS(skip);                                          \
           CONTINUE;                                                          \
       }
       COMPARISON_OP(lt, <);
@@ -1378,10 +1369,8 @@ run:
           } else {
             skip = Bytes::get_Java_u4((address)&lpc[key + 3]);
           }
-          // Does this really need a full backedge check (osr)?
-          address branch_pc = pc;
           UPDATE_PC_AND_TOS(skip, -1);
-          DO_BACKEDGE_CHECKS(skip, branch_pc);
+          DO_BACKEDGE_CHECKS(skip);
           CONTINUE;
       }
 
@@ -1399,9 +1388,8 @@ run:
               break;
             }
           }
-          address branch_pc = pc;
           UPDATE_PC_AND_TOS(skip, -1);
-          DO_BACKEDGE_CHECKS(skip, branch_pc);
+          DO_BACKEDGE_CHECKS(skip);
           CONTINUE;
       }
 
@@ -1444,7 +1432,7 @@ run:
       CASE(_dreturn):
       CASE(_return): {
           // Allow a safepoint before returning to frame manager.
-          RETURN_SAFEPOINT;
+          SAFEPOINT;
           goto handle_return;
       }
 
@@ -2494,9 +2482,8 @@ run:
       CASE(_goto):
       {
           int16_t offset = (int16_t)Bytes::get_Java_u2(pc + 1);
-          address branch_pc = pc;
           UPDATE_PC(offset);
-          DO_BACKEDGE_CHECKS(offset, branch_pc);
+          DO_BACKEDGE_CHECKS(offset);
           CONTINUE;
       }
 
@@ -2510,9 +2497,8 @@ run:
       CASE(_goto_w):
       {
           int32_t offset = Bytes::get_Java_u4(pc + 1);
-          address branch_pc = pc;
           UPDATE_PC(offset);
-          DO_BACKEDGE_CHECKS(offset, branch_pc);
+          DO_BACKEDGE_CHECKS(offset);
           CONTINUE;
       }
 
@@ -2520,7 +2506,8 @@ run:
 
       CASE(_ret): {
           pc = istate->method()->code_base() + (intptr_t)(LOCALS_ADDR(pc[1]));
-          UPDATE_PC_AND_CONTINUE(0);
+          SAFEPOINT;
+          CONTINUE;
       }
 
       /* debugger breakpoint */
